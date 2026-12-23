@@ -26,8 +26,12 @@ var (
 	accent  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan)
 	failure = lipgloss.NewStyle().Foreground(lipgloss.Red)
 
-	cardStyle   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.BrightBlack).Padding(0, 1)
-	pickedStyle = cardStyle.BorderForeground(lipgloss.Cyan)
+	cardStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.BrightBlack).Padding(0, 1)
+
+	// Reversing swaps the accent with the terminal's background, so the text of the selected
+	// card is readable in light and dark themes.
+	pickedStyle = cardStyle.Border(lipgloss.ThickBorder()).BorderForeground(lipgloss.Cyan).
+			Bold(true).Foreground(lipgloss.Cyan).Reverse(true)
 
 	namePattern = regexp.MustCompile(`^(P-\d+)[\s-]*(.*)$`)
 )
@@ -176,13 +180,10 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		lines = lines[:maxTitleLines]
 		lines[maxTitleLines-1] = ansi.Truncate(lines[maxTitleLines-1]+"...", inner, "...")
 	}
-	style := cardStyle
-	if picked {
-		style = pickedStyle
-		for i := range lines {
-			lines[i] = heading.Render(lines[i])
-		}
-	}
 	text := ansi.Truncate(head, inner, "...") + "\n" + strings.Join(lines, "\n")
-	return style.Width(width).Render(text)
+	if picked {
+		// The number and badge have colors of their own, which would leave gaps in the fill.
+		return pickedStyle.Width(width).Render(ansi.Strip(text))
+	}
+	return cardStyle.Width(width).Render(text)
 }
