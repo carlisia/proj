@@ -19,7 +19,7 @@ go install .
 | `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. |
 | `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
 | `proj board` | Shows the projects as a kanban board. |
-| `proj board --float` | Shows the board over the current Rex tab, and closes it once a project is opened. |
+| `proj board --float`, `-f` | Shows the board over the current Rex tab, and closes it once a project is opened. |
 
 `proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path. When several projects match, it asks which one. Outside Rex it runs Claude Code in the current terminal.
 

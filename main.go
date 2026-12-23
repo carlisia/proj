@@ -223,7 +223,7 @@ func boardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a project")
-	cmd.Flags().BoolVar(&float, "float", false, "show the board in a pane that floats over the current tab")
+	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board in a pane that floats over the current tab")
 	return cmd
 }
 
