@@ -25,7 +25,7 @@ go install .
 
 ## Board
 
-![The board, with a card selected in the Active column](assets/board.png)
+![The board, with a card selected in the Sessions column](assets/board.png)
 
 The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out. In Rex, a Sessions column at the far left holds the open Claude Code sessions that belong to no project. Those open like a project, but cannot be moved; `proj record NUMBER`, run by Claude in such a session, links it to a project. Empty columns fold to their name, and columns with an open session are wider. The bar above them shows the share of each, from Done on the left to Unsorted on the right, and leaves Sessions out.
 
