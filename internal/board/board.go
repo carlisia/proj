@@ -27,6 +27,10 @@ type Options struct {
 	// Panes finds the running Claude Code sessions. Cards carry no badges when it is nil.
 	Panes func() (map[string]rex.Pane, error)
 
+	// Said returns a line that Claude last said in a session. Cards show none when it is
+	// nil. It is never called concurrently.
+	Said func(session string) string
+
 	// Open opens a project while the board stays up, and returns a line to show. When it is
 	// nil, the board closes and Run returns the choice instead.
 	Open func(p project.Project, fresh bool) (string, error)
@@ -58,6 +62,8 @@ type model struct {
 
 	cards  [][]project.Project // one slice per column
 	panes  map[string]rex.Pane // by Claude Code session ID
+	said   map[string]string   // the same
+	first  []int               // topmost visible card of each column
 	column int
 	picked string // Dir of the selected project, empty in an empty column
 	loaded bool
@@ -78,6 +84,7 @@ type (
 	}
 	panesMsg struct {
 		panes map[string]rex.Pane
+		said  map[string]string
 		err   error
 	}
 	openedMsg struct {
@@ -89,7 +96,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: 2}
+	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: 2, first: make([]int, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -105,13 +112,19 @@ func (m model) loadProjects() tea.Cmd {
 }
 
 func (m model) loadPanes() tea.Cmd {
-	find := m.opts.Panes
+	find, read := m.opts.Panes, m.opts.Said
 	if find == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		panes, err := find()
-		return panesMsg{panes, err}
+		said := map[string]string{}
+		if read != nil {
+			for session := range panes {
+				said[session] = read(session)
+			}
+		}
+		return panesMsg{panes, said, err}
 	}
 }
 
@@ -120,6 +133,12 @@ func after(msg tea.Msg) tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.handle(msg)
+	next.settle()
+	return next, cmd
+}
+
+func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -140,7 +159,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.report("", msg.err)
 		}
-		m.panes = msg.panes
+		m.panes, m.said = msg.panes, msg.said
 		return m, after(loadPanesMsg{})
 	case openedMsg:
 		m.report(msg.text, msg.err)
@@ -149,11 +168,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		return m.press(msg.String())
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			return m.click(msg.X, msg.Y)
+		}
+	case tea.MouseWheelMsg:
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.selectCard(m.index() - 1)
+		case tea.MouseWheelDown:
+			m.selectCard(m.index() + 1)
+		}
 	}
 	return m, nil
 }
 
-func (m model) press(key string) (tea.Model, tea.Cmd) {
+func (m model) press(key string) (model, tea.Cmd) {
 	m.report("", nil)
 	switch key {
 	case "q", "esc", "ctrl+c":
@@ -178,6 +208,8 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 		m.reorder(-1)
 	case "J", "shift+j", "shift+down":
 		m.reorder(1)
+	case "n":
+		m.nextBlocked()
 	case "enter":
 		return m.open(false)
 	case "f":
@@ -186,7 +218,47 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) open(fresh bool) (tea.Model, tea.Cmd) {
+// click selects what is under the pointer, or opens the card that is already selected.
+func (m model) click(x, y int) (model, tea.Cmd) {
+	m.report("", nil)
+	column, card := m.at(x, y)
+	if column < 0 {
+		return m, nil
+	}
+	if card >= 0 && column == m.column && card == m.index() {
+		return m.open(false)
+	}
+	m.column = column
+	m.selectCard(max(card, m.first[column]))
+	return m, nil
+}
+
+// nextBlocked selects the next card, in reading order, whose session waits for the user.
+func (m *model) nextBlocked() {
+	type place struct{ column, card int }
+	var before, after []place
+	for c, cards := range m.cards {
+		for i, p := range cards {
+			if pane, open := m.panes[p.Session]; !open || p.Session == "" || pane.State != "blocked" {
+				continue
+			}
+			if c < m.column || c == m.column && i <= m.index() {
+				before = append(before, place{c, i})
+			} else {
+				after = append(after, place{c, i})
+			}
+		}
+	}
+	found := append(after, before...)
+	if len(found) == 0 {
+		m.report("nothing needs you", nil)
+		return
+	}
+	m.column = found[0].column
+	m.selectCard(found[0].card)
+}
+
+func (m model) open(fresh bool) (model, tea.Cmd) {
 	p := m.selected()
 	if p == nil {
 		return m, nil

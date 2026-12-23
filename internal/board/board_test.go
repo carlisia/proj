@@ -45,8 +45,8 @@ func update(m model, msg tea.Msg) model {
 
 func press(m model, keys ...string) model {
 	for _, k := range keys {
-		next, _ := m.press(k)
-		m = next.(model)
+		m, _ = m.press(k)
+		m.settle()
 	}
 	return m
 }
@@ -101,8 +101,8 @@ func TestOpen(t *testing.T) {
 		Once: true,
 		Open: func(project.Project, bool) (string, error) { return "", fail },
 	})
-	next, cmd := m.press("enter")
-	next, quit := next.Update(cmd())
+	m, cmd := m.press("enter")
+	next, quit := m.Update(cmd())
 	if m = next.(model); m.message != "no session" || !m.failed || quit != nil || m.choice != nil {
 		t.Errorf("failed Open: message %q, quit %v", m.message, quit != nil)
 	}
@@ -193,5 +193,99 @@ func TestReorderPastEqualRanks(t *testing.T) {
 	m = press(m, "J")
 	if got := order(m); got != "c b a" {
 		t.Errorf("down: %q", got)
+	}
+}
+
+func TestSaid(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) {
+			return map[string]rex.Pane{"s1": {State: "blocked", Message: "Which color?"}}, nil
+		},
+		Said: func(string) string { return "All done." },
+	})
+	m.cards[2][0].Session = "s1"
+	m = update(m, m.loadPanes()())
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "Which color?") || strings.Contains(out, "All done.") {
+		t.Errorf("blocked:\n%s", out)
+	}
+	m.panes["s1"] = rex.Pane{State: "working", Message: "Which color?"}
+	if out := ansi.Strip(m.render()); strings.Contains(out, "Which color?") || !strings.Contains(out, "All done.") {
+		t.Errorf("working:\n%s", out)
+	}
+	m.panes = nil
+	if out := ansi.Strip(m.render()); strings.Contains(out, "All done.") {
+		t.Errorf("closed:\n%s", out)
+	}
+}
+
+func TestEmptyColumnsFold(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{})
+	m = update(m, tea.WindowSizeMsg{Width: 90, Height: 20})
+	lanes := m.lanes()
+	if len(lanes) != len(columns) {
+		t.Fatalf("%d columns fit in 90: %+v", len(lanes), lanes)
+	}
+	for _, l := range lanes {
+		if empty := len(m.cards[l.column]) == 0; empty != (l.width < minColumnWidth) {
+			t.Errorf("column %d, empty %v, is %d wide", l.column, empty, l.width)
+		}
+	}
+}
+
+func TestNextBlocked(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active", "P-003 c": "waiting"}, Options{})
+	if m = press(m, "n"); m.message != "nothing needs you" {
+		t.Errorf("message %q", m.message)
+	}
+	m.cards[1][0].Session, m.cards[2][0].Session, m.cards[3][0].Session = "s1", "s2", "s3"
+	m.panes = map[string]rex.Pane{"s1": {State: "blocked"}, "s2": {State: "working"}, "s3": {State: "blocked"}}
+	for _, want := range []string{"P-003 c", "P-001 a", "P-003 c"} {
+		if m = press(m, "n"); m.selected().Name != want {
+			t.Fatalf("selected %s, want %s", m.selected().Name, want)
+		}
+	}
+}
+
+// TestClick clicks every visible card where the screen shows its number.
+func TestClick(t *testing.T) {
+	statuses := map[string]string{}
+	for i := range 20 {
+		statuses[fmt.Sprintf("P-%03d a project", i+1)] = []string{"backlog", "active"}[i%2]
+	}
+	opened := ""
+	m, _ := newBoard(t, statuses, Options{Open: func(p project.Project, _ bool) (string, error) {
+		opened = p.Name
+		return "", nil
+	}})
+	m = press(m, "G") // scrolled to the end
+	clicked := 0
+	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+		for x := range line {
+			if y >= m.bodyHeight() || !strings.HasPrefix(line[x:], "P-0") {
+				continue
+			}
+			clicked++
+			click := tea.MouseClickMsg{X: ansi.StringWidth(line[:x]), Y: y, Button: tea.MouseLeft}
+			number := line[x : x+5]
+			on := m
+			if on.selected().Name[:5] != number {
+				on = update(on, click)
+			}
+			if got := on.selected().Name[:5]; got != number || opened != "" {
+				t.Fatalf("click on %s selects %s, opens %q", number, got, opened)
+			}
+			// The card stays under the pointer, so that a second click opens it.
+			_, cmd := on.Update(click)
+			if cmd == nil {
+				t.Fatalf("second click on %s does nothing", number)
+			}
+			if cmd(); opened[:5] != number {
+				t.Fatalf("second click on %s opens %s", number, opened)
+			}
+			opened = ""
+		}
+	}
+	if clicked < 8 {
+		t.Errorf("only %d cards were visible", clicked)
 	}
 }

@@ -15,9 +15,12 @@ import (
 
 const (
 	minColumnWidth = 24
+	maxColumnWidth = 64
 	maxTitleLines  = 3
+	maxSaidLines   = 2
+	maxAsksLines   = 4
 
-	help = "hjkl select  HJKL move card  enter open  f fresh  q quit"
+	help = "hjkl select  HJKL move card  enter open  f fresh  n needs you  q quit"
 )
 
 // The colors are the terminal's own, so the board follows its theme.
@@ -26,6 +29,8 @@ var (
 	heading = lipgloss.NewStyle().Bold(true)
 	accent  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan)
 	failure = lipgloss.NewStyle().Foreground(lipgloss.Red)
+
+	question = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
 
 	cardStyle   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.BrightBlack).Padding(0, 1)
 	pickedStyle = cardStyle.Border(lipgloss.ThickBorder()).BorderForeground(lipgloss.Cyan)
@@ -49,6 +54,7 @@ var badges = map[string]struct {
 func (m model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "Projects"
 	return v
 }
@@ -61,17 +67,11 @@ func (m model) render() string {
 		return m.clip(m.footer("loading..."))
 	}
 
-	// A narrow terminal shows the columns around the selected one.
-	shown := min(max(m.width/minColumnWidth, 1), len(columns))
-	first := min(max(m.column-shown/2, 0), len(columns)-shown)
-	width := m.width / shown
-	bodyHeight := m.height - 2
-
-	views := make([]string, shown)
-	for i := range views {
-		views[i] = m.renderColumn(first+i, width, bodyHeight)
+	var views []string
+	for _, l := range m.lanes() {
+		views = append(views, m.renderLane(l))
 	}
-	body := lipgloss.NewStyle().Height(bodyHeight).MaxHeight(bodyHeight).
+	body := lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).
 		Render(lipgloss.JoinHorizontal(lipgloss.Top, views...))
 	name := ""
 	if p := m.selected(); p != nil {
@@ -100,8 +100,54 @@ func (m model) clip(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m model) renderColumn(c, width, height int) string {
-	cards := m.cards[c]
+// lane is a column as it is on screen.
+type lane struct{ column, x, width int }
+
+// lanes lays out the columns from left to right. Empty ones fold to their heading, and the
+// others share the rest. A narrow terminal shows the ones around the selected column.
+func (m model) lanes() []lane {
+	least := func(c int) int {
+		if len(m.cards[c]) == 0 {
+			return lipgloss.Width(m.heading(c)) + 2
+		}
+		return minColumnWidth
+	}
+	from, to := m.column, m.column+1
+	used := least(m.column)
+	for grown := true; grown; {
+		grown = false
+		if to < len(columns) && used+least(to) <= m.width {
+			used += least(to)
+			to++
+			grown = true
+		}
+		if from > 0 && used+least(from-1) <= m.width {
+			from--
+			used += least(from)
+			grown = true
+		}
+	}
+	full := 0
+	for c := from; c < to; c++ {
+		if len(m.cards[c]) > 0 {
+			full++
+		}
+	}
+	lanes := make([]lane, 0, to-from)
+	x := 0
+	for c := from; c < to; c++ {
+		width := least(c)
+		if len(m.cards[c]) > 0 {
+			width = min(width+(m.width-used)/full, maxColumnWidth)
+		}
+		width = min(width, m.width)
+		lanes = append(lanes, lane{c, x, width})
+		x += width
+	}
+	return lanes
+}
+
+func (m model) heading(c int) string {
 	title := "UNSORTED"
 	if columns[c] != "" {
 		title = strings.ToUpper(columns[c])
@@ -110,18 +156,27 @@ func (m model) renderColumn(c, width, height int) string {
 	if c == m.column {
 		style = accent
 	}
-	head := style.Render(title) + dim.Render(fmt.Sprintf(" %d", len(cards)))
+	return style.Render(title) + dim.Render(fmt.Sprintf(" %d", len(m.cards[c])))
+}
 
-	rendered := make([]string, len(cards))
-	for i, p := range cards {
-		rendered[i] = m.renderCard(p, width-1, c == m.column && p.Dir == m.picked)
+func (m model) bodyHeight() int { return m.height - 2 }
+
+// visible renders the cards of a lane, and returns the range of them to show.
+func (m model) visible(l lane) (cards []string, from, to int) {
+	for _, p := range m.cards[l.column] {
+		cards = append(cards, m.renderCard(p, l.width-1, l.column == m.column && p.Dir == m.picked))
 	}
-	picked := 0
-	if c == m.column {
+	picked := -1
+	if l.column == m.column {
 		picked = m.index()
 	}
 	// The heading, and a line above and below the cards for the counts of hidden ones.
-	from, to := window(rendered, picked, height-3)
+	from, to = window(cards, m.first[l.column], picked, m.bodyHeight()-3)
+	return cards, from, to
+}
+
+func (m model) renderLane(l lane) string {
+	cards, from, to := m.visible(l)
 	above, below := "", ""
 	if from > 0 {
 		above = dim.Render(fmt.Sprintf("  %d more above", from))
@@ -129,28 +184,69 @@ func (m model) renderColumn(c, width, height int) string {
 	if to < len(cards) {
 		below = dim.Render(fmt.Sprintf("  %d more below", len(cards)-to))
 	}
-	lines := append([]string{head, above}, rendered[from:to]...)
-	return lipgloss.NewStyle().Width(width).Render(strings.Join(append(lines, below), "\n"))
+	lines := append([]string{m.heading(l.column), above}, cards[from:to]...)
+	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(append(lines, below), "\n"))
 }
 
-// window returns the range of cards to show in a height so that the picked one is visible,
-// starting as near the top as that allows.
-func window(cards []string, picked, height int) (from, to int) {
+// at returns the column and the card at a point of the screen, or -1 for either.
+func (m model) at(x, y int) (column, card int) {
+	if !m.loaded || y >= m.bodyHeight() {
+		return -1, -1
+	}
+	for _, l := range m.lanes() {
+		if x < l.x || x >= l.x+l.width {
+			continue
+		}
+		cards, from, to := m.visible(l)
+		bottom := 2 // below the heading and the line under it
+		for i := from; i < to && y >= bottom; i++ {
+			bottom += lipgloss.Height(cards[i])
+			if y < bottom {
+				return l.column, i
+			}
+		}
+		return l.column, -1
+	}
+	return -1, -1
+}
+
+// settle keeps every column scrolled to where it is shown.
+func (m *model) settle() {
+	if !m.loaded || m.width == 0 {
+		return
+	}
+	first := make([]int, len(columns))
+	copy(first, m.first)
+	for _, l := range m.lanes() {
+		_, first[l.column], _ = m.visible(l)
+	}
+	m.first = first
+}
+
+// window returns the range of cards to show in a height. It starts at first, or as near to
+// it as it takes to show the picked card, if any, and to leave no room unused below.
+func window(cards []string, first, picked, height int) (from, to int) {
 	if len(cards) == 0 {
 		return 0, 0
 	}
+	from = min(first, len(cards)-1)
+	if picked >= 0 {
+		from = min(from, picked)
+	}
 	used := 0
-	for i := 0; i <= picked; i++ {
-		used += lipgloss.Height(cards[i])
-	}
-	for used > height && from < picked {
-		used -= lipgloss.Height(cards[from])
-		from++
-	}
-	to = picked + 1
-	for to < len(cards) && used+lipgloss.Height(cards[to]) <= height {
+	for to = from; to < len(cards); to++ {
 		used += lipgloss.Height(cards[to])
-		to++
+		for used > height && from < picked && to <= picked {
+			used -= lipgloss.Height(cards[from])
+			from++
+		}
+		if used > height && to > from {
+			return from, to
+		}
+	}
+	for from > 0 && used+lipgloss.Height(cards[from-1]) <= height {
+		from--
+		used += lipgloss.Height(cards[from])
 	}
 	return from, to
 }
@@ -185,16 +281,32 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		head += faint.Render("  " + p.Status)
 	}
 
-	lines := strings.Split(ansi.Wrap(title, inner, ""), "\n")
-	if len(lines) > maxTitleLines {
-		lines = lines[:maxTitleLines]
-		lines[maxTitleLines-1] = ansi.Truncate(lines[maxTitleLines-1]+"...", inner, "...")
+	lines := []string{ansi.Truncate(head, inner, "...")}
+	for _, line := range wrap(title, inner, maxTitleLines) {
+		lines = append(lines, base.Render(line))
 	}
-	for i := range lines {
-		lines[i] = base.Render(lines[i])
+	if pane, open := m.panes[p.Session]; open && p.Session != "" {
+		if pane.State == "blocked" && pane.Message != "" {
+			for _, line := range wrap(pane.Message, inner, maxAsksLines) {
+				lines = append(lines, tinted(question).Render(line))
+			}
+		} else if said := m.said[p.Session]; said != "" {
+			for _, line := range wrap(said, inner, maxSaidLines) {
+				lines = append(lines, faint.Render(line))
+			}
+		}
 	}
-	text := ansi.Truncate(head, inner, "...") + "\n" + strings.Join(lines, "\n")
-	return card.Width(width).Render(text)
+	return card.Width(width).Render(strings.Join(lines, "\n"))
+}
+
+// wrap breaks text into lines, and cuts it off after the most there may be.
+func wrap(text string, width, most int) []string {
+	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	if len(lines) > most {
+		lines = lines[:most]
+		lines[most-1] = ansi.Truncate(lines[most-1]+"...", width, "...")
+	}
+	return lines
 }
 
 // tintOf mixes a little of the accent into the terminal's background color.

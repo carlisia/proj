@@ -1,4 +1,4 @@
-// Package claude locates Claude Code sessions on disk.
+// Package claude reads the transcripts that Claude Code keeps of its sessions.
 package claude
 
 import (
@@ -19,6 +19,14 @@ var nonAlphanumeric = regexp.MustCompile(`[^A-Za-z0-9]`)
 // SessionDir returns the directory a session was started in, which is where Claude Code
 // must run to resume it. The result is empty when the transcript does not name one.
 func SessionDir(session string) (string, error) {
+	path, err := transcript(session)
+	if err != nil {
+		return "", err
+	}
+	return startDir(path)
+}
+
+func transcript(session string) (string, error) {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
 		home, err := os.UserHomeDir()
@@ -34,7 +42,7 @@ func SessionDir(session string) (string, error) {
 	if len(found) == 0 {
 		return "", ErrNoTranscript
 	}
-	return startDir(found[0])
+	return found[0], nil
 }
 
 // startDir reads a transcript's entries for the directory it is filed under. An entry's

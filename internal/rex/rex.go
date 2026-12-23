@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Available reports whether this process runs in a Rex terminal.
@@ -22,6 +24,10 @@ type Pane struct {
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
 	// when there is no report.
 	State string
+
+	// Message goes with the state. For a blocked session it is what Claude Code asks for,
+	// such as "approve Bash: go test".
+	Message string
 }
 
 // ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID.
@@ -51,7 +57,8 @@ func ClaudePanes() (map[string]Pane, error) {
 				continue
 			}
 			if id := claudeSession(s.ID, b.ID); id != "" {
-				panes[id] = Pane{ID: b.ID, Session: s.ID, State: claudeState(s.ID, b.ID)}
+				state, message := claudeStatus(s.ID, b.ID)
+				panes[id] = Pane{ID: b.ID, Session: s.ID, State: state, Message: message}
 			}
 		}
 	}
@@ -78,22 +85,23 @@ func claudeSession(session, block string) string {
 	return ""
 }
 
-func claudeState(session, block string) string {
+func claudeStatus(session, block string) (state, message string) {
 	var status struct {
 		Records []struct {
-			State string `json:"state"`
-			App   string `json:"effective_app"`
+			State   string `json:"state"`
+			Message string `json:"msg"`
+			App     string `json:"effective_app"`
 		} `json:"records"`
 	}
 	if query(&status, "block", "call", "-s", session, "-b", block, "program_status") != nil {
-		return ""
+		return "", ""
 	}
 	for _, r := range status.Records {
 		if r.App == "claude-code" {
-			return r.State
+			return r.State, strings.Join(strings.Fields(ansi.Strip(r.Message)), " ")
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // Focus brings a pane to the front of its session, and shows that session in the Rex app
@@ -128,10 +136,40 @@ func OpenTab(label, cwd string, command []string) error {
 	return err
 }
 
-// Float runs a command in a pane that floats over the current tab and closes when the
-// command exits.
+// Float shows or hides a floating pane, known by its label. The pane runs a command and
+// closes when the command exits. A session has one such pane at most: when it belongs to
+// another tab, it is closed and a new one opens over the current tab.
 func Float(label string, command []string, env map[string]string) error {
-	args, err := json.Marshal(map[string]any{
+	var view struct {
+		Active  string `json:"active_window_id"`
+		Windows []struct {
+			ID     string  `json:"window_id"`
+			Layers []layer `json:"layers"`
+		} `json:"windows"`
+	}
+	session := os.Getenv("REX_BLOCK")
+	if err := query(&view, "api", "call", "-s", session, "session.view"); err != nil {
+		return err
+	}
+	for _, w := range view.Windows {
+		for _, l := range w.Layers {
+			if !l.floats(label) {
+				continue
+			}
+			if w.ID != view.Active {
+				if err := call("session.close_layer", map[string]any{"layer_id": l.ID}); err != nil {
+					return err
+				}
+				continue
+			}
+			state := map[string]any{"layer_id": l.ID, "state": "minimized"}
+			if l.State == "minimized" {
+				state["state"], state["focus"] = "normal", true
+			}
+			return call("session.set_layer_state", state)
+		}
+	}
+	return call("session.new_layer", map[string]any{
 		"bounds": []float64{0.05, 0.08, 0.9, 0.84},
 		"focus":  true,
 		"layout": map[string]any{"block": map[string]any{
@@ -140,10 +178,31 @@ func Float(label string, command []string, env map[string]string) error {
 			"options": map[string]any{"command": command, "env": env},
 		}},
 	})
+}
+
+type layer struct {
+	ID     string `json:"layer_id"`
+	Kind   string `json:"kind"`
+	State  string `json:"state"` // "minimized", or empty
+	Blocks []struct {
+		Label string `json:"label"`
+	} `json:"blocks"`
+}
+
+// floats reports whether the layer is a floating pane with a label. Rex configurations can
+// put a prefix such as "A2 - " before the label.
+func (l layer) floats(label string) bool {
+	return l.Kind == "floating" && len(l.Blocks) == 1 &&
+		(l.Blocks[0].Label == label || strings.HasSuffix(l.Blocks[0].Label, " - "+label))
+}
+
+// call runs a method of Rex's API on the current session.
+func call(method string, input map[string]any) error {
+	args, err := json.Marshal(input)
 	if err != nil {
 		return err
 	}
-	_, err = run("api", "call", "-s", os.Getenv("REX_BLOCK"), "session.new_layer", string(args))
+	_, err = run("api", "call", "-s", os.Getenv("REX_BLOCK"), method, string(args))
 	return err
 }
 

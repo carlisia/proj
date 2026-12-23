@@ -19,15 +19,15 @@ go install .
 | `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. |
 | `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
 | `proj board` | Shows the projects as a kanban board. |
-| `proj board --float`, `-f` | Shows the board over the current Rex tab, and closes it once a project is opened. |
+| `proj board --float`, `-f` | Shows the board over the current Rex tab, or hides it when it is there. Opening a project closes it. |
 
 `proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path. When several projects match, it asks which one. Outside Rex it runs Claude Code in the current terminal.
 
 ## Board
 
-![The board, with a card selected in the Backlog column](assets/board.png)
+![The board, with a card selected in the Active column](assets/board.png)
 
-The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out.
+The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out. Empty columns fold to their name.
 
 | Key | Action |
 |---|---|
@@ -37,9 +37,31 @@ The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds ever
 | `J` `K` or shift+down, shift+up | Move the card within its column, which writes `rank` right away |
 | `enter` | Same as `proj open` |
 | `f` | Same as `proj open --fresh` |
+| `n` | Select the next project that needs you |
 | `q` or `esc` | Quit |
+| click | Select a card, or open the selected one |
+| wheel | Select the card above or below |
 
-In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. A badge never changes the status. The board rereads the vault and Rex every few seconds.
+In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Under the title is what Claude asks for, such as a command to approve, or a line of its last message. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
+
+To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`:
+
+```lua
+rex.action{
+  name = "proj_board",
+  title = "Show or Hide the Project Board",
+  run = function(ctx)
+    local path = "/path/to/proj/folder:/path/to/rex/folder:" .. os.getenv("PATH")
+    local r, err = rex.exec(
+      { "/path/to/proj/folder/proj", "board", "--float" },
+      { env = { PATH = path, REX_BLOCK = ctx.block_id } }
+    )
+    if not r then error(err, 0) end
+    if r.code ~= 0 then error(r.stderr, 0) end
+  end,
+}
+rex.bind("cmd+b", "proj_board")
+```
 
 To bring the board back after a Rex server restart, add this to Rex's `init.lua`:
 

@@ -187,10 +187,6 @@ func boardCmd() *cobra.Command {
 		Short: "Show the projects as a kanban board",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			root, err := project.Root()
-			if err != nil {
-				return err
-			}
 			if float {
 				if !rex.Available() {
 					return errors.New("--float needs a Rex terminal")
@@ -199,8 +195,16 @@ func boardCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return rex.Float("Projects", []string{self, "board", "--once"},
-					map[string]string{"VAULT_MAIN": os.Getenv("VAULT_MAIN")})
+				// Without a value here, the pane's own shell may still have one.
+				env := map[string]string{}
+				if vault := os.Getenv("VAULT_MAIN"); vault != "" {
+					env["VAULT_MAIN"] = vault
+				}
+				return rex.Float("Projects", []string{self, "board", "--once"}, env)
+			}
+			root, err := project.Root()
+			if err != nil {
+				return err
 			}
 
 			opts := board.Options{
@@ -209,6 +213,7 @@ func boardCmd() *cobra.Command {
 			}
 			if rex.Available() {
 				opts.Panes = rex.ClaudePanes
+				opts.Said = new(claude.Reader).Said
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
 					err := open(&out, p, fresh)
@@ -223,7 +228,7 @@ func boardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a project")
-	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board in a pane that floats over the current tab")
+	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
 	return cmd
 }
 
