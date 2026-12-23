@@ -58,13 +58,13 @@ func TestMoveWritesStatus(t *testing.T) {
 		t.Fatalf("starts on %s", got)
 	}
 	m = press(m, "h", "h", "H")
-	if m.column != 0 || m.selected().Name != "P-001 a" {
+	if m.column != unsorted || m.selected().Name != "P-001 a" {
 		t.Fatalf("selected column %d", m.column)
 	}
 	stale := m.loadProjects()()
 	m = press(m, "L", "L", "L")
 	m = update(m, stale)
-	if m.column != 3 || m.selected().Name != "P-001 a" {
+	if m.column != waiting || m.selected().Name != "P-001 a" {
 		t.Errorf("after moving: column %d, %+v", m.column, m.selected())
 	}
 	p, err := project.Load(filepath.Join(root, "P-001 a"))
@@ -73,7 +73,7 @@ func TestMoveWritesStatus(t *testing.T) {
 	}
 	m = press(m, "L", "L", "H", "H", "H", "H", "H")
 	p, err = project.Load(filepath.Join(root, "P-001 a"))
-	if err != nil || m.column != 0 || p.Status != "" {
+	if err != nil || m.column != unsorted || p.Status != "" {
 		t.Errorf("a card moved left ends in column %d with status %q, %v", m.column, p.Status, err)
 	}
 }
@@ -86,7 +86,7 @@ func TestReloadFollowsSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = update(m, m.loadProjects()())
-	if m.column != 4 || m.selected().Name != "P-001 a" {
+	if m.column != done || m.selected().Name != "P-001 a" {
 		t.Errorf("column %d, %+v", m.column, m.selected())
 	}
 }
@@ -216,7 +216,7 @@ func TestEmptyColumnsFold(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{})
 	m = update(m, tea.WindowSizeMsg{Width: 90, Height: 20})
 	lanes := m.lanes()
-	if len(lanes) != len(columns) {
+	if len(lanes) != len(columns)-unsorted {
 		t.Fatalf("%d columns fit in 90: %+v", len(lanes), lanes)
 	}
 	for _, l := range lanes {
@@ -359,5 +359,60 @@ func TestPlainQuestionNeedsYou(t *testing.T) {
 		if shown := strings.Contains(m.render(), "Want the rest?"); want == "blocked" && !shown {
 			t.Errorf("%s: the question is not on the card", state)
 		}
+	}
+}
+
+func TestLooseSessions(t *testing.T) {
+	var opened project.Project
+	panes := map[string]rex.Pane{
+		"s1": {State: "done"},
+		"s2": {State: "blocked", Label: "A2 - Fix the login", Message: "approve Bash: ls"},
+		"s3": {State: "working"},
+	}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
+		Open:  func(p project.Project, _ bool) (string, error) { opened = p; return "", nil },
+	})
+	m.all[0].Session = "s1"
+	m = update(m, panesMsg{panes: panes})
+	if got := len(m.cards[sessions]); got != 2 {
+		t.Fatalf("%d sessions, want the 2 that belong to no project", got)
+	}
+	if n := m.count(everything); n != 3 {
+		t.Errorf("All counts %d", n)
+	}
+
+	m = press(m, "n")
+	if m.column != sessions || m.selected().Session != "s2" {
+		t.Fatalf("n selects %+v", m.selected())
+	}
+	out := ansi.Strip(m.render())
+	for _, want := range []string{"SESSIONS 2", "A2  ! needs you", "Fix the login", "approve Bash: ls", "Claude session"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the board lacks %q:\n%s", want, out)
+		}
+	}
+	for _, k := range []string{"H", "L", "J", "K", "f"} {
+		if m = press(m, k); m.column != sessions || m.selected().Session != "s2" || m.message == "" {
+			t.Errorf("%s: column %d, %+v, message %q", k, m.column, m.selected(), m.message)
+		}
+	}
+	_, cmd := m.press("enter")
+	if cmd(); opened.Session != "s2" {
+		t.Errorf("enter opens %+v", opened)
+	}
+
+	m = press(m, "l", "l", "l")
+	m = press(m, "H", "H", "H", "H")
+	if m.column != unsorted || m.selected().Name != "P-001 a" {
+		t.Errorf("a project moved left ends in column %d", m.column)
+	}
+
+	m.all[0].Session = "s2"
+	if m = update(m, panesMsg{panes: panes}); slices.ContainsFunc(m.cards[sessions], func(p project.Project) bool { return p.Session == "s2" }) {
+		t.Error("a session linked to a project stays in Sessions")
+	}
+	if m = update(m, panesMsg{}); len(m.cards[sessions]) != 0 {
+		t.Error("closed sessions stay")
 	}
 }

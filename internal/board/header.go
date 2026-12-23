@@ -39,7 +39,7 @@ func (m model) header() string {
 	left := []span{{summary, bold}}
 	for _, state := range []string{"working", "blocked", "error", "done"} {
 		n := 0
-		for _, p := range m.all {
+		for _, p := range m.everyone() {
 			if pane, isOpen := m.pane(p); isOpen && pane.State == state {
 				n++
 			}
@@ -62,7 +62,7 @@ func (m model) header() string {
 	}, "\n")
 }
 
-// graph shows how much Claude did in the projects' sessions over claude.History, two lines
+// graph shows how much Claude did in the open sessions over claude.History, two lines
 // high, a column for each minute.
 func (m model) graph() (top, bottom []span) {
 	if m.width < minBarsWidth {
@@ -70,7 +70,7 @@ func (m model) graph() (top, bottom []span) {
 	}
 	minutes := int(claude.History / time.Minute)
 	steps := make([]int, minutes)
-	for _, p := range m.all {
+	for _, p := range m.everyone() {
 		if _, isOpen := m.pane(p); !isOpen {
 			continue
 		}

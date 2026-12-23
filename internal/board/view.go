@@ -34,6 +34,10 @@ var (
 	failure = lipgloss.NewStyle().Foreground(lipgloss.Red)
 
 	namePattern = regexp.MustCompile(`^(P-\d+)[\s-]*(.*)$`)
+
+	// labelPattern matches a pane label that a Rex configuration put a position before,
+	// such as "A2 - ".
+	labelPattern = regexp.MustCompile(`^([A-Z]+\d+) - (.+)$`)
 )
 
 // hue is a color for text, and its likeness to mix into the background.
@@ -47,11 +51,12 @@ var (
 	blue   = hue{lipgloss.Blue, color.RGBA{0x5b, 0x9c, 0xf5, 0xff}}
 	cyan   = hue{lipgloss.Cyan, color.RGBA{0x4f, 0xb3, 0xd9, 0xff}}
 	yellow = hue{lipgloss.Yellow, color.RGBA{0xe5, 0xb5, 0x3b, 0xff}}
+	purple = hue{lipgloss.Magenta, color.RGBA{0xb0, 0x8a, 0xe0, 0xff}}
 	green  = hue{lipgloss.Green, color.RGBA{0x5f, 0xc0, 0x8b, 0xff}}
 	red    = hue{lipgloss.Red, color.RGBA{0xe0, 0x5f, 0x65, 0xff}}
 
 	// columnHues go with columns.
-	columnHues = []hue{gray, cyan, blue, yellow, green}
+	columnHues = []hue{purple, gray, cyan, blue, yellow, green}
 )
 
 // badges describes what Claude Code is doing in a project's open session.
@@ -153,7 +158,7 @@ func (m model) lanes() []lane {
 			to++
 			grown = true
 		}
-		if from > 0 && used+least(from-1) <= m.width {
+		if from > m.leftmost() && used+least(from-1) <= m.width {
 			from--
 			used += least(from)
 			grown = true
@@ -178,9 +183,12 @@ func (m model) lanes() []lane {
 }
 
 func (m model) heading(c int) string {
-	title := "UNSORTED"
-	if columns[c] != "" {
-		title = strings.ToUpper(columns[c])
+	title := strings.ToUpper(columns[c])
+	switch c {
+	case sessions:
+		title = "SESSIONS"
+	case unsorted:
+		title = "UNSORTED"
 	}
 	style := bold.Foreground(columnHues[c].text)
 	if len(m.cards[c]) == 0 {
@@ -197,7 +205,7 @@ func (m model) bodyHeight() int { return m.height - 2 - m.headerHeight() }
 // visible renders the cards of a lane, and returns the range of them to show.
 func (m model) visible(l lane) (cards []string, from, to int) {
 	for _, p := range m.cards[l.column] {
-		cards = append(cards, m.renderCard(p, l.width-columnGap, l.column == m.column && p.Dir == m.picked))
+		cards = append(cards, m.renderCard(p, l.width-columnGap, l.column == m.column && key(p) == m.picked))
 	}
 	picked := -1
 	if l.column == m.column {

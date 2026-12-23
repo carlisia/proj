@@ -85,7 +85,11 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 
 	number, title := "", p.Name
-	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
+	pattern := namePattern
+	if isLoose(p) {
+		pattern = labelPattern
+	}
+	if parts := pattern.FindStringSubmatch(p.Name); parts != nil {
 		number, title = parts[1], parts[2]
 	}
 	inner := max(1, width-2*cardEdge)
@@ -110,7 +114,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		} else if p.Checkpoint != "" {
 			note = "checkpoint only"
 		}
-		if p.Status != "" && columnOf(p.Status) == 0 {
+		if p.Status != "" && columnOf(p.Status) == unsorted {
 			note = p.Status + ", " + note
 		}
 		lines = append(lines, line(span{note, dim}))
@@ -125,11 +129,11 @@ func (m model) titleBar(p project.Project, pane rex.Pane, number string, width i
 	if !known {
 		badge = badges[""]
 	}
-	left := []span{
-		edge,
-		{number + "  ", bold},
-		{badge.text, bold.Foreground(badge.hue.text)},
+	left := []span{edge}
+	if number != "" {
+		left = append(left, span{number + "  ", bold})
 	}
+	left = append(left, span{badge.text, bold.Foreground(badge.hue.text)})
 	var right []span
 	if !pane.Since.IsZero() {
 		right = []span{{" " + age(time.Since(pane.Since)) + " ", dim}}

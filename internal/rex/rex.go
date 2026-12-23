@@ -21,6 +21,7 @@ func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 type Pane struct {
 	ID      string
 	Session string // the Rex session that holds the pane
+	Label   string
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
 	// when there is no report.
@@ -49,6 +50,7 @@ func ClaudePanes() (map[string]Pane, error) {
 			Blocks []struct {
 				ID      string `json:"block_id"`
 				Creator string `json:"creator_name"`
+				Label   string `json:"label"`
 			} `json:"blocks"`
 		}
 		// A session or pane that closed after it was listed has nothing to report.
@@ -60,7 +62,7 @@ func ClaudePanes() (map[string]Pane, error) {
 				continue
 			}
 			if id := claudeSession(s.ID, b.ID); id != "" {
-				pane := Pane{ID: b.ID, Session: s.ID}
+				pane := Pane{ID: b.ID, Session: s.ID, Label: strings.Join(strings.Fields(ansi.Strip(b.Label)), " ")}
 				pane.readStatus()
 				panes[id] = pane
 			}

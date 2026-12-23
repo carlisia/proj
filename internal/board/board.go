@@ -21,15 +21,27 @@ const (
 	spinEvery    = 150 * time.Millisecond
 )
 
-// columns lists the statuses from left to right. The first column holds the projects whose
-// status is missing or is not one of the others.
-var columns = []string{"", project.Backlog, project.Active, project.Waiting, project.Done}
+// The columns from left to right.
+const (
+	sessions = iota // running Claude Code sessions that belong to no project
+	unsorted        // projects whose status is missing or is not one of the others
+	backlog
+	active
+	waiting
+	done
+)
+
+// columns holds the status that goes with each column.
+var columns = []string{
+	backlog: project.Backlog, active: project.Active, waiting: project.Waiting, done: project.Done,
+}
 
 // Options connects the board to the projects and to Rex.
 type Options struct {
 	Load func() ([]project.Project, error)
 
-	// Panes finds the running Claude Code sessions. Cards carry no badges when it is nil.
+	// Panes finds the running Claude Code sessions. When it is nil, cards carry no badges
+	// and there is no column of sessions.
 	Panes func() (map[string]rex.Pane, error)
 
 	// Activity returns what Claude did last in a session. Cards do not show it when it is
@@ -66,13 +78,14 @@ type model struct {
 	background    color.Color // nil until the terminal reports it
 
 	all    []project.Project
+	loose  []project.Project // stand-ins for sessions of no project, see looseSessions
 	filter filter
 	cards  [][]project.Project        // those the filter lets through, one slice per column
 	panes  map[string]rex.Pane        // by Claude Code session ID
 	did    map[string]claude.Activity // the same
 	first  []int                      // topmost visible card of each column
 	column int
-	picked string // Dir of the selected project, empty in an empty column
+	picked string // key of the selected card, empty in an empty column
 	loaded bool
 
 	// edits counts changes to cards. A load that began before the latest one is out of date.
@@ -107,7 +120,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: 2, first: make([]int, len(columns))}
+	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -311,6 +324,10 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 	if p == nil {
 		return m, nil
 	}
+	if fresh && isLoose(*p) {
+		m.report("only a project can start fresh", nil)
+		return m, nil
+	}
 	choice := Choice{*p, fresh}
 	if m.opts.Open == nil {
 		m.choice = &choice
@@ -336,6 +353,7 @@ func (m *model) report(text string, err error) {
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
 	m.all = projects
+	m.loose = m.looseSessions()
 	if m.count(m.filter) == 0 {
 		m.filter = everything
 	}
@@ -347,7 +365,12 @@ func (m *model) place(projects []project.Project) {
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
-	for _, cards := range m.cards {
+	for _, p := range m.loose {
+		if m.passes(p, m.filter) {
+			m.cards[sessions] = append(m.cards[sessions], p)
+		}
+	}
+	for _, cards := range m.cards[unsorted:] {
 		slices.SortFunc(cards, func(a, b project.Project) int {
 			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
 		})
@@ -360,7 +383,7 @@ func (m *model) place(projects []project.Project) {
 		}
 	}
 	for c, cards := range m.cards {
-		if slices.ContainsFunc(cards, func(p project.Project) bool { return p.Dir == m.picked }) {
+		if slices.ContainsFunc(cards, func(p project.Project) bool { return key(p) == m.picked }) {
 			m.column = c
 			return
 		}
@@ -377,11 +400,11 @@ func (m model) firstFull() int {
 }
 
 func columnOf(status string) int {
-	return max(0, slices.Index(columns, strings.ToLower(status)))
+	return unsorted + max(0, slices.Index(columns[unsorted:], strings.ToLower(status)))
 }
 
 func (m *model) selectColumn(c int) {
-	if c < 0 || c >= len(columns) {
+	if c < m.leftmost() || c >= len(columns) {
 		return
 	}
 	row := m.index()
@@ -396,11 +419,11 @@ func (m *model) selectCard(i int) {
 		m.picked = ""
 		return
 	}
-	m.picked = cards[min(max(i, 0), len(cards)-1)].Dir
+	m.picked = key(cards[min(max(i, 0), len(cards)-1)])
 }
 
 func (m model) index() int {
-	return max(0, slices.IndexFunc(m.cards[m.column], func(p project.Project) bool { return p.Dir == m.picked }))
+	return max(0, slices.IndexFunc(m.cards[m.column], func(p project.Project) bool { return key(p) == m.picked }))
 }
 
 func (m model) selected() *project.Project {
@@ -414,7 +437,10 @@ func (m model) selected() *project.Project {
 // move changes the selected project's status to that of a neighboring column.
 func (m *model) move(by int) {
 	p, to := m.selected(), m.column+by
-	if p == nil || to < 0 || to >= len(columns) {
+	if m.refuseLoose(p) {
+		return
+	}
+	if p == nil || to < unsorted || to >= len(columns) {
 		return
 	}
 	moved := *p
@@ -431,7 +457,7 @@ func (m *model) move(by int) {
 // so the card then goes past all of them.
 func (m *model) reorder(by int) {
 	p := m.selected()
-	if p == nil {
+	if p == nil || m.refuseLoose(p) {
 		return
 	}
 	cards := m.cards[m.column]

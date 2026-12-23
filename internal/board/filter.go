@@ -44,7 +44,7 @@ func (m model) passes(p project.Project, f filter) bool {
 
 func (m model) count(f filter) int {
 	n := 0
-	for _, p := range m.all {
+	for _, p := range m.everyone() {
 		if m.passes(p, f) {
 			n++
 		}
