@@ -106,3 +106,24 @@ func writeTranscript(t *testing.T, text string) string {
 	}
 	return path
 }
+
+func TestActivityAsks(t *testing.T) {
+	opening := `{"type":"assistant","message":{"content":[{"type":"text","text":"Why?\n\nBecause."}]}}`
+	run := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}`
+	for name, tt := range map[string]struct {
+		lines []string
+		want  bool
+	}{
+		"closing question":       {[]string{hello, asking}, true},
+		"opening question":       {[]string{opening}, false},
+		"no question":            {[]string{asking, hello}, false},
+		"at work after question": {[]string{asking, run}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeTranscript(t, strings.Join(tt.lines, "\n"))
+			if got := new(Reader).Activity("s1").Asks; got != tt.want {
+				t.Errorf("got %v", got)
+			}
+		})
+	}
+}

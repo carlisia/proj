@@ -28,6 +28,7 @@ type Activity struct {
 	// Text is a line from Claude's latest message: the question it ends with, or else its
 	// first line.
 	Text  string
+	Asks  bool   // whether that message is the last step, and ends with a question
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
 
@@ -151,6 +152,8 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 			}
 			if c.Type == "text" && activity.Text == "" {
 				activity.Text = step.Text
+				_, asks := gist(c.Text)
+				activity.Asks = asks && len(activity.Steps) == 1
 			}
 		}
 	}
@@ -174,7 +177,8 @@ var changeDir = regexp.MustCompile(`^cd ("[^"]*"|\S+)\s*(&&|;)\s*`)
 func (c content) step() Step {
 	switch {
 	case c.Type == "text":
-		return Step{Text: gist(c.Text)}
+		text, _ := gist(c.Text)
+		return Step{Text: text}
 	case c.Type != "tool_use":
 		return Step{}
 	case c.Input.Command != "":
@@ -208,7 +212,7 @@ var (
 )
 
 // gist picks one line out of a message: the question it ends with, or else its first line.
-func gist(message string) string {
+func gist(message string) (line string, asks bool) {
 	var lines []string
 	fenced := false
 	for line := range strings.Lines(message) {
@@ -221,12 +225,12 @@ func gist(message string) string {
 		}
 	}
 	if len(lines) == 0 {
-		return ""
+		return "", false
 	}
 	if end := lines[len(lines)-1]; strings.HasSuffix(end, "?") {
-		return end
+		return end, true
 	}
-	return lines[0]
+	return lines[0], false
 }
 
 // plain is printable text without its Markdown.

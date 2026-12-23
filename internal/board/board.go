@@ -133,6 +133,11 @@ func (m model) loadPanes() tea.Cmd {
 		if read != nil {
 			for session := range panes {
 				did[session] = read(session)
+				if pane := panes[session]; did[session].Asks && isOver(pane.State) {
+					// A question in plain text ends the turn, so Rex does not call it one.
+					pane.State, pane.Message = "blocked", did[session].Text
+					panes[session] = pane
+				}
 			}
 		}
 		return panesMsg{panes, did, err}
@@ -457,3 +462,6 @@ func (m *model) replace(card *project.Project, edited project.Project) {
 	projects[slices.IndexFunc(projects, func(p project.Project) bool { return p.Dir == card.Dir })] = edited
 	m.place(projects)
 }
+
+// isOver reports whether a state means that Claude's turn has ended.
+func isOver(state string) bool { return state == "done" || state == "idle" || state == "" }

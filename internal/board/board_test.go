@@ -339,3 +339,25 @@ func TestAnswerButton(t *testing.T) {
 		t.Error("the button did not open the project")
 	}
 }
+
+func TestPlainQuestionNeedsYou(t *testing.T) {
+	for state, want := range map[string]string{
+		"done": "blocked", "idle": "blocked", "working": "working", "error": "error",
+	} {
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+			Panes: func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": {State: state}}, nil },
+			Activity: func(string) claude.Activity {
+				return claude.Activity{Text: "Want the rest?", Asks: true}
+			},
+		})
+		m.all[0].Session = "s1"
+		m.place(m.all)
+		m = update(m, m.loadPanes()())
+		if got := m.panes["s1"].State; got != want {
+			t.Errorf("%s: got %q, want %q", state, got, want)
+		}
+		if shown := strings.Contains(m.render(), "Want the rest?"); want == "blocked" && !shown {
+			t.Errorf("%s: the question is not on the card", state)
+		}
+	}
+}
