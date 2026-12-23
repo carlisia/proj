@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,8 +23,14 @@ const (
 	keySession    = "claude_session"
 	keyCwd        = "claude_cwd"
 	keyCheckpoint = "checkpoint"
+)
 
-	statusActive = "active"
+// The statuses a project moves through.
+const (
+	Backlog = "backlog"
+	Active  = "active"
+	Waiting = "waiting"
+	Done    = "done"
 )
 
 var (
@@ -89,6 +96,15 @@ func Create(root, title string) (string, error) {
 	}
 	dir := filepath.Join(root, fmt.Sprintf("P-%03d %s", highest+1, title))
 	return dir, os.Mkdir(dir, 0o755)
+}
+
+// Current returns the projects in root, leaving out the inactive folder.
+func Current(root string) ([]Project, error) {
+	all, err := Find(root, nil)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(p Project) bool { return filepath.Dir(p.Dir) != root }), nil
 }
 
 // Find returns the projects that match every term. A term such as "26" or "P-026" matches
@@ -169,10 +185,20 @@ func Record(root, dir, session, cwd string) (string, error) {
 	}
 	fields := []field{{keySession, session}, {keyCwd, cwd}, {keyCheckpoint, checkpoint}}
 	if p.Status == "" {
-		fields = append([]field{{keyStatus, statusActive}}, fields...)
+		fields = append([]field{{keyStatus, Active}}, fields...)
 	}
 	readme := filepath.Join(home, readmeName)
 	return readme, writeFields(readme, fields)
+}
+
+// SetStatus writes a project's status to its README.md, creating the file when the project
+// has none.
+func (p *Project) SetStatus(status string) error {
+	if err := writeFields(filepath.Join(p.Dir, readmeName), []field{{keyStatus, status}}); err != nil {
+		return err
+	}
+	p.Status = status
+	return nil
 }
 
 // owner returns the numbered project folder below root that contains dir, or dir itself

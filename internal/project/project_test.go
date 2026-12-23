@@ -168,3 +168,31 @@ func TestScalarRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestSetStatus(t *testing.T) {
+	dir := t.TempDir()
+	p := Project{Dir: dir}
+	if err := p.SetStatus(Waiting); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: waiting\n---\n" {
+		t.Errorf("created %q", got)
+	}
+	write(t, filepath.Join(dir, "README.md"), "---\nstatus: waiting\nup: x\n---\n\n# X\n")
+	if err := p.SetStatus(Done); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: done\nup: x\n---\n\n# X\n" {
+		t.Errorf("updated to %q", got)
+	}
+}
+
+func TestCurrentLeavesOutInactive(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "P-001 a", "x.md"), "")
+	write(t, filepath.Join(root, "x_inActive", "P-002 b", "x.md"), "")
+	got, err := Current(root)
+	if err != nil || len(got) != 1 || got[0].Name != "P-001 a" {
+		t.Errorf("Current = %+v, %v", got, err)
+	}
+}

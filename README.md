@@ -15,11 +15,34 @@ go install .
 | Command | What it does |
 |---|---|
 | `proj new TITLE` | Creates the next numbered folder and prints its path. Concurrent calls get different numbers. |
-| `proj record DIR` | Records the current Claude Code session as the one that wrote the checkpoint in `DIR`. |
+| `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint. |
 | `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. |
-| `proj open 26 --fresh` | Starts a new session that reads the checkpoint. |
+| `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
+| `proj board` | Shows the projects as a kanban board. |
+| `proj board --float` | Shows the board over the current Rex tab, and closes it once a project is opened. |
 
-`proj open` also takes words from the title (`proj open 21 nvim`) or a path. When several projects match, it asks which one. Outside Rex it runs Claude Code in the current terminal.
+`proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path. When several projects match, it asks which one. Outside Rex it runs Claude Code in the current terminal.
+
+## Board
+
+The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out.
+
+| Key | Action |
+|---|---|
+| `h` `l` or left, right | Select a column |
+| `j` `k` or up, down | Select a card |
+| `H` `L` or shift+left, shift+right | Move the card, which writes `status` right away |
+| `enter` | Same as `proj open` |
+| `f` | Same as `proj open --fresh` |
+| `q` or `esc` | Quit |
+
+In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. A badge never changes the status. The board rereads the vault and Rex every few seconds.
+
+To bring the board back after a Rex server restart, add this to Rex's `init.lua`:
+
+```lua
+rex.set("resume.trust.proj", { command = { "proj", "board" }, detect = true })
+```
 
 ## Frontmatter
 
@@ -27,7 +50,7 @@ The state of a project is in its `README.md` frontmatter. `proj` changes only it
 
 | Property | Meaning |
 |---|---|
-| `status` | Where the project stands. `proj record` sets `active` when there is none. |
+| `status` | `backlog`, `active`, `waiting` or `done`. `proj record` sets `active` when there is none. |
 | `claude_session` | The session that `proj open` resumes. |
 | `claude_cwd` | The directory that session was started in. |
 | `checkpoint` | The folder, relative to the project, whose `README.md` a new session reads. |

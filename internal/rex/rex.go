@@ -14,12 +14,18 @@ import (
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 
-// Block is a terminal pane and the Rex session that holds it.
-type Block struct{ ID, Session string }
+// Pane is a terminal pane that runs a Claude Code session.
+type Pane struct {
+	ID      string
+	Session string // the Rex session that holds the pane
 
-// FindClaude returns the pane in which the given Claude Code session is running, or nil
-// when no pane reports it.
-func FindClaude(claudeSession string) (*Block, error) {
+	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
+	// when there is no report.
+	State string
+}
+
+// ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID.
+func ClaudePanes() (map[string]Pane, error) {
 	var list struct {
 		Sessions []struct {
 			ID string `json:"session_id"`
@@ -28,6 +34,7 @@ func FindClaude(claudeSession string) (*Block, error) {
 	if err := query(&list, "ls", "--json"); err != nil {
 		return nil, err
 	}
+	panes := map[string]Pane{}
 	for _, s := range list.Sessions {
 		var blocks struct {
 			Blocks []struct {
@@ -35,36 +42,64 @@ func FindClaude(claudeSession string) (*Block, error) {
 				Creator string `json:"creator_name"`
 			} `json:"blocks"`
 		}
-		if err := query(&blocks, "block", "ls", "-s", s.ID, "--json"); err != nil {
-			return nil, err
+		// A session or pane that closed after it was listed has nothing to report.
+		if query(&blocks, "block", "ls", "-s", s.ID, "--json") != nil {
+			continue
 		}
 		for _, b := range blocks.Blocks {
 			if b.Creator != "com.superlogical.terminal" {
 				continue
 			}
-			var resume struct {
-				Records []struct {
-					Command []string `json:"command"`
-				} `json:"records"`
-			}
-			// A pane that closed after the listing has nothing to find.
-			if query(&resume, "block", "call", "-s", s.ID, "-b", b.ID, "program_resume_records") != nil {
-				continue
-			}
-			for _, r := range resume.Records {
-				if slices.Contains(r.Command, claudeSession) {
-					return &Block{ID: b.ID, Session: s.ID}, nil
-				}
+			if id := claudeSession(s.ID, b.ID); id != "" {
+				panes[id] = Pane{ID: b.ID, Session: s.ID, State: claudeState(s.ID, b.ID)}
 			}
 		}
 	}
-	return nil, nil
+	return panes, nil
+}
+
+// claudeSession returns the Claude Code session running in a pane, or "". It comes from the
+// command that Rex would resume the session with.
+func claudeSession(session, block string) string {
+	var resume struct {
+		Records []struct {
+			Program string   `json:"program"`
+			Command []string `json:"command"`
+		} `json:"records"`
+	}
+	if query(&resume, "block", "call", "-s", session, "-b", block, "program_resume_records") != nil {
+		return ""
+	}
+	for _, r := range resume.Records {
+		if i := slices.Index(r.Command, "--resume"); r.Program == "claude" && i >= 0 && i+1 < len(r.Command) {
+			return r.Command[i+1]
+		}
+	}
+	return ""
+}
+
+func claudeState(session, block string) string {
+	var status struct {
+		Records []struct {
+			State string `json:"state"`
+			App   string `json:"effective_app"`
+		} `json:"records"`
+	}
+	if query(&status, "block", "call", "-s", session, "-b", block, "program_status") != nil {
+		return ""
+	}
+	for _, r := range status.Records {
+		if r.App == "claude-code" {
+			return r.State
+		}
+	}
+	return ""
 }
 
 // Focus brings a pane to the front of its session, and shows that session in the Rex app
 // when it is not the one this process runs in.
-func Focus(b Block) error {
-	if _, err := run("focus", "-s", b.Session, b.ID); err != nil {
+func Focus(p Pane) error {
+	if _, err := run("focus", "-s", p.Session, p.ID); err != nil {
 		return err
 	}
 	var here struct {
@@ -73,10 +108,10 @@ func Focus(b Block) error {
 	if err := query(&here, "whoami", "--json"); err != nil {
 		return err
 	}
-	if here.Session == b.Session {
+	if here.Session == p.Session {
 		return nil
 	}
-	if _, err := run("do", "session.select", "session_id="+b.Session); err != nil {
+	if _, err := run("do", "session.select", "session_id="+p.Session); err != nil {
 		return fmt.Errorf("the tab is focused in another Rex session, which could not be shown: %w", err)
 	}
 	return nil
@@ -90,6 +125,25 @@ func OpenTab(label, cwd string, command []string) error {
 		"/bin/sh", "-c", `"$@"; exec "${SHELL:-/bin/sh}" -l`, "sh",
 	}
 	_, err := run(append(args, command...)...)
+	return err
+}
+
+// Float runs a command in a pane that floats over the current tab and closes when the
+// command exits.
+func Float(label string, command []string, env map[string]string) error {
+	args, err := json.Marshal(map[string]any{
+		"bounds": []float64{0.05, 0.08, 0.9, 0.84},
+		"focus":  true,
+		"layout": map[string]any{"block": map[string]any{
+			"flavor":  "com.superlogical.terminal.shell",
+			"label":   label,
+			"options": map[string]any{"command": command, "env": env},
+		}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = run("api", "call", "-s", os.Getenv("REX_BLOCK"), "session.new_layer", string(args))
 	return err
 }
 

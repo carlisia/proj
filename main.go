@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"uuid"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/carlisia/proj/internal/board"
 	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
@@ -27,7 +29,7 @@ func main() {
 		Short:        "Manage project folders and the Claude Code sessions behind them",
 		SilenceUsage: true,
 	}
-	root.AddCommand(newCmd(), recordCmd(), openCmd())
+	root.AddCommand(newCmd(), recordCmd(), openCmd(), boardCmd())
 	if root.Execute() != nil {
 		os.Exit(1)
 	}
@@ -56,12 +58,13 @@ func newCmd() *cobra.Command {
 func recordCmd() *cobra.Command {
 	var session string
 	cmd := &cobra.Command{
-		Use:   "record DIR",
-		Short: "Record the Claude Code session that wrote the checkpoint in DIR",
-		Long: "Record the Claude Code session that wrote the checkpoint in DIR.\n\n" +
-			"The session goes into the frontmatter of the project's README.md, where\n" +
-			"\"proj open\" finds it. A project without a status becomes active.",
-		Args: cobra.ExactArgs(1),
+		Use:   "record NUMBER|WORDS|PATH",
+		Short: "Make this Claude Code session the one that \"proj open\" resumes",
+		Long: "Make this Claude Code session the one that \"proj open\" resumes.\n\n" +
+			"The session goes into the frontmatter of the project's README.md. A project\n" +
+			"without a status becomes active. A path also makes the README.md in that\n" +
+			"folder the checkpoint that \"proj open --fresh\" starts from.",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if session == "" {
 				return errors.New("no session: CLAUDE_CODE_SESSION_ID is empty, so pass --session")
@@ -79,7 +82,15 @@ func recordCmd() *cobra.Command {
 					return err
 				}
 			}
-			readme, err := project.Record(root, args[0], session, cwd)
+			dir := args[0]
+			if len(args) > 1 || !isPath(dir) {
+				p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
+				if err != nil {
+					return err
+				}
+				dir = checkpointDir(p)
+			}
+			readme, err := project.Record(root, dir, session, cwd)
 			if err != nil {
 				return err
 			}
@@ -106,19 +117,29 @@ func openCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if fresh {
-				return startFresh(cmd.OutOrStdout(), p)
-			}
-			return resume(cmd.OutOrStdout(), p)
+			return open(cmd.OutOrStdout(), p, fresh)
 		},
 	}
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start a new session from the checkpoint")
 	return cmd
 }
 
+func isPath(arg string) bool {
+	return arg == "." || arg == ".." || strings.ContainsRune(arg, filepath.Separator)
+}
+
+// checkpointDir returns the folder of a project's checkpoint, or the project's own folder
+// when it has none.
+func checkpointDir(p project.Project) string {
+	if p.Checkpoint == "" {
+		return p.Dir
+	}
+	return filepath.Dir(p.Checkpoint)
+}
+
 // choose finds the project the arguments name, and asks when several match.
 func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
-	if len(args) == 1 && strings.ContainsRune(args[0], filepath.Separator) {
+	if len(args) == 1 && isPath(args[0]) {
 		if _, err := os.Stat(args[0]); err != nil {
 			return project.Project{}, err
 		}
@@ -159,6 +180,60 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	return found[n-1], nil
 }
 
+func boardCmd() *cobra.Command {
+	var once, float bool
+	cmd := &cobra.Command{
+		Use:   "board",
+		Short: "Show the projects as a kanban board",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := project.Root()
+			if err != nil {
+				return err
+			}
+			if float {
+				if !rex.Available() {
+					return errors.New("--float needs a Rex terminal")
+				}
+				self, err := os.Executable()
+				if err != nil {
+					return err
+				}
+				return rex.Float("Projects", []string{self, "board", "--once"},
+					map[string]string{"VAULT_MAIN": os.Getenv("VAULT_MAIN")})
+			}
+
+			opts := board.Options{
+				Load: func() ([]project.Project, error) { return project.Current(root) },
+				Once: once,
+			}
+			if rex.Available() {
+				opts.Panes = rex.ClaudePanes
+				opts.Open = func(p project.Project, fresh bool) (string, error) {
+					var out strings.Builder
+					err := open(&out, p, fresh)
+					return strings.TrimSpace(out.String()), err
+				}
+			}
+			choice, err := board.Run(opts)
+			if err != nil || choice == nil {
+				return err
+			}
+			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
+		},
+	}
+	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a project")
+	cmd.Flags().BoolVar(&float, "float", false, "show the board in a pane that floats over the current tab")
+	return cmd
+}
+
+func open(out io.Writer, p project.Project, fresh bool) error {
+	if fresh {
+		return startFresh(out, p)
+	}
+	return resume(out, p)
+}
+
 func resume(out io.Writer, p project.Project) error {
 	if p.Session == "" {
 		if p.Checkpoint == "" {
@@ -167,12 +242,12 @@ func resume(out io.Writer, p project.Project) error {
 		return fmt.Errorf("%s has no recorded session; start from the checkpoint with --fresh", p.Name)
 	}
 	if rex.Available() {
-		block, err := rex.FindClaude(p.Session)
+		panes, err := rex.ClaudePanes()
 		if err != nil {
 			return err
 		}
-		if block != nil {
-			if err := rex.Focus(*block); err != nil {
+		if pane, open := panes[p.Session]; open {
+			if err := rex.Focus(pane); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.Name)
@@ -190,9 +265,11 @@ func resume(out io.Writer, p project.Project) error {
 	if cwd == "" {
 		cwd = p.Cwd
 	}
-	return launch(out, p.Name, cwd, []string{"claude", "--resume", p.Session})
+	return launch(out, p.Name, cwd, []string{"claude", "--resume", p.Session}, nil)
 }
 
+// startFresh starts a new session from the project's checkpoint, and records it as the one
+// to resume from then on.
 func startFresh(out io.Writer, p project.Project) error {
 	if p.Checkpoint == "" {
 		return fmt.Errorf("%s has no checkpoint to start from", p.Name)
@@ -210,11 +287,23 @@ func startFresh(out io.Writer, p project.Project) error {
 	}
 	prompt := fmt.Sprintf("Continue the work checkpointed in %q. Read that file first, "+
 		"then the files it points to as you need them.", p.Checkpoint)
-	return launch(out, p.Name, cwd, []string{"claude", prompt})
+	root, err := project.Root()
+	if err != nil {
+		return err
+	}
+	session := uuid.New().String()
+	return launch(out, p.Name, cwd, []string{"claude", "--session-id", session, prompt}, func() error {
+		_, err := project.Record(root, checkpointDir(p), session, cwd)
+		return err
+	})
 }
 
-// launch runs a command in a new Rex tab, or in this terminal outside Rex.
-func launch(out io.Writer, label, cwd string, command []string) error {
+// launch runs a command in a new Rex tab, or in this terminal outside Rex. It calls started,
+// unless that is nil, only when nothing is left that could keep the command from starting.
+func launch(out io.Writer, label, cwd string, command []string, started func() error) error {
+	if started == nil {
+		started = func() error { return nil }
+	}
 	if info, err := os.Stat(cwd); err != nil {
 		return fmt.Errorf("the session's directory is not usable: %w", err)
 	} else if !info.IsDir() {
@@ -225,7 +314,7 @@ func launch(out io.Writer, label, cwd string, command []string) error {
 			return err
 		}
 		fmt.Fprintf(out, "opened %s in a new tab\n", label)
-		return nil
+		return started()
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("run this in a Rex tab or an interactive terminal")
@@ -235,6 +324,9 @@ func launch(out io.Writer, label, cwd string, command []string) error {
 		return err
 	}
 	if err := os.Chdir(cwd); err != nil {
+		return err
+	}
+	if err := started(); err != nil {
 		return err
 	}
 	return syscall.Exec(path, command, os.Environ())
