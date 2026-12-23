@@ -88,6 +88,10 @@ type model struct {
 	picked string // key of the selected card, empty in an empty column
 	loaded bool
 
+	// started tells that the filter to start with is settled, by the first look at the
+	// sessions or by the user.
+	started bool
+
 	// edits counts changes to cards. A load that began before the latest one is out of date.
 	edits int
 
@@ -213,12 +217,15 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case tea.KeyPressMsg:
+		m.started = true
 		return m.press(msg.String())
 	case tea.MouseClickMsg:
+		m.started = true
 		if msg.Button == tea.MouseLeft {
 			return m.click(msg.X, msg.Y)
 		}
 	case tea.MouseWheelMsg:
+		m.started = true
 		switch msg.Button {
 		case tea.MouseWheelUp:
 			m.selectCard(m.index() - 1)
@@ -354,6 +361,12 @@ func (m *model) report(text string, err error) {
 func (m *model) place(projects []project.Project) {
 	m.all = projects
 	m.loose = m.looseSessions()
+	if !m.started && m.panes != nil {
+		m.started = true
+		if m.count(working) > 0 {
+			m.filter = working
+		}
+	}
 	if m.count(m.filter) == 0 {
 		m.filter = everything
 	}

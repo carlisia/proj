@@ -375,6 +375,7 @@ func TestLooseSessions(t *testing.T) {
 	})
 	m.all[0].Session = "s1"
 	m = update(m, panesMsg{panes: panes})
+	m.setFilter(everything)
 	if got := len(m.cards[sessions]); got != 2 {
 		t.Fatalf("%d sessions, want the 2 that belong to no project", got)
 	}
@@ -414,5 +415,75 @@ func TestLooseSessions(t *testing.T) {
 	}
 	if m = update(m, panesMsg{}); len(m.cards[sessions]) != 0 {
 		t.Error("closed sessions stay")
+	}
+}
+
+func TestPickedCardStandsOut(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
+	bar := bold.Reverse(true)
+	for _, key := range []string{"g", "j"} {
+		m = press(m, key)
+		title := m.selected().Name
+		out := m.render()
+		if !strings.Contains(out, bar.Render(title)) {
+			t.Errorf("the title of the selected %s is not inverted", title)
+		}
+		if n := strings.Count(out, bar.Render("P-001 a")) + strings.Count(out, bar.Render("P-002 b")); n != 1 {
+			t.Errorf("%d titles are inverted, want 1", n)
+		}
+	}
+}
+
+func TestPickedCardKeepsColors(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m = update(m, tea.BackgroundColorMsg{Color: lipgloss.Color("#121620")})
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}}})
+	p := *m.selected()
+	bar := func(picked bool) string {
+		first, _, _ := strings.Cut(m.renderCard(p, 40, picked), "\n")
+		return first
+	}
+	if bar(true) != bar(false) {
+		t.Errorf("the title bar changes when picked:\n%s\n%s", bar(false), bar(true))
+	}
+	if ask := bold.Foreground(yellow.text).Reverse(true).Render("ok?"); !strings.Contains(m.renderCard(p, 40, true), ask) {
+		t.Error("what Claude asks for loses its color")
+	}
+}
+
+func TestStartsOnWorking(t *testing.T) {
+	statuses := map[string]string{"P-001 a": "backlog", "P-002 b": "active"}
+	busy := panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}}
+	idle := panesMsg{panes: map[string]rex.Pane{"s1": {State: "idle"}}}
+	board := func() model {
+		m, _ := newBoard(t, statuses, Options{})
+		for i := range m.all {
+			m.all[i].Session = "s" + m.all[i].Name[4:5]
+		}
+		return m
+	}
+
+	m := update(board(), busy)
+	if m.filter != working || m.selected() == nil || m.selected().Name != "P-001 a" {
+		t.Errorf("panes last: filter %d, selected %+v", m.filter, m.selected())
+	}
+	if m = update(press(m, "shift+tab", "shift+tab"), busy); m.filter != everything {
+		t.Errorf("the next look at the sessions changes the filter to %d", m.filter)
+	}
+
+	loaded := board().all
+	m = update(newModel(Options{}), tea.WindowSizeMsg{Width: 130, Height: 30})
+	m = update(update(m, busy), projectsMsg{projects: loaded})
+	if m.filter != working || m.selected() == nil || m.selected().Name != "P-001 a" {
+		t.Errorf("projects last: filter %d, selected %+v", m.filter, m.selected())
+	}
+
+	if m = update(update(board(), idle), busy); m.filter != everything {
+		t.Errorf("work that begins later changes the filter to %d", m.filter)
+	}
+	m = update(board(), tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if m = update(m, busy); m.filter != everything {
+		t.Errorf("the filter changes to %d after a key press", m.filter)
 	}
 }

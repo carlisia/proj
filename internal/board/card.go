@@ -39,12 +39,36 @@ func spanWidth(spans []span) int {
 // row lays out one line of a width: text on the left, cut off to leave room for the text on
 // the right. The ground, when there is one, fills the whole line.
 func row(width int, ground color.Color, left, right []span) string {
-	on := func(s lipgloss.Style) lipgloss.Style {
-		if _, none := s.GetBackground().(lipgloss.NoColor); none && ground != nil {
+	return paint(width, over(ground), left, right)
+}
+
+// over puts styles that have no background on a ground.
+func over(ground color.Color) func(lipgloss.Style) lipgloss.Style {
+	return func(s lipgloss.Style) lipgloss.Style {
+		if ground != nil && !hasBackground(s) {
 			return s.Background(ground)
 		}
 		return s
 	}
+}
+
+// invert swaps the colors of text and background, so that plain text gets the terminal's own
+// two, which contrast in any theme, and colored text becomes a block of its color. What has
+// a background already, such as a button, stays as it is.
+func invert(s lipgloss.Style) lipgloss.Style {
+	if hasBackground(s) {
+		return s
+	}
+	return s.Faint(false).Reverse(true)
+}
+
+func hasBackground(s lipgloss.Style) bool {
+	_, none := s.GetBackground().(lipgloss.NoColor)
+	return !none
+}
+
+// paint lays out a line like row, and passes every style in it through on.
+func paint(width int, on func(lipgloss.Style) lipgloss.Style, left, right []span) string {
 	draw := func(spans []span) string {
 		var b strings.Builder
 		for _, s := range spans {
@@ -72,16 +96,15 @@ func (m model) mix(with color.RGBA, share float64) color.Color {
 	return color.RGBA{part(r, with.R), part(g, with.G), part(b, with.B), 0xff}
 }
 
-// renderCard draws a card, and an empty line below it.
+// renderCard draws a card, and an empty line below it. The picked one is inverted,
+// except for its title bar, whose color tells the state of the session.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
-	ground := m.mix(gray.fill, 0.13)
-	edge := span{" ", normal}
+	on := over(m.mix(gray.fill, 0.13))
 	if picked {
-		ground = m.mix(cyan.fill, 0.22)
-		edge = span{"\u258c", accent}
+		on = invert
 	}
 	line := func(left ...span) string {
-		return row(width, ground, append([]span{edge}, left...), nil)
+		return paint(width, on, append([]span{{" ", normal}}, left...), nil)
 	}
 
 	number, title := "", p.Name
@@ -96,7 +119,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	var lines []string
 	pane, isOpen := m.pane(p)
 	if isOpen {
-		lines = append(lines, m.titleBar(p, pane, number, width, edge))
+		lines = append(lines, m.titleBar(p, pane, number, width))
 	} else {
 		title = strings.TrimSpace(number + " " + title)
 	}
@@ -124,12 +147,12 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 
 // titleBar is the top line of a card whose session is open: what Claude Code is doing, the
 // model, and for how long.
-func (m model) titleBar(p project.Project, pane rex.Pane, number string, width int, edge span) string {
+func (m model) titleBar(p project.Project, pane rex.Pane, number string, width int) string {
 	badge, known := badges[pane.State]
 	if !known {
 		badge = badges[""]
 	}
-	left := []span{edge}
+	left := []span{{" ", normal}}
 	if number != "" {
 		left = append(left, span{number + "  ", bold})
 	}
