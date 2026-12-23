@@ -9,12 +9,17 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
+	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
 
-const refreshEvery = 3 * time.Second
+const (
+	refreshEvery = 3 * time.Second
+	spinEvery    = 150 * time.Millisecond
+)
 
 // columns lists the statuses from left to right. The first column holds the projects whose
 // status is missing or is not one of the others.
@@ -27,9 +32,9 @@ type Options struct {
 	// Panes finds the running Claude Code sessions. Cards carry no badges when it is nil.
 	Panes func() (map[string]rex.Pane, error)
 
-	// Said returns a line that Claude last said in a session. Cards show none when it is
+	// Activity returns what Claude did last in a session. Cards do not show it when it is
 	// nil. It is never called concurrently.
-	Said func(session string) string
+	Activity func(session string) claude.Activity
 
 	// Open opens a project while the board stays up, and returns a line to show. When it is
 	// nil, the board closes and Run returns the choice instead.
@@ -58,18 +63,23 @@ func Run(opts Options) (*Choice, error) {
 type model struct {
 	opts          Options
 	width, height int
-	tint          color.Color // fill of the selected card, nil until the terminal reports its background
+	background    color.Color // nil until the terminal reports it
 
-	cards  [][]project.Project // one slice per column
-	panes  map[string]rex.Pane // by Claude Code session ID
-	said   map[string]string   // the same
-	first  []int               // topmost visible card of each column
+	all    []project.Project
+	filter filter
+	cards  [][]project.Project        // those the filter lets through, one slice per column
+	panes  map[string]rex.Pane        // by Claude Code session ID
+	did    map[string]claude.Activity // the same
+	first  []int                      // topmost visible card of each column
 	column int
 	picked string // Dir of the selected project, empty in an empty column
 	loaded bool
 
 	// edits counts changes to cards. A load that began before the latest one is out of date.
 	edits int
+
+	frame    int // of the spinner
+	spinning bool
 
 	message string
 	failed  bool
@@ -84,7 +94,7 @@ type (
 	}
 	panesMsg struct {
 		panes map[string]rex.Pane
-		said  map[string]string
+		did   map[string]claude.Activity
 		err   error
 	}
 	openedMsg struct {
@@ -93,6 +103,7 @@ type (
 	}
 	loadProjectsMsg struct{}
 	loadPanesMsg    struct{}
+	spinMsg         struct{}
 )
 
 func newModel(opts Options) model {
@@ -112,20 +123,24 @@ func (m model) loadProjects() tea.Cmd {
 }
 
 func (m model) loadPanes() tea.Cmd {
-	find, read := m.opts.Panes, m.opts.Said
+	find, read := m.opts.Panes, m.opts.Activity
 	if find == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		panes, err := find()
-		said := map[string]string{}
+		did := map[string]claude.Activity{}
 		if read != nil {
 			for session := range panes {
-				said[session] = read(session)
+				did[session] = read(session)
 			}
 		}
-		return panesMsg{panes, said, err}
+		return panesMsg{panes, did, err}
 	}
+}
+
+func spin() tea.Cmd {
+	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
 }
 
 func after(msg tea.Msg) tea.Cmd {
@@ -143,7 +158,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
-		m.tint = tintOf(msg.Color)
+		m.background = msg.Color
 	case loadProjectsMsg:
 		return m, m.loadProjects()
 	case loadPanesMsg:
@@ -159,8 +174,21 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if msg.err != nil {
 			m.report("", msg.err)
 		}
-		m.panes, m.said = msg.panes, msg.said
-		return m, after(loadPanesMsg{})
+		m.panes, m.did = msg.panes, msg.did
+		if m.loaded {
+			m.place(m.all)
+		}
+		next := after(loadPanesMsg{})
+		if !m.spinning && m.count(working) > 0 {
+			m.spinning = true
+			next = tea.Batch(next, spin())
+		}
+		return m, next
+	case spinMsg:
+		m.frame++
+		if m.spinning = m.count(working) > 0; m.spinning {
+			return m, spin()
+		}
 	case openedMsg:
 		m.report(msg.text, msg.err)
 		if msg.err == nil && m.opts.Once {
@@ -208,6 +236,10 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.reorder(-1)
 	case "J", "shift+j", "shift+down":
 		m.reorder(1)
+	case "tab":
+		m.nextFilter(1)
+	case "shift+tab":
+		m.nextFilter(-1)
 	case "n":
 		m.nextBlocked()
 	case "enter":
@@ -221,7 +253,15 @@ func (m model) press(key string) (model, tea.Cmd) {
 // click selects what is under the pointer, or opens the card that is already selected.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
-	column, card := m.at(x, y)
+	if m.headerHeight() > 0 && y == chipRow {
+		for _, c := range m.chips() {
+			if x >= c.x && x < c.x+lipgloss.Width(c.text) {
+				m.setFilter(c.filter)
+			}
+		}
+		return m, nil
+	}
+	column, card, button := m.at(x, y)
 	if column < 0 {
 		return m, nil
 	}
@@ -230,6 +270,9 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	}
 	m.column = column
 	m.selectCard(max(card, m.first[column]))
+	if button {
+		return m.open(false)
+	}
 	return m, nil
 }
 
@@ -239,7 +282,7 @@ func (m *model) nextBlocked() {
 	var before, after []place
 	for c, cards := range m.cards {
 		for i, p := range cards {
-			if pane, open := m.panes[p.Session]; !open || p.Session == "" || pane.State != "blocked" {
+			if !m.passes(p, blocked) {
 				continue
 			}
 			if c < m.column || c == m.column && i <= m.index() {
@@ -249,7 +292,7 @@ func (m *model) nextBlocked() {
 			}
 		}
 	}
-	found := append(after, before...)
+	found := slices.Concat(after, before)
 	if len(found) == 0 {
 		m.report("nothing needs you", nil)
 		return
@@ -287,8 +330,15 @@ func (m *model) report(text string, err error) {
 // place sorts the projects into columns, highest rank first, and keeps the selection on
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
+	m.all = projects
+	if m.count(m.filter) == 0 {
+		m.filter = everything
+	}
 	m.cards = make([][]project.Project, len(columns))
 	for _, p := range projects {
+		if !m.passes(p, m.filter) {
+			continue
+		}
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
@@ -301,7 +351,7 @@ func (m *model) place(projects []project.Project) {
 		m.loaded = true
 		// Start on a column that has something in it.
 		if len(m.cards[m.column]) == 0 {
-			m.column = max(0, slices.IndexFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 }))
+			m.column = m.firstFull()
 		}
 	}
 	for c, cards := range m.cards {
@@ -310,7 +360,15 @@ func (m *model) place(projects []project.Project) {
 			return
 		}
 	}
+	if len(m.cards[m.column]) == 0 && m.filter != everything {
+		m.column = m.firstFull()
+	}
 	m.selectCard(0)
+}
+
+// firstFull returns the first column that has cards.
+func (m model) firstFull() int {
+	return max(0, slices.IndexFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 }))
 }
 
 func columnOf(status string) int {
@@ -395,6 +453,7 @@ func (m *model) reorder(by int) {
 // replace swaps a card for its edited version and puts it where it now belongs.
 func (m *model) replace(card *project.Project, edited project.Project) {
 	m.edits++
-	*card = edited
-	m.place(slices.Concat(m.cards...))
+	projects := slices.Clone(m.all)
+	projects[slices.IndexFunc(projects, func(p project.Project) bool { return p.Dir == card.Dir })] = edited
+	m.place(projects)
 }

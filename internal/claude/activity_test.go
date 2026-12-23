@@ -3,8 +3,10 @@ package claude
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -16,7 +18,7 @@ const (
 	result   = `{"type":"user","message":{"content":[{"type":"tool_result","content":"\"assistant\""}]}}`
 )
 
-func TestSaid(t *testing.T) {
+func TestActivityText(t *testing.T) {
 	big := `{"type":"attachment","x":"` + strings.Repeat("y", 1<<20) + `"}`
 	for name, tc := range map[string]struct {
 		lines []string
@@ -33,7 +35,7 @@ func TestSaid(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := writeTranscript(t, strings.Join(tc.lines, "\n"))
 			var r Reader
-			if got := r.Said("s1"); got != tc.want {
+			if got := r.Activity("s1").Text; got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 			// Growth must be noticed.
@@ -45,13 +47,49 @@ func TestSaid(t *testing.T) {
 			if _, err := f.WriteString("\n" + asking + "\n"); err != nil {
 				t.Fatal(err)
 			}
-			if got := r.Said("s1"); got != "Want the rest too?" {
+			if got := r.Activity("s1").Text; got != "Want the rest too?" {
 				t.Errorf("after growing: %q", got)
 			}
 		})
 	}
-	if got := new(Reader).Said("missing"); got != "" {
+	if got := new(Reader).Activity("missing").Text; got != "" {
 		t.Errorf("missing transcript: %q", got)
+	}
+}
+
+func TestActivity(t *testing.T) {
+	stamp := func(ago time.Duration, line string) string {
+		return strings.Replace(line, `{`, `{"timestamp":"`+time.Now().Add(-ago).UTC().Format(time.RFC3339Nano)+`",`, 1)
+	}
+	run := `{"type":"assistant","message":{"model":"claude-opus-5-6","content":[` +
+		`{"type":"tool_use","name":"Bash","input":{"command":"cd \"/a b\" && go test ./...\nmore","description":"Run tests"}},` +
+		`{"type":"tool_use","name":"Edit","input":{"file_path":"/x/y.go"}}]}}`
+	writeTranscript(t, strings.Join([]string{
+		stamp(2*time.Hour, asking), stamp(time.Hour, asking), stamp(2*time.Minute, hello), stamp(time.Minute, run),
+	}, "\n"))
+	got := new(Reader).Activity("s1")
+	if got.Model != "Opus 5.6" || len(got.Times) != 2 {
+		t.Errorf("model %q, %d recent steps", got.Model, len(got.Times))
+	}
+	want := []Step{
+		{Text: "Want the rest too?"},
+		{Text: "Done. See the log"},
+		{Command: true, Text: "go test ./..."},
+		{Text: "Edit y.go"},
+	}
+	if !slices.Equal(got.Steps, want) {
+		t.Errorf("steps %+v", got.Steps)
+	}
+}
+
+func TestModelName(t *testing.T) {
+	for id, want := range map[string]string{
+		"claude-opus-5-6": "Opus 5.6", "claude-haiku-4-5-20251001": "Haiku 4.5",
+		"claude-sonnet-4-20250514": "Sonnet 4", "<synthetic>": "",
+	} {
+		if got := modelName(id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
 	}
 }
 

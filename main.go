@@ -213,7 +213,7 @@ func boardCmd() *cobra.Command {
 			}
 			if rex.Available() {
 				opts.Panes = rex.ClaudePanes
-				opts.Said = new(claude.Reader).Said
+				opts.Activity = new(claude.Reader).Activity
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
 					err := open(&out, p, fresh)

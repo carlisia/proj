@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -28,6 +29,8 @@ type Pane struct {
 	// Message goes with the state. For a blocked session it is what Claude Code asks for,
 	// such as "approve Bash: go test".
 	Message string
+
+	Since time.Time // when the state was reported
 }
 
 // ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID.
@@ -57,8 +60,9 @@ func ClaudePanes() (map[string]Pane, error) {
 				continue
 			}
 			if id := claudeSession(s.ID, b.ID); id != "" {
-				state, message := claudeStatus(s.ID, b.ID)
-				panes[id] = Pane{ID: b.ID, Session: s.ID, State: state, Message: message}
+				pane := Pane{ID: b.ID, Session: s.ID}
+				pane.readStatus()
+				panes[id] = pane
 			}
 		}
 	}
@@ -85,23 +89,26 @@ func claudeSession(session, block string) string {
 	return ""
 }
 
-func claudeStatus(session, block string) (state, message string) {
+// readStatus fills in what Claude Code reports, if anything.
+func (p *Pane) readStatus() {
 	var status struct {
 		Records []struct {
-			State   string `json:"state"`
-			Message string `json:"msg"`
-			App     string `json:"effective_app"`
+			State   string    `json:"state"`
+			Message string    `json:"msg"`
+			App     string    `json:"effective_app"`
+			Updated time.Time `json:"updated_at"`
 		} `json:"records"`
 	}
-	if query(&status, "block", "call", "-s", session, "-b", block, "program_status") != nil {
-		return "", ""
+	if query(&status, "block", "call", "-s", p.Session, "-b", p.ID, "program_status") != nil {
+		return
 	}
 	for _, r := range status.Records {
 		if r.App == "claude-code" {
-			return r.State, strings.Join(strings.Fields(ansi.Strip(r.Message)), " ")
+			p.State, p.Since = r.State, r.Updated
+			p.Message = strings.Join(strings.Fields(ansi.Strip(r.Message)), " ")
+			return
 		}
 	}
-	return "", ""
 }
 
 // Focus brings a pane to the front of its session, and shows that session in the Rex app

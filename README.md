@@ -27,7 +27,7 @@ go install .
 
 ![The board, with a card selected in the Active column](assets/board.png)
 
-The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out. Empty columns fold to their name.
+The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out. Empty columns fold to their name, and columns with an open session are wider. The bar above them shows the share of each, from Done on the left to Unsorted on the right.
 
 | Key | Action |
 |---|---|
@@ -38,11 +38,12 @@ The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds ever
 | `enter` | Same as `proj open` |
 | `f` | Same as `proj open --fresh` |
 | `n` | Select the next project that needs you |
+| `tab`, `shift+tab` | Show all projects, or only those with an open session, at work, or waiting for you |
 | `q` or `esc` | Quit |
-| click | Select a card, or open the selected one |
+| click | Select a card, open the selected one, press `Answer` on a card that needs you, or pick a filter at the top |
 | wheel | Select the card above or below |
 
-In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Under the title is what Claude asks for, such as a command to approve, or a line of its last message. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
+In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
 
 To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`:
 

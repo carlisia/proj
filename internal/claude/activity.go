@@ -1,0 +1,250 @@
+package claude
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// History is how far back Activity.Times goes.
+const History = 40 * time.Minute
+
+const (
+	maxSteps = 8
+	maxTail  = 1 << 23
+)
+
+// Activity is what Claude did last in a session.
+type Activity struct {
+	// Text is a line from Claude's latest message: the question it ends with, or else its
+	// first line.
+	Text  string
+	Steps []Step // the latest ones, oldest first
+	Model string // such as "Opus 5.6"
+
+	// Times has the time of every step in the last History, as far as the end of the
+	// transcript reaches back.
+	Times []time.Time
+}
+
+// Step is one thing that Claude said or did, as a line of text.
+type Step struct {
+	Command bool // a shell command
+	Text    string
+}
+
+// Reader reads what Claude did in sessions, and reads a transcript again only after it
+// changed. It is not safe for concurrent use.
+type Reader struct {
+	seen map[string]reading
+}
+
+type reading struct {
+	path     string
+	size     int64
+	modified time.Time
+	activity Activity
+}
+
+// Activity returns what Claude did last in a session. It is empty when nothing can be read.
+func (r *Reader) Activity(session string) Activity {
+	last, known := r.seen[session]
+	if !known {
+		path, err := transcript(session)
+		if err != nil {
+			return Activity{}
+		}
+		last.path = path
+	}
+	info, err := os.Stat(last.path)
+	if err != nil {
+		delete(r.seen, session)
+		return Activity{}
+	}
+	if known && info.Size() == last.size && info.ModTime().Equal(last.modified) {
+		return last.activity
+	}
+	last.size, last.modified = info.Size(), info.ModTime()
+	last.activity = readActivity(last.path, last.size, time.Now().Add(-History))
+	if r.seen == nil {
+		r.seen = map[string]reading{}
+	}
+	r.seen[session] = last
+	return last.activity
+}
+
+// readActivity reads a transcript from its end, because transcripts grow to tens of
+// megabytes. It goes back until it has a message and every step since a time, and gives up
+// on the older steps, but not on the message, after maxTail.
+func readActivity(path string, size int64, since time.Time) Activity {
+	f, err := os.Open(path)
+	if err != nil {
+		return Activity{}
+	}
+	defer f.Close()
+
+	for length := int64(1 << 18); ; length *= 4 {
+		start := max(0, size-length)
+		tail := make([]byte, size-start)
+		if _, err := f.ReadAt(tail, start); err != nil && err != io.EOF {
+			return Activity{}
+		}
+		if start > 0 {
+			// The first line is most likely cut.
+			_, tail, _ = bytes.Cut(tail, []byte("\n"))
+		}
+		activity, reached := parse(tail, since)
+		if start == 0 || activity.Text != "" && (reached || length >= maxTail) {
+			return activity
+		}
+	}
+}
+
+// parse reads the end of a transcript, and reports whether it goes back to a time.
+func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
+	for len(lines) > 0 && (!reached || activity.Text == "") {
+		var line []byte
+		if i := bytes.LastIndexByte(lines, '\n'); i >= 0 {
+			lines, line = lines[:i], lines[i+1:]
+		} else {
+			lines, line = nil, lines
+		}
+		if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
+			continue
+		}
+		var entry struct {
+			Type      string    `json:"type"`
+			Sidechain bool      `json:"isSidechain"`
+			Timestamp time.Time `json:"timestamp"`
+			Message   struct {
+				Model   string    `json:"model"`
+				Content []content `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &entry) != nil || entry.Type != "assistant" || entry.Sidechain {
+			continue
+		}
+		if entry.Timestamp.Before(since) {
+			reached = true
+		} else {
+			activity.Times = append(activity.Times, entry.Timestamp)
+		}
+		if activity.Model == "" {
+			activity.Model = modelName(entry.Message.Model)
+		}
+		for _, c := range slices.Backward(entry.Message.Content) {
+			step := c.step()
+			if step.Text == "" {
+				continue
+			}
+			if len(activity.Steps) < maxSteps {
+				activity.Steps = append(activity.Steps, step)
+			}
+			if c.Type == "text" && activity.Text == "" {
+				activity.Text = step.Text
+			}
+		}
+	}
+	slices.Reverse(activity.Steps)
+	return activity, reached
+}
+
+type content struct {
+	Type  string `json:"type"`
+	Text  string `json:"text"`
+	Name  string `json:"name"`
+	Input struct {
+		Command     string `json:"command"`
+		FilePath    string `json:"file_path"`
+		Description string `json:"description"`
+	} `json:"input"`
+}
+
+var changeDir = regexp.MustCompile(`^cd ("[^"]*"|\S+)\s*(&&|;)\s*`)
+
+func (c content) step() Step {
+	switch {
+	case c.Type == "text":
+		return Step{Text: gist(c.Text)}
+	case c.Type != "tool_use":
+		return Step{}
+	case c.Input.Command != "":
+		command, _, _ := strings.Cut(strings.TrimSpace(c.Input.Command), "\n")
+		return Step{Command: true, Text: printable(changeDir.ReplaceAllString(command, ""))}
+	case c.Input.FilePath != "":
+		return Step{Text: printable(c.Name + " " + filepath.Base(c.Input.FilePath))}
+	}
+	return Step{Text: printable(c.Name + " " + c.Input.Description)}
+}
+
+var modelID = regexp.MustCompile(`^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)`)
+
+// modelName turns "claude-opus-5-6" into "Opus 5.6". It is empty for other names.
+func modelName(id string) string {
+	parts := modelID.FindStringSubmatch(id)
+	if parts == nil {
+		return ""
+	}
+	name := strings.ToUpper(parts[1][:1]) + parts[1][1:] + " " + parts[2]
+	if parts[3] != "" {
+		name += "." + parts[3]
+	}
+	return name
+}
+
+var (
+	lineMarkup = regexp.MustCompile(`^(?:#+|>|[-*+]|\d+\.)\s+`)
+	link       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	emphasis   = strings.NewReplacer("**", "", "`", "")
+)
+
+// gist picks one line out of a message: the question it ends with, or else its first line.
+func gist(message string) string {
+	var lines []string
+	fenced := false
+	for line := range strings.Lines(message) {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+			continue
+		}
+		if text := plain(line); text != "" && !fenced {
+			lines = append(lines, text)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	if end := lines[len(lines)-1]; strings.HasSuffix(end, "?") {
+		return end
+	}
+	return lines[0]
+}
+
+// plain is printable text without its Markdown.
+func plain(text string) string {
+	text = lineMarkup.ReplaceAllString(printable(text), "")
+	return emphasis.Replace(link.ReplaceAllString(text, "$1"))
+}
+
+// printable puts text on one line, without anything a terminal would act on.
+func printable(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(text))
+	return strings.Join(strings.Fields(text), " ")
+}

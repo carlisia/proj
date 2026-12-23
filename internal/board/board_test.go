@@ -3,9 +3,9 @@ package board
 import (
 	"errors"
 	"fmt"
-	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -136,21 +137,11 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 
 func TestBadge(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	m.cards[2][0].Session = "s1"
+	m.all[0].Session = "s1"
+	m.place(m.all)
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}}})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "! needs you") {
 		t.Errorf("no badge in:\n%s", out)
-	}
-}
-
-func TestSelectedCardKeepsBadgeColor(t *testing.T) {
-	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	m.cards[2][0].Session = "s1"
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done"}}})
-	m = update(m, tea.BackgroundColorMsg{Color: color.Black})
-	want := badges["done"].color.Background(m.tint).Render("+ finished")
-	if out := m.render(); m.tint == nil || !strings.Contains(out, want) {
-		t.Errorf("no %q in:\n%q", want, out)
 	}
 }
 
@@ -201,15 +192,18 @@ func TestSaid(t *testing.T) {
 		Panes: func() (map[string]rex.Pane, error) {
 			return map[string]rex.Pane{"s1": {State: "blocked", Message: "Which color?"}}, nil
 		},
-		Said: func(string) string { return "All done." },
+		Activity: func(string) claude.Activity {
+			return claude.Activity{Text: "All done.", Steps: []claude.Step{{Command: true, Text: "go test"}}}
+		},
 	})
-	m.cards[2][0].Session = "s1"
+	m.all[0].Session = "s1"
+	m.place(m.all)
 	m = update(m, m.loadPanes()())
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "Which color?") || strings.Contains(out, "All done.") {
 		t.Errorf("blocked:\n%s", out)
 	}
 	m.panes["s1"] = rex.Pane{State: "working", Message: "Which color?"}
-	if out := ansi.Strip(m.render()); strings.Contains(out, "Which color?") || !strings.Contains(out, "All done.") {
+	if out := ansi.Strip(m.render()); strings.Contains(out, "Which color?") || !strings.Contains(out, "$ go test") {
 		t.Errorf("working:\n%s", out)
 	}
 	m.panes = nil
@@ -237,7 +231,10 @@ func TestNextBlocked(t *testing.T) {
 	if m = press(m, "n"); m.message != "nothing needs you" {
 		t.Errorf("message %q", m.message)
 	}
-	m.cards[1][0].Session, m.cards[2][0].Session, m.cards[3][0].Session = "s1", "s2", "s3"
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m.place(m.all)
 	m.panes = map[string]rex.Pane{"s1": {State: "blocked"}, "s2": {State: "working"}, "s3": {State: "blocked"}}
 	for _, want := range []string{"P-003 c", "P-001 a", "P-003 c"} {
 		if m = press(m, "n"); m.selected().Name != want {
@@ -261,7 +258,7 @@ func TestClick(t *testing.T) {
 	clicked := 0
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		for x := range line {
-			if y >= m.bodyHeight() || !strings.HasPrefix(line[x:], "P-0") {
+			if y < m.headerHeight() || y >= m.height-2 || !strings.HasPrefix(line[x:], "P-0") {
 				continue
 			}
 			clicked++
@@ -287,5 +284,58 @@ func TestClick(t *testing.T) {
 	}
 	if clicked < 8 {
 		t.Errorf("only %d cards were visible", clicked)
+	}
+}
+
+func TestFilter(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active", "P-003 c": "waiting"}, Options{})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s3": {State: "done"}}})
+	shown := func() int { return len(slices.Concat(m.cards...)) }
+
+	m = press(m, "tab")
+	if m.filter != open || shown() != 2 {
+		t.Fatalf("tab: filter %d shows %d", m.filter, shown())
+	}
+	m = press(m, "H") // moves a card while others are hidden
+	if m = press(m, "tab"); m.filter != blocked || shown() != 1 || m.selected().Name != "P-001 a" {
+		t.Fatalf("skipping an empty filter: %d shows %d", m.filter, shown())
+	}
+	if len(m.all) != 3 {
+		t.Fatalf("%d projects are left after moving a card", len(m.all))
+	}
+	all := m.chips()[everything]
+	if m = update(m, tea.MouseClickMsg{X: all.x + 1, Y: chipRow, Button: tea.MouseLeft}); shown() != 3 {
+		t.Errorf("clicking All shows %d", shown())
+	}
+	m = press(m, "shift+tab")
+	m = update(m, panesMsg{})
+	if m.filter != everything || shown() != 3 {
+		t.Errorf("a filter with nothing left stays: %d shows %d", m.filter, shown())
+	}
+}
+
+func TestAnswerButton(t *testing.T) {
+	opened := false
+	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
+		Open: func(project.Project, bool) (string, error) { opened = true; return "", nil },
+	})
+	for i := range m.all {
+		m.all[i].Session = m.all[i].Name
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"P-001 a": {State: "blocked", Message: "ok?"}}})
+	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+		if x := strings.Index(line, answerButton); x >= 0 {
+			_, cmd := m.Update(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+			if cmd == nil {
+				t.Fatal("one click on the button does nothing")
+			}
+			cmd()
+		}
+	}
+	if !opened {
+		t.Error("the button did not open the project")
 	}
 }
