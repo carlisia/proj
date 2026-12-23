@@ -17,7 +17,7 @@ const (
 	minColumnWidth = 24
 	maxTitleLines  = 3
 
-	help = "h/l column  j/k card  H/L move card  enter open  f fresh  q quit"
+	help = "hjkl select  HJKL move card  enter open  f fresh  q quit"
 )
 
 // The colors are the terminal's own, so the board follows its theme.

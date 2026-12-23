@@ -47,7 +47,7 @@ func getField(lines []string, key string) string {
 // setField replaces a top-level property where it stands, along with any indented or list
 // lines that belonged to its old value, or appends it. Every other line is kept as it is.
 func setField(lines []string, f field) []string {
-	entry := f.key + ": " + encodeScalar(f.value)
+	entry := strings.TrimSpace(f.key + ": " + encodeScalar(f.value))
 	for i, line := range lines {
 		if !strings.HasPrefix(line, f.key+":") {
 			continue
@@ -64,9 +64,12 @@ func setField(lines []string, f field) []string {
 }
 
 // encodeScalar writes a value as plain YAML when that is unambiguous, and double-quoted
-// otherwise.
+// otherwise. An empty value stays empty, which is how Obsidian writes a blank property.
 func encodeScalar(v string) string {
-	plain := v != "" && !strings.ContainsAny(v, "\"'\n\t\\") &&
+	if v == "" {
+		return ""
+	}
+	plain := !strings.ContainsAny(v, "\"'\n\t\\") &&
 		!strings.Contains(v, ": ") && !strings.Contains(v, " #") && !strings.HasSuffix(v, ":") &&
 		v == strings.TrimSpace(v) && !strings.ContainsAny(v[:1], "!&*-?|>@`%{}[],#:=~")
 	if plain {

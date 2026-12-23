@@ -71,8 +71,9 @@ func TestMoveWritesStatus(t *testing.T) {
 		t.Errorf("status on disk = %q, %v", p.Status, err)
 	}
 	m = press(m, "L", "L", "H", "H", "H", "H", "H")
-	if m.column != 1 {
-		t.Errorf("a card moved left ends in column %d, want 1", m.column)
+	p, err = project.Load(filepath.Join(root, "P-001 a"))
+	if err != nil || m.column != 0 || p.Status != "" {
+		t.Errorf("a card moved left ends in column %d with status %q, %v", m.column, p.Status, err)
 	}
 }
 
@@ -150,5 +151,47 @@ func TestSelectedCardKeepsBadgeColor(t *testing.T) {
 	want := badges["done"].color.Background(m.tint).Render("+ finished")
 	if out := m.render(); m.tint == nil || !strings.Contains(out, want) {
 		t.Errorf("no %q in:\n%q", want, out)
+	}
+}
+
+func order(m model) string {
+	var names []string
+	for _, p := range m.cards[m.column] {
+		names = append(names, p.Name[len("P-000 "):])
+	}
+	return strings.Join(names, " ")
+}
+
+func TestReorder(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{
+		"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active",
+	}, Options{})
+	for _, step := range []struct{ key, want string }{
+		{"J", "c d b a"},
+		{"J", "c b d a"},
+		{"J", "c b a d"},
+		{"J", "c b a d"},
+		{"K", "c b d a"},
+		{"K", "c d b a"},
+		{"K", "d c b a"},
+		{"K", "d c b a"},
+	} {
+		m = press(m, step.key)
+		m = update(m, m.loadProjects()()) // the order must come back from disk
+		if got := order(m); got != step.want || m.selected().Name != "P-004 d" {
+			t.Fatalf("%s: %q, want %q", step.key, got, step.want)
+		}
+	}
+}
+
+func TestReorderPastEqualRanks(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-002 c": "active"}, Options{})
+	m = press(m, "G", "K")
+	if got := order(m); got != "a c b" {
+		t.Errorf("up: %q", got)
+	}
+	m = press(m, "J")
+	if got := order(m); got != "c b a" {
+		t.Errorf("down: %q", got)
 	}
 }

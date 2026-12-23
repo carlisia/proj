@@ -20,6 +20,7 @@ const (
 	inactiveDir = "x_inActive"
 
 	keyStatus     = "status"
+	keyRank       = "rank"
 	keySession    = "claude_session"
 	keyCwd        = "claude_cwd"
 	keyCheckpoint = "checkpoint"
@@ -47,7 +48,12 @@ type Project struct {
 	Name string // folder name, such as "P-026 Gaps skill"
 	Dir  string // absolute path
 
-	Status  string // empty when the project has none
+	Status string // empty when the project has none
+
+	// Rank orders projects, highest first. It is the project's number unless the README.md
+	// sets one, so newer projects come first by default.
+	Rank float64
+
 	Session string // Claude Code session ID, empty when unknown
 	Cwd     string // directory the session was started in, empty when unknown
 
@@ -135,6 +141,7 @@ func Load(dir string) (Project, error) {
 		return Project{}, err
 	}
 	p := Project{Name: filepath.Base(dir), Dir: dir}
+	p.Rank = float64(number(p.Name))
 	readme := filepath.Join(dir, readmeName)
 	data, err := os.ReadFile(readme)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -146,6 +153,9 @@ func Load(dir string) (Project, error) {
 
 	lines, body, _ := splitFrontmatter(string(data))
 	p.Status = getField(lines, keyStatus)
+	if rank, err := strconv.ParseFloat(getField(lines, keyRank), 64); err == nil {
+		p.Rank = rank
+	}
 	p.Session = getField(lines, keySession)
 	p.Cwd = getField(lines, keyCwd)
 	if p.Session == "" {
@@ -191,8 +201,19 @@ func Record(root, dir, session, cwd string) (string, error) {
 	return readme, writeFields(readme, fields)
 }
 
+// SetRank writes a project's rank to its README.md, creating the file when the project has
+// none.
+func (p *Project) SetRank(rank float64) error {
+	value := strconv.FormatFloat(rank, 'f', -1, 64)
+	if err := writeFields(filepath.Join(p.Dir, readmeName), []field{{keyRank, value}}); err != nil {
+		return err
+	}
+	p.Rank = rank
+	return nil
+}
+
 // SetStatus writes a project's status to its README.md, creating the file when the project
-// has none.
+// has none. An empty status leaves the property blank.
 func (p *Project) SetStatus(status string) error {
 	if err := writeFields(filepath.Join(p.Dir, readmeName), []field{{keyStatus, status}}); err != nil {
 		return err

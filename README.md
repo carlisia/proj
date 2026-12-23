@@ -25,13 +25,16 @@ go install .
 
 ## Board
 
+![The board, with a card selected in the Backlog column](assets/board.png)
+
 The columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out.
 
 | Key | Action |
 |---|---|
 | `h` `l` or left, right | Select a column |
 | `j` `k` or up, down | Select a card |
-| `H` `L` or shift+left, shift+right | Move the card, which writes `status` right away |
+| `H` `L` or shift+left, shift+right | Move the card to another column, which writes `status` right away |
+| `J` `K` or shift+down, shift+up | Move the card within its column, which writes `rank` right away |
 | `enter` | Same as `proj open` |
 | `f` | Same as `proj open --fresh` |
 | `q` or `esc` | Quit |
@@ -51,6 +54,7 @@ The state of a project is in its `README.md` frontmatter. `proj` changes only it
 | Property | Meaning |
 |---|---|
 | `status` | `backlog`, `active`, `waiting` or `done`. `proj record` sets `active` when there is none. |
+| `rank` | The order within a column, highest first. The project number counts when there is none. |
 | `claude_session` | The session that `proj open` resumes. |
 | `claude_cwd` | The directory that session was started in. |
 | `checkpoint` | The folder, relative to the project, whose `README.md` a new session reads. |

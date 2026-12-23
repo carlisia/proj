@@ -3,7 +3,6 @@ package board
 
 import (
 	"cmp"
-	"fmt"
 	"image/color"
 	"slices"
 	"strings"
@@ -18,7 +17,7 @@ import (
 const refreshEvery = 3 * time.Second
 
 // columns lists the statuses from left to right. The first column holds the projects whose
-// status is missing or is not one of the others, and cards cannot be moved into it.
+// status is missing or is not one of the others.
 var columns = []string{"", project.Backlog, project.Active, project.Waiting, project.Done}
 
 // Options connects the board to the projects and to Rex.
@@ -63,7 +62,7 @@ type model struct {
 	picked string // Dir of the selected project, empty in an empty column
 	loaded bool
 
-	// edits counts status changes. A load that began before the latest one is out of date.
+	// edits counts changes to cards. A load that began before the latest one is out of date.
 	edits int
 
 	message string
@@ -175,6 +174,10 @@ func (m model) press(key string) (tea.Model, tea.Cmd) {
 		m.move(-1)
 	case "L", "shift+l", "shift+right":
 		m.move(1)
+	case "K", "shift+k", "shift+up":
+		m.reorder(-1)
+	case "J", "shift+j", "shift+down":
+		m.reorder(1)
 	case "enter":
 		return m.open(false)
 	case "f":
@@ -209,7 +212,7 @@ func (m *model) report(text string, err error) {
 	}
 }
 
-// place sorts the projects into columns, newest number first, and keeps the selection on
+// place sorts the projects into columns, highest rank first, and keeps the selection on
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
 	m.cards = make([][]project.Project, len(columns))
@@ -218,7 +221,9 @@ func (m *model) place(projects []project.Project) {
 		m.cards[c] = append(m.cards[c], p)
 	}
 	for _, cards := range m.cards {
-		slices.SortFunc(cards, func(a, b project.Project) int { return cmp.Compare(b.Name, a.Name) })
+		slices.SortFunc(cards, func(a, b project.Project) int {
+			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
+		})
 	}
 	if !m.loaded {
 		m.loaded = true
@@ -274,7 +279,7 @@ func (m model) selected() *project.Project {
 // move changes the selected project's status to that of a neighboring column.
 func (m *model) move(by int) {
 	p, to := m.selected(), m.column+by
-	if p == nil || to < 1 || to >= len(columns) {
+	if p == nil || to < 0 || to >= len(columns) {
 		return
 	}
 	moved := *p
@@ -282,8 +287,42 @@ func (m *model) move(by int) {
 		m.report("", err)
 		return
 	}
+	m.replace(p, moved)
+	m.report(moved.Name+" -> "+cmp.Or(columns[to], "unsorted"), nil)
+}
+
+// reorder moves the selected card past its neighbor above (-1) or below (1), by giving it a
+// rank between those of its new neighbors. Cards of equal rank leave no room between them,
+// so the card then goes past all of them.
+func (m *model) reorder(by int) {
+	p := m.selected()
+	if p == nil {
+		return
+	}
+	cards := m.cards[m.column]
+	for near := m.index() + by; near >= 0 && near < len(cards); near += by {
+		// Ranks fall from top to bottom, so moving up means a higher one.
+		from := cards[near].Rank
+		rank := from - float64(by)
+		if far := near + by; far >= 0 && far < len(cards) {
+			rank = (from + cards[far].Rank) / 2
+			if rank == from || rank == cards[far].Rank {
+				continue
+			}
+		}
+		moved := *p
+		if err := moved.SetRank(rank); err != nil {
+			m.report("", err)
+			return
+		}
+		m.replace(p, moved)
+		return
+	}
+}
+
+// replace swaps a card for its edited version and puts it where it now belongs.
+func (m *model) replace(card *project.Project, edited project.Project) {
 	m.edits++
-	*p = moved
+	*card = edited
 	m.place(slices.Concat(m.cards...))
-	m.report(fmt.Sprintf("%s -> %s", moved.Name, columns[to]), nil)
 }
