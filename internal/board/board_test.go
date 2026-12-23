@@ -3,6 +3,7 @@ package board
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,5 +139,16 @@ func TestBadge(t *testing.T) {
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}}})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "! needs you") {
 		t.Errorf("no badge in:\n%s", out)
+	}
+}
+
+func TestSelectedCardKeepsBadgeColor(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.cards[2][0].Session = "s1"
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done"}}})
+	m = update(m, tea.BackgroundColorMsg{Color: color.Black})
+	want := badges["done"].color.Background(m.tint).Render("+ finished")
+	if out := m.render(); m.tint == nil || !strings.Contains(out, want) {
+		t.Errorf("no %q in:\n%q", want, out)
 	}
 }

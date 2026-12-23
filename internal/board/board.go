@@ -4,6 +4,7 @@ package board
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ func Run(opts Options) (*Choice, error) {
 type model struct {
 	opts          Options
 	width, height int
+	tint          color.Color // fill of the selected card, nil until the terminal reports its background
 
 	cards  [][]project.Project // one slice per column
 	panes  map[string]rex.Pane // by Claude Code session ID
@@ -91,7 +93,9 @@ func newModel(opts Options) model {
 	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: 2}
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(m.loadProjects(), m.loadPanes()) }
+func (m model) Init() tea.Cmd {
+	return tea.Batch(m.loadProjects(), m.loadPanes(), tea.RequestBackgroundColor)
+}
 
 func (m model) loadProjects() tea.Cmd {
 	load, edits := m.opts.Load, m.edits
@@ -120,6 +124,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+	case tea.BackgroundColorMsg:
+		m.tint = tintOf(msg.Color)
 	case loadProjectsMsg:
 		return m, m.loadProjects()
 	case loadPanesMsg:

@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"image/color"
 	"regexp"
 	"strings"
 
@@ -26,12 +27,8 @@ var (
 	accent  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan)
 	failure = lipgloss.NewStyle().Foreground(lipgloss.Red)
 
-	cardStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.BrightBlack).Padding(0, 1)
-
-	// Reversing swaps the accent with the terminal's background, so the text of the selected
-	// card is readable in light and dark themes.
-	pickedStyle = cardStyle.Border(lipgloss.ThickBorder()).BorderForeground(lipgloss.Cyan).
-			Bold(true).Foreground(lipgloss.Cyan).Reverse(true)
+	cardStyle   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.BrightBlack).Padding(0, 1)
+	pickedStyle = cardStyle.Border(lipgloss.ThickBorder()).BorderForeground(lipgloss.Cyan)
 
 	namePattern = regexp.MustCompile(`^(P-\d+)[\s-]*(.*)$`)
 )
@@ -165,14 +162,27 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 	inner := width - cardStyle.GetHorizontalFrameSize()
 
-	head := dim.Render(number)
+	// Every piece of text in the selected card carries the tint, because a piece without a
+	// background of its own would leave a hole in the fill.
+	tinted := func(style lipgloss.Style) lipgloss.Style {
+		if picked && m.tint != nil {
+			return style.Background(m.tint)
+		}
+		return style
+	}
+	card, base, faint := cardStyle, lipgloss.NewStyle(), dim
+	if picked {
+		card, base, faint = tinted(pickedStyle), tinted(heading), tinted(lipgloss.NewStyle())
+	}
+
+	head := faint.Render(number)
 	if pane, open := m.panes[p.Session]; open && p.Session != "" {
 		if badge, known := badges[pane.State]; known {
-			head += "  " + badge.color.Render(badge.text)
+			head += faint.Render("  ") + tinted(badge.color).Render(badge.text)
 		}
 	}
 	if p.Status != "" && columnOf(p.Status) == 0 {
-		head += "  " + dim.Render(p.Status)
+		head += faint.Render("  " + p.Status)
 	}
 
 	lines := strings.Split(ansi.Wrap(title, inner, ""), "\n")
@@ -180,10 +190,20 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		lines = lines[:maxTitleLines]
 		lines[maxTitleLines-1] = ansi.Truncate(lines[maxTitleLines-1]+"...", inner, "...")
 	}
-	text := ansi.Truncate(head, inner, "...") + "\n" + strings.Join(lines, "\n")
-	if picked {
-		// The number and badge have colors of their own, which would leave gaps in the fill.
-		return pickedStyle.Width(width).Render(ansi.Strip(text))
+	for i := range lines {
+		lines[i] = base.Render(lines[i])
 	}
-	return cardStyle.Width(width).Render(text)
+	text := ansi.Truncate(head, inner, "...") + "\n" + strings.Join(lines, "\n")
+	return card.Width(width).Render(text)
+}
+
+// tintOf mixes a little of the accent into the terminal's background color.
+func tintOf(background color.Color) color.Color {
+	const share = 0.2
+	accent := [3]float64{0x4f, 0xb3, 0xd9}
+	r, g, b, _ := background.RGBA()
+	mix := func(from uint32, to float64) uint8 {
+		return uint8(float64(from>>8)*(1-share) + to*share)
+	}
+	return color.RGBA{R: mix(r, accent[0]), G: mix(g, accent[1]), B: mix(b, accent[2]), A: 0xff}
 }
