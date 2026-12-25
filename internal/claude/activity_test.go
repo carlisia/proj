@@ -73,9 +73,9 @@ func TestActivity(t *testing.T) {
 		t.Errorf("model %q, %d recent steps", got.Model, len(got.Times))
 	}
 	want := []Step{
-		{Text: "Want the rest too?"},
-		{Text: "Done. See the log"},
-		{Command: true, Text: "go test ./..."},
+		{Said: true, Text: "Want the rest too?"},
+		{Said: true, Text: "Done. See the log"},
+		{Command: true, Note: "Run tests", Text: "go test ./..."},
 		{Text: "Edit y.go"},
 	}
 	if !slices.Equal(got.Steps, want) {

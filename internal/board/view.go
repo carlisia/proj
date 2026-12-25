@@ -19,7 +19,10 @@ const (
 	maxTitleLines  = 2
 	maxAskLines    = 5
 	maxSaidLines   = 3
-	maxStepLines   = 6 // of a session at work
+	maxDoingLines  = 2 // of what a session at work does now
+
+	// doingMark goes before a thing that a session at work does.
+	doingMark = "\u203a "
 
 	maxMessageLines = 3
 
@@ -43,13 +46,23 @@ func gap(c int) int {
 }
 
 // keys is the help line. What has the highest rank goes first where there is no room.
-var keys = []struct {
-	text string
-	rank int
-}{
-	{"hjkl gG select", 4}, {"HJKL move", 5}, {"enter open", 0}, {"f fresh", 6},
-	{"/ find", 2}, {"n needs you", 1}, {"tab filter", 3}, {"q quit", 0},
+var keys = []shortcut{
+	{"hjkl gG", "select", 4}, {"HJKL", "move", 5}, {"enter", "open", 0}, {"f", "fresh", 6},
+	{"/", "find", 2}, {"n", "needs you", 1}, {"tab", "filter", 3}, {"q", "quit", 0},
 }
+
+type shortcut struct {
+	press, does string
+	rank        int
+}
+
+const (
+	keyGap = "   "
+	// floor is the line between the columns and the footer, and floorJoint is where the rule
+	// after the column of sessions ends on it.
+	floor      = "\u2500"
+	floorJoint = "\u2534"
+)
 
 // Text has the terminal's own colors, so it follows its theme.
 var (
@@ -78,6 +91,9 @@ var (
 	green  = hue{rgb(0x5bd08a), rgb(0x1c8048)}
 	red    = hue{rgb(0xf2616b), rgb(0xc92a3a)}
 
+	// orange is for the name of the selected card in the footer. No state has it.
+	orange = hue{rgb(0xf59e42), rgb(0xb8560a)}
+
 	// solid is for text on a ground that a hue fills.
 	solid = hue{rgb(0x10131a), rgb(0xffffff)}
 
@@ -90,6 +106,15 @@ var (
 
 // ink returns a hue as it is on the terminal's background, which counts as dark while it is
 // unknown.
+// onPicked returns a hue as it is on the picked card, whose ground is the color of the
+// terminal's text: the one made for the other kind of terminal, which contrasts there.
+func (m model) onPicked(h hue) color.RGBA {
+	if m.ink(h) == h.dark {
+		return h.light
+	}
+	return h.dark
+}
+
 func (m model) ink(h hue) color.RGBA {
 	if m.background != nil {
 		if r, g, b, _ := m.background.RGBA(); 299*r+587*g+114*b > 500*0xffff {
@@ -163,7 +188,42 @@ func (m model) render() string {
 	return header + body + "\n" + m.clip(m.footer(name))
 }
 
-// footer is a line for the selection, or the latest message, and a line of keys.
+// floorLine closes the columns off from the footer, across the whole width.
+func (m model) floorLine() string {
+	line := []rune(strings.Repeat(floor, m.width))
+	if lanes := m.lanes(); m.loaded && len(lanes) > 1 && lanes[0].column == sessions {
+		if at := lanes[1].x - columnGap; at < len(line) {
+			line[at] = []rune(floorJoint)[0]
+		}
+	}
+	return dim.Render(string(line))
+}
+
+// selection is the line of the footer for the selected card: a band across the board, so
+// that it stands apart from the keys under it, with the card's number on a tag and its title
+// in bold orange. After it comes a note, such as the filter.
+func (m model) selection(name, note string) string {
+	number, title := "", name
+	for _, pattern := range []*regexp.Regexp{namePattern, labelPattern} {
+		if parts := pattern.FindStringSubmatch(name); parts != nil {
+			number, title = parts[1], parts[2]
+			break
+		}
+	}
+	var spans []span
+	if number != "" {
+		tag := bold.Foreground(m.ink(orange)).Reverse(true)
+		if ground := m.mix(m.ink(gray), 0.6); ground != nil {
+			tag = bold.Foreground(m.ink(orange)).Background(ground)
+		}
+		spans = append(spans, span{" " + number + " ", tag})
+	}
+	spans = append(spans, span{" " + title, bold.Foreground(m.ink(orange))}, span{note, dim})
+	return row(m.width, m.mix(m.ink(gray), 0.22), spans, nil)
+}
+
+// footer is a line that closes the columns off, a line for the selection, or the latest
+// message, and, after an empty line, a line of keys.
 func (m model) footer(name string) string {
 	if m.finding {
 		found := name
@@ -172,22 +232,35 @@ func (m model) footer(name string) string {
 		} else if len(slices.Concat(m.cards...)) == 0 {
 			found = "no match"
 		}
-		return bold.Render("find: "+m.query) + "_   " + found + "\n" + dim.Render(findHelp)
+		return m.floorLine() + "\n" + bold.Render("find: "+m.query) + "_   " + found + "\n\n" + dim.Render(findHelp)
 	}
 	style := normal
 	if m.failed {
 		style = normal.Foreground(m.ink(red))
 	}
-	lines := []string{name}
+	var lines []string
 	if m.message != "" {
-		lines = m.messageLines()
-	} else if m.headerHeight() == 0 && m.filter != everything {
-		lines[0] = fmt.Sprintf("%s   only%s (tab)", name, strings.TrimRight(m.chips()[m.filter].text, " "))
+		for _, line := range m.messageLines() {
+			lines = append(lines, style.Render(line))
+		}
+	} else {
+		note := ""
+		if m.headerHeight() == 0 && m.filter != everything {
+			note = fmt.Sprintf("   only%s (tab)", strings.TrimRight(m.chips()[m.filter].text, " "))
+		}
+		line := name + dim.Render(note)
+		if m.selected() != nil {
+			line = m.selection(name, note)
+		}
+		lines = []string{line}
 	}
-	for i := range lines {
-		lines[i] = style.Render(lines[i])
+	var help []string
+	for _, k := range m.shownKeys() {
+		help = append(help, normal.Render(k.press)+" "+dim.Render(k.does))
 	}
-	return strings.Join(append(lines, dim.Render(m.help())), "\n")
+	// An empty line keeps the keys apart from what is above them.
+	lines = append([]string{m.floorLine()}, lines...)
+	return strings.Join(append(lines, "", strings.Join(help, keyGap)), "\n")
 }
 
 func (m model) messageLines() []string {
@@ -196,15 +269,26 @@ func (m model) messageLines() []string {
 
 // help names as many keys as there is room for.
 func (m model) help() string {
+	var shown []string
+	for _, k := range m.shownKeys() {
+		shown = append(shown, k.press+" "+k.does)
+	}
+	return strings.Join(shown, keyGap)
+}
+
+// shownKeys returns as many keys as the help line has room for.
+func (m model) shownKeys() []shortcut {
 	for most := len(keys); ; most-- {
-		var shown []string
+		var shown []shortcut
+		width := 0
 		for _, k := range keys {
 			if k.rank <= most {
-				shown = append(shown, k.text)
+				shown = append(shown, k)
+				width += lipgloss.Width(k.press+" "+k.does) + len(keyGap)
 			}
 		}
-		if line := strings.Join(shown, "  "); most == 0 || lipgloss.Width(line) <= m.width {
-			return line
+		if most == 0 || width-len(keyGap) <= m.width {
+			return shown
 		}
 	}
 }
@@ -308,9 +392,9 @@ func (m model) laneHeading(c int) string {
 }
 
 func (m model) bodyHeight() int {
-	footer := 2
+	footer := 4
 	if m.message != "" {
-		footer = 1 + len(m.messageLines())
+		footer = 3 + len(m.messageLines())
 	}
 	return m.height - footer - m.headerHeight()
 }

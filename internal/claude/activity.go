@@ -55,7 +55,9 @@ type Commit struct {
 
 // Step is one thing that Claude said or did, as a line of text.
 type Step struct {
-	Command bool // a shell command
+	Said    bool   // Claude's own words, and not something it did
+	Command bool   // a shell command
+	Note    string // what a shell command is for, in Claude's words, when it said so
 	Text    string
 }
 
@@ -199,12 +201,13 @@ func (c content) step() Step {
 	switch {
 	case c.Type == "text":
 		text, _ := gist(c.Text)
-		return Step{Text: text}
+		return Step{Said: true, Text: text}
 	case c.Type != "tool_use":
 		return Step{}
 	case c.Input.Command != "":
 		command, _, _ := strings.Cut(strings.TrimSpace(c.Input.Command), "\n")
-		return Step{Command: true, Text: printable(changeDir.ReplaceAllString(command, ""))}
+		note, _, _ := strings.Cut(strings.TrimSpace(c.Input.Description), "\n")
+		return Step{Command: true, Note: printable(note), Text: printable(changeDir.ReplaceAllString(command, ""))}
 	case c.Input.FilePath != "":
 		return Step{Text: printable(c.Name + " " + filepath.Base(c.Input.FilePath))}
 	}

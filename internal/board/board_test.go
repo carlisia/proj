@@ -193,7 +193,9 @@ func TestSaid(t *testing.T) {
 			return map[string]rex.Pane{"s1": {State: "blocked", Message: "Which color?"}}, nil
 		},
 		Activity: func(string) claude.Activity {
-			return claude.Activity{Text: "All done.", Steps: []claude.Step{{Command: true, Text: "go test"}}}
+			return claude.Activity{Text: "All done.", Steps: []claude.Step{
+				{Command: true, Text: "go test"}, {Said: true, Text: "All done."}, {Command: true, Note: "Run the linter", Text: "golangci-lint run"},
+			}}
 		},
 	})
 	m.all[0].Session = "s1"
@@ -203,8 +205,14 @@ func TestSaid(t *testing.T) {
 		t.Errorf("blocked:\n%s", out)
 	}
 	m.panes["s1"] = rex.Pane{State: "working", Message: "Which color?"}
-	if out := ansi.Strip(m.render()); strings.Contains(out, "Which color?") || !strings.Contains(out, "$ go test") {
+	out := ansi.Strip(m.render())
+	if strings.Contains(out, "Which color?") || !strings.Contains(out, "$ go test") {
 		t.Errorf("working:\n%s", out)
+	}
+	// What Claude said comes before what it does, and a command shows as what it is for.
+	said, does := strings.Index(out, "All done."), strings.Index(out, doingMark+"Run the linter")
+	if said < 0 || does < said || strings.Contains(out, "golangci-lint") {
+		t.Errorf("working, in words:\n%s", out)
 	}
 	m.panes = nil
 	if out := ansi.Strip(m.render()); strings.Contains(out, "All done.") {
@@ -267,7 +275,7 @@ func TestClick(t *testing.T) {
 	clicked := 0
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		for x := range line {
-			if y < m.headerHeight() || y >= m.height-2 || !strings.HasPrefix(line[x:], "P-0") {
+			if y < m.headerHeight() || y >= m.headerHeight()+m.bodyHeight() || !strings.HasPrefix(line[x:], "P-0") {
 				continue
 			}
 			clicked++
@@ -880,6 +888,32 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 	m = update(m, tea.MouseClickMsg{X: x, Y: m.height - 4, Button: tea.MouseLeft})
 	if m.selected().Name != "P-100 z" {
 		t.Errorf("a click on nothing selects %s", m.selected().Name)
+	}
+}
+
+func TestFooterNamesThePickedCard(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m = update(m, tea.WindowSizeMsg{Width: 92, Height: 30})
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if len(lines) != 30 {
+		t.Fatalf("rendered %d lines in 30", len(lines))
+	}
+	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 92) {
+		t.Errorf("the line above the footer is %q, want a line across", floorLine)
+	}
+	// The number stands on a tag of its own, apart from the title.
+	if strings.TrimRight(lines[27], " ") != " P-001  a" {
+		t.Errorf("the selection reads %q", lines[27])
+	}
+	if lines[28] != "" {
+		t.Errorf("the line between the selection and the keys reads %q, want it empty", lines[28])
+	}
+	// Its band runs across the board, which sets it apart from the keys.
+	if w := lipgloss.Width(lines[27]); w != 92 {
+		t.Errorf("the selection is %d wide, want the whole 92", w)
+	}
+	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"HJKL move") {
+		t.Errorf("the keys read %q", lines[29])
 	}
 }
 

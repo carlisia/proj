@@ -131,7 +131,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 			// a red background that is swapped as well keeps it text, not a block.
 			named := normal.Foreground(m.ink(red))
 			if picked {
-				named = normal.Background(m.ink(red)).Reverse(true)
+				named = bold.Background(m.onPicked(red)).Reverse(true)
 			}
 			status = append(status, span{"  " + model, named})
 		}
@@ -215,22 +215,25 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 		button := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
 		lines = append(lines, nil, []span{{buttons[pane.State], button}, {"  enter", dim}})
 	case pane.State == "working":
-		for i := len(did.Steps) - 1; i >= 0; i-- {
-			step := did.Steps[i]
-			var more [][]span
-			if step.Command {
-				text := ansi.Truncate(step.Text, max(1, width-2), "...")
-				more = [][]span{{{"$ ", normal.Foreground(m.ink(cyan))}, {text, dim}}}
-			} else {
-				for _, text := range wrap(step.Text, width, 2) {
-					more = append(more, []span{{text, normal}})
-				}
-			}
-			if len(more)+len(lines) > maxStepLines {
-				break
-			}
-			lines = append(more, lines...)
+		// What Claude said last comes first, in words, and under it what it does now.
+		for _, text := range wrap(did.Text, width, maxSaidLines) {
+			lines = append(lines, []span{{text, normal}})
 		}
+		var doing [][]span
+		for i := len(did.Steps) - 1; i >= 0 && len(doing) < maxDoingLines; i-- {
+			step := did.Steps[i]
+			if step.Said {
+				continue
+			}
+			// A command shows as what it is for, when Claude said so, and else as it is.
+			mark, text := doingMark, cmp.Or(step.Note, step.Text)
+			if step.Command && step.Note == "" {
+				mark = "$ "
+			}
+			text = ansi.Truncate(text, max(1, width-lipgloss.Width(mark)), "...")
+			doing = append([][]span{{{mark, normal.Foreground(m.ink(cyan))}, {text, dim}}}, doing...)
+		}
+		lines = append(lines, doing...)
 		frame := spinner[m.frame%len(spinner)]
 		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {"at work", dim}})
 	case did.Text != "":
