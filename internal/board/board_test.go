@@ -295,6 +295,10 @@ func TestFilter(t *testing.T) {
 	}
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s3": {State: "done"}}})
 	shown := func() int { return len(slices.Concat(m.cards...)) }
+	if m.filter != blocked || shown() != 1 {
+		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())
+	}
+	m.setFilter(everything)
 
 	m = press(m, "tab")
 	if m.filter != open || shown() != 2 {
@@ -365,7 +369,7 @@ func TestPlainQuestionNeedsYou(t *testing.T) {
 }
 
 func TestCommitReady(t *testing.T) {
-	said := claude.Activity{Text: "All five fixes are in.", Commit: "fix: Say why"}
+	said := claude.Activity{Text: "All five fixes are in.", Commit: claude.Commit{Title: "fix: Say why"}}
 	for state, want := range map[string]string{
 		"done": commitReady, "idle": commitReady, "": commitReady, "working": "working", "blocked": "blocked",
 	} {
@@ -381,10 +385,26 @@ func TestCommitReady(t *testing.T) {
 		}
 	}
 
+	made := false
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes:     func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": {State: "done"}}, nil },
+		Activity:  func(string) claude.Activity { return said },
+		Committed: func(c claude.Commit) bool { return made && c == said.Commit },
+	})
+	m.all[0].Session = "s1"
+	m.place(m.all)
+	if m = update(m, m.loadPanes()()); m.panes["s1"].State != commitReady {
+		t.Errorf("before the commit: state %q", m.panes["s1"].State)
+	}
+	made = true
+	if m = update(m, m.loadPanes()()); m.panes["s1"].State != "done" {
+		t.Errorf("after the commit: state %q", m.panes["s1"].State)
+	}
+
 	opened := false
 	asks := said
 	asks.Asks = true
-	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
+	m, _ = newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
 		Panes: func() (map[string]rex.Pane, error) {
 			return map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "done"}}, nil
 		},
@@ -555,6 +575,28 @@ func TestStartsOnWorking(t *testing.T) {
 	}
 }
 
+func TestStartsOnNeedsYou(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	at := func(first string) panesMsg {
+		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: commitReady}}}
+	}
+	if m = update(m, at("blocked")); m.filter != blocked || order(m) != "c a" {
+		t.Fatalf("filter %d shows %q", m.filter, order(m))
+	}
+	m = press(m, "g")
+	if m = update(m, at("working")); m.filter != blocked || order(m) != "c" {
+		t.Errorf("after an answer: filter %d shows %q", m.filter, order(m))
+	}
+	gone := at("working")
+	gone.panes["s3"] = rex.Pane{State: "done"}
+	if m = update(update(m, gone), gone); m.filter != everything {
+		t.Errorf("with nothing left to wait for: filter %d", m.filter)
+	}
+}
+
 func TestSelectedCardOutlastsItsFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
 	for i := range m.all {
@@ -564,6 +606,7 @@ func TestSelectedCardOutlastsItsFilter(t *testing.T) {
 		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: second}, "s3": {State: "blocked"}}}
 	}
 	m = update(m, at("working", "working"))
+	m.setFilter(working)
 	m = press(m, "j")
 	if m = update(m, at("done", "working")); m.filter != working || m.selected().Name != "P-001 a" {
 		t.Fatalf("filter %d, selected %s", m.filter, m.selected().Name)
@@ -584,9 +627,10 @@ func TestNextBlockedBehindAFilter(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s2": {State: "working"}}})
-	if m.filter != working {
+	if m.filter != blocked {
 		t.Fatalf("starts with filter %d", m.filter)
 	}
+	m.setFilter(working)
 	if m = press(m, "n"); m.selected().Name != "P-001 a" {
 		t.Errorf("selected %s, message %q", m.selected().Name, m.message)
 	}

@@ -50,6 +50,11 @@ type Options struct {
 	// nil. It is never called concurrently.
 	Activity func(session string) claude.Activity
 
+	// Committed reports whether a commit that Claude left for the user has been made. When
+	// it is nil, such a commit counts as ready until the session's next turn. It is never
+	// called concurrently.
+	Committed func(claude.Commit) bool
+
 	// Open opens a project while the board stays up, and returns a line to show. When it is
 	// nil, the board closes and Run returns the choice instead.
 	Open func(p project.Project, fresh bool) (string, error)
@@ -112,7 +117,8 @@ type model struct {
 	query   string
 
 	// started tells that the filter to start with is settled, by the first look at the
-	// sessions or by the user.
+	// sessions or by the user. It is the sessions that wait for the user, or else those at
+	// work, when there are any.
 	started bool
 
 	// edits counts changes to cards. A load that began before the latest one is out of date.
@@ -172,7 +178,7 @@ func (m model) loadProjects() tea.Cmd {
 }
 
 func (m model) loadPanes() tea.Cmd {
-	find, read := m.opts.Panes, m.opts.Activity
+	find, read, committed := m.opts.Panes, m.opts.Activity, m.opts.Committed
 	if find == nil {
 		return nil
 	}
@@ -190,8 +196,9 @@ func (m model) loadPanes() tea.Cmd {
 				case !isOver(pane.State):
 				case did[session].Asks:
 					pane.State, pane.Message = "blocked", did[session].Text
-				case did[session].Commit != "":
-					pane.State, pane.Message = commitReady, did[session].Commit
+				case did[session].Commit.Title == "":
+				case committed == nil || !committed(did[session].Commit):
+					pane.State, pane.Message = commitReady, did[session].Commit.Title
 				}
 				panes[session] = pane
 			}
@@ -511,7 +518,10 @@ func (m *model) place(projects []project.Project) {
 	before := m.filter
 	if !m.started && m.panes != nil {
 		m.started = true
-		if m.count(working) > 0 {
+		switch {
+		case m.count(blocked) > 0:
+			m.filter = blocked
+		case m.count(working) > 0:
 			m.filter = working
 		}
 	}

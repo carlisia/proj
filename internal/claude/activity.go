@@ -31,10 +31,9 @@ type Activity struct {
 	Text string
 	Asks bool // whether that message is the last step, and ends with a question
 
-	// Commit is the title of the commit that the message gives a command for, in a fenced
-	// block, when that message is the last step. It is "git commit" for a command that
-	// has no title, and empty when the message has no such command.
-	Commit string
+	// Commit is the commit that the message gives a command for, in a fenced block, when
+	// that message is the last step. It is zero when the message has no such command.
+	Commit Commit
 
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
@@ -42,6 +41,16 @@ type Activity struct {
 	// Times has the time of every step in the last History, as far as the end of the
 	// transcript reaches back.
 	Times []time.Time
+}
+
+// Untitled is the title of a commit whose command names none.
+const Untitled = "git commit"
+
+// Commit is a commit that Claude left for the user to make.
+type Commit struct {
+	Title string    // the first line of its message, or Untitled
+	Dir   string    // where the session was when Claude offered it
+	At    time.Time // when Claude offered it
 }
 
 // Step is one thing that Claude said or did, as a line of text.
@@ -131,6 +140,7 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 		}
 		var entry struct {
 			Type      string    `json:"type"`
+			Cwd       string    `json:"cwd"`
 			Sidechain bool      `json:"isSidechain"`
 			Timestamp time.Time `json:"timestamp"`
 			Message   struct {
@@ -161,7 +171,9 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 				activity.Text = step.Text
 				if len(activity.Steps) == 1 {
 					_, activity.Asks = gist(c.Text)
-					activity.Commit = commitTitle(c.Text)
+					if title := commitTitle(c.Text); title != "" {
+						activity.Commit = Commit{title, entry.Cwd, entry.Timestamp}
+					}
 				}
 			}
 		}
@@ -250,8 +262,8 @@ var (
 )
 
 // commitTitle finds the command that commits in the fenced blocks of a message, the last
-// block that has one, and returns the title it gives the commit. It is "git commit" when
-// the command gives none, and empty when no block commits.
+// block that has one, and returns the title it gives the commit. It is Untitled when the
+// command gives none, and empty when no block commits.
 func commitTitle(message string) string {
 	title := ""
 	var block strings.Builder
@@ -272,7 +284,7 @@ func commitTitle(message string) string {
 		if at == nil {
 			continue
 		}
-		title = "git commit"
+		title = Untitled
 		if parts := titled.FindStringSubmatch(command[at[1]:]); parts != nil {
 			first, _, _ := strings.Cut(escaped.ReplaceAllString(parts[1], "$1")+parts[2], "\n")
 			title = cmp.Or(printable(first), title)

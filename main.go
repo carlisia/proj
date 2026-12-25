@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -443,6 +444,7 @@ func boardCmd() *cobra.Command {
 			if rex.Available() {
 				opts.Panes = rex.ClaudePanes
 				opts.Activity = new(claude.Reader).Activity
+				opts.Committed = committed
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
 					err := open(&out, p, fresh)
@@ -688,4 +690,26 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		fmt.Fprintf(out, "%s\n\n", note)
 	}
 	return syscall.Exec(path, command, os.Environ())
+}
+
+// committed reports whether the repository that Claude offered a commit in has had a commit
+// of that title since, or any commit when the offer named no title. It is false when git
+// cannot tell.
+func committed(c claude.Commit) bool {
+	if c.Dir == "" || c.At.IsZero() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	since := "--since=" + c.At.Format(time.RFC3339)
+	subjects, err := exec.CommandContext(ctx, "git", "-C", c.Dir, "log", since, "--format=%s").Output()
+	if err != nil {
+		return false
+	}
+	for subject := range strings.Lines(string(subjects)) {
+		if c.Title == claude.Untitled || strings.Join(strings.Fields(subject), " ") == c.Title {
+			return true
+		}
+	}
+	return false
 }

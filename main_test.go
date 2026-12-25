@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -415,6 +418,39 @@ func TestOpenStartsTheFirstSession(t *testing.T) {
 				t.Errorf("session = %q, tabs = %q", p.Session, tabs)
 			}
 		})
+	}
+}
+
+func TestCommitted(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git command")
+	}
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		args = append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "fix: The  old one", "--date=2020-01-01T00:00:00Z")
+	offered := time.Now().Add(-time.Minute)
+	for name, tt := range map[string]struct {
+		commit claude.Commit
+		want   bool
+	}{
+		"made since":       {claude.Commit{Title: "fix: The old one", Dir: repo, At: offered}, true},
+		"another title":    {claude.Commit{Title: "feat: A new one", Dir: repo, At: offered}, false},
+		"no title":         {claude.Commit{Title: claude.Untitled, Dir: repo, At: offered}, true},
+		"made before":      {claude.Commit{Title: "fix: The old one", Dir: repo, At: time.Now().Add(time.Hour)}, false},
+		"not a repository": {claude.Commit{Title: "fix: The old one", Dir: t.TempDir(), At: offered}, false},
+		"no directory":     {claude.Commit{Title: "fix: The old one", At: offered}, false},
+		"no time":          {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
+	} {
+		if got := committed(tt.commit); got != tt.want {
+			t.Errorf("%s: got %v", name, got)
+		}
 	}
 }
 

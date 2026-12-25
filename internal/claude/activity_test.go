@@ -129,7 +129,7 @@ func TestActivityCommit(t *testing.T) {
 		"command, then a closing line": {[]string{hello, ready}, `fix: Say "when" it breaks`},
 		"single quotes":                {[]string{say(block("git commit -m 'feat: Add it'"))}, "feat: Add it"},
 		"another directory":            {[]string{say(block("git -C ../x commit --message=\"docs: Fix\""))}, "docs: Fix"},
-		"no title":                     {[]string{say(block("git add a && git commit"))}, "git commit"},
+		"no title":                     {[]string{say(block("git add a && git commit"))}, Untitled},
 		"the last of two blocks":       {[]string{say(block("git commit -m one") + block("git commit -m \"two\""))}, "two"},
 		"only the first line":          {[]string{say(block("git commit -m \"one\n\nbody\""))}, "one"},
 		"outside a block":              {[]string{say("Run `git commit -m \"x\"` when ready.")}, ""},
@@ -139,10 +139,29 @@ func TestActivityCommit(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
-			if got := new(Reader).Activity("s1").Commit; got != tt.want {
+			if got := new(Reader).Activity("s1").Commit.Title; got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestActivityCommitPlace(t *testing.T) {
+	at := time.Now().Add(-time.Minute).UTC().Truncate(time.Millisecond)
+	fence := "```"
+	line, err := json.Marshal(map[string]any{
+		"type": "assistant", "cwd": "/work/repo", "timestamp": at.Format(time.RFC3339Nano),
+		"message": map[string]any{"content": []map[string]string{
+			{"type": "text", "text": "Done.\n" + fence + "\ngit commit -m \"fix: It\"\n" + fence},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTranscript(t, string(line))
+	got := new(Reader).Activity("s1").Commit
+	if got.Title != "fix: It" || got.Dir != "/work/repo" || !got.At.Equal(at) {
+		t.Errorf("got %+v, at %v", got, at)
 	}
 }
 
