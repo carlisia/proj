@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,6 +34,9 @@ func main() {
 		Short:        "Manage project folders and the Claude Code sessions behind them",
 		SilenceUsage: true,
 	}
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
+	})
 	root.AddCommand(newCmd(), recordCmd(), openCmd(), boardCmd())
 	if root.Execute() != nil {
 		os.Exit(1)
@@ -68,7 +72,8 @@ func recordCmd() *cobra.Command {
 			"The session goes into the frontmatter of the project's README.md. A project\n" +
 			"without a status becomes active. A path also makes the README.md in that\n" +
 			"folder the checkpoint that \"proj open --fresh\" starts from.",
-		Args: cobra.MinimumNArgs(1),
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if session == "" {
 				return errors.New("no session: CLAUDE_CODE_SESSION_ID is empty, so pass --session")
@@ -111,18 +116,35 @@ func recordCmd() *cobra.Command {
 func openCmd() *cobra.Command {
 	var fresh bool
 	cmd := &cobra.Command{
-		Use:   "open NUMBER|WORDS|PATH",
+		Use:   "open [NUMBER|WORDS|PATH]",
 		Short: "Reopen a project's Claude Code session, or start a new one from its checkpoint",
 		Example: "  proj open 26\n" +
 			"  proj open 21 nvim       # number plus part of the title\n" +
-			"  proj open 26 --fresh    # new session that reads the checkpoint",
-		Args: cobra.MinimumNArgs(1),
+			"  proj open 26 --fresh    # new session that reads the checkpoint\n" +
+			"  proj open               # pick from the list",
+		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
 			if err != nil {
 				return err
 			}
-			return open(cmd.OutOrStdout(), p, fresh)
+			// A folder inside a project is a checkpoint to start from, and has no session to resume.
+			if !fresh {
+				if p, err = project.Containing(p); err != nil {
+					return err
+				}
+			}
+			if err := open(cmd.OutOrStdout(), p, fresh); err != nil {
+				return err
+			}
+			// Opening it twice can switch to the session that the first time started.
+			if now, err := project.Load(p.Dir); err != nil || !fresh || p.Session == "" || now.Session == p.Session {
+				return nil
+			}
+			if _, err := claude.SessionDir(p.Session); err == nil {
+				fmt.Fprintf(cmd.OutOrStdout(), "to go back to the session before it: proj record %q --session %s\n", p.Name, p.Session)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start a new session from the checkpoint")
@@ -131,6 +153,31 @@ func openCmd() *cobra.Command {
 
 func isPath(arg string) bool {
 	return arg == "." || arg == ".." || strings.ContainsRune(arg, filepath.Separator)
+}
+
+// completeProject offers the names of projects, without the inactive ones, or after the first
+// argument the words in the titles that are left. The shell narrows them down to what is typed.
+func completeProject(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+	if isPath(typed) {
+		return nil, cobra.ShellCompDirectiveDefault
+	}
+	root, err := project.Root()
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	var offers []string
+	if len(args) == 0 {
+		found, _ := project.Current(root)
+		for _, p := range found {
+			offers = append(offers, p.Name)
+		}
+	} else {
+		found, _ := project.Find(root, args)
+		for _, p := range found {
+			offers = append(offers, strings.Fields(p.Name)[1:]...)
+		}
+	}
+	return offers, cobra.ShellCompDirectiveNoFileComp
 }
 
 // choose finds the project the arguments name, and asks when several match.
@@ -149,31 +196,80 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	if err != nil {
 		return project.Project{}, err
 	}
-	query := strings.Join(args, " ")
-	switch len(found) {
-	case 0:
-		return project.Project{}, fmt.Errorf("no project matches %q", query)
-	case 1:
-		return found[0], nil
+	question := fmt.Sprintf("%d projects match %q:", len(found), strings.Join(args, " "))
+	if len(args) == 0 {
+		question = "Projects:"
+		found = slices.DeleteFunc(found, project.Project.Inactive)
 	}
-
-	fmt.Fprintf(out, "%d projects match %q:\n", len(found), query)
-	for i, p := range found {
-		fmt.Fprintf(out, "  %d) %s\n", i+1, p.Name)
-	}
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return project.Project{}, errors.New("add a word from the title to pick one")
-	}
-	fmt.Fprint(out, "Which one? ")
-	line, err := bufio.NewReader(in).ReadString('\n')
+	all, err := project.Find(root, nil)
 	if err != nil {
 		return project.Project{}, err
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || n < 1 || n > len(found) {
-		return project.Project{}, fmt.Errorf("not a choice: %q", strings.TrimSpace(line))
+	switch {
+	case len(all) == 0:
+		return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
+	case len(found) == 0 && len(args) == 0:
+		return project.Project{}, fmt.Errorf("every project in %s is inactive; name one to open it", root)
+	case len(found) == 0:
+		return project.Project{}, fmt.Errorf("no project matches %q; \"proj open\" lists them", strings.Join(args, " "))
+	case len(found) == 1 && len(args) > 0:
+		return found[0], nil
 	}
-	return found[n-1], nil
+
+	lines := bufio.NewReader(in)
+	for {
+		fmt.Fprintln(out, question)
+		list(out, found)
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			return project.Project{}, errors.New("add a word from the title to pick one")
+		}
+		fmt.Fprint(out, "Which one? ")
+		line, err := lines.ReadString('\n')
+		if err != nil {
+			return project.Project{}, err
+		}
+		picked := pick(found, strings.Fields(line))
+		if len(picked) == 1 {
+			return picked[0], nil
+		}
+		question = "Answer with a number or a word from the title:"
+		if len(picked) > 1 {
+			found = picked
+		}
+	}
+}
+
+// Up to this many projects are listed with their place, which one digit then picks.
+const places = 9
+
+func list(out io.Writer, found []project.Project) {
+	for i, p := range found {
+		line := "  " + p.Name
+		if len(found) <= places {
+			line = fmt.Sprintf("  %d) %s", i+1, p.Name)
+		}
+		if p.Inactive() {
+			line += " (inactive)"
+		}
+		fmt.Fprintln(out, line)
+	}
+}
+
+// pick returns the listed projects that an answer names, by place, number or words.
+func pick(found []project.Project, answer []string) []project.Project {
+	if len(answer) == 0 {
+		return nil
+	}
+	if n, err := strconv.Atoi(answer[0]); err == nil && len(answer) == 1 && len(found) <= places && n >= 1 && n <= len(found) {
+		return found[n-1 : n]
+	}
+	var picked []project.Project
+	for _, p := range found {
+		if p.Matches(answer) {
+			picked = append(picked, p)
+		}
+	}
+	return picked
 }
 
 func boardCmd() *cobra.Command {
@@ -239,23 +335,65 @@ func open(out io.Writer, p project.Project, fresh bool) error {
 			return err
 		}
 	}
+	if rex.Available() {
+		if switched, err := switchToStarting(out, p, fresh); switched || err != nil {
+			return err
+		}
+	}
 	if fresh {
 		return startFresh(out, p)
 	}
 	return resume(out, p)
 }
 
+// switchToStarting switches to the tab that a project was opened in a moment ago, if Claude
+// Code still runs there, and reports whether it did. Rex may not list that session yet. When
+// Claude Code ended there, or a fresh session is wanted beside a resumed one, the way is clear
+// for another tab.
+func switchToStarting(out io.Writer, p project.Project, fresh bool) (bool, error) {
+	note, err := lock.Claimed(claimName(p), startup)
+	if err != nil || note == "" {
+		return false, err
+	}
+	pane, wasFresh := strings.CutPrefix(note, freshNote)
+	if !fresh || wasFresh {
+		if switched, err := rex.FocusRunning(pane); err != nil {
+			return false, fmt.Errorf("%s was just opened, but its tab could not be shown: %w", p.Name, err)
+		} else if switched {
+			fmt.Fprintf(out, "%s was just opened; switched to its tab\n", p.Name)
+			return true, nil
+		}
+	}
+	return false, lock.Release(claimName(p), note)
+}
+
+// freshNote marks the pane of a fresh session in the note of a claim.
+const freshNote = "fresh "
+
+// claimName is what keeps a project, or a session without one, from being opened twice.
+func claimName(p project.Project) string { return "open " + cmp.Or(p.Dir, p.Session) }
+
 func resume(out io.Writer, p project.Project) error {
 	if p.Session == "" {
-		if p.Checkpoint == "" {
-			return fmt.Errorf("%s has no recorded session and no checkpoint", p.Name)
+		// Any other folder, such as a repository, gets no session and no frontmatter unasked.
+		if !p.Numbered() {
+			return fmt.Errorf("%s is not a numbered project and has no recorded session", p.Name)
 		}
-		return fmt.Errorf("%s has no recorded session; start from the checkpoint with --fresh", p.Name)
+		if err := startFresh(out, p); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "(its first recorded session)")
+		return nil
 	}
 	err := resumeSession(out, p, p.Session)
 	if errors.Is(err, claude.ErrNoTranscript) && p.Previous != "" {
 		if err = resumeSession(out, p, p.Previous); err == nil {
 			fmt.Fprintf(out, "(the one before session %s, which has no transcript)\n", p.Session)
+		}
+	}
+	if errors.Is(err, claude.ErrNoTranscript) && p.Checkpoint == "" && p.Numbered() {
+		if err = startFresh(out, p); err == nil {
+			fmt.Fprintf(out, "(a new session, because session %s has no transcript)\n", p.Session)
 		}
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
@@ -291,14 +429,16 @@ func resumeSession(out io.Writer, p project.Project, session string) error {
 }
 
 // startFresh records a new session as the one to resume, and starts it from the project's
-// checkpoint. Recording comes first, so that no session runs without being recorded. When the
+// checkpoint if there is one. Recording comes first, so that no session runs without it. When the
 // start then fails, "proj open" goes back to the session before it.
 func startFresh(out io.Writer, p project.Project) error {
-	if p.Checkpoint == "" {
-		return fmt.Errorf("%s has no checkpoint to start from", p.Name)
+	if p.Checkpoint == "" && !p.Numbered() {
+		return fmt.Errorf("%s is not a numbered project and has no checkpoint to start from", p.Name)
 	}
-	if _, err := os.Stat(p.Checkpoint); err != nil {
-		return fmt.Errorf("the checkpoint is not usable: %w; set another with \"proj record PATH\"", err)
+	if p.Checkpoint != "" {
+		if _, err := os.Stat(p.Checkpoint); err != nil {
+			return fmt.Errorf("the checkpoint is not usable: %w; set another with \"proj record PATH\"", err)
+		}
 	}
 	cwd := p.Cwd
 	if cwd == "" && p.Session != "" {
@@ -311,15 +451,19 @@ func startFresh(out io.Writer, p project.Project) error {
 		}
 		cwd = p.Dir
 	}
-	prompt := fmt.Sprintf("Continue the work checkpointed in %q. Read that file first, "+
-		"then the files it points to as you need them.", p.Checkpoint)
 	root, err := project.Root()
 	if err != nil {
 		return err
 	}
 	session := uuid.New().String()
-	return launch(out, p, cwd, []string{"claude", "--session-id", session, prompt}, func() error {
-		_, err := project.RecordFresh(root, filepath.Dir(p.Checkpoint), session, cwd, func(old string) bool {
+	command, start := []string{"claude", "--session-id", session}, p.Dir
+	if p.Checkpoint != "" {
+		start = filepath.Dir(p.Checkpoint)
+		command = append(command, fmt.Sprintf("Continue the work checkpointed in %q. Read that file first, "+
+			"then the files it points to as you need them.", p.Checkpoint))
+	}
+	return launch(out, p, cwd, command, func() error {
+		_, err := project.RecordFresh(root, start, session, cwd, func(old string) bool {
 			_, err := claude.SessionDir(old)
 			return !errors.Is(err, claude.ErrNoTranscript)
 		})
@@ -332,18 +476,15 @@ func startFresh(out io.Writer, p project.Project) error {
 const startup = 15 * time.Second
 
 // launch runs a command for a project in a new Rex tab, or in this terminal outside Rex. It
-// calls before, unless that is nil, right before the command starts.
+// first calls before, which records a fresh session, unless it is nil.
 func launch(out io.Writer, p project.Project, cwd string, command []string, before func() error) error {
-	if before == nil {
-		before = func() error { return nil }
-	}
 	if info, err := os.Stat(cwd); err != nil {
 		return fmt.Errorf("the session's directory is not usable: %w; start from the checkpoint with --fresh", err)
 	} else if !info.IsDir() {
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}
 	if rex.Available() {
-		giveBack, err := lock.Claim("open "+cmp.Or(p.Dir, p.Session), startup)
+		err := lock.Claim(claimName(p), startup)
 		var taken lock.Taken
 		if errors.As(err, &taken) {
 			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
@@ -352,13 +493,23 @@ func launch(out io.Writer, p project.Project, cwd string, command []string, befo
 		if err != nil {
 			return err
 		}
-		if err := before(); err != nil {
-			giveBack()
-			return err
+		if before != nil {
+			if err := before(); err != nil {
+				_ = lock.Release(claimName(p), "")
+				return err
+			}
 		}
-		if err := rex.OpenTab(p.Name, cwd, command); err != nil {
+		pane, err := rex.OpenTab(p.Name, cwd, command)
+		if err != nil {
 			// The claim stays, because Rex can fail to answer after it made the tab.
 			return fmt.Errorf("%w; if no tab appeared, try again in %.0f seconds", err, startup.Seconds())
+		}
+		if pane != "" {
+			if before != nil {
+				pane = freshNote + pane
+			}
+			// Without the note, opening the project again has to wait until the claim ends.
+			_ = lock.Note(claimName(p), pane)
 		}
 		fmt.Fprintf(out, "opened %s in a new tab\n", p.Name)
 		return nil
@@ -373,8 +524,10 @@ func launch(out io.Writer, p project.Project, cwd string, command []string, befo
 	if err := os.Chdir(cwd); err != nil {
 		return err
 	}
-	if err := before(); err != nil {
-		return err
+	if before != nil {
+		if err := before(); err != nil {
+			return err
+		}
 	}
 	return syscall.Exec(path, command, os.Environ())
 }

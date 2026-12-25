@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +44,7 @@ func startServer(t *testing.T) {
 }
 
 // stub answers the script's calls in place of the server. Its session s1 has a pane with
-// Claude Code, one that closed, and a shell; session s2 closed after it was listed.
+// Claude Code, an ended one, one that closed, and a shell; s2 closed after being listed.
 const stub = `
 local failing = "%"
 rex.args.here = "shell"
@@ -55,7 +56,7 @@ rex.call = function(method, a)
   if method == "session.attach" then return {} end
   if method == "session.list_blocks" then
     local blocks = {}
-    for i, id in ipairs({"closed", "claude", "shell"}) do
+    for i, id in ipairs({"closed", "claude", "shell", "ended"}) do
       blocks[i] = {block_id = id, label = "A1 - " .. id, creator_name = "com.superlogical.terminal"}
     end
     return {blocks = blocks}
@@ -64,6 +65,9 @@ rex.call = function(method, a)
   if a.block_id == "shell" then return {records = {}} end
   if a.method == "program_status" then
     return {records = {{effective_app = "claude-code", state = "blocked", msg = "approve  it", updated_at = "2026-12-24T10:00:00Z"}}}
+  end
+  if a.block_id == "ended" then
+    return {records = {{program = "claude", command = {"claude", "--resume", "id2"}, owner = {pid = 99999999}}}}
   end
   return {records = {{program = "claude", command = {"claude", "--resume", "id1"}}}}
 end
@@ -111,5 +115,42 @@ func TestClaudePanesOnAServer(t *testing.T) {
 	}
 	if got, err := ClaudePanes(); err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v; want no panes", got, err)
+	}
+}
+
+// A tab goes away with a command that ended well, and stays with a shell after a failure.
+func TestOpenTabAfterItsCommand(t *testing.T) {
+	startServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	if out, err := exec.Command("rex", "new", "one").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	open := func(exit string) string {
+		t.Helper()
+		id, err := OpenTab("tab", t.TempDir(), []string{"/bin/sh", "-c", "exit " + exit})
+		if err != nil || id == "" {
+			t.Fatalf("pane %q, %v", id, err)
+		}
+		return id
+	}
+	gone := func(id string) bool {
+		_, err := run("block", "inspect", id, "--json")
+		if err != nil && !errors.Is(err, errNotFound) {
+			t.Fatal(err)
+		}
+		return err != nil
+	}
+	failed, ended := open("1"), open("0")
+	for range 100 {
+		if gone(ended) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !gone(ended) {
+		t.Error("the tab stays after its command ended well")
+	}
+	if gone(failed) {
+		t.Error("the tab closed on a failure, and took the error with it")
 	}
 }

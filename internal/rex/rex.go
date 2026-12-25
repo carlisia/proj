@@ -9,12 +9,16 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/lock"
 )
+
+// errNotFound means that Rex knows no such session or pane.
+var errNotFound = errors.New("not found")
 
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
@@ -49,12 +53,12 @@ local function ask(method, args)
   error(method .. ": " .. err, 0)
 end
 
--- claude returns the Claude Code session that Rex would resume in a pane.
+-- claude returns the Claude Code session that Rex would resume in a pane, and its process ID.
 local function claude(pane)
   local resume = ask("block.method", pane)
   for _, r in ipairs(resume and resume.records or {}) do
     for i, word in ipairs(r.program == "claude" and r.command or {}) do
-      if word == "--resume" and r.command[i + 1] then return r.command[i + 1] end
+      if word == "--resume" and r.command[i + 1] then return r.command[i + 1], r.owner and r.owner.pid end
     end
   end
 end
@@ -68,13 +72,13 @@ for _, s in ipairs(sessions) do
     here = here or b.block_id == rex.args.here
     if b.creator_name == "com.superlogical.terminal" then
       local pane = {session_id = s.session_id, block_id = b.block_id, method = "program_resume_records"}
-      local id = claude(pane)
+      local id, pid = claude(pane)
       if id then
         pane.method = "program_status"
         local status = rex.call("block.method", pane) or {}
         panes[#panes + 1] = {
           claude = id, session_id = s.session_id, block_id = b.block_id, label = b.label,
-          records = status.records,
+          records = status.records, pid = pid,
         }
       end
     end
@@ -99,6 +103,7 @@ func findPanes(script string) (map[string]Pane, error) {
 			Session string `json:"session_id"`
 			Label   string `json:"label"`
 			Here    bool   `json:"here"`
+			PID     int    `json:"pid"`
 			Records []struct {
 				State   string    `json:"state"`
 				Message string    `json:"msg"`
@@ -126,6 +131,10 @@ func findPanes(script string) (map[string]Pane, error) {
 	}
 	panes := map[string]Pane{}
 	for _, f := range found.Panes {
+		// Rex keeps listing a Claude Code that ended for a few seconds.
+		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
+			continue
+		}
 		pane := Pane{ID: f.ID, Session: f.Session, Here: f.Here, Label: oneLine(f.Label)}
 		for _, r := range f.Records {
 			if r.App == "claude-code" {
@@ -155,15 +164,50 @@ func Focus(p Pane) error {
 	return nil
 }
 
-// OpenTab runs a command in a new tab. The tab drops to the user's shell when the command
-// exits.
-func OpenTab(label, cwd string, command []string) error {
+// tabShell runs the command of a new tab, and makes way for the user's shell if it fails.
+const tabShell = "/bin/sh"
+
+// OpenTab runs a command in a new tab and returns its pane's ID. The tab closes when it ends
+// well, and drops to a shell if not.
+func OpenTab(label, cwd string, command []string) (string, error) {
 	args := []string{
-		"window", "new", label, "-c", cwd, "--",
-		"/bin/sh", "-c", `"$@"; exec "${SHELL:-/bin/sh}" -l`, "sh",
+		"window", "new", label, "-c", cwd, "--json", "--",
+		tabShell, "-c", `"$@" || exec "${SHELL:-/bin/sh}" -l`, "sh",
 	}
-	_, err := run(append(args, command...)...)
-	return err
+	var tab struct {
+		Panes []string `json:"block_ids"`
+	}
+	if err := query(&tab, append(args, command...)...); err != nil {
+		return "", err
+	}
+	return strings.Join(tab.Panes, ""), nil // one pane
+}
+
+// FocusRunning brings a pane that OpenTab made to the front, if its command still runs. It
+// reports false when the command or the pane is gone.
+func FocusRunning(id string) (bool, error) {
+	var process struct {
+		Child struct {
+			Name string `json:"argv0"`
+		} `json:"child"`
+	}
+	err := query(&process, "block", "call", "-s", id, "-b", id, "process")
+	if errors.Is(err, errNotFound) || err == nil && process.Child.Name != tabShell {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var pane, here struct {
+		Session string `json:"session_id"`
+	}
+	if err := query(&pane, "block", "inspect", id, "--json"); err != nil {
+		return false, err
+	}
+	if err := query(&here, "whoami", "--json"); err != nil {
+		return false, err
+	}
+	return true, Focus(Pane{ID: id, Session: pane.Session, Here: pane.Session == here.Session})
 }
 
 // Float shows or hides a floating pane, known by its label. The pane runs a command and
@@ -253,12 +297,18 @@ func query(into any, args ...string) error {
 	return nil
 }
 
+// exitNotFound is the exit code of the rex command for a target that does not exist.
+const exitNotFound = 3
+
 func run(args ...string) ([]byte, error) { return output(exec.Command("rex", args...)) }
 
 func output(cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		if exit.ExitCode() == exitNotFound {
+			return nil, fmt.Errorf("rex %s: %w", cmd.Args[1], errNotFound)
+		}
 		return nil, fmt.Errorf("rex %s: %s", cmd.Args[1], strings.TrimSpace(string(exit.Stderr)))
 	}
 	return out, err

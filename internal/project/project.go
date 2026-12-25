@@ -153,6 +153,15 @@ func Find(root string, terms []string) ([]Project, error) {
 	return found, nil
 }
 
+// Numbered reports whether this is a numbered project, and not some other folder.
+func (p Project) Numbered() bool { return p.Dir != "" && number(p.Name) > 0 }
+
+// Matches reports whether a project matches every term, as in Find.
+func (p Project) Matches(terms []string) bool { return matches(p.Name, terms) }
+
+// Inactive reports whether a project is in the folder for inactive ones.
+func (p Project) Inactive() bool { return filepath.Base(filepath.Dir(p.Dir)) == inactiveDir }
+
 // Load reads the project in dir. A folder without a README.md is a valid project.
 func Load(dir string) (Project, error) {
 	dir, err := filepath.Abs(dir)
@@ -289,6 +298,19 @@ func owner(root, dir string) string {
 			return dir
 		}
 	}
+}
+
+// Containing returns the numbered project that a folder lies in, or p itself when there is
+// none.
+func Containing(p Project) (Project, error) {
+	root, err := Root()
+	if err != nil {
+		return p, nil // a path needs no vault
+	}
+	if home := owner(root, p.Dir); home != p.Dir {
+		return Load(home)
+	}
+	return p, nil
 }
 
 // same reports whether two paths lead to one directory, whatever links or letter case they

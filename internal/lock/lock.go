@@ -4,8 +4,11 @@ package lock
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -53,27 +56,85 @@ func (t Taken) Error() string {
 	return fmt.Sprintf("claimed %.0f seconds ago, for another %.0f", t.Ago.Seconds(), t.Left.Seconds())
 }
 
+// The file of a claim starts with this while the claim stands. Its note follows.
+const claimed = "claimed "
+
 // Claim reserves a name for a while, also beyond the end of the process. It returns Taken
-// when the name is reserved already. Calling giveBack ends the reservation early.
-func Claim(name string, hold time.Duration) (giveBack func(), err error) {
+// when the name is reserved already.
+func Claim(name string, hold time.Duration) error {
 	f, err := Named(name)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
+	_, ago, err := read(f)
+	if err != nil {
+		return err
+	}
+	if ago < hold {
+		return Taken{ago, hold - ago}
+	}
+	return write(f, claimed)
+}
+
+// Note adds a text to a claim, for Claimed to return.
+func Note(name, text string) error {
+	f, err := Named(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return write(f, claimed+text)
+}
+
+// Claimed returns the note of a claim that was made less than hold ago, or "".
+func Claimed(name string, hold time.Duration) (note string, err error) {
+	f, err := Named(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	note, ago, err := read(f)
+	if err != nil || ago >= hold {
+		return "", err
+	}
+	return note, nil
+}
+
+// Release ends a claim early, if it still has this note. Another process can have made a
+// claim of its own since the note was read.
+func Release(name, note string) error {
+	f, err := Named(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if now, _, err := read(f); err != nil || now != note {
+		return err
+	}
+	return f.Truncate(0)
+}
+
+// read returns a claim's note and age. Without a claim the age is the largest there is.
+func read(f *os.File) (note string, ago time.Duration, err error) {
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return "", 0, err
 	}
-	// The file has content while it stands for a claim, made when it was last written.
-	if ago := time.Since(info.ModTime()); info.Size() > 0 && ago >= 0 && ago < hold {
-		return nil, Taken{ago, hold - ago}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return "", 0, err
 	}
+	if ago = time.Since(info.ModTime()); len(data) == 0 || ago < 0 {
+		ago = math.MaxInt64
+	}
+	return strings.TrimPrefix(string(data), claimed), ago, nil
+}
+
+func write(f *os.File, text string) error {
 	if err := f.Truncate(0); err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := f.WriteString("claimed\n"); err != nil {
-		return nil, err
-	}
-	return func() { _ = os.Truncate(f.Name(), 0) }, nil
+	_, err := f.WriteAt([]byte(text), 0)
+	return err
 }

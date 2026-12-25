@@ -10,20 +10,27 @@ Projects live in `$VAULT_MAIN/01 Projects`, one folder each, named `P-<number> <
 go install .
 ```
 
+To complete commands, flags and projects with Tab in fish (`proj completion --help` covers other shells):
+
+```fish
+proj completion fish \
+  > ~/.config/fish/completions/proj.fish
+```
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `proj new TITLE` | Creates the next numbered folder and prints its path. Concurrent calls get different numbers. |
 | `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint, which must have a `README.md`. |
-| `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. |
+| `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. A project without a session gets one, which reads the checkpoint if there is one. |
 | `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
 | `proj board` | Shows the projects as a kanban board. |
 | `proj board --float`, `-f` | Shows the board over the current Rex tab, or hides it when it is there. Opening a project closes it. |
 
-In Rex, opening a project again within 15 seconds is refused until its tab shows up as a Claude Code session, so that no session runs twice.
+In Rex, opening a project again while its tab still starts switches to that tab, so that no session runs twice. When Rex does not say which tab that is, opening it again is refused for 15 seconds.
 
-`proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path. When several projects match, it asks which one. Outside Rex it runs Claude Code in the current terminal.
+`proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path, also one inside a project. When several projects match, it asks which one, and `proj open` alone asks among all of them. Its tab closes when Claude Code ends, unless that failed: then a shell stays, with the error above it. Outside Rex it runs Claude Code in the current terminal.
 
 ## Board
 
@@ -87,4 +94,4 @@ The state of a project is in its `README.md` frontmatter. `proj` changes only it
 
 A `README.md` without `claude_session` falls back to the last dated entry under `## Sessions`.
 
-Claude Code deletes old transcripts (`cleanupPeriodDays` in its settings, 30 days by default). A session without a transcript cannot be resumed, and `proj open` then points to `--fresh`.
+Claude Code deletes old transcripts (`cleanupPeriodDays` in its settings, 30 days by default). A session without a transcript cannot be resumed, and `proj open` then points to `--fresh`, or starts a new session when there is no checkpoint.

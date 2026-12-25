@@ -52,9 +52,21 @@ func fakeRex(args []string) int {
 		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
 			answer = map[string]any{"sessions": 0}
 		}
+	case strings.HasPrefix(line, "block call -s tab -b tab process"):
+		shell, err := os.ReadFile(filepath.Join(dir, "tab"))
+		if err != nil {
+			return 3
+		}
+		answer = map[string]any{"child": map[string]string{"argv0": string(shell)}}
+	case strings.HasPrefix(line, "block inspect"), strings.HasPrefix(line, "whoami"):
+		answer = map[string]string{"session_id": "s1"}
 	case strings.HasPrefix(line, "focus"):
 		_ = os.WriteFile(filepath.Join(dir, "focused"), []byte(line), 0o644)
 	case strings.HasPrefix(line, "window new"):
+		answer = map[string]any{"block_ids": []string{"tab"}}
+		if _, err := os.Stat(filepath.Join(dir, "silent")); err == nil {
+			answer = map[string]any{}
+		}
 		f, _ := os.OpenFile(filepath.Join(dir, "tabs"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		fmt.Fprintln(f, args[4], args[slices.Index(args, "claude")+2])
 	case strings.HasSuffix(line, "session.view"):
@@ -164,6 +176,7 @@ func TestOpenFailsWhenItCannotLook(t *testing.T) {
 func TestOpenTwiceMakesOneTab(t *testing.T) {
 	for _, fresh := range []bool{false, true} {
 		w := newWorld(t)
+		w.write(filepath.Join(w.fake, "silent"), "")
 		if err := open(io.Discard, w.p, fresh); err != nil {
 			t.Fatal(err)
 		}
@@ -212,6 +225,7 @@ func TestOpenGoesBackAfterFailedStarts(t *testing.T) {
 
 func TestFreshSessionIsRecordedBeforeItRuns(t *testing.T) {
 	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
 	if err := os.Chmod(w.p.Dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -283,5 +297,189 @@ func TestOpenSwitchesToAnOpenSession(t *testing.T) {
 	focused, _ := os.ReadFile(filepath.Join(w.fake, "focused"))
 	if string(focused) != "focus -s s1 "+old || len(w.tabs()) != 0 {
 		t.Errorf("focused = %q, tabs = %q", focused, w.tabs())
+	}
+}
+
+func TestOpenAgainRightAway(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		tab           string // what runs in the tab that was opened first; "" when it is closed
+		first, second bool   // whether each one is fresh
+		tabs          int
+	}{
+		{"still starting", "/bin/sh", false, false, 1},
+		{"fresh and still starting", "/bin/sh", true, true, 1},
+		{"resume while a fresh one starts", "/bin/sh", true, false, 1},
+		{"fresh beside a resumed one", "/bin/sh", false, true, 2},
+		{"Claude Code ended", "/bin/fish", false, false, 2},
+		{"closed", "", false, false, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := newWorld(t)
+			if test.tab != "" {
+				w.write(filepath.Join(w.fake, "tab"), test.tab)
+			}
+			if err := open(io.Discard, w.p, test.first); err != nil {
+				t.Fatal(err)
+			}
+			if err := open(io.Discard, w.p, test.second); err != nil {
+				t.Fatal(err)
+			}
+			focused, _ := os.ReadFile(filepath.Join(w.fake, "focused"))
+			if tabs := w.tabs(); len(tabs) != test.tabs || (string(focused) == "focus -s s1 tab") != (test.tabs == 1) {
+				t.Errorf("tabs = %q, focused = %q", tabs, focused)
+			}
+		})
+	}
+}
+
+func TestOpenAgainWhenTheTabCannotBeSeen(t *testing.T) {
+	w := newWorld(t)
+	if err := open(io.Discard, w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(w.fake, "fail"), "process")
+	if err := open(io.Discard, w.p, false); err == nil || len(w.tabs()) != 1 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+}
+
+func TestOpenLeavesOtherFoldersAlone(t *testing.T) {
+	w := newWorld(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	readme := filepath.Join(repo, "README.md")
+	w.write(readme, "# Repo\n")
+	if err := open(io.Discard, w.load(repo), false); err == nil || len(w.tabs()) != 0 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+	if text, _ := os.ReadFile(readme); string(text) != "# Repo\n" {
+		t.Errorf("README.md = %q", text)
+	}
+}
+
+func TestOpenStartsTheFirstSession(t *testing.T) {
+	for name, readme := range map[string]string{"no README": "", "a README": "# X\n", "a lost session": "---\nclaude_session: lost\n---\n"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			path := filepath.Join(w.p.Dir, "README.md")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if readme != "" {
+				w.write(path, readme)
+			}
+			if err := open(io.Discard, w.load(w.p.Dir), false); err != nil {
+				t.Fatal(err)
+			}
+			p, tabs := w.load(w.p.Dir), w.tabs()
+			if p.Session == "" || p.Session == "lost" || len(tabs) != 1 || tabs[0] != w.p.Dir+" "+p.Session {
+				t.Errorf("session = %q, tabs = %q", p.Session, tabs)
+			}
+		})
+	}
+}
+
+func TestPick(t *testing.T) {
+	many := []project.Project{}
+	for i := range 20 {
+		many = append(many, project.Project{Name: fmt.Sprintf("P-%03d Note %d", i+5, i+5)})
+	}
+	two := []project.Project{{Name: "P-021 Nvim config"}, {Name: "P-021 Tmux setup"}}
+	for _, test := range []struct {
+		found  []project.Project
+		answer string
+		want   string // the names, joined
+	}{
+		{two, "2", "P-021 Tmux setup"},
+		{two, "nvim", "P-021 Nvim config"},
+		{two, "21", "P-021 Nvim config,P-021 Tmux setup"},
+		{two, "21 tmux", "P-021 Tmux setup"},
+		{two, "3", ""},
+		{two, "0", ""},
+		{two, "", ""},
+		{many, "7", "P-007 Note 7"}, // a number that is a place too, among too many for places
+	} {
+		names := []string{}
+		for _, p := range pick(test.found, strings.Fields(test.answer)) {
+			names = append(names, p.Name)
+		}
+		if got := strings.Join(names, ","); got != test.want {
+			t.Errorf("pick(%q) = %q, want %q", test.answer, got, test.want)
+		}
+	}
+}
+
+func TestOpenSaysHowToGoOn(t *testing.T) {
+	w := newWorld(t)
+	if _, err := choose(strings.NewReader(""), io.Discard, []string{"62"}); err == nil || !strings.Contains(err.Error(), `"proj open" lists them`) {
+		t.Errorf("no match: %v", err)
+	}
+	if err := os.RemoveAll(w.p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := choose(strings.NewReader(""), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "proj new") {
+		t.Errorf("empty vault: %v", err)
+	}
+}
+
+func TestCompleteProject(t *testing.T) {
+	newWorld(t)
+	for _, test := range []struct {
+		args  []string
+		typed string
+		want  string
+	}{
+		{nil, "", "P-001 x"},
+		{[]string{"1"}, "", "x"},
+		{[]string{"2"}, "", ""},
+		{nil, "./", ""},
+	} {
+		if got, _ := completeProject(nil, test.args, test.typed); strings.Join(got, ",") != test.want {
+			t.Errorf("completeProject(%q, %q) = %q, want %q", test.args, test.typed, got, test.want)
+		}
+	}
+}
+
+func TestOpenInsideAProject(t *testing.T) {
+	w := newWorld(t)
+	sub := filepath.Join(w.p.Dir, "2026-12-01")
+	w.write(filepath.Join(sub, "README.md"), "# Checkpoint\n")
+	run := func(args ...string) {
+		t.Helper()
+		cmd := openCmd()
+		cmd.SetArgs(args)
+		cmd.SetOut(io.Discard)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(sub)
+	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
+		t.Errorf("tabs = %q", tabs)
+	}
+	w.later()
+	run(sub, "--fresh")
+	if p := w.load(w.p.Dir); p.Checkpoint != filepath.Join(sub, "README.md") {
+		t.Errorf("a fresh session from a checkpoint: Checkpoint = %q", p.Checkpoint)
+	}
+}
+
+func TestFreshSaysHowToGoBack(t *testing.T) {
+	w := newWorld(t)
+	var out strings.Builder
+	cmd := openCmd()
+	cmd.SetArgs([]string{"1", "--fresh"})
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "proj record \"P-001 x\" --session "+old) {
+		t.Fatalf("out = %q", out.String())
+	}
+	back := recordCmd()
+	back.SetArgs([]string{"P-001 x", "--session", old})
+	back.SetOut(io.Discard)
+	if err := back.Execute(); err != nil || w.load(w.p.Dir).Session != old {
+		t.Errorf("err = %v, session = %q", err, w.load(w.p.Dir).Session)
 	}
 }
