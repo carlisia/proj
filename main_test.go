@@ -671,3 +671,78 @@ func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
 		t.Errorf("p = %+v, tabs = %q, note = %q", p, w.tabs(), note)
 	}
 }
+
+func TestNewTakesATitleWithoutQuotes(t *testing.T) {
+	w := newWorld(t)
+	cmd := newCmd()
+	var out strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"Website", "newsletter"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(filepath.Dir(w.p.Dir), "P-002 Website newsletter") + "\n"; out.String() != want {
+		t.Errorf("out = %q, want %q", out.String(), want)
+	}
+	cmd = newCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "title") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestNewNamesAProjectWithTheSameTitle(t *testing.T) {
+	newWorld(t)
+	for title, want := range map[string]string{"X": "note: P-001 x has the same title\n", "y": ""} {
+		cmd := newCmd()
+		var out, notes strings.Builder
+		cmd.SetOut(&out)
+		cmd.SetErr(&notes)
+		cmd.SetArgs([]string{title})
+		if err := cmd.Execute(); err != nil || notes.String() != want || strings.Count(out.String(), "\n") != 1 {
+			t.Errorf("%s: out = %q, notes = %q, %v", title, out.String(), notes.String(), err)
+		}
+	}
+}
+
+func TestNewMakesTheFirstProjectOfAVault(t *testing.T) {
+	newWorld(t)
+	vault := t.TempDir()
+	run := func() error {
+		cmd := newCmd()
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{"first"})
+		return cmd.Execute()
+	}
+	t.Setenv("VAULT_MAIN", vault)
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(vault, "01 Projects", "P-001 first")); err != nil {
+		t.Error(err)
+	}
+	missing := filepath.Join(vault, "typo")
+	t.Setenv("VAULT_MAIN", missing)
+	if err := run(); err == nil || !strings.Contains(err.Error(), "VAULT_MAIN") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := os.Stat(missing); err == nil {
+		t.Error("made a vault out of a typo")
+	}
+}
+
+func TestNewOpens(t *testing.T) {
+	w := newWorld(t)
+	cmd := newCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetArgs([]string{"y", "--open"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := w.tabs(); len(tabs) != 1 || !strings.Contains(tabs[0], "P-002 y") {
+		t.Errorf("tabs = %q", tabs)
+	}
+}

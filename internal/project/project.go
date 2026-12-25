@@ -77,12 +77,44 @@ func Root() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if info, err := os.Stat(root); err != nil {
+	if info, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(vault); err != nil {
+			return "", fmt.Errorf("the vault that VAULT_MAIN names is not there: %s", vault)
+		}
+		return "", fmt.Errorf("there are no projects in %s yet; proj new TITLE makes the first one", vault)
+	} else if err != nil {
 		return "", err
 	} else if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", root)
 	}
 	return root, nil
+}
+
+// Titled returns the name of a project with this title, whatever its case, or "" if none has it.
+func Titled(root, title string) (string, error) {
+	dirs, err := folders(root)
+	if err != nil {
+		return "", err
+	}
+	for _, dir := range dirs {
+		name := filepath.Base(dir)
+		if _, its, _ := strings.Cut(name, " "); strings.EqualFold(strings.TrimSpace(its), strings.TrimSpace(title)) {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
+// NewRoot is Root for making a project: it first makes the projects folder in a vault that has
+// none.
+func NewRoot() (string, error) {
+	vault := os.Getenv("VAULT_MAIN")
+	if info, err := os.Stat(vault); err == nil && info.IsDir() {
+		if err := os.Mkdir(filepath.Join(vault, "01 Projects"), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return Root()
 }
 
 // Create makes the next numbered folder in root and returns its path. A lock on root covers

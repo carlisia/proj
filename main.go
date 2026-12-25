@@ -45,23 +45,47 @@ func main() {
 }
 
 func newCmd() *cobra.Command {
-	return &cobra.Command{
+	var start bool
+	cmd := &cobra.Command{
 		Use:   "new TITLE",
 		Short: "Create the next numbered project folder and print its path",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := project.Root()
-			if err != nil {
-				return err
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return errors.New("give the project a title, such as: proj new Website newsletter")
 			}
-			dir, err := project.Create(root, args[0])
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), dir)
 			return nil
 		},
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			root, err := project.NewRoot()
+			if err != nil {
+				return err
+			}
+			title := strings.Join(args, " ")
+			twin, err := project.Titled(root, title)
+			if err != nil {
+				return err
+			}
+			dir, err := project.Create(root, title)
+			if err != nil {
+				return err
+			}
+			if twin != "" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s has the same title\n", twin)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), dir)
+			if !start {
+				return nil
+			}
+			p, err := project.Load(dir)
+			if err != nil {
+				return err
+			}
+			return open(cmd.OutOrStdout(), p, false)
+		},
 	}
+	cmd.Flags().BoolVar(&start, "open", false, "open it too, like \"proj open\"")
+	return cmd
 }
 
 func recordCmd() *cobra.Command {

@@ -4,6 +4,7 @@ package board
 import (
 	"cmp"
 	"image/color"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -89,6 +90,17 @@ type model struct {
 	from   int      // leftmost column on screen
 	picked string   // key of the selected card, empty in an empty column
 	left   []string // key of the card that was selected last in each column
+
+	// was holds the status of each card that was moved out of Unsorted, by its key, for when
+	// it is moved back.
+	was map[string]string
+
+	// held is the card under the pressed mouse button. Releasing the button there opens the
+	// card if opens is set, and moves it if the pointer has left it.
+	held struct {
+		key          string
+		opens, moved bool
+	}
 
 	// The cards to select on the way into a filter and back out of it.
 	home, landed string
@@ -249,6 +261,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if msg.Button == tea.MouseLeft {
 			return m.click(msg.X, msg.Y)
 		}
+	case tea.MouseMotionMsg:
+		m.drag(msg.X, msg.Y)
+	case tea.MouseReleaseMsg:
+		return m.release(msg.X, msg.Y)
 	case tea.MouseWheelMsg:
 		m.started = true
 		switch msg.Button {
@@ -283,9 +299,9 @@ func (m model) press(key string) (model, tea.Cmd) {
 	case "L", "shift+l", "shift+right":
 		m.move(1)
 	case "K", "shift+k", "shift+up":
-		m.reorder(-1)
+		m.reorder(-1, m.index()-1)
 	case "J", "shift+j", "shift+down":
-		m.reorder(1)
+		m.reorder(1, m.index()+1)
 	case "tab":
 		m.nextFilter(1)
 	case "shift+tab":
@@ -302,9 +318,10 @@ func (m model) press(key string) (model, tea.Cmd) {
 	return m, nil
 }
 
-// click selects what is under the pointer, or opens the card that is already selected.
+// click selects what is under the pointer. A card selected before opens on the release.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
+	m.held.key = ""
 	if m.headerHeight() > 0 && y == chipRow {
 		for _, c := range m.chips() {
 			if x >= c.x && x < c.x+lipgloss.Width(c.text) {
@@ -339,13 +356,57 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	if card < 0 && column == m.column {
 		return m, nil
 	}
-	if card >= 0 && column == m.column && card == m.index() {
-		return m.open(false)
-	}
+	opens := button || card >= 0 && column == m.column && card == m.index()
 	m.column = column
 	m.selectCard(max(card, m.first[column]))
-	if button {
-		return m.open(false)
+	if card >= 0 {
+		m.held.key, m.held.opens, m.held.moved = m.picked, opens, false
+	}
+	return m, nil
+}
+
+// drag notes that the pointer has left the held card, and says where a release would put it.
+func (m *model) drag(x, y int) {
+	if m.held.key == "" || m.held.key != m.picked {
+		return
+	}
+	column, card, _ := m.at(x, y)
+	if !m.held.moved && column == m.column && card == m.index() {
+		return
+	}
+	m.held.moved = true
+	switch {
+	case m.refuseLoose(m.selected()):
+	case column >= unsorted && column != m.column:
+		m.report("release to move to "+cmp.Or(columns[column], "unsorted"), nil)
+	default:
+		m.report("release on another card or column to move it there", nil)
+	}
+}
+
+// release ends what click and drag began with a card.
+func (m model) release(x, y int) (model, tea.Cmd) {
+	held := m.held
+	m.held.key = ""
+	if held.key == "" || held.key != m.picked {
+		return m, nil
+	}
+	if !held.moved {
+		if held.opens {
+			return m.open(false)
+		}
+		return m, nil
+	}
+	m.report("", nil)
+	column, card, _ := m.at(x, y)
+	switch {
+	case column < 0:
+	case column != m.column:
+		m.move(column - m.column)
+	case card > m.index():
+		m.reorder(1, card)
+	case card >= 0 && card < m.index():
+		m.reorder(-1, card)
 	}
 	return m, nil
 }
@@ -552,10 +613,28 @@ func (m *model) move(by int) {
 	if p == nil || to < unsorted || to >= len(columns) {
 		return
 	}
+	status := columns[to]
+	if to == unsorted {
+		status = m.was[key(*p)]
+	} else if m.column == unsorted {
+		m.was = maps.Clone(m.was)
+		if m.was == nil {
+			m.was = map[string]string{}
+		}
+		m.was[key(*p)] = p.Status
+	}
 	moved := *p
-	if err := moved.SetStatus(columns[to]); err != nil {
+	if err := moved.SetStatus(status); err != nil {
 		m.report("", err)
 		return
+	}
+	// Coming back to this column then selects the card after the moved one.
+	if cards, i := m.cards[m.column], m.index(); len(cards) > 1 {
+		if i++; i == len(cards) {
+			i -= 2
+		}
+		m.left = slices.Clone(m.left)
+		m.left[m.column] = key(cards[i])
 	}
 	m.replace(p, moved)
 	m.report(moved.Name+" -> "+cmp.Or(columns[to], "unsorted"), nil)
@@ -564,13 +643,13 @@ func (m *model) move(by int) {
 // reorder moves the selected card past its neighbor above (-1) or below (1), by giving it a
 // rank between those of its new neighbors. Cards of equal rank leave no room between them,
 // so the card then goes past all of them.
-func (m *model) reorder(by int) {
+func (m *model) reorder(by, past int) {
 	p := m.selected()
 	if p == nil || m.refuseLoose(p) {
 		return
 	}
 	cards := m.cards[m.column]
-	for near := m.index() + by; near >= 0 && near < len(cards); near += by {
+	for near := past; near >= 0 && near < len(cards); near += by {
 		// Ranks fall from top to bottom, so moving up means a higher one.
 		from := cards[near].Rank
 		rank := from - float64(by)

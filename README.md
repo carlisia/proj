@@ -21,7 +21,7 @@ proj completion fish \
 
 | Command | What it does |
 |---|---|
-| `proj new TITLE` | Creates the next numbered folder and prints its path. Concurrent calls get different numbers. |
+| `proj new TITLE` | Creates the next numbered folder and prints its path. The title needs quotes only for characters that the shell would read, such as `&`. `--open` then starts its first session. Concurrent calls get different numbers. |
 | `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint, which must have a `README.md`; outside Claude Code it sets only that. `--session none` unlinks the project from its session. |
 | `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. A project without a session gets one, which reads the checkpoint if there is one. |
 | `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
@@ -52,6 +52,7 @@ The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted ho
 | `tab`, `shift+tab` | Show all projects, or only those with an open session, at work, or waiting for you |
 | `q` or `esc` | Quit |
 | click | Select a card, open the selected one, press `Answer` on a card that needs you, show what `more below` counts, or pick a filter at the top |
+| drag | Move a card to another column, or to another place in its own |
 | wheel | Scroll the column under the pointer |
 
 In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. The board starts with only the sessions at work, when there are any, and goes back to all projects when the last of them stops. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
