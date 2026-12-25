@@ -81,7 +81,7 @@ func TestRecordKeepsEverythingElse(t *testing.T) {
 	readme := filepath.Join(dir, "README.md")
 	write(t, readme, "---\ntags:\n  - a\nstatus: waiting # on Sam\nup: \"[[Home]]\"\n---\n# X\n\n---\nbody\n")
 	for _, id := range []string{idA, idB} {
-		if _, err := Record(root, dir, id, "/work: odd #1"); err != nil {
+		if _, err := Record(root, dir, id, "/work: odd #1", never); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,7 +103,7 @@ func TestRecordAddsFrontmatter(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "P-001 x")
 	write(t, filepath.Join(dir, "README.md"), "# X\n")
-	if _, err := Record(root, dir, idA, "/w"); err != nil {
+	if _, err := Record(root, dir, idA, "/w", never); err != nil {
 		t.Fatal(err)
 	}
 	want := "---\nstatus: active\nclaude_session: " + idA + "\nclaude_cwd: /w\ncheckpoint: .\n---\n\n# X\n"
@@ -117,7 +117,7 @@ func TestRecordInSubdirectory(t *testing.T) {
 	dir := filepath.Join(root, "P-001 x")
 	sub := filepath.Join(dir, "2026-12-23")
 	write(t, filepath.Join(sub, "README.md"), "# X\n")
-	readme, err := Record(root, sub, idA, "/w")
+	readme, err := Record(root, sub, idA, "/w", never)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestRecordInSubdirectory(t *testing.T) {
 
 func TestRecordOutsideRoot(t *testing.T) {
 	dir := t.TempDir()
-	readme, err := Record(t.TempDir(), dir, idA, "/w")
+	readme, err := Record(t.TempDir(), dir, idA, "/w", never)
 	if err != nil || readme != filepath.Join(dir, "README.md") {
 		t.Errorf("Record = %q, %v", readme, err)
 	}
@@ -196,3 +196,6 @@ func TestCurrentLeavesOutInactive(t *testing.T) {
 		t.Errorf("Current = %+v, %v", got, err)
 	}
 }
+
+// never tells that no session can be resumed.
+func never(string) bool { return false }

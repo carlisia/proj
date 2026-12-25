@@ -18,7 +18,7 @@ func TestConcurrentWritesKeepEachOther(t *testing.T) {
 		for _, change := range []func() error{
 			func() error { return (&Project{Dir: dir}).SetStatus(Done) },
 			func() error { return (&Project{Dir: dir}).SetRank(7.5) },
-			func() error { _, err := Record(root, dir, idA, "/w"); return err },
+			func() error { _, err := Record(root, dir, idA, "/w", never); return err },
 		} {
 			wg.Go(func() {
 				if err := change(); err != nil {
@@ -100,7 +100,7 @@ func TestRecordThroughLinkedVault(t *testing.T) {
 	}
 	dir := filepath.Join(root, "P-001 x")
 	write(t, filepath.Join(dir, "sub", "README.md"), "# X\n")
-	readme, err := Record(link, filepath.Join(dir, "sub"), idA, "/w")
+	readme, err := Record(link, filepath.Join(dir, "sub"), idA, "/w", never)
 	if err != nil || readme != filepath.Join(dir, "README.md") {
 		t.Errorf("Record = %q, %v", readme, err)
 	}
@@ -110,7 +110,7 @@ func TestRecordNeedsTheCheckpointFile(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "P-001 x")
 	write(t, filepath.Join(dir, "sub", "notes.md"), "")
-	if _, err := Record(root, filepath.Join(dir, "sub"), idA, "/w"); err == nil {
+	if _, err := Record(root, filepath.Join(dir, "sub"), idA, "/w", never); err == nil {
 		t.Error("Record accepted a folder without a README.md")
 	}
 }

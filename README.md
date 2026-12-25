@@ -22,7 +22,7 @@ proj completion fish \
 | Command | What it does |
 |---|---|
 | `proj new TITLE` | Creates the next numbered folder and prints its path. Concurrent calls get different numbers. |
-| `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint, which must have a `README.md`. |
+| `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint, which must have a `README.md`; outside Claude Code it sets only that. `--session none` unlinks the project from its session. |
 | `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. A project without a session gets one, which reads the checkpoint if there is one. |
 | `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
 | `proj board` | Shows the projects as a kanban board. |
@@ -30,7 +30,7 @@ proj completion fish \
 
 In Rex, opening a project again while its tab still starts switches to that tab, so that no session runs twice. When Rex does not say which tab that is, opening it again is refused for 15 seconds.
 
-`proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path, also one inside a project. When several projects match, it asks which one, and `proj open` alone asks among all of them. Its tab closes when Claude Code ends, unless that failed: then a shell stays, with the error above it. Outside Rex it runs Claude Code in the current terminal.
+`proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path, also one inside a project. When several projects match, it asks which one, and either of them alone asks among all of them. Its tab closes when Claude Code ends, unless that failed: then a shell stays, with the error above it. Outside Rex it runs Claude Code in the current terminal.
 
 ## Board
 
@@ -91,7 +91,7 @@ The state of a project is in its `README.md` frontmatter. `proj` changes only it
 | `rank` | The order within a column, highest first. The project number counts when there is none. |
 | `claude_session` | The session that `proj open` resumes. |
 | `claude_cwd` | The directory that session was started in. |
-| `claude_previous` | The session before the one that `--fresh` started. `proj open` goes back to it when the newer one has no transcript. |
+| `claude_previous` | The session that the current one replaced. `proj open` goes back to it when the newer one has no transcript. |
 | `checkpoint` | The folder, relative to the project, whose `README.md` a new session reads. |
 
 A `README.md` without `claude_session` falls back to the last dated entry under `## Sessions`.

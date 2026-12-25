@@ -59,8 +59,8 @@ type Project struct {
 	Session string // Claude Code session ID, empty when unknown
 	Cwd     string // directory the session was started in, empty when unknown
 
-	// Previous is the session before the one that "proj open --fresh" started. It is the one
-	// to resume when that start came to nothing.
+	// Previous is the session that the current one replaced. It is the one to resume when the
+	// current one turns out to have no transcript.
 	Previous string
 
 	// Checkpoint is the README a new session starts from. It is empty when there is none.
@@ -198,18 +198,9 @@ func Load(dir string) (Project, error) {
 // Record notes in a project's README.md which session wrote the checkpoint in dir, and the
 // directory that session was started in. When dir lies inside a numbered project below
 // root, that project's own README.md gets the entry and points at dir. A project without a
-// status becomes active. Record returns the path of the file it wrote.
-func Record(root, dir, session, cwd string) (string, error) {
-	return record(root, dir, session, cwd, func(string) bool { return false })
-}
-
-// RecordFresh is Record for a session that is about to start. The session it replaces stays
-// known as the previous one, if it is resumable.
-func RecordFresh(root, dir, session, cwd string, resumable func(session string) bool) (string, error) {
-	return record(root, dir, session, cwd, resumable)
-}
-
-func record(root, dir, session, cwd string, keep func(session string) bool) (string, error) {
+// status becomes active. The session that it replaces stays known as the previous one, if it
+// is resumable. Record returns the path of the file it wrote.
+func Record(root, dir, session, cwd string, resumable func(session string) bool) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
@@ -228,7 +219,7 @@ func record(root, dir, session, cwd string, keep func(session string) bool) (str
 	if home != dir {
 		// A new session could not start from a checkpoint without this file.
 		if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
-			return "", fmt.Errorf("not a checkpoint: %w", err)
+			return "", fmt.Errorf("a checkpoint needs a README.md, so write that first: %w", err)
 		}
 	}
 	readme := filepath.Join(home, readmeName)
@@ -237,27 +228,59 @@ func record(root, dir, session, cwd string, keep func(session string) bool) (str
 		if getField(lines, keyStatus) == "" {
 			fields = append(fields, field{keyStatus, Active})
 		}
-		if old := recorded(lines, body); old != "" && old != session && keep(old) {
+		if old := recorded(lines, body); old != "" && old != session && resumable(old) {
 			fields = append(fields, field{keyPrevious, old})
 		}
 		return append(fields, field{keySession, session}, field{keyCwd, cwd}, field{keyCheckpoint, checkpoint})
 	})
 }
 
+// SetCheckpoint makes the README.md in dir the checkpoint of the numbered project that it lies
+// in, and returns that project.
+func SetCheckpoint(root, dir string) (Project, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return Project{}, err
+	}
+	home := owner(root, dir)
+	if number(filepath.Base(home)) == 0 {
+		return Project{}, fmt.Errorf("%s is not in a numbered project", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
+		return Project{}, fmt.Errorf("a checkpoint needs a README.md, so write that first: %w", err)
+	}
+	checkpoint, err := filepath.Rel(home, dir)
+	if err != nil {
+		return Project{}, err
+	}
+	if err := writeFields(filepath.Join(home, readmeName), only(field{keyCheckpoint, checkpoint})); err != nil {
+		return Project{}, err
+	}
+	return Load(home)
+}
+
 // SetSession notes a session as Record does, and leaves a checkpoint that is set as it is. It
 // returns the path of the file it wrote.
-func (p *Project) SetSession(session, cwd string) (string, error) {
+func (p *Project) SetSession(session, cwd string, resumable func(session string) bool) (string, error) {
 	readme := filepath.Join(p.Dir, readmeName)
-	return readme, writeFields(readme, func(lines []string, _ string) []field {
+	return readme, writeFields(readme, func(lines []string, body string) []field {
 		fields := []field{{keySession, session}, {keyCwd, cwd}}
 		if getField(lines, keyStatus) == "" {
 			fields = append([]field{{keyStatus, Active}}, fields...)
+		}
+		if old := recorded(lines, body); old != "" && old != session && resumable(old) {
+			fields = append(fields, field{keyPrevious, old})
 		}
 		if getField(lines, keyCheckpoint) == "" {
 			fields = append(fields, field{keyCheckpoint, "."})
 		}
 		return fields
 	})
+}
+
+// ClearSession leaves a project without a session.
+func (p *Project) ClearSession() error {
+	return writeFields(filepath.Join(p.Dir, readmeName), only(field{keySession, ""}, field{keyCwd, ""}, field{keyPrevious, ""}))
 }
 
 // recorded returns the session a README.md names, or "".
@@ -291,7 +314,7 @@ func (p *Project) SetStatus(status string) error {
 func owner(root, dir string) string {
 	for d := dir; ; d = filepath.Dir(d) {
 		parent := filepath.Dir(d)
-		if number(filepath.Base(d)) > 0 && (same(parent, root) || same(parent, filepath.Join(root, inactiveDir))) {
+		if number(filepath.Base(d)) > 0 && (Same(parent, root) || Same(parent, filepath.Join(root, inactiveDir))) {
 			return d
 		}
 		if parent == d {
@@ -313,9 +336,9 @@ func Containing(p Project) (Project, error) {
 	return p, nil
 }
 
-// same reports whether two paths lead to one directory, whatever links or letter case they
+// Same reports whether two paths lead to one directory, whatever links or letter case they
 // go through.
-func same(a, b string) bool {
+func Same(a, b string) bool {
 	if a == b {
 		return true
 	}

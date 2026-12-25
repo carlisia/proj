@@ -66,21 +66,33 @@ func newCmd() *cobra.Command {
 func recordCmd() *cobra.Command {
 	var session string
 	cmd := &cobra.Command{
-		Use:   "record NUMBER|WORDS|PATH",
+		Use:   "record [NUMBER|WORDS|PATH]",
 		Short: "Make this Claude Code session the one that \"proj open\" resumes",
 		Long: "Make this Claude Code session the one that \"proj open\" resumes.\n\n" +
 			"The session goes into the frontmatter of the project's README.md. A project\n" +
 			"without a status becomes active. A path also makes the README.md in that\n" +
-			"folder the checkpoint that \"proj open --fresh\" starts from.",
-		Args:              cobra.MinimumNArgs(1),
+			"folder the checkpoint that \"proj open --fresh\" starts from. Outside Claude\n" +
+			"Code a path sets only that.",
 		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if session == "" {
-				return errors.New("no session: CLAUDE_CODE_SESSION_ID is empty, so pass --session")
-			}
 			root, err := project.Root()
 			if err != nil {
 				return err
+			}
+			if session == "" {
+				// A checkpoint needs no session, so a plain terminal can set one.
+				if len(args) == 1 && isPath(args[0]) {
+					p, err := project.SetCheckpoint(root, folder(args[0]))
+					if err == nil {
+						fmt.Fprintf(cmd.OutOrStdout(), "%s starts from the checkpoint %s; its session is as it was\n", p.Name, p.Checkpoint)
+					}
+					return err
+				}
+				return fmt.Errorf("no session here: in the Claude Code session to record, type \"! proj %s\" or have Claude run it; or pass --session",
+					strings.Join(append([]string{"record"}, args...), " "))
+			}
+			if session == "none" {
+				return unlink(cmd, args)
 			}
 			cwd, err := claude.SessionDir(session)
 			if err != nil {
@@ -92,25 +104,95 @@ func recordCmd() *cobra.Command {
 				}
 			}
 			var readme string
-			if len(args) > 1 || !isPath(args[0]) {
+			if len(args) != 1 || !isPath(args[0]) {
 				p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
 				if err != nil {
 					return err
 				}
-				readme, err = p.SetSession(session, cwd)
+				readme, err = p.SetSession(session, cwd, resumable)
 				if err != nil {
 					return err
 				}
-			} else if readme, err = project.Record(root, args[0], session, cwd); err != nil {
+			} else if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, cwd, readme)
+			describe(cmd.OutOrStdout(), root, filepath.Dir(readme))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&session, "session", os.Getenv("CLAUDE_CODE_SESSION_ID"),
-		"Claude Code session ID")
+		"Claude Code session ID, or \"none\" to unlink the project")
+	// Without this the shell would offer file names.
+	_ = cmd.RegisterFlagCompletionFunc("session", cobra.NoFileCompletions)
 	return cmd
+}
+
+// unlink leaves the project that the arguments name without a session.
+func unlink(cmd *cobra.Command, args []string) error {
+	if len(args) == 1 {
+		args = []string{folder(args[0])}
+	}
+	p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
+	if err != nil {
+		return err
+	}
+	if p, err = project.Containing(p); err != nil {
+		return err
+	}
+	if p.Session != "" {
+		if err := p.ClearSession(); err != nil {
+			return err
+		}
+		if p, err = project.Load(p.Dir); err != nil {
+			return err
+		}
+	}
+	if p.Session != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s now resumes session %s, the last one under Sessions in its README.md\n", p.Name, p.Session)
+		return nil
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s has no session now\n", p.Name)
+	return nil
+}
+
+// describe says what a project's README.md holds after a record, so that nobody has to read it
+// to find out. What it cannot tell it leaves out, because the record itself is done.
+func describe(out io.Writer, root, dir string) {
+	p, err := project.Load(dir)
+	if err != nil {
+		return
+	}
+	checkpoint := "none"
+	if rel, err := filepath.Rel(p.Dir, p.Checkpoint); err == nil {
+		checkpoint = rel
+	}
+	fmt.Fprintf(out, "%s: status %s, checkpoint %s\n", p.Name, p.Status, checkpoint)
+	all, err := project.Find(root, nil)
+	if err != nil {
+		return
+	}
+	name := p.Name
+	if !slices.ContainsFunc(all, func(o project.Project) bool { return project.Same(o.Dir, p.Dir) }) {
+		name = p.Dir
+		fmt.Fprintf(out, "this is not a project in %s: only \"proj open PATH\" finds it\n", root)
+	}
+	for _, o := range all {
+		if o.Session == p.Session && !project.Same(o.Dir, p.Dir) {
+			fmt.Fprintf(out, "%s resumes this session too\n", o.Name)
+		}
+	}
+	if p.Previous != "" && p.Previous != p.Session && resumable(p.Previous) {
+		fmt.Fprintf(out, "to go back to the session before it: proj record %q --session %s\n", name, p.Previous)
+	} else if p.Previous == "" {
+		fmt.Fprintf(out, "to unlink it: proj record %q --session none\n", name)
+	}
+}
+
+// resumable reports whether Claude Code may still hold a session's transcript.
+func resumable(session string) bool {
+	_, err := claude.SessionDir(session)
+	return !errors.Is(err, claude.ErrNoTranscript)
 }
 
 func openCmd() *cobra.Command {
@@ -151,6 +233,14 @@ func openCmd() *cobra.Command {
 	return cmd
 }
 
+// folder returns the folder that a path names, also through the README.md in it.
+func folder(path string) string {
+	if info, err := os.Stat(path); err == nil && !info.IsDir() && filepath.Base(path) == "README.md" {
+		return filepath.Dir(path)
+	}
+	return path
+}
+
 func isPath(arg string) bool {
 	return arg == "." || arg == ".." || strings.ContainsRune(arg, filepath.Separator)
 }
@@ -178,6 +268,11 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 		}
 	}
 	return offers, cobra.ShellCompDirectiveNoFileComp
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // choose finds the project the arguments name, and asks when several match.
@@ -210,6 +305,8 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 		return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
 	case len(found) == 0 && len(args) == 0:
 		return project.Project{}, fmt.Errorf("every project in %s is inactive; name one to open it", root)
+	case len(found) == 0 && len(args) == 1 && isFolder(args[0]):
+		return project.Project{}, fmt.Errorf("no project matches %q; for the folder of that name here, write %q", args[0], "./"+args[0])
 	case len(found) == 0:
 		return project.Project{}, fmt.Errorf("no project matches %q; \"proj open\" lists them", strings.Join(args, " "))
 	case len(found) == 1 && len(args) > 0:
@@ -467,10 +564,7 @@ func startFresh(out io.Writer, p project.Project) error {
 			"then the files it points to as you need them.", p.Checkpoint))
 	}
 	return launch(out, p, cwd, command, func() error {
-		_, err := project.RecordFresh(root, start, session, cwd, func(old string) bool {
-			_, err := claude.SessionDir(old)
-			return !errors.Is(err, claude.ErrNoTranscript)
-		})
+		_, err := project.Record(root, start, session, cwd, resumable)
 		return err
 	})
 }
