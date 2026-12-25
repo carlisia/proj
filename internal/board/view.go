@@ -77,12 +77,13 @@ var badges = map[string]struct {
 	text string
 	hue  hue
 }{
-	"working": {"* working", cyan},
-	"blocked": {"! needs you", yellow},
-	"error":   {"x failed", red},
-	"done":    {"+ finished", green},
-	"idle":    {"o open", gray},
-	"":        {"o open", gray},
+	"working":   {"* working", cyan},
+	"blocked":   {"! needs you", yellow},
+	commitReady: {"$ commit ready", purple},
+	"error":     {"x failed", red},
+	"done":      {"+ finished", green},
+	"idle":      {"o open", gray},
+	"":          {"o open", gray},
 }
 
 func (m model) View() tea.View {
@@ -313,8 +314,9 @@ func (m model) at(x, y int) (column, card int, button bool) {
 			bottom += lipgloss.Height(cards[i])
 			if y < bottom {
 				// The last line of a card is the gap to the next one.
-				button = y == bottom-2 && x-l.x < cardEdge+lipgloss.Width(answerButton) &&
-					m.passes(m.cards[l.column][i], blocked)
+				pane, _ := m.pane(m.cards[l.column][i])
+				label := buttons[pane.State]
+				button = y == bottom-2 && label != "" && x-l.x < cardEdge+lipgloss.Width(label)
 				return l.column, i, button
 			}
 		}

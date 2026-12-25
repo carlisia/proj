@@ -37,7 +37,7 @@ func (m model) header() string {
 		summary = "1 session open"
 	}
 	left := []span{{summary, bold}}
-	for _, state := range []string{"working", "blocked", "error", "done"} {
+	for _, state := range []string{"working", "blocked", commitReady, "error", "done"} {
 		n := 0
 		for _, p := range m.everyone() {
 			if pane, isOpen := m.pane(p); isOpen && pane.State == state {

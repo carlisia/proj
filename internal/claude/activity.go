@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -27,8 +28,14 @@ const (
 type Activity struct {
 	// Text is a line from Claude's latest message: the question it ends with, or else its
 	// first line.
-	Text  string
-	Asks  bool   // whether that message is the last step, and ends with a question
+	Text string
+	Asks bool // whether that message is the last step, and ends with a question
+
+	// Commit is the title of the commit that the message gives a command for, in a fenced
+	// block, when that message is the last step. It is "git commit" for a command that
+	// has no title, and empty when the message has no such command.
+	Commit string
+
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
 
@@ -152,8 +159,10 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 			}
 			if c.Type == "text" && activity.Text == "" {
 				activity.Text = step.Text
-				_, asks := gist(c.Text)
-				activity.Asks = asks && len(activity.Steps) == 1
+				if len(activity.Steps) == 1 {
+					_, activity.Asks = gist(c.Text)
+					activity.Commit = commitTitle(c.Text)
+				}
 			}
 		}
 	}
@@ -231,6 +240,45 @@ func gist(message string) (line string, asks bool) {
 		return end, true
 	}
 	return lines[0], false
+}
+
+var (
+	continued = regexp.MustCompile(`\\\r?\n`)
+	commits   = regexp.MustCompile(`(?:^|[\s;&|(])git\s+(?:-C\s+\S+\s+)?commit(?:\s|$)`)
+	titled    = regexp.MustCompile(`(?:^|\s)(?:-m|--message)[\s=]*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`)
+	escaped   = regexp.MustCompile(`\\(.)`)
+)
+
+// commitTitle finds the command that commits in the fenced blocks of a message, the last
+// block that has one, and returns the title it gives the commit. It is "git commit" when
+// the command gives none, and empty when no block commits.
+func commitTitle(message string) string {
+	title := ""
+	var block strings.Builder
+	fenced := false
+	for line := range strings.Lines(message) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "```") {
+			if fenced {
+				block.WriteString(line)
+			}
+			continue
+		}
+		if fenced = !fenced; fenced {
+			block.Reset()
+			continue
+		}
+		command := continued.ReplaceAllString(block.String(), " ")
+		at := commits.FindStringIndex(command)
+		if at == nil {
+			continue
+		}
+		title = "git commit"
+		if parts := titled.FindStringSubmatch(command[at[1]:]); parts != nil {
+			first, _, _ := strings.Cut(escaped.ReplaceAllString(parts[1], "$1")+parts[2], "\n")
+			title = cmp.Or(printable(first), title)
+		}
+	}
+	return title
 }
 
 // plain is printable text without its Markdown.

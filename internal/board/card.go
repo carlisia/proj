@@ -17,8 +17,12 @@ import (
 
 const (
 	answerButton = " Answer "
+	commitButton = " Commit "
 	cardEdge     = 1 // columns left of a card's text
 )
+
+// buttons has the button of a card, by the state of its session. A press opens the session.
+var buttons = map[string]string{"blocked": answerButton, commitReady: commitButton}
 
 var spinner = []string{"|", "/", "-", "\\"}
 
@@ -176,12 +180,13 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 	did := m.did[p.Session]
 	var lines [][]span
 	switch {
-	case pane.State == "blocked":
+	case waits(pane.State):
+		tint := badges[pane.State].hue.text
 		for _, text := range wrap(cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text), width, maxAskLines) {
-			lines = append(lines, []span{{text, bold.Foreground(yellow.text)}})
+			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		button := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Black).Background(lipgloss.Yellow)
-		lines = append(lines, nil, []span{{answerButton, button}, {"  enter", dim}})
+		button := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Black).Background(tint)
+		lines = append(lines, nil, []span{{buttons[pane.State], button}, {"  enter", dim}})
 	case pane.State == "working":
 		for i := len(did.Steps) - 1; i >= 0; i-- {
 			step := did.Steps[i]

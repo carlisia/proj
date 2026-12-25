@@ -37,7 +37,7 @@ func (m model) passes(p project.Project, f filter) bool {
 	case working:
 		return isOpen && pane.State == "working"
 	case blocked:
-		return isOpen && pane.State == "blocked"
+		return isOpen && waits(pane.State)
 	}
 	return true
 }

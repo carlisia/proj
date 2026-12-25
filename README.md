@@ -65,14 +65,14 @@ The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted ho
 | `enter` | Same as `proj open` |
 | `f` | Same as `proj open --fresh` |
 | `/` | Find a project by its number or by words from its title, whatever the filter. `enter` opens it, the arrow keys select another match, and `esc` goes back to the board with it selected. |
-| `n` | Select the next project that needs you |
+| `n` | Select the next project that needs you or has a commit ready |
 | `tab`, `shift+tab` | Show all projects, or only those with an open session, at work, or waiting for you |
 | `q` or `esc` | Quit |
-| click | Select a card, open the selected one, press `Answer` on a card that needs you, show what `more below` counts, or pick a filter at the top |
+| click | Select a card, open the selected one, press `Answer` on a card that needs you or `Commit` on one with a commit ready, show what `more below` counts, or pick a filter at the top |
 | drag | Move a card to another column, or to another place in its own |
 | wheel | Scroll the column under the pointer |
 
-In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. The board starts with only the sessions at work, when there are any, and goes back to all projects when the last of them stops. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
+In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `$ commit ready`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. One whose last message has a `git commit` command in a code block, and no closing question, is `$ commit ready`: the card shows the commit's title, and the `needs you` filter and `n` treat it as one that needs you. The board starts with only the sessions at work, when there are any, and goes back to all projects when the last of them stops. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
 
 To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`, which `which proj rex` prints. `rex config check` then says whether the file is right, and `rex config reload` reads it:
 

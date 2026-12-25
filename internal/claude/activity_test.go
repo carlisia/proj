@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,6 +106,44 @@ func writeTranscript(t *testing.T, text string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestActivityCommit(t *testing.T) {
+	say := func(text string) string {
+		line, err := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{
+			"content": []map[string]string{{"type": "text", "text": text}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(line)
+	}
+	fence := "```"
+	block := func(command string) string { return "Done.\n\n" + fence + "fish\n" + command + "\n" + fence + "\n" }
+	ready := say(block("git add a.go \\\n    b.go \\\n    && git commit -m \"fix: Say \\\"when\\\" it breaks\"") + "\nI left c.go out.")
+	run := `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}`
+	for name, tt := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"command, then a closing line": {[]string{hello, ready}, `fix: Say "when" it breaks`},
+		"single quotes":                {[]string{say(block("git commit -m 'feat: Add it'"))}, "feat: Add it"},
+		"another directory":            {[]string{say(block("git -C ../x commit --message=\"docs: Fix\""))}, "docs: Fix"},
+		"no title":                     {[]string{say(block("git add a && git commit"))}, "git commit"},
+		"the last of two blocks":       {[]string{say(block("git commit -m one") + block("git commit -m \"two\""))}, "two"},
+		"only the first line":          {[]string{say(block("git commit -m \"one\n\nbody\""))}, "one"},
+		"outside a block":              {[]string{say("Run `git commit -m \"x\"` when ready.")}, ""},
+		"another command":              {[]string{say(block("git commit-graph write && git status"))}, ""},
+		"at work after the command":    {[]string{ready, run}, ""},
+		"an older message":             {[]string{ready, hello}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeTranscript(t, strings.Join(tt.lines, "\n"))
+			if got := new(Reader).Activity("s1").Commit; got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
 }
 
 func TestActivityAsks(t *testing.T) {

@@ -364,6 +364,71 @@ func TestPlainQuestionNeedsYou(t *testing.T) {
 	}
 }
 
+func TestCommitReady(t *testing.T) {
+	said := claude.Activity{Text: "All five fixes are in.", Commit: "fix: Say why"}
+	for state, want := range map[string]string{
+		"done": commitReady, "idle": commitReady, "": commitReady, "working": "working", "blocked": "blocked",
+	} {
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+			Panes:    func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": {State: state}}, nil },
+			Activity: func(string) claude.Activity { return said },
+		})
+		m.all[0].Session = "s1"
+		m.place(m.all)
+		m = update(m, m.loadPanes()())
+		if got := m.panes["s1"].State; got != want {
+			t.Errorf("%q: got %q, want %q", state, got, want)
+		}
+	}
+
+	opened := false
+	asks := said
+	asks.Asks = true
+	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) {
+			return map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "done"}}, nil
+		},
+		Activity: func(session string) claude.Activity {
+			return map[string]claude.Activity{"s1": said, "s2": asks}[session]
+		},
+		Open: func(project.Project, bool) (string, error) { opened = true; return "", nil },
+	})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m.place(m.all)
+	m = update(m, m.loadPanes()())
+	if got := m.panes["s2"].State; got != "blocked" {
+		t.Errorf("a question with a commit: state %q", got)
+	}
+	if n := m.count(blocked); n != 2 {
+		t.Errorf("%d cards need the user, want 2", n)
+	}
+	m = press(m, "g")
+	for _, want := range []string{"P-001 a", "P-002 b"} {
+		if m = press(m, "n"); m.selected().Name != want {
+			t.Errorf("n selects %s, want %s", m.selected().Name, want)
+		}
+	}
+	out := ansi.Strip(m.render())
+	for _, want := range []string{"$ commit ready", "$ commit ready 1", "! needs you 1", "fix: Say why", " 2 needs you ", commitButton} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the board lacks %q:\n%s", want, out)
+		}
+	}
+	for y, line := range strings.Split(out, "\n") {
+		if x := strings.Index(line, commitButton); x >= 0 {
+			click := tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft}
+			if _, cmd := update(m, click).Update(tea.MouseReleaseMsg(click)); cmd != nil {
+				cmd()
+			}
+		}
+	}
+	if !opened {
+		t.Error("the button did not open the project")
+	}
+}
+
 func TestLooseSessions(t *testing.T) {
 	var opened project.Project
 	panes := map[string]rex.Pane{

@@ -182,11 +182,18 @@ func (m model) loadPanes() tea.Cmd {
 		if read != nil {
 			for session := range panes {
 				did[session] = read(session)
-				if pane := panes[session]; did[session].Asks && isOver(pane.State) {
-					// A question in plain text ends the turn, so Rex does not call it one.
+				pane := panes[session]
+				// A question or a command in plain text ends the turn, so Rex only knows
+				// that the turn is over. The question goes first: its answer can change
+				// what there is to commit.
+				switch {
+				case !isOver(pane.State):
+				case did[session].Asks:
 					pane.State, pane.Message = "blocked", did[session].Text
-					panes[session] = pane
+				case did[session].Commit != "":
+					pane.State, pane.Message = commitReady, did[session].Commit
 				}
+				panes[session] = pane
 			}
 		}
 		return panesMsg{panes, did, err}
@@ -677,6 +684,13 @@ func (m *model) replace(card *project.Project, edited project.Project) {
 	projects[slices.IndexFunc(projects, func(p project.Project) bool { return p.Dir == card.Dir })] = edited
 	m.place(projects)
 }
+
+// commitReady is the state of a session whose turn ended with a command that commits its
+// work, for the user to run. Rex has no such state: the board tells it from the transcript.
+const commitReady = "commit"
+
+// waits reports whether a state means that the session can go no further without the user.
+func waits(state string) bool { return state == "blocked" || state == commitReady }
 
 // isOver reports whether a state means that Claude's turn has ended.
 func isOver(state string) bool { return state == "done" || state == "idle" || state == "" }
