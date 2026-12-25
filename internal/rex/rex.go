@@ -27,6 +27,7 @@ func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 type Pane struct {
 	ID      string
 	Session string // the Rex session that holds the pane
+	Window  string // the tab that holds the pane
 	Here    bool   // whether that is the Rex session this process runs in
 	Label   string
 
@@ -77,7 +78,8 @@ for _, s in ipairs(sessions) do
         pane.method = "program_status"
         local status = rex.call("block.method", pane) or {}
         panes[#panes + 1] = {
-          claude = id, session_id = s.session_id, block_id = b.block_id, label = b.label,
+          claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
+          label = b.label,
           records = status.records, pid = pid,
         }
       end
@@ -101,6 +103,7 @@ func findPanes(script string) (map[string]Pane, error) {
 			Claude  string `json:"claude"`
 			ID      string `json:"block_id"`
 			Session string `json:"session_id"`
+			Window  string `json:"window_id"`
 			Label   string `json:"label"`
 			Here    bool   `json:"here"`
 			PID     int    `json:"pid"`
@@ -135,7 +138,7 @@ func findPanes(script string) (map[string]Pane, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		pane := Pane{ID: f.ID, Session: f.Session, Here: f.Here, Label: oneLine(f.Label)}
+		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Label: oneLine(f.Label)}
 		for _, r := range f.Records {
 			if r.App == "claude-code" {
 				pane.State, pane.Since, pane.Message = r.State, r.Updated, oneLine(r.Message)
@@ -149,19 +152,23 @@ func findPanes(script string) (map[string]Pane, error) {
 
 func oneLine(text string) string { return strings.Join(strings.Fields(ansi.Strip(text)), " ") }
 
-// Focus brings a pane to the front of its session, and shows that session in the Rex app
-// when it is not the one this process runs in.
+// Focus brings a pane to the front of its session, and shows its tab in the Rex app, even
+// when that session is not the one on screen.
 func Focus(p Pane) error {
 	if _, err := run("focus", "-s", p.Session, p.ID); err != nil {
 		return err
 	}
-	if p.Here {
+	// The app can stay on another tab when only the server changes tabs.
+	_, err := run("do", "session.select", "session_id="+p.Session, "window_id="+p.Window)
+	switch {
+	case err == nil:
+		return nil
+	case !p.Here:
+		return fmt.Errorf("the tab is focused in another Rex session, which could not be shown: %w", err)
+	case errors.Is(err, errNotFound): // no app is connected, only a terminal
 		return nil
 	}
-	if _, err := run("do", "session.select", "session_id="+p.Session); err != nil {
-		return fmt.Errorf("the tab is focused in another Rex session, which could not be shown: %w", err)
-	}
-	return nil
+	return fmt.Errorf("the tab is focused, but the Rex app may still show another tab: %w", err)
 }
 
 // tabShell runs the command of a new tab, and makes way for the user's shell if it fails.
@@ -199,7 +206,13 @@ func FocusRunning(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var pane, here struct {
+	var pane struct {
+		Session string `json:"session_id"`
+		Block   struct {
+			Window string `json:"window_id"`
+		} `json:"block"`
+	}
+	var here struct {
 		Session string `json:"session_id"`
 	}
 	if err := query(&pane, "block", "inspect", id, "--json"); err != nil {
@@ -208,7 +221,9 @@ func FocusRunning(id string) (bool, error) {
 	if err := query(&here, "whoami", "--json"); err != nil {
 		return false, err
 	}
-	return true, Focus(Pane{ID: id, Session: pane.Session, Here: pane.Session == here.Session})
+	return true, Focus(Pane{
+		ID: id, Session: pane.Session, Window: pane.Block.Window, Here: pane.Session == here.Session,
+	})
 }
 
 // Float shows or hides a floating pane, known by its label. The pane runs a command and

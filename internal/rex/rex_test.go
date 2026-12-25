@@ -57,7 +57,7 @@ rex.call = function(method, a)
   if method == "session.list_blocks" then
     local blocks = {}
     for i, id in ipairs({"closed", "claude", "shell", "ended"}) do
-      blocks[i] = {block_id = id, label = "A1 - " .. id, creator_name = "com.superlogical.terminal"}
+      blocks[i] = {block_id = id, window_id = "w1", label = "A1 - " .. id, creator_name = "com.superlogical.terminal"}
     end
     return {blocks = blocks}
   end
@@ -75,7 +75,7 @@ end
 
 func TestFindPanes(t *testing.T) {
 	startServer(t)
-	want := Pane{ID: "claude", Session: "s1", Here: true, Label: "A1 - claude"}
+	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Message = "blocked", "approve it"
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)

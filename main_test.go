@@ -48,7 +48,7 @@ func fakeRex(args []string) int {
 	case strings.HasPrefix(line, "do --json"):
 		panes := []map[string]any{}
 		for _, pane := range names("panes") {
-			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "here": true})
+			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "window_id": "w1", "here": true})
 		}
 		answer = map[string]any{"sessions": 1, "panes": panes}
 		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
@@ -61,9 +61,14 @@ func fakeRex(args []string) int {
 		}
 		answer = map[string]any{"child": map[string]string{"argv0": string(shell)}}
 	case strings.HasPrefix(line, "block inspect"), strings.HasPrefix(line, "whoami"):
-		answer = map[string]string{"session_id": "s1"}
+		answer = map[string]any{"session_id": "s1", "block": map[string]string{"window_id": "w1"}}
 	case strings.HasPrefix(line, "focus"):
 		_ = os.WriteFile(filepath.Join(dir, "focused"), []byte(line), 0o644)
+	case strings.HasPrefix(line, "do session.select"):
+		if _, err := os.Stat(filepath.Join(dir, "no app")); err == nil {
+			return 3
+		}
+		_ = os.WriteFile(filepath.Join(dir, "shown"), []byte(line), 0o644)
 	case strings.HasPrefix(line, "window new"):
 		answer = map[string]any{"block_ids": []string{"tab"}}
 		if _, err := os.Stat(filepath.Join(dir, "silent")); err == nil {
@@ -332,6 +337,10 @@ func TestOpenAgainRightAway(t *testing.T) {
 			focused, _ := os.ReadFile(filepath.Join(w.fake, "focused"))
 			if tabs := w.tabs(); len(tabs) != test.tabs || (string(focused) == "focus -s s1 tab") != (test.tabs == 1) {
 				t.Errorf("tabs = %q, focused = %q", tabs, focused)
+			}
+			shown, _ := os.ReadFile(filepath.Join(w.fake, "shown"))
+			if want := "do session.select session_id=s1 window_id=w1"; (string(shown) == want) != (test.tabs == 1) {
+				t.Errorf("asked the app for %q", shown)
 			}
 		})
 	}
@@ -785,5 +794,32 @@ func TestCompleteProjectFindsAnInactiveOne(t *testing.T) {
 		if got, _ := completeProject(nil, nil, typed); slices.Contains(got, "P-002 old thing") != want || !slices.Contains(got, "P-001 x") {
 			t.Errorf("%q offers %q", typed, got)
 		}
+	}
+}
+
+// The Rex app can stay on another tab when only the server changes tabs.
+func TestOpenShowsTheTabInTheApp(t *testing.T) {
+	for name, c := range map[string]struct{ file, text, shown, err string }{
+		"app":         {shown: "do session.select session_id=s1 window_id=w1"},
+		"no app":      {file: "no app"},
+		"app refuses": {file: "fail", text: "session.select", err: "the Rex app may still show another tab"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "panes", old), "")
+			if c.file != "" {
+				w.write(filepath.Join(w.fake, c.file), c.text)
+			}
+			err := open(io.Discard, w.p, false)
+			if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+				t.Errorf("got error %v; want %q", err, c.err)
+			}
+			if _, err := os.Stat(filepath.Join(w.fake, "focused")); err != nil {
+				t.Error("the pane was not focused:", err)
+			}
+			if shown, _ := os.ReadFile(filepath.Join(w.fake, "shown")); string(shown) != c.shown {
+				t.Errorf("asked the app for %q; want %q", shown, c.shown)
+			}
+		})
 	}
 }
