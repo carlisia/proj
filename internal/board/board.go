@@ -425,11 +425,12 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 	return m, nil
 }
 
-// nextBlocked selects the next card, in reading order, whose session waits for the user.
-// A filter that hides it gives way.
+// nextBlocked shows only the cards whose sessions wait for the user. Under that filter
+// already, it selects the next of them, in reading order.
 func (m *model) nextBlocked() {
-	if m.filter == working && m.count(blocked) > 0 {
-		m.setFilter(everything)
+	if m.filter != blocked && m.count(blocked) > 0 {
+		m.setFilter(blocked)
+		return
 	}
 	type place struct{ column, card int }
 	var before, after []place

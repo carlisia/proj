@@ -65,7 +65,7 @@ The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted ho
 | `enter` | Same as `proj open` |
 | `f` | Same as `proj open --fresh` |
 | `/` | Find a project by its number or by words from its title, whatever the filter. `enter` opens it, the arrow keys select another match, and `esc` goes back to the board with it selected. |
-| `n` | Select the next project that needs you or has a commit ready |
+| `n` | Show only the projects that need you or have a commit ready, and then select the next of them |
 | `tab`, `shift+tab` | Show all projects, or only those with an open session, at work, or waiting for you |
 | `q` or `esc` | Quit |
 | click | Select a card, open the selected one, press `Answer` on a card that needs you or `Commit` on one with a commit ready, show what `more below` counts, or pick a filter at the top |

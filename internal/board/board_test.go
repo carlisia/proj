@@ -236,10 +236,19 @@ func TestNextBlocked(t *testing.T) {
 	}
 	m.place(m.all)
 	m.panes = map[string]rex.Pane{"s1": {State: "blocked"}, "s2": {State: "working"}, "s3": {State: "blocked"}}
-	for _, want := range []string{"P-003 c", "P-001 a", "P-003 c"} {
-		if m = press(m, "n"); m.selected().Name != want {
-			t.Fatalf("selected %s, want %s", m.selected().Name, want)
+	for _, want := range []string{"P-001 a", "P-003 c", "P-001 a"} {
+		if m = press(m, "n"); m.filter != blocked || m.selected().Name != want {
+			t.Fatalf("filter %d, selected %s, want %s", m.filter, m.selected().Name, want)
 		}
+	}
+	if got := len(slices.Concat(m.cards...)); got != 2 {
+		t.Errorf("the filter shows %d cards, want the 2 that wait", got)
+	}
+	// The card that waits and is selected stays so.
+	m.setFilter(everything)
+	m = press(m, "l", "l")
+	if m = press(m, "n"); m.filter != blocked || m.selected().Name != "P-003 c" {
+		t.Errorf("from a card that waits: filter %d, selected %s", m.filter, m.selected().Name)
 	}
 }
 
@@ -474,6 +483,7 @@ func TestLooseSessions(t *testing.T) {
 	if m.column != sessions || m.selected().Session != "s2" {
 		t.Fatalf("n selects %+v", m.selected())
 	}
+	m.setFilter(everything)
 	out := ansi.Strip(m.render())
 	for _, want := range []string{"SESSIONS 2", "A2  ! needs you", "Fix the login", "approve Bash: ls", "Claude session"} {
 		if !strings.Contains(out, want) {
