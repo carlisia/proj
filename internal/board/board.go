@@ -353,7 +353,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 			m.column = before
 			m.selectCard(m.first[before])
 			return m, nil
-		case after >= 0 && x >= last.x+lipgloss.Width(m.heading(last.column)):
+		case after >= 0 && x >= last.x+lipgloss.Width(m.laneHeading(last.column)):
 			m.column = after
 			m.selectCard(m.first[after])
 			return m, nil

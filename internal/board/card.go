@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"image/color"
-	"slices"
 	"strings"
 	"time"
 
@@ -123,12 +122,24 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	var lines []string
 	pane, isOpen := m.pane(p)
 	if isOpen {
-		lines = append(lines, m.titleBar(p, pane, number, width))
+		lines = append(lines, m.titleBar(pane, number, title, width)...)
+		badge := badgeOf(pane.State)
+		sign, state, _ := strings.Cut(badge.text, " ")
+		status := []span{{sign + " ", bold.Foreground(m.ink(badge.hue))}, {state, normal}}
+		if model := m.did[p.Session].Model; model != "" {
+			// The model's name is red text. On the picked card, whose colors are swapped,
+			// a red background that is swapped as well keeps it text, not a block.
+			named := normal.Foreground(m.ink(red))
+			if picked {
+				named = normal.Background(m.ink(red)).Reverse(true)
+			}
+			status = append(status, span{"  " + model, named})
+		}
+		lines = append(lines, line(status...))
 	} else {
-		title = strings.TrimSpace(number + " " + title)
-	}
-	for _, text := range wrap(title, inner, maxTitleLines) {
-		lines = append(lines, line(span{text, bold}))
+		for _, text := range wrap(strings.TrimSpace(number+" "+title), inner, maxTitleLines) {
+			lines = append(lines, line(span{text, bold}))
+		}
 	}
 	if isOpen {
 		for _, spans := range m.sessionLines(p, pane, inner) {
@@ -149,13 +160,10 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// titleBar is the top line of a card whose session is open: what Claude Code is doing, the
-// model, and for how long.
-func (m model) titleBar(p project.Project, pane rex.Pane, number string, width int) string {
-	badge, known := badges[pane.State]
-	if !known {
-		badge = badges[""]
-	}
+// titleBar is the top of a card whose session is open: its name, on a bar of the color of
+// what Claude Code is doing, and for how long.
+func (m model) titleBar(pane rex.Pane, number, name string, width int) []string {
+	badge := badgeOf(pane.State)
 	tint := m.ink(badge.hue)
 	ground := m.mix(tint, badge.fill)
 	// A bar has the color, so its text is plain, and dark or light on a bar of the color alone.
@@ -167,28 +175,30 @@ func (m model) titleBar(p project.Project, pane rex.Pane, number string, width i
 	case badge.hue == gray:
 		note = dim
 	}
-	mark, name := title, title
 	if ground == nil {
 		// Without a bar, the text has the color.
-		mark, name = bold.Foreground(tint), bold.Foreground(tint)
+		title = bold.Foreground(tint)
 	}
-	sign, state, _ := strings.Cut(badge.text, " ")
-	left := []span{{" ", normal}}
+	prefix := ""
 	if number != "" {
-		left = append(left, span{number + "  ", title})
+		prefix = number + "  "
 	}
-	left = append(left, span{sign + " ", mark}, span{state, name})
 	var right []span
 	if !pane.Since.IsZero() {
 		right = []span{{" " + age(time.Since(pane.Since)) + " ", note}}
 	}
-	if model := m.did[p.Session].Model; model != "" {
-		with := append(slices.Clone(left), span{"  " + model, note})
-		if spanWidth(with)+spanWidth(right) <= width {
-			left = with
+	room := width - cardEdge - lipgloss.Width(prefix) - spanWidth(right)
+	indent := span{strings.Repeat(" ", cardEdge), normal}
+	var lines []string
+	for i, text := range wrap(name, max(1, room), maxTitleLines) {
+		if i == 0 {
+			lines = append(lines, row(width, ground, []span{indent, {prefix, title}, {text, title}}, right))
+			continue
 		}
+		// A second line has the whole width, and starts under the first.
+		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {text, title}}, nil))
 	}
-	return row(width, ground, left, right)
+	return lines
 }
 
 // sessionLines is what a card tells about its open session: what Claude asks for, what it

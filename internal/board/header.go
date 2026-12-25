@@ -6,11 +6,15 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/carlisia/proj/internal/claude"
 )
 
 const (
 	headerLines  = 6
+	groupLines   = 2 // more, for the titles of the groups of columns and a line under them
 	chipRow      = 3
 	minHeight    = 24 // of a terminal that has room for the header
 	minBarsWidth = 90 // of a terminal that has room for the activity graph
@@ -22,6 +26,9 @@ var blocks = []rune(" \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588")
 func (m model) headerHeight() int {
 	if m.height < minHeight {
 		return 0
+	}
+	if m.leftmost() == sessions {
+		return headerLines + groupLines
 	}
 	return headerLines
 }
@@ -50,14 +57,46 @@ func (m model) header() string {
 		}
 	}
 	top, bottom := m.graph()
-	return strings.Join([]string{
+	lines := []string{
 		row(m.width, nil, []span{{"PROJECTS", dim}}, top),
 		row(m.width, nil, left, bottom),
 		"",
 		m.filters(),
 		m.shares(),
-		"",
-	}, "\n")
+	}
+	if m.grouped() {
+		lines = append(lines, m.ruleLine(""), m.groupTitle(), m.ruleLine(""))
+	} else {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// groupTitle names the two groups of columns on one line, above the headings of the columns:
+// the sessions of no project, and the projects.
+func (m model) groupTitle() string {
+	shown := 0
+	for _, cards := range m.cards[unsorted:] {
+		shown += len(cards)
+	}
+	projects := bold.Render("PROJECTS") + dim.Render(fmt.Sprintf(" %d", shown))
+	if m.lanes()[0].column != sessions {
+		return projects
+	}
+	return m.ruleLine(m.heading(sessions)) + " " + projects
+}
+
+// ruleLine is a line of the header with the rule where it is in the columns below, so that
+// the rule starts at the bar. The text goes left of the rule, and stands alone when the
+// column of sessions has no column after it.
+func (m model) ruleLine(text string) string {
+	lanes := m.lanes()
+	if len(lanes) < 2 || lanes[0].column != sessions {
+		return text
+	}
+	at := lanes[1].x - columnGap
+	text = ansi.Truncate(text, at-1, "")
+	return text + strings.Repeat(" ", at-lipgloss.Width(text)) + dim.Render(rule)
 }
 
 // graph shows how much Claude did in the open sessions over claude.History, two lines

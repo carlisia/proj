@@ -485,7 +485,7 @@ func TestLooseSessions(t *testing.T) {
 	}
 	m.setFilter(everything)
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"SESSIONS 2", "A2  ! needs you", "Fix the login", "approve Bash: ls", "Claude session"} {
+	for _, want := range []string{"SESSIONS 2", "A2  Fix the login", "! needs you", "approve Bash: ls", "Claude session"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the board lacks %q:\n%s", want, out)
 		}
@@ -493,6 +493,9 @@ func TestLooseSessions(t *testing.T) {
 	for _, k := range []string{"H", "L", "J", "K", "f"} {
 		if m = press(m, k); m.column != sessions || m.selected().Session != "s2" || m.message == "" {
 			t.Errorf("%s: column %d, %+v, message %q", k, m.column, m.selected(), m.message)
+		}
+		if k != "f" && !strings.Contains(m.message, "proj record NUMBER") {
+			t.Errorf("%s: %q does not say how to link the session", k, m.message)
 		}
 	}
 	_, cmd := m.press("enter")
@@ -512,6 +515,63 @@ func TestLooseSessions(t *testing.T) {
 	}
 	if m = update(m, panesMsg{}); len(m.cards[sessions]) != 0 {
 		t.Error("closed sessions stay")
+	}
+}
+
+func TestRuleSetsSessionsApart(t *testing.T) {
+	panes := map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "working", Label: "A2 - Fix the login"}}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
+	})
+	m.all[0].Session = "s1"
+	m = update(m, panesMsg{panes: panes})
+	m.setFilter(everything)
+	lanes := m.lanes()
+	if lanes[0].column != sessions || len(lanes) < 2 {
+		t.Fatalf("the lanes are %+v", lanes)
+	}
+	at := lanes[1].x - columnGap
+	// The rule starts under the bar of shares, a line above the one that names the two groups.
+	body := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()-3:]
+	body = body[:m.bodyHeight()+3]
+	title := []rune(body[1])
+	if !strings.HasPrefix(body[1], "SESSIONS 1") || !strings.HasPrefix(string(title[min(len(title), lanes[1].x):]), "PROJECTS 2") {
+		t.Errorf("the line of the groups is %q, want SESSIONS 1 and PROJECTS 2 from column %d", body[1], lanes[1].x)
+	}
+	if strings.TrimSpace(body[0]) != rule || strings.TrimSpace(body[2]) != rule {
+		t.Errorf("the lines around that of the groups are %q and %q, want only the rule", body[0], body[2])
+	}
+	if strings.Contains(strings.Join(body[2:], "\n"), "SESSIONS") {
+		t.Errorf("the column repeats the heading of the header:\n%s", strings.Join(body, "\n"))
+	}
+	m.did = map[string]claude.Activity{"s2": {Model: "Fable 5.2"}}
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "A2  Fix the login") || !strings.Contains(out, "* working  Fable 5.2") {
+		t.Errorf("the card lacks its name in the bar, or the state and the model under it:\n%s", out)
+	}
+	for y, line := range body {
+		cells := []rune(line)
+		if len(cells) <= at || string(cells[at]) != rule {
+			t.Fatalf("line %d has no rule in column %d:\n%s", y, at, strings.Join(body, "\n"))
+		}
+		if n := strings.Count(line, rule); n != 1 {
+			t.Errorf("line %d has %d rules, want the one after Sessions: %q", y, n, line)
+		}
+	}
+	if w, h := lipgloss.Size(ansi.Strip(m.render())); w > m.width || h > m.height {
+		t.Errorf("rendered %dx%d in %dx%d", w, h, m.width, m.height)
+	}
+
+	// The card under the pointer is the same on either side of the rule.
+	if column, card, _ := m.at(at-1, m.headerHeight()+2); column != sessions || card != 0 {
+		t.Errorf("left of the rule is column %d, card %d", column, card)
+	}
+	if column, _, _ := m.at(lanes[1].x, m.headerHeight()+2); column != lanes[1].column {
+		t.Errorf("right of the rule is column %d, want %d", column, lanes[1].column)
+	}
+
+	plain, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	if out := ansi.Strip(plain.render()); strings.Contains(out, rule) {
+		t.Errorf("a board without sessions has a rule:\n%s", out)
 	}
 }
 

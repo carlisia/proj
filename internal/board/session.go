@@ -39,7 +39,7 @@ func (m *model) refuseLoose(p *project.Project) bool {
 	if p == nil || !isLoose(*p) {
 		return false
 	}
-	m.report("only projects move; \"proj record\" links a session to one", nil)
+	m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
 	return true
 }
 

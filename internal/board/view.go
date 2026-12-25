@@ -27,7 +27,20 @@ const (
 
 	// These mark that there are cards in columns beyond the edge of the screen.
 	moreLeft, moreRight = "< ", " >"
+
+	// rule is the line between the sessions of no project and the columns of projects. It
+	// takes the middle of that column's gap, which is a character wider for it.
+	rule      = "\u2502"
+	ruleWidth = 1
 )
+
+// gap is the room that a column leaves between its cards and the next column.
+func gap(c int) int {
+	if c == sessions {
+		return columnGap + ruleWidth
+	}
+	return columnGap
+}
 
 // keys is the help line. What has the highest rank goes first where there is no room.
 var keys = []struct {
@@ -100,6 +113,19 @@ var badges = map[string]struct {
 	"done":      {"+ finished", green, 0.42},
 	"idle":      {"o open", gray, 0.3},
 	"":          {"o open", gray, 0.3},
+}
+
+// badgeOf returns the badge of a state, which is that of an open session for one it does not
+// know.
+func badgeOf(state string) struct {
+	text string
+	hue  hue
+	fill float64
+} {
+	if badge, known := badges[state]; known {
+		return badge
+	}
+	return badges[""]
 }
 
 func (m model) View() tea.View {
@@ -211,9 +237,9 @@ func (m model) lanes() []lane {
 	}
 	least := func(c int) int {
 		if len(m.cards[c]) == 0 {
-			return lipgloss.Width(m.heading(c)) + columnGap
+			return lipgloss.Width(m.heading(c)) + gap(c)
 		}
-		return minColumnWidth
+		return minColumnWidth - columnGap + gap(c)
 	}
 	// The view stays where it is while the selected column is in it, so that nothing moves under
 	// the pointer between two clicks.
@@ -269,6 +295,18 @@ func (m model) heading(c int) string {
 	return style.Render(title) + dim.Render(fmt.Sprintf(" %d", len(m.cards[c])))
 }
 
+// grouped reports whether the header names the two groups of columns: SESSIONS and PROJECTS.
+func (m model) grouped() bool { return m.headerHeight() > 0 && m.leftmost() == sessions }
+
+// laneHeading is the heading at the top of a column. That of the sessions is empty while the
+// header has it.
+func (m model) laneHeading(c int) string {
+	if c == sessions && m.grouped() {
+		return ""
+	}
+	return m.heading(c)
+}
+
 func (m model) bodyHeight() int {
 	footer := 2
 	if m.message != "" {
@@ -280,7 +318,7 @@ func (m model) bodyHeight() int {
 // visible renders the cards of a lane, and returns the range of them to show.
 func (m model) visible(l lane) (cards []string, from, to int) {
 	for _, p := range m.cards[l.column] {
-		cards = append(cards, m.renderCard(p, l.width-columnGap, l.column == m.column && key(p) == m.picked))
+		cards = append(cards, m.renderCard(p, l.width-gap(l.column), l.column == m.column && key(p) == m.picked))
 	}
 	picked := -1
 	if l.column == m.column {
@@ -300,7 +338,7 @@ func (m model) renderLane(l lane) string {
 	if to < len(cards) {
 		below = dim.Render(fmt.Sprintf("  %d more below", len(cards)-to))
 	}
-	heading := m.heading(l.column)
+	heading := m.laneHeading(l.column)
 	lanes := m.lanes()
 	before, after := m.beyond()
 	if before >= 0 && l == lanes[0] {
@@ -310,7 +348,15 @@ func (m model) renderLane(l lane) string {
 		heading += bold.Render(moreRight)
 	}
 	lines := append([]string{ansi.Truncate(heading, l.width, ""), above}, cards[from:to]...)
-	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(append(lines, below), "\n"))
+	text := strings.Join(append(lines, below), "\n")
+	if l.column != sessions || l == lanes[len(lanes)-1] {
+		return lipgloss.NewStyle().Width(l.width).Render(text)
+	}
+	// The rule runs down the whole board, so that it also shows below the last card.
+	height, side := m.bodyHeight(), l.width-columnGap
+	line := strings.TrimSuffix(strings.Repeat(dim.Render(rule)+"\n", height), "\n")
+	text = lipgloss.NewStyle().Width(side).Height(height).MaxHeight(height).Render(text)
+	return lipgloss.NewStyle().Width(l.width).Render(lipgloss.JoinHorizontal(lipgloss.Top, text, line))
 }
 
 // at returns the column and the card at a point of the screen, or -1 for either, and
