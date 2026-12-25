@@ -157,16 +157,20 @@ func (m model) titleBar(p project.Project, pane rex.Pane, number string, width i
 		badge = badges[""]
 	}
 	tint := m.ink(badge.hue)
-	ground := m.mix(tint, 0.4)
-	title, mark, note := bold, bold.Foreground(tint), dim
-	name := mark
-	switch badge.weight {
-	case loud:
-		ground = tint
-		note = normal.Foreground(m.ink(solid))
-		title, mark, name = note.Bold(true), note.Bold(true), note.Bold(true)
-	case quiet:
-		ground, name = m.mix(m.ink(gray), 0.28), dim
+	ground := m.mix(tint, badge.fill)
+	// A bar has the color, so its text is plain, and dark or light on a bar of the color alone.
+	title, note := bold, normal
+	switch {
+	case badge.fill == 1:
+		ground, note = tint, normal.Foreground(m.ink(solid))
+		title = note.Bold(true)
+	case badge.hue == gray:
+		note = dim
+	}
+	mark, name := title, title
+	if ground == nil {
+		// Without a bar, the text has the color.
+		mark, name = bold.Foreground(tint), bold.Foreground(tint)
 	}
 	sign, state, _ := strings.Cut(badge.text, " ")
 	left := []span{{" ", normal}}

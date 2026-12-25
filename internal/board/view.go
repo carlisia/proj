@@ -86,26 +86,20 @@ func (m model) ink(h hue) color.RGBA {
 	return h.dark
 }
 
-// How much the title bar of a card calls for the user.
-const (
-	quiet = iota // a gray bar, with a mark in the state's color
-	busy         // a bar tinted with the state's color
-	loud         // a bar of the state's color
-)
-
-// badges describes what Claude Code is doing in a project's open session.
+// badges describes what Claude Code is doing in a project's open session. The fill is the
+// share of the hue in the title bar of a card: the more a state calls for the user, the more.
 var badges = map[string]struct {
-	text   string
-	hue    hue
-	weight int
+	text string
+	hue  hue
+	fill float64
 }{
-	"working":   {"* working", cyan, busy},
-	"blocked":   {"! needs you", yellow, loud},
-	commitReady: {"$ commit ready", purple, loud},
-	"error":     {"x failed", red, loud},
-	"done":      {"+ finished", green, quiet},
-	"idle":      {"o open", gray, quiet},
-	"":          {"o open", gray, quiet},
+	"working":   {"* working", cyan, 0.62},
+	"blocked":   {"! needs you", yellow, 1},
+	commitReady: {"$ commit ready", purple, 1},
+	"error":     {"x failed", red, 1},
+	"done":      {"+ finished", green, 0.42},
+	"idle":      {"o open", gray, 0.3},
+	"":          {"o open", gray, 0.3},
 }
 
 func (m model) View() tea.View {
