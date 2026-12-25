@@ -103,7 +103,7 @@ func (m model) mix(with color.RGBA, share float64) color.Color {
 // renderCard draws a card, and an empty line below it. The picked one is inverted,
 // except for its title bar, whose color tells the state of the session.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
-	on := over(m.mix(gray.fill, 0.13))
+	on := over(m.mix(m.ink(gray), 0.13))
 	if picked {
 		on = invert
 	}
@@ -156,22 +156,35 @@ func (m model) titleBar(p project.Project, pane rex.Pane, number string, width i
 	if !known {
 		badge = badges[""]
 	}
+	tint := m.ink(badge.hue)
+	ground := m.mix(tint, 0.4)
+	title, mark, note := bold, bold.Foreground(tint), dim
+	name := mark
+	switch badge.weight {
+	case loud:
+		ground = tint
+		note = normal.Foreground(m.ink(solid))
+		title, mark, name = note.Bold(true), note.Bold(true), note.Bold(true)
+	case quiet:
+		ground, name = m.mix(m.ink(gray), 0.28), dim
+	}
+	sign, state, _ := strings.Cut(badge.text, " ")
 	left := []span{{" ", normal}}
 	if number != "" {
-		left = append(left, span{number + "  ", bold})
+		left = append(left, span{number + "  ", title})
 	}
-	left = append(left, span{badge.text, bold.Foreground(badge.hue.text)})
+	left = append(left, span{sign + " ", mark}, span{state, name})
 	var right []span
 	if !pane.Since.IsZero() {
-		right = []span{{" " + age(time.Since(pane.Since)) + " ", dim}}
+		right = []span{{" " + age(time.Since(pane.Since)) + " ", note}}
 	}
 	if model := m.did[p.Session].Model; model != "" {
-		with := append(slices.Clone(left), span{"  " + model, dim})
+		with := append(slices.Clone(left), span{"  " + model, note})
 		if spanWidth(with)+spanWidth(right) <= width {
 			left = with
 		}
 	}
-	return row(width, m.mix(badge.hue.fill, 0.35), left, right)
+	return row(width, ground, left, right)
 }
 
 // sessionLines is what a card tells about its open session: what Claude asks for, what it
@@ -181,11 +194,11 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 	var lines [][]span
 	switch {
 	case waits(pane.State):
-		tint := badges[pane.State].hue.text
+		tint := m.ink(badges[pane.State].hue)
 		for _, text := range wrap(cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		button := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Black).Background(tint)
+		button := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
 		lines = append(lines, nil, []span{{buttons[pane.State], button}, {"  enter", dim}})
 	case pane.State == "working":
 		for i := len(did.Steps) - 1; i >= 0; i-- {
@@ -193,7 +206,7 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 			var more [][]span
 			if step.Command {
 				text := ansi.Truncate(step.Text, max(1, width-2), "...")
-				more = [][]span{{{"$ ", normal.Foreground(cyan.text)}, {text, dim}}}
+				more = [][]span{{{"$ ", normal.Foreground(m.ink(cyan))}, {text, dim}}}
 			} else {
 				for _, text := range wrap(step.Text, width, 2) {
 					more = append(more, []span{{text, normal}})
@@ -205,7 +218,7 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 			lines = append(more, lines...)
 		}
 		frame := spinner[m.frame%len(spinner)]
-		lines = append(lines, []span{{frame + " ", accent}, {"at work", dim}})
+		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {"at work", dim}})
 	case did.Text != "":
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, dim}})

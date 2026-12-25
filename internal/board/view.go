@@ -40,11 +40,9 @@ var keys = []struct {
 
 // Text has the terminal's own colors, so it follows its theme.
 var (
-	normal  = lipgloss.NewStyle()
-	dim     = lipgloss.NewStyle().Faint(true)
-	bold    = lipgloss.NewStyle().Bold(true)
-	accent  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Cyan)
-	failure = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	normal = lipgloss.NewStyle()
+	dim    = lipgloss.NewStyle().Faint(true)
+	bold   = lipgloss.NewStyle().Bold(true)
 
 	namePattern = regexp.MustCompile(`^(P-\d+)[\s-]*(.*)$`)
 
@@ -53,37 +51,61 @@ var (
 	labelPattern = regexp.MustCompile(`^([A-Z]+\d+) - (.+)$`)
 )
 
-// hue is a color for text, and its likeness to mix into the background.
-type hue struct {
-	text color.Color
-	fill color.RGBA
-}
+// hue is a color of the board's own, as it is on a dark terminal and on a light one. Each
+// one but gray tells one thing: a state of a session.
+type hue struct{ dark, light color.RGBA }
+
+func rgb(v uint32) color.RGBA { return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 0xff} }
 
 var (
-	gray   = hue{lipgloss.BrightBlack, color.RGBA{0x7a, 0x82, 0x90, 0xff}}
-	blue   = hue{lipgloss.Blue, color.RGBA{0x5b, 0x9c, 0xf5, 0xff}}
-	cyan   = hue{lipgloss.Cyan, color.RGBA{0x4f, 0xb3, 0xd9, 0xff}}
-	yellow = hue{lipgloss.Yellow, color.RGBA{0xe5, 0xb5, 0x3b, 0xff}}
-	purple = hue{lipgloss.Magenta, color.RGBA{0xb0, 0x8a, 0xe0, 0xff}}
-	green  = hue{lipgloss.Green, color.RGBA{0x5f, 0xc0, 0x8b, 0xff}}
-	red    = hue{lipgloss.Red, color.RGBA{0xe0, 0x5f, 0x65, 0xff}}
+	gray   = hue{rgb(0x8a93a6), rgb(0x5f6775)}
+	cyan   = hue{rgb(0x45c1e8), rgb(0x0e7fa8)}
+	yellow = hue{rgb(0xf2c037), rgb(0x9a6700)}
+	purple = hue{rgb(0xc58af9), rgb(0x8b3fc7)}
+	green  = hue{rgb(0x5bd08a), rgb(0x1c8048)}
+	red    = hue{rgb(0xf2616b), rgb(0xc92a3a)}
 
-	// columnHues go with columns.
-	columnHues = []hue{purple, gray, cyan, blue, yellow, green}
+	// solid is for text on a ground that a hue fills.
+	solid = hue{rgb(0x10131a), rgb(0xffffff)}
+
+	// shades go with the columns from unsorted to done, in the bar of their shares.
+	shades = []hue{
+		{rgb(0x363b47), rgb(0xd6d9df)}, {rgb(0x525866), rgb(0xb3b8c2)}, {rgb(0x747b89), rgb(0x8a909c)},
+		{rgb(0x9aa1ae), rgb(0x606673)}, {rgb(0xc9ced8), rgb(0x3a3f4a)},
+	}
+)
+
+// ink returns a hue as it is on the terminal's background, which counts as dark while it is
+// unknown.
+func (m model) ink(h hue) color.RGBA {
+	if m.background != nil {
+		if r, g, b, _ := m.background.RGBA(); 299*r+587*g+114*b > 500*0xffff {
+			return h.light
+		}
+	}
+	return h.dark
+}
+
+// How much the title bar of a card calls for the user.
+const (
+	quiet = iota // a gray bar, with a mark in the state's color
+	busy         // a bar tinted with the state's color
+	loud         // a bar of the state's color
 )
 
 // badges describes what Claude Code is doing in a project's open session.
 var badges = map[string]struct {
-	text string
-	hue  hue
+	text   string
+	hue    hue
+	weight int
 }{
-	"working":   {"* working", cyan},
-	"blocked":   {"! needs you", yellow},
-	commitReady: {"$ commit ready", purple},
-	"error":     {"x failed", red},
-	"done":      {"+ finished", green},
-	"idle":      {"o open", gray},
-	"":          {"o open", gray},
+	"working":   {"* working", cyan, busy},
+	"blocked":   {"! needs you", yellow, loud},
+	commitReady: {"$ commit ready", purple, loud},
+	"error":     {"x failed", red, loud},
+	"done":      {"+ finished", green, quiet},
+	"idle":      {"o open", gray, quiet},
+	"":          {"o open", gray, quiet},
 }
 
 func (m model) View() tea.View {
@@ -134,7 +156,7 @@ func (m model) footer(name string) string {
 	}
 	style := normal
 	if m.failed {
-		style = failure
+		style = normal.Foreground(m.ink(red))
 	}
 	lines := []string{name}
 	if m.message != "" {
@@ -243,7 +265,7 @@ func (m model) heading(c int) string {
 	case unsorted:
 		title = "UNSORTED"
 	}
-	style := bold.Foreground(columnHues[c].text)
+	style := bold
 	if len(m.cards[c]) == 0 {
 		style = dim
 	}
@@ -288,10 +310,10 @@ func (m model) renderLane(l lane) string {
 	lanes := m.lanes()
 	before, after := m.beyond()
 	if before >= 0 && l == lanes[0] {
-		heading = accent.Render(moreLeft) + heading
+		heading = bold.Render(moreLeft) + heading
 	}
 	if after >= 0 && l == lanes[len(lanes)-1] {
-		heading += accent.Render(moreRight)
+		heading += bold.Render(moreRight)
 	}
 	lines := append([]string{ansi.Truncate(heading, l.width, ""), above}, cards[from:to]...)
 	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(append(lines, below), "\n"))

@@ -534,7 +534,7 @@ func TestPickedCardKeepsColors(t *testing.T) {
 	if bar(true) != bar(false) {
 		t.Errorf("the title bar changes when picked:\n%s\n%s", bar(false), bar(true))
 	}
-	if ask := bold.Foreground(yellow.text).Reverse(true).Render("ok?"); !strings.Contains(m.renderCard(p, 40, true), ask) {
+	if ask := bold.Foreground(m.ink(yellow)).Reverse(true).Render("ok?"); !strings.Contains(m.renderCard(p, 40, true), ask) {
 		t.Error("what Claude asks for loses its color")
 	}
 }

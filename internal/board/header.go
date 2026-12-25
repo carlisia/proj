@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/carlisia/proj/internal/claude"
 )
 
@@ -47,7 +45,7 @@ func (m model) header() string {
 		if n > 0 {
 			mark, name, _ := strings.Cut(badges[state].text, " ")
 			left = append(left,
-				span{"   " + mark, bold.Foreground(badges[state].hue.text)},
+				span{"   " + mark, bold.Foreground(m.ink(badges[state].hue))},
 				span{fmt.Sprintf(" %s %d", name, n), dim})
 		}
 	}
@@ -90,7 +88,7 @@ func (m model) graph() (top, bottom []span) {
 		high.WriteRune(blocks[max(0, eighths-8)])
 		low.WriteRune(blocks[min(8, max(1, eighths))])
 	}
-	style := normal.Foreground(cyan.text)
+	style := normal.Foreground(m.ink(cyan))
 	label := fmt.Sprintf("last %d min  ", minutes)
 	return []span{{high.String(), style}}, []span{{label, dim}, {low.String(), style}}
 }
@@ -98,15 +96,15 @@ func (m model) graph() (top, bottom []span) {
 func (m model) filters() string {
 	var spans []span
 	for _, c := range m.chips() {
-		style := dim.Background(m.mix(gray.fill, 0.2))
+		style := dim.Background(m.mix(m.ink(gray), 0.2))
 		calls := c.filter == blocked && m.count(blocked) > 0
 		switch {
 		case c.filter == m.filter && calls:
-			style = bold.Foreground(lipgloss.Black).Background(lipgloss.Yellow)
+			style = bold.Foreground(m.ink(solid)).Background(m.ink(yellow))
 		case c.filter == m.filter:
 			style = bold.Reverse(true)
 		case calls:
-			style = bold.Foreground(yellow.text).Background(m.mix(yellow.fill, 0.3))
+			style = bold.Foreground(m.ink(yellow)).Background(m.mix(m.ink(yellow), 0.3))
 		}
 		spans = append(spans, span{c.text, style}, span{" ", normal})
 	}
@@ -121,10 +119,10 @@ func (m model) shares() string {
 	}
 	var spans []span
 	seen, drawn := 0, 0
-	for c := len(columns) - 1; c >= 0; c-- {
+	for c := len(columns) - 1; c >= unsorted; c-- {
 		seen += counts[c]
 		to := m.width * seen / max(1, len(m.all))
-		spans = append(spans, span{strings.Repeat("\u2584", to-drawn), normal.Foreground(columnHues[c].text)})
+		spans = append(spans, span{strings.Repeat("\u2584", to-drawn), normal.Foreground(m.ink(shades[c-unsorted]))})
 		drawn = to
 	}
 	return row(m.width, nil, spans, nil)
