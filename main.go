@@ -654,12 +654,14 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 			// The claim stays, because Rex can fail to answer after it made the tab.
 			return fmt.Errorf("%w; if no tab appeared, try again in %.0f seconds", err, startup.Seconds())
 		}
-		if pane != "" {
-			if before != nil {
-				pane = freshNote + pane
-			}
-			// Without the note, opening the project again has to wait until the claim ends.
-			_ = lock.Note(claimName(p), pane)
+		claim := pane
+		if before != nil {
+			claim = freshNote + pane
+		}
+		// Without the note, opening the project again has to wait until the claim ends.
+		_ = lock.Note(claimName(p), claim)
+		if err := rex.Show(pane); err != nil {
+			return fmt.Errorf("opened %s in a new tab; %w", p.Name, err)
 		}
 		fmt.Fprintf(out, "opened %s in a new tab\n", p.Name)
 		if note != "" {

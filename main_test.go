@@ -186,13 +186,16 @@ func TestOpenTwiceMakesOneTab(t *testing.T) {
 	for _, fresh := range []bool{false, true} {
 		w := newWorld(t)
 		w.write(filepath.Join(w.fake, "silent"), "")
-		if err := open(io.Discard, w.p, fresh); err != nil {
-			t.Fatal(err)
+		if err := open(io.Discard, w.p, fresh); err == nil || !strings.Contains(err.Error(), "no tab appeared") {
+			t.Fatalf("err = %v, though Rex named no tab", err)
 		}
 		if err := open(io.Discard, w.p, fresh); err == nil || len(w.tabs()) != 1 {
 			t.Errorf("fresh %v: err = %v, tabs = %q", fresh, err, w.tabs())
 		}
 		w.later()
+		if err := os.Remove(filepath.Join(w.fake, "silent")); err != nil {
+			t.Fatal(err)
+		}
 		if err := open(io.Discard, w.p, fresh); err != nil {
 			t.Errorf("fresh %v, later: %v", fresh, err)
 		}
@@ -339,7 +342,7 @@ func TestOpenAgainRightAway(t *testing.T) {
 				t.Errorf("tabs = %q, focused = %q", tabs, focused)
 			}
 			shown, _ := os.ReadFile(filepath.Join(w.fake, "shown"))
-			if want := "do session.select session_id=s1 window_id=w1"; (string(shown) == want) != (test.tabs == 1) {
+			if want := "do session.select session_id=s1 window_id=w1"; string(shown) != want {
 				t.Errorf("asked the app for %q", shown)
 			}
 		})
@@ -819,6 +822,38 @@ func TestOpenShowsTheTabInTheApp(t *testing.T) {
 			}
 			if shown, _ := os.ReadFile(filepath.Join(w.fake, "shown")); string(shown) != c.shown {
 				t.Errorf("asked the app for %q; want %q", shown, c.shown)
+			}
+		})
+	}
+}
+
+func TestOpenShowsANewTabInTheApp(t *testing.T) {
+	const want = "do session.select session_id=s1 window_id=w1"
+	shown := func(w *world) string {
+		data, _ := os.ReadFile(filepath.Join(w.fake, "shown"))
+		return string(data)
+	}
+	for _, fresh := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fresh %v", fresh), func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+			if err := open(io.Discard, w.p, fresh); err != nil || shown(w) != want {
+				t.Errorf("err = %v, asked the app for %q", err, shown(w))
+			}
+		})
+		t.Run(fmt.Sprintf("fresh %v, app refuses", fresh), func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+			w.write(filepath.Join(w.fake, "fail"), "session.select")
+			err := open(io.Discard, w.p, fresh)
+			if err == nil || !strings.Contains(err.Error(), "in a new tab; the tab is focused, but the Rex app may still show another") {
+				t.Errorf("err = %v", err)
+			}
+			if err := os.Remove(filepath.Join(w.fake, "fail")); err != nil {
+				t.Fatal(err)
+			}
+			if err := open(io.Discard, w.p, fresh); err != nil || shown(w) != want || len(w.tabs()) != 1 {
+				t.Errorf("again: err = %v, asked the app for %q, tabs = %q", err, shown(w), w.tabs())
 			}
 		})
 	}

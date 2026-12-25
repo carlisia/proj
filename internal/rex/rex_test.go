@@ -154,3 +154,26 @@ func TestOpenTabAfterItsCommand(t *testing.T) {
 		t.Error("the tab closed on a failure, and took the error with it")
 	}
 }
+
+// Rex takes no label that is long, has control characters, or looks like an option.
+func TestOpenTabWithAnyName(t *testing.T) {
+	startServer(t)
+	if out, err := exec.Command("rex", "new", "one").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for name, want := range map[string]string{
+		"P-001 x":                "P-001 x",
+		strings.Repeat("é", 129): strings.Repeat("é", 128),
+		"a\nb\ac\u0085d":         "a b c d",
+		"--help me":              "help me",
+		"-":                      "",
+	} {
+		id, err := OpenTab(name, t.TempDir(), "", []string{"/bin/sh", "-c", "sleep 9"})
+		if err != nil || id == "" {
+			t.Errorf("%q: pane %q, %v", name, id, err)
+		}
+		if got := tabLabel(name); got != want {
+			t.Errorf("%q becomes %q; want %q", name, got, want)
+		}
+	}
+}

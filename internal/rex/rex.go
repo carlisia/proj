@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -158,6 +159,22 @@ func Focus(p Pane) error {
 	if _, err := run("focus", "-s", p.Session, p.ID); err != nil {
 		return err
 	}
+	return show(p)
+}
+
+// Show shows the tab of a pane that OpenTab made in the Rex app.
+func Show(id string) error {
+	p, err := find(id)
+	if errors.Is(err, errNotFound) {
+		return errors.New("the tab has closed again")
+	}
+	if err != nil {
+		return err
+	}
+	return show(p)
+}
+
+func show(p Pane) error {
 	// The app can stay on another tab when only the server changes tabs.
 	_, err := run("do", "session.select", "session_id="+p.Session, "window_id="+p.Window)
 	switch {
@@ -179,7 +196,7 @@ const tabShell = "/bin/sh"
 // A note, if there is one, stands above what the command prints.
 func OpenTab(label, cwd, note string, command []string) (string, error) {
 	args := []string{
-		"window", "new", label, "-c", cwd, "--json", "--",
+		"window", "new", tabLabel(label), "-c", cwd, "--json", "--",
 		tabShell, "-c", `[ -z "$1" ] || printf '%s\n\n' "$1"; shift; "$@" || exec "${SHELL:-/bin/sh}" -l`, "sh", note,
 	}
 	var tab struct {
@@ -188,7 +205,26 @@ func OpenTab(label, cwd, note string, command []string) (string, error) {
 	if err := query(&tab, append(args, command...)...); err != nil {
 		return "", err
 	}
-	return strings.Join(tab.Panes, ""), nil // one pane
+	if len(tab.Panes) != 1 {
+		return "", errors.New("rex window: the answer does not name the new tab's pane")
+	}
+	return tab.Panes[0], nil
+}
+
+// maxLabel is how many characters Rex allows in a label.
+const maxLabel = 128
+
+// tabLabel makes a name one that Rex takes for a tab. It cannot start with a dash, which would
+// make it an option.
+func tabLabel(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, name)
+	label := []rune(strings.TrimLeft(oneLine(name), "- "))
+	return string(label[:min(len(label), maxLabel)])
 }
 
 // FocusRunning brings a pane that OpenTab made to the front, if its command still runs. It
@@ -206,6 +242,15 @@ func FocusRunning(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	pane, err := find(id)
+	if err != nil {
+		return false, err
+	}
+	return true, Focus(pane)
+}
+
+// find returns where a pane is.
+func find(id string) (Pane, error) {
 	var pane struct {
 		Session string `json:"session_id"`
 		Block   struct {
@@ -216,14 +261,12 @@ func FocusRunning(id string) (bool, error) {
 		Session string `json:"session_id"`
 	}
 	if err := query(&pane, "block", "inspect", id, "--json"); err != nil {
-		return false, err
+		return Pane{}, err
 	}
 	if err := query(&here, "whoami", "--json"); err != nil {
-		return false, err
+		return Pane{}, err
 	}
-	return true, Focus(Pane{
-		ID: id, Session: pane.Session, Window: pane.Block.Window, Here: pane.Session == here.Session,
-	})
+	return Pane{ID: id, Session: pane.Session, Window: pane.Block.Window, Here: pane.Session == here.Session}, nil
 }
 
 // Float shows or hides a floating pane, known by its label. The pane runs a command and
