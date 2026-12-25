@@ -68,7 +68,9 @@ func fakeRex(args []string) int {
 			answer = map[string]any{}
 		}
 		f, _ := os.OpenFile(filepath.Join(dir, "tabs"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		fmt.Fprintln(f, args[4], args[slices.Index(args, "claude")+2])
+		at := slices.Index(args, "claude")
+		fmt.Fprintln(f, args[4], args[at+2])
+		_ = os.WriteFile(filepath.Join(dir, "note"), []byte(args[at-1]), 0o644)
 	case strings.HasSuffix(line, "session.view"):
 		layers := []any{}
 		for _, id := range names("layers") {
@@ -615,5 +617,57 @@ func TestRecordNoneUnlinks(t *testing.T) {
 	w.write(filepath.Join(w.p.Dir, "README.md"), "# X\n\n## Sessions\n\n- 2026-01-02 "+other+"\n")
 	if out, err := w.record(old, "1", "--session", "none"); err != nil || !strings.Contains(out, "now resumes session "+other) {
 		t.Errorf("listed: out = %q, %v", out, err)
+	}
+}
+
+func TestNewTabSaysWhyItIsAnotherSession(t *testing.T) {
+	const gone = "44444444-4444-4444-4444-444444444444"
+	for name, c := range map[string]struct{ readme, want string }{
+		"new":      {"---\nclaude_session: " + gone + "\n---\n", "This is a new session, because session " + gone},
+		"previous": {"---\nclaude_session: " + gone + "\nclaude_previous: " + old + "\n---\n", "This is the session before " + gone},
+		"folder":   {"---\nclaude_session: " + gone + "\nclaude_cwd: /not/there\n---\n", "/not/there is gone"},
+		"usual":    {"---\nclaude_session: " + old + "\n---\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.p.Dir, "README.md"), c.readme)
+			var out strings.Builder
+			if err := open(&out, w.p, false); err != nil {
+				t.Fatal(err)
+			}
+			note, err := os.ReadFile(filepath.Join(w.fake, "note"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(note), c.want) || !strings.Contains(out.String(), c.want) {
+				t.Errorf("note = %q, out = %q; want %q in both", note, out.String(), c.want)
+			}
+			if c.want == "" && len(note) > 0 {
+				t.Errorf("a note without a reason: %q", note)
+			}
+		})
+	}
+}
+
+func TestOpenFollowsARenamedFolder(t *testing.T) {
+	w := newWorld(t)
+	stale := w.p
+	if err := os.Rename(w.p.Dir, filepath.Join(filepath.Dir(w.p.Dir), "P-001 y")); err != nil {
+		t.Fatal(err)
+	}
+	if err := open(io.Discard, stale, false); err != nil || len(w.tabs()) != 1 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+}
+
+func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: lost\n---\n# X\n")
+	if err := open(io.Discard, w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	note, _ := os.ReadFile(filepath.Join(w.fake, "note"))
+	if p := w.load(w.p.Dir); p.Session == "lost" || len(w.tabs()) != 1 || !strings.Contains(string(note), "session lost has no transcript") {
+		t.Errorf("p = %+v, tabs = %q, note = %q", p, w.tabs(), note)
 	}
 }

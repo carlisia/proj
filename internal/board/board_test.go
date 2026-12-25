@@ -780,3 +780,19 @@ func TestPointerEndsFind(t *testing.T) {
 		t.Errorf("a click on the found card: finding %v, opening %q", m.finding, m.opening)
 	}
 }
+
+func TestSelectionFollowsARenamedFolder(t *testing.T) {
+	m, root := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
+	m = press(m, "j", "j")
+	if err := os.Rename(m.selected().Dir, filepath.Join(root, "P-001 z")); err != nil {
+		t.Fatal(err)
+	}
+	projects, err := project.Current(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.place(projects)
+	if m.selected().Name != "P-001 z" {
+		t.Errorf("selected %s", m.selected().Name)
+	}
+}

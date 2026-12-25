@@ -127,7 +127,7 @@ func TestOpenTabAfterItsCommand(t *testing.T) {
 	}
 	open := func(exit string) string {
 		t.Helper()
-		id, err := OpenTab("tab", t.TempDir(), []string{"/bin/sh", "-c", "exit " + exit})
+		id, err := OpenTab("tab", t.TempDir(), "", []string{"/bin/sh", "-c", "exit " + exit})
 		if err != nil || id == "" {
 			t.Fatalf("pane %q, %v", id, err)
 		}

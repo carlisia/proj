@@ -96,4 +96,4 @@ The state of a project is in its `README.md` frontmatter. `proj` changes only it
 
 A `README.md` without `claude_session` falls back to the last dated entry under `## Sessions`.
 
-Claude Code deletes old transcripts (`cleanupPeriodDays` in its settings, 30 days by default). A session without a transcript cannot be resumed, and `proj open` then points to `--fresh`, or starts a new session when there is no checkpoint.
+Claude Code deletes old transcripts (`cleanupPeriodDays` in its settings, 30 days by default). A session without a transcript cannot be resumed. `proj open` then starts a new one, from the checkpoint if there is one, and says so above it.

@@ -433,6 +433,11 @@ func (m *model) refreshed(last *string, err error) {
 // place sorts the projects into columns, highest rank first, and keeps the selection on
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
+	if p := m.selected(); p != nil && !slices.ContainsFunc(projects, func(o project.Project) bool { return key(o) == m.picked }) {
+		if now, ok := p.Renamed(); ok {
+			m.picked = key(now)
+		}
+	}
 	m.all = projects
 	m.loose = m.looseSessions()
 	before := m.filter

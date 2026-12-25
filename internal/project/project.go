@@ -156,6 +156,19 @@ func Find(root string, terms []string) ([]Project, error) {
 // Numbered reports whether this is a numbered project, and not some other folder.
 func (p Project) Numbered() bool { return p.Dir != "" && number(p.Name) > 0 }
 
+// Renamed returns the project that a folder has become, when it is gone and just one other in
+// its place has the same number.
+func (p Project) Renamed() (Project, bool) {
+	if _, err := os.Stat(p.Dir); !p.Numbered() || !errors.Is(err, fs.ErrNotExist) {
+		return p, false
+	}
+	found, err := Find(filepath.Dir(p.Dir), []string{strconv.Itoa(number(p.Name))})
+	if err != nil || len(found) != 1 {
+		return p, false
+	}
+	return found[0], true
+}
+
 // Matches reports whether a project matches every term, as in Find.
 func (p Project) Matches(terms []string) bool { return matches(p.Name, terms) }
 

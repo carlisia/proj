@@ -169,10 +169,11 @@ const tabShell = "/bin/sh"
 
 // OpenTab runs a command in a new tab and returns its pane's ID. The tab closes when it ends
 // well, and drops to a shell if not.
-func OpenTab(label, cwd string, command []string) (string, error) {
+// A note, if there is one, stands above what the command prints.
+func OpenTab(label, cwd, note string, command []string) (string, error) {
 	args := []string{
 		"window", "new", label, "-c", cwd, "--json", "--",
-		tabShell, "-c", `"$@" || exec "${SHELL:-/bin/sh}" -l`, "sh",
+		tabShell, "-c", `[ -z "$1" ] || printf '%s\n\n' "$1"; shift; "$@" || exec "${SHELL:-/bin/sh}" -l`, "sh", note,
 	}
 	var tab struct {
 		Panes []string `json:"block_ids"`
