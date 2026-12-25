@@ -16,9 +16,6 @@ import (
 	"github.com/carlisia/proj/internal/lock"
 )
 
-// errNotFound means that Rex knows no such session or pane.
-var errNotFound = errors.New("not found")
-
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 
@@ -26,6 +23,7 @@ func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 type Pane struct {
 	ID      string
 	Session string // the Rex session that holds the pane
+	Here    bool   // whether that is the Rex session this process runs in
 	Label   string
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
@@ -39,97 +37,108 @@ type Pane struct {
 	Since time.Time // when the state was reported
 }
 
+// panesScript collects the panes that run Claude Code. A session or pane that closed after it
+// was listed has nothing to report, and any other failure ends the script with an error. One
+// script asks for everything, because starting the rex command takes longer than its answer.
+const panesScript = `
+local function ask(method, args)
+  local result, err = rex.call(method, args)
+  if result or err:find("code=not_found", 1, true) or err:find("code=session_not_found", 1, true) then
+    return result
+  end
+  error(method .. ": " .. err, 0)
+end
+
+-- claude returns the Claude Code session that Rex would resume in a pane.
+local function claude(pane)
+  local resume = ask("block.method", pane)
+  for _, r in ipairs(resume and resume.records or {}) do
+    for i, word in ipairs(r.program == "claude" and r.command or {}) do
+      if word == "--resume" and r.command[i + 1] then return r.command[i + 1] end
+    end
+  end
+end
+
+local listed = ask("session.list")
+local sessions, panes = listed and listed.sessions or {}, {}
+for _, s in ipairs(sessions) do
+  local at, here, first = {session_id = s.session_id}, false, #panes + 1
+  local list = ask("session.attach", at) and ask("session.list_blocks", at)
+  for _, b in ipairs(list and list.blocks or {}) do
+    here = here or b.block_id == rex.args.here
+    if b.creator_name == "com.superlogical.terminal" then
+      local pane = {session_id = s.session_id, block_id = b.block_id, method = "program_resume_records"}
+      local id = claude(pane)
+      if id then
+        pane.method = "program_status"
+        local status = rex.call("block.method", pane) or {}
+        panes[#panes + 1] = {
+          claude = id, session_id = s.session_id, block_id = b.block_id, label = b.label,
+          records = status.records,
+        }
+      end
+    end
+  end
+  for i = first, #panes do panes[i].here = here end
+end
+-- An empty table would become {} instead of [].
+return {sessions = #sessions, panes = #panes > 0 and panes or nil}
+`
+
 // ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID. It
 // fails when it cannot look into every pane, because a session that is left out looks like
 // one that is not open.
-func ClaudePanes() (map[string]Pane, error) {
-	var list struct {
-		Sessions []struct {
-			ID string `json:"session_id"`
-		} `json:"sessions"`
+func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
+
+func findPanes(script string) (map[string]Pane, error) {
+	var found struct {
+		Sessions int `json:"sessions"`
+		Panes    []struct {
+			Claude  string `json:"claude"`
+			ID      string `json:"block_id"`
+			Session string `json:"session_id"`
+			Label   string `json:"label"`
+			Here    bool   `json:"here"`
+			Records []struct {
+				State   string    `json:"state"`
+				Message string    `json:"msg"`
+				App     string    `json:"effective_app"`
+				Updated time.Time `json:"updated_at"`
+			} `json:"records"`
+		} `json:"panes"`
 	}
-	if err := query(&list, "ls", "--json"); err != nil {
+	args, err := json.Marshal(map[string]string{"here": os.Getenv("REX_BLOCK")})
+	if err != nil {
 		return nil, err
 	}
-	if len(list.Sessions) == 0 {
-		return nil, errors.New("rex ls: no sessions, not even the one this runs in")
+	cmd := exec.Command("rex", "do", "--json", "--args", string(args), "-e", script)
+	// Rex refuses to run a script for a pane that is gone, though this one looks at them all.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
+	out, err := output(cmd)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(out, &found); err != nil {
+		return nil, fmt.Errorf("rex do: %w", err)
+	}
+	if found.Sessions == 0 {
+		return nil, errors.New("rex do: no sessions, not even the one this runs in")
 	}
 	panes := map[string]Pane{}
-	for _, s := range list.Sessions {
-		var blocks struct {
-			Blocks []struct {
-				ID      string `json:"block_id"`
-				Creator string `json:"creator_name"`
-				Label   string `json:"label"`
-			} `json:"blocks"`
-		}
-		// A session or pane that closed after it was listed has nothing to report.
-		err := query(&blocks, "block", "ls", "-s", s.ID, "--json")
-		if errors.Is(err, errNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range blocks.Blocks {
-			if b.Creator != "com.superlogical.terminal" {
-				continue
-			}
-			id, err := claudeSession(s.ID, b.ID)
-			if err != nil && !errors.Is(err, errNotFound) {
-				return nil, err
-			}
-			if id != "" {
-				pane := Pane{ID: b.ID, Session: s.ID, Label: strings.Join(strings.Fields(ansi.Strip(b.Label)), " ")}
-				pane.readStatus()
-				panes[id] = pane
+	for _, f := range found.Panes {
+		pane := Pane{ID: f.ID, Session: f.Session, Here: f.Here, Label: oneLine(f.Label)}
+		for _, r := range f.Records {
+			if r.App == "claude-code" {
+				pane.State, pane.Since, pane.Message = r.State, r.Updated, oneLine(r.Message)
+				break
 			}
 		}
+		panes[f.Claude] = pane
 	}
 	return panes, nil
 }
 
-// claudeSession returns the Claude Code session running in a pane, or "". It comes from the
-// command that Rex would resume the session with.
-func claudeSession(session, block string) (string, error) {
-	var resume struct {
-		Records []struct {
-			Program string   `json:"program"`
-			Command []string `json:"command"`
-		} `json:"records"`
-	}
-	if err := query(&resume, "block", "call", "-s", session, "-b", block, "program_resume_records"); err != nil {
-		return "", err
-	}
-	for _, r := range resume.Records {
-		if i := slices.Index(r.Command, "--resume"); r.Program == "claude" && i >= 0 && i+1 < len(r.Command) {
-			return r.Command[i+1], nil
-		}
-	}
-	return "", nil
-}
-
-// readStatus fills in what Claude Code reports, if anything.
-func (p *Pane) readStatus() {
-	var status struct {
-		Records []struct {
-			State   string    `json:"state"`
-			Message string    `json:"msg"`
-			App     string    `json:"effective_app"`
-			Updated time.Time `json:"updated_at"`
-		} `json:"records"`
-	}
-	if query(&status, "block", "call", "-s", p.Session, "-b", p.ID, "program_status") != nil {
-		return
-	}
-	for _, r := range status.Records {
-		if r.App == "claude-code" {
-			p.State, p.Since = r.State, r.Updated
-			p.Message = strings.Join(strings.Fields(ansi.Strip(r.Message)), " ")
-			return
-		}
-	}
-}
+func oneLine(text string) string { return strings.Join(strings.Fields(ansi.Strip(text)), " ") }
 
 // Focus brings a pane to the front of its session, and shows that session in the Rex app
 // when it is not the one this process runs in.
@@ -137,13 +146,7 @@ func Focus(p Pane) error {
 	if _, err := run("focus", "-s", p.Session, p.ID); err != nil {
 		return err
 	}
-	var here struct {
-		Session string `json:"session_id"`
-	}
-	if err := query(&here, "whoami", "--json"); err != nil {
-		return err
-	}
-	if here.Session == p.Session {
+	if p.Here {
 		return nil
 	}
 	if _, err := run("do", "session.select", "session_id="+p.Session); err != nil {
@@ -250,17 +253,13 @@ func query(into any, args ...string) error {
 	return nil
 }
 
-// exitNotFound is the exit code of the rex command for a target that does not exist.
-const exitNotFound = 3
+func run(args ...string) ([]byte, error) { return output(exec.Command("rex", args...)) }
 
-func run(args ...string) ([]byte, error) {
-	out, err := exec.Command("rex", args...).Output()
+func output(cmd *exec.Cmd) ([]byte, error) {
+	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		if exit.ExitCode() == exitNotFound {
-			return nil, fmt.Errorf("rex %s: %w", args[0], errNotFound)
-		}
-		return nil, fmt.Errorf("rex %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))
+		return nil, fmt.Errorf("rex %s: %s", cmd.Args[1], strings.TrimSpace(string(exit.Stderr)))
 	}
 	return out, err
 }

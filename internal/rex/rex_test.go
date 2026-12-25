@@ -1,0 +1,115 @@
+package rex
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// startServer runs a Rex server of its own, which the rex command then uses.
+func startServer(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("rex"); err != nil {
+		t.Skip("needs the rex command")
+	}
+	// The path of a socket has to be short, which t.TempDir's is not.
+	dir, err := os.MkdirTemp("/tmp", "proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	t.Setenv("HOME", dir)
+	t.Setenv("REX_SERVER", "unix://"+socket)
+	t.Setenv("REX_BLOCK", "gone")
+	server := exec.Command("rex", "server", "run", "--listen", socket)
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = server.Process.Signal(os.Interrupt)
+		_ = server.Wait()
+	})
+	for range 100 {
+		if _, err := os.Stat(socket); err == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the Rex server did not start")
+}
+
+// stub answers the script's calls in place of the server. Its session s1 has a pane with
+// Claude Code, one that closed, and a shell; session s2 closed after it was listed.
+const stub = `
+local failing = "%"
+rex.args.here = "shell"
+rex.call = function(method, a)
+  local what = method .. " " .. (a and a.method or "")
+  if failing ~= "" and what:find(failing, 1, true) then return nil, "timed out (status=500 code=internal)" end
+  if method == "session.list" then return {sessions = {{session_id = "s1"}, {session_id = "s2"}}} end
+  if a.session_id == "s2" then return nil, "session s2 not found (status=404 code=session_not_found)" end
+  if method == "session.attach" then return {} end
+  if method == "session.list_blocks" then
+    local blocks = {}
+    for i, id in ipairs({"closed", "claude", "shell"}) do
+      blocks[i] = {block_id = id, label = "A1 - " .. id, creator_name = "com.superlogical.terminal"}
+    end
+    return {blocks = blocks}
+  end
+  if a.block_id == "closed" then return nil, "no such block (status=404 code=not_found)" end
+  if a.block_id == "shell" then return {records = {}} end
+  if a.method == "program_status" then
+    return {records = {{effective_app = "claude-code", state = "blocked", msg = "approve  it", updated_at = "2026-12-24T10:00:00Z"}}}
+  end
+  return {records = {{program = "claude", command = {"claude", "--resume", "id1"}}}}
+end
+`
+
+func TestFindPanes(t *testing.T) {
+	startServer(t)
+	want := Pane{ID: "claude", Session: "s1", Here: true, Label: "A1 - claude"}
+	seen := want
+	seen.State, seen.Message = "blocked", "approve it"
+	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	for failing, want := range map[string]*Pane{
+		"":                       &seen,
+		"program_status":         &want,
+		"session.list ":          nil,
+		"session.attach":         nil,
+		"session.list_blocks":    nil,
+		"program_resume_records": nil,
+	} {
+		t.Run(failing, func(t *testing.T) {
+			got, err := findPanes(strings.Replace(stub, "%", failing, 1) + panesScript)
+			if want == nil {
+				if err == nil || !strings.Contains(err.Error(), "timed out") {
+					t.Errorf("got %v, %v; want the error", got, err)
+				}
+				return
+			}
+			if err != nil || len(got) != 1 || got["id1"] != *want {
+				t.Errorf("got %+v, %v; want %+v", got, err, *want)
+			}
+		})
+	}
+}
+
+// The calls themselves, against a real server and for a pane that is gone.
+func TestClaudePanesOnAServer(t *testing.T) {
+	startServer(t)
+	if _, err := ClaudePanes(); err == nil {
+		t.Error("no error without a session, though this has to run in one")
+	}
+	for _, name := range []string{"one", "two"} {
+		if out, err := exec.Command("rex", "new", name).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	if got, err := ClaudePanes(); err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v; want no panes", got, err)
+	}
+}

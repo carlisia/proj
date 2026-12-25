@@ -11,7 +11,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -44,22 +43,17 @@ func fakeRex(args []string) int {
 	}
 	var answer any = map[string]any{}
 	switch {
-	case strings.HasPrefix(line, "ls"):
-		answer = json.RawMessage(`{"sessions":[{"session_id":"s1"},{"session_id":"closed"}]}`)
-		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
-			answer = json.RawMessage(`{"sessions":[]}`)
-		}
-	case strings.HasPrefix(line, "block ls -s closed"):
-		return 3
-	case strings.HasPrefix(line, "block ls"):
-		blocks := []map[string]string{}
+	case strings.HasPrefix(line, "do --json"):
+		panes := []map[string]any{}
 		for _, pane := range names("panes") {
-			blocks = append(blocks, map[string]string{"block_id": pane, "creator_name": "com.superlogical.terminal"})
+			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "here": true})
 		}
-		answer = map[string]any{"blocks": blocks}
-	case strings.HasSuffix(line, "program_resume_records"):
-		record := map[string]any{"program": "claude", "command": []string{"claude", "--resume", args[5]}}
-		answer = map[string]any{"records": []any{record}}
+		answer = map[string]any{"sessions": 1, "panes": panes}
+		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
+			answer = map[string]any{"sessions": 0}
+		}
+	case strings.HasPrefix(line, "focus"):
+		_ = os.WriteFile(filepath.Join(dir, "focused"), []byte(line), 0o644)
 	case strings.HasPrefix(line, "window new"):
 		f, _ := os.OpenFile(filepath.Join(dir, "tabs"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		fmt.Fprintln(f, args[4], args[slices.Index(args, "claude")+2])
@@ -151,15 +145,13 @@ func (w *world) later() {
 }
 
 func TestOpenFailsWhenItCannotLook(t *testing.T) {
-	for _, call := range []string{"block ls -s s1", "-b other program_resume_records"} {
-		t.Run(call, func(t *testing.T) {
-			w := newWorld(t)
-			w.write(filepath.Join(w.fake, "fail"), call)
-			if err := open(io.Discard, w.p, false); err == nil || len(w.tabs()) != 0 {
-				t.Errorf("err = %v, tabs = %q", err, w.tabs())
-			}
-		})
-	}
+	t.Run("failed answer", func(t *testing.T) {
+		w := newWorld(t)
+		w.write(filepath.Join(w.fake, "fail"), "do --json")
+		if err := open(io.Discard, w.p, false); err == nil || len(w.tabs()) != 0 {
+			t.Errorf("err = %v, tabs = %q", err, w.tabs())
+		}
+	})
 	t.Run("empty answer", func(t *testing.T) {
 		w := newWorld(t)
 		w.write(filepath.Join(w.fake, "empty"), "")
@@ -282,12 +274,14 @@ func TestFloatTwiceMakesOnePane(t *testing.T) {
 	}
 }
 
-func TestSessionsAreFoundDespiteAClosedOne(t *testing.T) {
-	newWorld(t)
-	if panes, err := rex.ClaudePanes(); err != nil || len(panes) != 1 {
-		t.Errorf("ClaudePanes = %v, %v", panes, err)
+func TestOpenSwitchesToAnOpenSession(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "panes", old), "")
+	if err := open(io.Discard, w.p, false); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := claude.SessionDir(old); err != nil {
-		t.Error(err)
+	focused, _ := os.ReadFile(filepath.Join(w.fake, "focused"))
+	if string(focused) != "focus -s s1 "+old || len(w.tabs()) != 0 {
+		t.Errorf("focused = %q, tabs = %q", focused, w.tabs())
 	}
 }
