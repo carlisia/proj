@@ -309,6 +309,10 @@ func boardCmd() *cobra.Command {
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
 					err := open(&out, p, fresh)
+					if err != nil {
+						// On the board the flag is a key.
+						err = errors.New(strings.ReplaceAll(err.Error(), "with --fresh", "with the f key"))
+					}
 					return strings.TrimSpace(out.String()), err
 				}
 			}

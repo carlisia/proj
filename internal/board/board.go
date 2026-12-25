@@ -86,8 +86,18 @@ type model struct {
 	did    map[string]claude.Activity // the same
 	first  []int                      // topmost visible card of each column
 	column int
-	picked string // key of the selected card, empty in an empty column
+	from   int      // leftmost column on screen
+	picked string   // key of the selected card, empty in an empty column
+	left   []string // key of the card that was selected last in each column
+
+	// The cards to select on the way into a filter and back out of it.
+	home, landed string
+
 	loaded bool
+
+	// finding tells that keys go into query, which then picks the cards in place of the filter.
+	finding bool
+	query   string
 
 	// started tells that the filter to start with is settled, by the first look at the
 	// sessions or by the user.
@@ -106,6 +116,9 @@ type model struct {
 	// of that kind succeeds.
 	loadError, panesError string
 
+	// opening is the key of the card that is being opened, until that has succeeded or failed.
+	opening string
+
 	choice *Choice
 }
 
@@ -121,6 +134,7 @@ type (
 		err   error
 	}
 	openedMsg struct {
+		key  string // of the card
 		text string
 		err  error
 	}
@@ -130,7 +144,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns))}
+	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -217,12 +231,18 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m, spin()
 		}
 	case openedMsg:
+		if msg.key == m.opening {
+			m.opening = ""
+		}
 		m.report(msg.text, msg.err)
 		if msg.err == nil && m.opts.Once {
 			return m, tea.Quit
 		}
 	case tea.KeyPressMsg:
 		m.started = true
+		if m.finding {
+			return m.find(msg)
+		}
 		return m.press(msg.String())
 	case tea.MouseClickMsg:
 		m.started = true
@@ -233,9 +253,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.started = true
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.selectCard(m.index() - 1)
+			m.scroll(msg.X, msg.Y, -1)
 		case tea.MouseWheelDown:
-			m.selectCard(m.index() + 1)
+			m.scroll(msg.X, msg.Y, 1)
 		}
 	}
 	return m, nil
@@ -247,9 +267,9 @@ func (m model) press(key string) (model, tea.Cmd) {
 	case "q", "esc", "ctrl+c":
 		return m, tea.Quit
 	case "h", "left":
-		m.selectColumn(m.column - 1)
+		m.selectColumn(-1)
 	case "l", "right":
-		m.selectColumn(m.column + 1)
+		m.selectColumn(1)
 	case "k", "up":
 		m.selectCard(m.index() - 1)
 	case "j", "down":
@@ -270,6 +290,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.nextFilter(1)
 	case "shift+tab":
 		m.nextFilter(-1)
+	case "/":
+		m.finding, m.query = true, ""
 	case "n":
 		m.nextBlocked()
 	case "enter":
@@ -291,8 +313,30 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if y == m.headerHeight() {
+		before, after := m.beyond()
+		lanes := m.lanes()
+		last := lanes[len(lanes)-1]
+		switch {
+		case before >= 0 && x < lipgloss.Width(moreLeft):
+			m.column = before
+			m.selectCard(m.first[before])
+			return m, nil
+		case after >= 0 && x >= last.x+lipgloss.Width(m.heading(last.column)):
+			m.column = after
+			m.selectCard(m.first[after])
+			return m, nil
+		}
+	}
 	column, card, button := m.at(x, y)
 	if column < 0 {
+		return m, nil
+	}
+	if by := m.hidden(x, y); by != 0 {
+		m.scroll(x, y, by)
+		return m, nil
+	}
+	if card < 0 && column == m.column {
 		return m, nil
 	}
 	if card >= 0 && column == m.column && card == m.index() {
@@ -307,7 +351,11 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 }
 
 // nextBlocked selects the next card, in reading order, whose session waits for the user.
+// A filter that hides it gives way.
 func (m *model) nextBlocked() {
+	if m.filter == working && m.count(blocked) > 0 {
+		m.setFilter(everything)
+	}
 	type place struct{ column, card int }
 	var before, after []place
 	for c, cards := range m.cards {
@@ -332,6 +380,9 @@ func (m *model) nextBlocked() {
 }
 
 func (m model) open(fresh bool) (model, tea.Cmd) {
+	if m.finding {
+		m.endFind()
+	}
 	p := m.selected()
 	if p == nil {
 		return m, nil
@@ -340,16 +391,21 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		m.report("only a project can start fresh", nil)
 		return m, nil
 	}
+	if key(*p) == m.opening {
+		m.report("opening "+p.Name+"...", nil)
+		return m, nil
+	}
 	choice := Choice{*p, fresh}
 	if m.opts.Open == nil {
 		m.choice = &choice
 		return m, tea.Quit
 	}
 	m.report("opening "+p.Name+"...", nil)
+	m.opening = key(*p)
 	open := m.opts.Open
 	return m, func() tea.Msg {
 		text, err := open(choice.Project, choice.Fresh)
-		return openedMsg{text, err}
+		return openedMsg{key(choice.Project), text, err}
 	}
 }
 
@@ -358,7 +414,6 @@ func (m *model) report(text string, err error) {
 	if err != nil {
 		text = err.Error()
 	}
-	// The status bar is one line.
 	m.message = strings.Join(strings.Fields(text), " ")
 }
 
@@ -380,6 +435,7 @@ func (m *model) refreshed(last *string, err error) {
 func (m *model) place(projects []project.Project) {
 	m.all = projects
 	m.loose = m.looseSessions()
+	before := m.filter
 	if !m.started && m.panes != nil {
 		m.started = true
 		if m.count(working) > 0 {
@@ -389,16 +445,21 @@ func (m *model) place(projects []project.Project) {
 	if m.count(m.filter) == 0 {
 		m.filter = everything
 	}
+	// The selected card stays when its session changes, so that no other one takes its place
+	// right before a key opens it. It leaves with the selection.
+	shows := func(p project.Project) bool {
+		return m.shows(p) || m.query == "" && m.filter == before && key(p) == m.picked
+	}
 	m.cards = make([][]project.Project, len(columns))
 	for _, p := range projects {
-		if !m.passes(p, m.filter) {
+		if !shows(p) {
 			continue
 		}
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
 	for _, p := range m.loose {
-		if m.passes(p, m.filter) {
+		if shows(p) {
 			m.cards[sessions] = append(m.cards[sessions], p)
 		}
 	}
@@ -420,7 +481,7 @@ func (m *model) place(projects []project.Project) {
 			return
 		}
 	}
-	if len(m.cards[m.column]) == 0 && m.filter != everything {
+	if len(m.cards[m.column]) == 0 && (m.filter != everything || m.query != "") {
 		m.column = m.firstFull()
 	}
 	m.selectCard(0)
@@ -435,11 +496,22 @@ func columnOf(status string) int {
 	return unsorted + max(0, slices.Index(columns[unsorted:], strings.ToLower(status)))
 }
 
-func (m *model) selectColumn(c int) {
+// selectColumn goes to the next column that has cards, to the left (-1) or right (1). It
+// selects the card that was selected there last, or else the one beside the current one.
+func (m *model) selectColumn(by int) {
+	c := m.column + by
+	for c >= m.leftmost() && c < len(columns) && len(m.cards[c]) == 0 {
+		c += by
+	}
 	if c < m.leftmost() || c >= len(columns) {
 		return
 	}
 	row := m.index()
+	m.left = slices.Clone(m.left)
+	m.left[m.column] = m.picked
+	if i := slices.IndexFunc(m.cards[c], func(p project.Project) bool { return key(p) == m.left[c] }); i >= 0 {
+		row = i
+	}
 	m.column = c
 	m.selectCard(row)
 }
@@ -509,6 +581,7 @@ func (m *model) reorder(by int) {
 			return
 		}
 		m.replace(p, moved)
+		m.report(moved.Name+" moved "+map[int]string{-1: "up", 1: "down"}[by], nil)
 		return
 	}
 }

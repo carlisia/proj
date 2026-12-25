@@ -52,9 +52,24 @@ func (m model) count(f filter) int {
 	return n
 }
 
+// setFilter changes the filter. All projects come back with the card that was selected
+// before, unless another one was selected meanwhile.
 func (m *model) setFilter(f filter) {
+	if m.filter == everything {
+		m.home, m.landed = m.picked, ""
+	}
+	stayed := m.picked == m.landed
 	m.filter = f
+	m.finding, m.query = false, ""
+	if f == everything && stayed {
+		m.picked = m.home
+	} else if p := m.selected(); p != nil && !m.passes(*p, f) {
+		m.picked = ""
+	}
 	m.place(m.all)
+	if stayed || m.landed == "" {
+		m.landed = m.picked
+	}
 }
 
 // nextFilter goes to the next filter, forward or back, that lets something through.

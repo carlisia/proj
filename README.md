@@ -36,23 +36,25 @@ In Rex, opening a project again while its tab still starts switches to that tab,
 
 ![The board, with a card selected in the Sessions column](assets/board.png)
 
-The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out. In Rex, a Sessions column at the far left holds the open Claude Code sessions that belong to no project. Those open like a project, but cannot be moved; `proj record NUMBER`, run by Claude in such a session, links it to a project. Empty columns fold to their name, and columns with an open session are wider. The bar above them shows the share of each, from Done on the left to Unsorted on the right, and leaves Sessions out.
+The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted holds every project whose `status` is missing or is something else. Folders in `x_inActive` are left out. In Rex, a Sessions column at the far left holds the open Claude Code sessions that belong to no project. Those open like a project, but cannot be moved; `proj record NUMBER`, run by Claude in such a session, links it to a project. When not all columns fit, `<` or `>` next to a heading marks that there are cards beyond that edge; a click on it goes there. Empty columns fold to their name, and columns with an open session are wider. The bar above them shows the share of each, from Done on the left to Unsorted on the right, and leaves Sessions out.
 
 | Key | Action |
 |---|---|
 | `h` `l` or left, right | Select a column |
 | `j` `k` or up, down | Select a card |
+| `g` `G` or home, end | Select the first or last card of the column |
 | `H` `L` or shift+left, shift+right | Move the card to another column, which writes `status` right away |
 | `J` `K` or shift+down, shift+up | Move the card within its column, which writes `rank` right away |
 | `enter` | Same as `proj open` |
 | `f` | Same as `proj open --fresh` |
+| `/` | Find a project by its number or by words from its title, whatever the filter. `enter` opens it, the arrow keys select another match, and `esc` goes back to the board with it selected. |
 | `n` | Select the next project that needs you |
 | `tab`, `shift+tab` | Show all projects, or only those with an open session, at work, or waiting for you |
 | `q` or `esc` | Quit |
-| click | Select a card, open the selected one, press `Answer` on a card that needs you, or pick a filter at the top |
-| wheel | Select the card above or below |
+| click | Select a card, open the selected one, press `Answer` on a card that needs you, show what `more below` counts, or pick a filter at the top |
+| wheel | Scroll the column under the pointer |
 
-In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out. A session whose last message ends with a question also counts as `! needs you`. The board starts with only the sessions at work, when there are any, and goes back to all projects when the last of them stops. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
+In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. The board starts with only the sessions at work, when there are any, and goes back to all projects when the last of them stops. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
 
 To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`:
 

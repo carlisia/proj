@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"regexp"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,10 +21,22 @@ const (
 	maxSaidLines   = 3
 	maxStepLines   = 6 // of a session at work
 
-	help = "hjkl select  HJKL move card  enter open  f fresh  n needs you  tab filter  q quit"
+	maxMessageLines = 3
 
 	noSession = "no session"
+
+	// These mark that there are cards in columns beyond the edge of the screen.
+	moreLeft, moreRight = "< ", " >"
 )
+
+// keys is the help line. What has the highest rank goes first where there is no room.
+var keys = []struct {
+	text string
+	rank int
+}{
+	{"hjkl gG select", 4}, {"HJKL move", 5}, {"enter open", 0}, {"f fresh", 6},
+	{"/ find", 2}, {"n needs you", 1}, {"tab filter", 3}, {"q quit", 0},
+}
 
 // Text has the terminal's own colors, so it follows its theme.
 var (
@@ -101,20 +114,56 @@ func (m model) render() string {
 	name := ""
 	if p := m.selected(); p != nil {
 		name = p.Name
+	} else if len(m.everyone()) == 0 {
+		name = "no projects yet; \"proj new TITLE\" makes one"
 	}
 	return header + body + "\n" + m.clip(m.footer(name))
 }
 
-// footer is a line for the selection or the latest message, and a line of keys.
+// footer is a line for the selection, or the latest message, and a line of keys.
 func (m model) footer(name string) string {
-	line := name
-	if m.message != "" {
-		line = m.message
+	if m.finding {
+		found := name
+		if strings.TrimSpace(m.query) == "" {
+			found = "a number, or words from a title"
+		} else if len(slices.Concat(m.cards...)) == 0 {
+			found = "no match"
+		}
+		return bold.Render("find: "+m.query) + "_   " + found + "\n" + dim.Render(findHelp)
 	}
+	style := normal
 	if m.failed {
-		line = failure.Render(line)
+		style = failure
 	}
-	return line + "\n" + dim.Render(help)
+	lines := []string{name}
+	if m.message != "" {
+		lines = m.messageLines()
+	} else if m.headerHeight() == 0 && m.filter != everything {
+		lines[0] = fmt.Sprintf("%s   only%s (tab)", name, strings.TrimRight(m.chips()[m.filter].text, " "))
+	}
+	for i := range lines {
+		lines[i] = style.Render(lines[i])
+	}
+	return strings.Join(append(lines, dim.Render(m.help())), "\n")
+}
+
+func (m model) messageLines() []string {
+	return wrap(m.message, max(1, m.width), min(maxMessageLines, max(1, m.height-8)))
+}
+
+// help names as many keys as there is room for.
+func (m model) help() string {
+	for most := len(keys); ; most-- {
+		var shown []string
+		for _, k := range keys {
+			if k.rank <= most {
+				shown = append(shown, k.text)
+			}
+		}
+		if line := strings.Join(shown, "  "); most == 0 || lipgloss.Width(line) <= m.width {
+			return line
+		}
+	}
 }
 
 func (m model) clip(text string) string {
@@ -130,7 +179,7 @@ type lane struct{ column, x, width int }
 
 // lanes lays out the columns from left to right. Empty ones fold to their heading, and the
 // others share the rest, with twice as much for those that have an open session. A narrow
-// terminal shows the ones around the selected column.
+// terminal shows as many as fit, with the selected one.
 func (m model) lanes() []lane {
 	share := func(c int) int {
 		if len(m.cards[c]) == 0 {
@@ -145,24 +194,27 @@ func (m model) lanes() []lane {
 	}
 	least := func(c int) int {
 		if len(m.cards[c]) == 0 {
-			return lipgloss.Width(m.heading(c)) + 2
+			return lipgloss.Width(m.heading(c)) + columnGap
 		}
 		return minColumnWidth
 	}
-	from, to := m.column, m.column+1
-	used := least(m.column)
-	for grown := true; grown; {
-		grown = false
-		if to < len(columns) && used+least(to) <= m.width {
+	// The view stays where it is while the selected column is in it, so that nothing moves under
+	// the pointer between two clicks.
+	from := max(m.leftmost(), min(m.from, m.column))
+	var to, used int
+	for ; ; from++ {
+		to, used = from+1, least(from)
+		for to < len(columns) && used+least(to) <= m.width {
 			used += least(to)
 			to++
-			grown = true
 		}
-		if from > m.leftmost() && used+least(from-1) <= m.width {
-			from--
-			used += least(from)
-			grown = true
+		if m.column < to {
+			break
 		}
+	}
+	for to == len(columns) && from > m.leftmost() && used+least(from-1) <= m.width {
+		from--
+		used += least(from)
 	}
 	shares := 0
 	for c := from; c < to; c++ {
@@ -200,7 +252,13 @@ func (m model) heading(c int) string {
 	return style.Render(title) + dim.Render(fmt.Sprintf(" %d", len(m.cards[c])))
 }
 
-func (m model) bodyHeight() int { return m.height - 2 - m.headerHeight() }
+func (m model) bodyHeight() int {
+	footer := 2
+	if m.message != "" {
+		footer = 1 + len(m.messageLines())
+	}
+	return m.height - footer - m.headerHeight()
+}
 
 // visible renders the cards of a lane, and returns the range of them to show.
 func (m model) visible(l lane) (cards []string, from, to int) {
@@ -225,7 +283,16 @@ func (m model) renderLane(l lane) string {
 	if to < len(cards) {
 		below = dim.Render(fmt.Sprintf("  %d more below", len(cards)-to))
 	}
-	lines := append([]string{m.heading(l.column), above}, cards[from:to]...)
+	heading := m.heading(l.column)
+	lanes := m.lanes()
+	before, after := m.beyond()
+	if before >= 0 && l == lanes[0] {
+		heading = accent.Render(moreLeft) + heading
+	}
+	if after >= 0 && l == lanes[len(lanes)-1] {
+		heading += accent.Render(moreRight)
+	}
+	lines := append([]string{ansi.Truncate(heading, l.width, ""), above}, cards[from:to]...)
 	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(append(lines, below), "\n"))
 }
 
@@ -256,6 +323,50 @@ func (m model) at(x, y int) (column, card int, button bool) {
 	return -1, -1, false
 }
 
+// hidden returns how far to scroll for the cards that the line at a point counts, such as
+// "3 more below": up to a screenful, negative for those above. It is 0 for any other line.
+func (m model) hidden(x, y int) int {
+	y -= m.headerHeight()
+	for _, l := range m.lanes() {
+		if x < l.x || x >= l.x+l.width {
+			continue
+		}
+		cards, from, to := m.visible(l)
+		bottom := 2
+		for _, card := range cards[from:to] {
+			bottom += lipgloss.Height(card)
+		}
+		switch {
+		case y == 1 && from > 0:
+			return -min(from, max(1, to-from-1))
+		case y == bottom && to < len(cards):
+			return max(1, to-from-1)
+		}
+	}
+	return 0
+}
+
+// scroll moves the cards of the column under the pointer. The selection stays, unless its card
+// leaves the screen: then the nearest one that shows is selected.
+func (m *model) scroll(x, y, by int) {
+	column, _, _ := m.at(x, y)
+	if column < 0 || len(m.cards[column]) == 0 {
+		return
+	}
+	m.first = slices.Clone(m.first)
+	m.first[column] = min(max(0, m.first[column]+by), len(m.cards[column])-1)
+	if column != m.column {
+		return
+	}
+	for _, l := range m.lanes() {
+		if l.column == column {
+			cards, _, _ := m.visible(l)
+			from, to := window(cards, m.first[column], -1, m.bodyHeight()-3)
+			m.selectCard(min(max(m.index(), from), to-1))
+		}
+	}
+}
+
 // settle keeps every column scrolled to where it is shown.
 func (m *model) settle() {
 	if !m.loaded || m.width == 0 {
@@ -267,6 +378,24 @@ func (m *model) settle() {
 		_, first[l.column], _ = m.visible(l)
 	}
 	m.first = first
+	m.from = m.lanes()[0].column
+}
+
+// beyond returns the nearest column with cards on either side of the screen, or -1.
+func (m model) beyond() (before, after int) {
+	before, after = -1, -1
+	lanes := m.lanes()
+	for c := range m.cards {
+		if len(m.cards[c]) == 0 {
+			continue
+		}
+		if c < lanes[0].column {
+			before = c
+		} else if c > lanes[len(lanes)-1].column && after < 0 {
+			after = c
+		}
+	}
+	return before, after
 }
 
 // window returns the range of cards to show in a height. It starts at first, or as near to

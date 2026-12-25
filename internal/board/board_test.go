@@ -57,7 +57,7 @@ func TestMoveWritesStatus(t *testing.T) {
 	if got := m.selected().Name; got != "P-002 b" {
 		t.Fatalf("starts on %s", got)
 	}
-	m = press(m, "h", "h", "H")
+	m = press(m, "h", "H")
 	if m.column != unsorted || m.selected().Name != "P-001 a" {
 		t.Fatalf("selected column %d", m.column)
 	}
@@ -485,5 +485,298 @@ func TestStartsOnWorking(t *testing.T) {
 	m = update(board(), tea.KeyPressMsg{Code: 'j', Text: "j"})
 	if m = update(m, busy); m.filter != everything {
 		t.Errorf("the filter changes to %d after a key press", m.filter)
+	}
+}
+
+func TestSelectedCardOutlastsItsFilter(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	at := func(first, second string) panesMsg {
+		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: second}, "s3": {State: "blocked"}}}
+	}
+	m = update(m, at("working", "working"))
+	m = press(m, "j")
+	if m = update(m, at("done", "working")); m.filter != working || m.selected().Name != "P-001 a" {
+		t.Fatalf("filter %d, selected %s", m.filter, m.selected().Name)
+	}
+	m = press(m, "k")
+	if m = update(m, at("done", "working")); order(m) != "b" {
+		t.Errorf("a card that is not selected stays: %q", order(m))
+	}
+	m.setFilter(blocked)
+	if order(m) != "c" {
+		t.Errorf("the selected card stays in another filter: %q", order(m))
+	}
+}
+
+func TestNextBlockedBehindAFilter(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s2": {State: "working"}}})
+	if m.filter != working {
+		t.Fatalf("starts with filter %d", m.filter)
+	}
+	if m = press(m, "n"); m.selected().Name != "P-001 a" {
+		t.Errorf("selected %s, message %q", m.selected().Name, m.message)
+	}
+}
+
+// typed sends text as the terminal does.
+func typed(m model, text string) model {
+	for _, r := range text {
+		m = update(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	return m
+}
+
+func TestFind(t *testing.T) {
+	opened := ""
+	m, _ := newBoard(t, map[string]string{
+		"P-002 Two gardens": "", "P-012 Rust 2 notes": "backlog", "P-020 Garden shed": "active", "P-021 Bread": "active",
+	}, Options{Open: func(p project.Project, _ bool) (string, error) { opened = p.Name; return "", nil }})
+	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-021 Bread" })].Session = "s"
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s": {State: "working"}}})
+	if len(slices.Concat(m.cards...)) != 1 {
+		t.Fatal("does not start with the session at work")
+	}
+	for query, want := range map[string]string{
+		"2": "P-002 Two gardens", "12": "P-012 Rust 2 notes", "GARDEN": "P-002 Two gardens",
+		"garden shed": "P-020 Garden shed", "p-020": "P-020 Garden shed", "21": "P-021 Bread",
+	} {
+		on := typed(m, "/"+query)
+		if p := on.selected(); p == nil || p.Name != want {
+			t.Errorf("%q finds %v, want %s", query, p, want)
+			continue
+		}
+		_, cmd := on.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd(); opened != want {
+			t.Errorf("%q opens %s", query, opened)
+		}
+	}
+	m = typed(m, "/gardenq")
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "no match") {
+		t.Errorf("no word of a query without a match:\n%s", out)
+	}
+	if _, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
+		t.Error("enter opens something without a match")
+	}
+	m = update(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.finding || m.selected().Name != "P-002 Two gardens" || len(slices.Concat(m.cards...)) != 4 {
+		t.Errorf("after esc: finding %v, selected %s", m.finding, m.selected().Name)
+	}
+}
+
+// A click that selects a card must leave it under the pointer, for the second one of a double
+// click.
+func TestColumnsStayUnderThePointer(t *testing.T) {
+	statuses := map[string]string{}
+	for i := range 20 {
+		statuses[fmt.Sprintf("P-%03d a project", i+1)] = []string{"", "backlog", "active", "waiting", "done"}[i%5]
+	}
+	m, _ := newBoard(t, statuses, Options{Panes: func() (map[string]rex.Pane, error) { return nil, nil }})
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"loose": {Label: "notes"}}})
+	for _, width := range []int{60, 92, 110} {
+		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		for start := range columns {
+			from := m
+			from.column = start
+			from.selectCard(0)
+			from.settle()
+			for _, l := range from.lanes() {
+				on := update(from, tea.MouseClickMsg{X: l.x + 2, Y: from.headerHeight() + 2, Button: tea.MouseLeft})
+				if on.column != l.column || !slices.Equal(on.lanes(), from.lanes()) {
+					t.Errorf("width %d, from column %d: a click on column %d moves %v to %v",
+						width, start, l.column, from.lanes(), on.lanes())
+				}
+			}
+		}
+	}
+}
+
+func TestEdgesLeadToHiddenColumns(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "", "P-002 b": "backlog", "P-003 c": "active", "P-004 d": "done"}, Options{})
+	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 30})
+	m = press(m, "l", "l") // to Done
+	heading := func() string { return strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()] }
+	if !strings.HasPrefix(heading(), "< ") || strings.Contains(heading(), ">") {
+		t.Fatalf("at the right end: %q", heading())
+	}
+	m = update(m, tea.MouseClickMsg{X: 0, Y: m.headerHeight(), Button: tea.MouseLeft})
+	m = update(m, tea.MouseClickMsg{X: 0, Y: m.headerHeight(), Button: tea.MouseLeft})
+	if m.column != unsorted || strings.HasPrefix(heading(), "< ") {
+		t.Fatalf("the left edge leads to column %d: %q", m.column, heading())
+	}
+	x := strings.Index(heading(), ">")
+	if x < 0 {
+		t.Fatalf("no mark on the right: %q", heading())
+	}
+	if m = update(m, tea.MouseClickMsg{X: x, Y: m.headerHeight(), Button: tea.MouseLeft}); m.column <= backlog {
+		t.Errorf("the right edge leads to column %d", m.column)
+	}
+}
+
+func TestColumnsKeepTheirPlace(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{
+		"P-001 a": "", "P-002 b": "", "P-003 c": "", "P-004 d": "active", "P-005 e": "done",
+	}, Options{})
+	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-004 d" })].Session = "s4"
+	m.place(m.all)
+	for _, step := range []struct{ key, want string }{
+		{"h", "P-003 c"}, // over the empty Backlog
+		{"G", "P-001 a"},
+		{"l", "P-004 d"},
+		{"h", "P-001 a"},
+		{"h", "P-001 a"}, // nothing further left
+		{"l", "P-004 d"},
+		{"l", "P-005 e"}, // over the empty Waiting
+		{"l", "P-005 e"},
+	} {
+		if m = press(m, step.key); m.selected().Name != step.want {
+			t.Fatalf("%s: selected %s, want %s", step.key, m.selected().Name, step.want)
+		}
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s4": {}}})
+	if m = press(m, "tab"); m.selected().Name != "P-004 d" {
+		t.Fatalf("the filter shows %s", m.selected().Name)
+	}
+	if m = press(m, "tab"); m.filter != everything || m.selected().Name != "P-005 e" {
+		t.Errorf("after the filter: %s", m.selected().Name)
+	}
+}
+
+func TestWheelScrollsUnderThePointer(t *testing.T) {
+	statuses := map[string]string{"P-100 z": "active"}
+	for i := range 20 {
+		statuses[fmt.Sprintf("P-%03d a project", i+1)] = "backlog"
+	}
+	m, _ := newBoard(t, statuses, Options{})
+	at := func(text string) (x, y int) {
+		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+			if i := strings.Index(line, text); i >= 0 {
+				return ansi.StringWidth(line[:i]), y
+			}
+		}
+		t.Fatalf("no %q on screen", text)
+		return 0, 0
+	}
+	x, y := at("P-019")
+	wheel := func(b tea.MouseButton) { m = update(m, tea.MouseWheelMsg{X: x, Y: y, Button: b}) }
+	wheel(tea.MouseWheelDown)
+	wheel(tea.MouseWheelDown)
+	if m.selected().Name != "P-100 z" || m.first[backlog] != 2 {
+		t.Fatalf("selected %s, first %d", m.selected().Name, m.first[backlog])
+	}
+	click := func(text string) {
+		x, y := at(text)
+		m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	}
+	click("P-018")
+	wheel(tea.MouseWheelDown)
+	if m.selected().Name != "P-017 a project" {
+		t.Errorf("the selection left the screen: %s", m.selected().Name)
+	}
+	before := m.first[backlog]
+	click("more below")
+	if m.first[backlog] < before+3 {
+		t.Errorf("a click on \"more below\" scrolls from %d to %d", before, m.first[backlog])
+	}
+	for range 30 {
+		click("more above")
+		if m.first[backlog] == 0 {
+			break
+		}
+	}
+	if m.first[backlog] != 0 {
+		t.Errorf("clicks on \"more above\" end at %d", m.first[backlog])
+	}
+	click("P-100")
+	x, y = at("P-100")
+	m = update(m, tea.MouseClickMsg{X: x, Y: m.height - 4, Button: tea.MouseLeft})
+	if m.selected().Name != "P-100 z" {
+		t.Errorf("a click on nothing selects %s", m.selected().Name)
+	}
+}
+
+func TestHelpFits(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	for _, width := range []int{130, 92, 60, 30} {
+		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		if help := m.help(); lipgloss.Width(help) > width || !strings.Contains(help, "enter open") || !strings.HasSuffix(help, "q quit") {
+			t.Errorf("width %d: %q", width, help)
+		}
+	}
+}
+
+func TestLongMessageShowsItsEnd(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	for _, size := range [][2]int{{92, 31}, {60, 20}} {
+		m = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = update(m, openedMsg{err: errors.New("P-001 a: " + strings.Repeat("why ", 25) + "so press f")})
+		out := ansi.Strip(m.render())
+		if w, h := lipgloss.Size(out); w > size[0] || h != size[1] {
+			t.Errorf("%v: rendered %dx%d", size, w, h)
+		}
+		if !strings.Contains(out, "press f") || !strings.Contains(out, "q quit") {
+			t.Errorf("%v: cut off:\n%s", size, out)
+		}
+	}
+}
+
+func TestLowTerminalNamesTheFilter(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}})
+	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "only Working 1") {
+		t.Errorf("the filter is not named:\n%s", out)
+	}
+}
+
+func TestEmptyBoardSaysHowToStart(t *testing.T) {
+	m, _ := newBoard(t, nil, Options{})
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "proj new") {
+		t.Errorf("no way to start in:\n%s", out)
+	}
+}
+
+func TestEnterTwiceOpensOnce(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
+		Open: func(project.Project, bool) (string, error) { return "opened", nil },
+	})
+	m, first := m.press("enter")
+	m, second := m.press("enter")
+	if first == nil || second != nil {
+		t.Fatalf("first %v, second %v", first != nil, second != nil)
+	}
+	if _, other := press(m, "j").press("enter"); other == nil {
+		t.Error("another project has to wait")
+	}
+	m = update(m, first())
+	if _, again := m.press("enter"); again == nil || m.message != "opened" {
+		t.Errorf("cannot open it again: message %q", m.message)
+	}
+}
+
+func TestPointerEndsFind(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{
+		Open: func(project.Project, bool) (string, error) { return "opened", nil },
+	})
+	all := m.chips()[everything]
+	if on := update(typed(m, "/2"), tea.MouseClickMsg{X: all.x + 1, Y: chipRow, Button: tea.MouseLeft}); on.finding || len(slices.Concat(on.cards...)) != 2 {
+		t.Error("a click on a filter leaves the search on")
+	}
+	m = typed(m, "/2")
+	for _, l := range m.lanes() {
+		if l.column == backlog {
+			m = update(m, tea.MouseClickMsg{X: l.x + 2, Y: m.headerHeight() + 2, Button: tea.MouseLeft})
+		}
+	}
+	if m.finding || m.opening == "" {
+		t.Errorf("a click on the found card: finding %v, opening %q", m.finding, m.opening)
 	}
 }
