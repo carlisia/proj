@@ -2,9 +2,13 @@
 package claude
 
 import (
+	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,20 +39,31 @@ func transcript(session string) (string, error) {
 		}
 		config = filepath.Join(home, ".claude")
 	}
-	found, err := filepath.Glob(filepath.Join(config, "projects", "*", session+".jsonl"))
+	projects := filepath.Join(config, "projects")
+	folders, err := os.ReadDir(projects)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("look for the transcript: %w", err)
 	}
-	if len(found) == 0 {
-		return "", ErrNoTranscript
+	// A folder that cannot be read may hold the transcript, so it does not count as gone.
+	missing := ErrNoTranscript
+	for _, folder := range folders {
+		path := filepath.Join(projects, folder.Name(), session+".jsonl")
+		_, err := os.Stat(path)
+		if err == nil {
+			return path, nil
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			missing = fmt.Errorf("look for the transcript: %w", err)
+		}
 	}
-	return found[0], nil
+	return "", missing
 }
 
 // startDir reads a transcript's entries for the directory it is filed under. An entry's
 // cwd follows the session's cd commands, and the transcript's folder is named after the
 // start directory with every non-alphanumeric character replaced by "-", so the entry
 // whose cwd encodes to that name is the one. When none does, the first cwd is returned.
+// Damaged lines are skipped, as is a last line that a running session left half written.
 func startDir(transcript string) (string, error) {
 	f, err := os.Open(transcript)
 	if err != nil {
@@ -58,27 +73,23 @@ func startDir(transcript string) (string, error) {
 
 	folder := filepath.Base(filepath.Dir(transcript))
 	first := ""
-	dec := json.NewDecoder(f)
+	lines := bufio.NewReader(f)
 	for {
+		line, readErr := lines.ReadBytes('\n')
+		if readErr != nil && readErr != io.EOF {
+			return "", readErr
+		}
 		var entry struct {
 			Cwd string `json:"cwd"`
 		}
-		err := dec.Decode(&entry)
-		// A session that is still running can leave its last line half written.
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if json.Unmarshal(line, &entry) == nil && entry.Cwd != "" {
+			if nonAlphanumeric.ReplaceAllString(entry.Cwd, "-") == folder {
+				return entry.Cwd, nil
+			}
+			first = cmp.Or(first, entry.Cwd)
+		}
+		if readErr == io.EOF {
 			return first, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if entry.Cwd == "" {
-			continue
-		}
-		if nonAlphanumeric.ReplaceAllString(entry.Cwd, "-") == folder {
-			return entry.Cwd, nil
-		}
-		if first == "" {
-			first = entry.Cwd
 		}
 	}
 }

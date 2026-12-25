@@ -3,16 +3,17 @@
 package project
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/carlisia/proj/internal/lock"
 )
 
 const (
@@ -23,6 +24,7 @@ const (
 	keyRank       = "rank"
 	keySession    = "claude_session"
 	keyCwd        = "claude_cwd"
+	keyPrevious   = "claude_previous"
 	keyCheckpoint = "checkpoint"
 )
 
@@ -57,6 +59,10 @@ type Project struct {
 	Session string // Claude Code session ID, empty when unknown
 	Cwd     string // directory the session was started in, empty when unknown
 
+	// Previous is the session before the one that "proj open --fresh" started. It is the one
+	// to resume when that start came to nothing.
+	Previous string
+
 	// Checkpoint is the README a new session starts from. It is empty when there is none.
 	Checkpoint string
 }
@@ -67,7 +73,10 @@ func Root() (string, error) {
 	if vault == "" {
 		return "", errors.New("VAULT_MAIN is not set; it must name the Obsidian vault")
 	}
-	root := filepath.Join(vault, "01 Projects")
+	root, err := filepath.Abs(filepath.Join(vault, "01 Projects"))
+	if err != nil {
+		return "", err
+	}
 	if info, err := os.Stat(root); err != nil {
 		return "", err
 	} else if !info.IsDir() {
@@ -83,14 +92,11 @@ func Create(root, title string) (string, error) {
 	if title == "" || strings.ContainsAny(title, "/\n") {
 		return "", errors.New("the title must be one non-empty line without '/'")
 	}
-	lock, err := os.Open(root)
+	held, err := lock.On(root)
 	if err != nil {
 		return "", err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return "", fmt.Errorf("lock %s: %w", root, err)
-	}
+	defer held.Close()
 
 	dirs, err := folders(root)
 	if err != nil {
@@ -104,13 +110,26 @@ func Create(root, title string) (string, error) {
 	return dir, os.Mkdir(dir, 0o755)
 }
 
-// Current returns the projects in root, leaving out the inactive folder.
+// Current returns the projects in root, leaving out the inactive folder. The error names
+// projects that cannot be read, and the others are returned all the same.
 func Current(root string) ([]Project, error) {
-	all, err := Find(root, nil)
+	dirs, err := folders(root)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(all, func(p Project) bool { return filepath.Dir(p.Dir) != root }), nil
+	var found []Project
+	var unreadable []error
+	for _, dir := range dirs {
+		if filepath.Dir(dir) != root {
+			continue
+		}
+		if p, err := Load(dir); err != nil {
+			unreadable = append(unreadable, err)
+		} else {
+			found = append(found, p)
+		}
+	}
+	return found, errors.Join(unreadable...)
 }
 
 // Find returns the projects that match every term. A term such as "26" or "P-026" matches
@@ -156,11 +175,9 @@ func Load(dir string) (Project, error) {
 	if rank, err := strconv.ParseFloat(getField(lines, keyRank), 64); err == nil {
 		p.Rank = rank
 	}
-	p.Session = getField(lines, keySession)
+	p.Session = recorded(lines, body)
 	p.Cwd = getField(lines, keyCwd)
-	if p.Session == "" {
-		p.Session = lastListedSession(body)
-	}
+	p.Previous = getField(lines, keyPrevious)
 	if sub := getField(lines, keyCheckpoint); sub != "" && sub != "." {
 		p.Checkpoint = filepath.Join(dir, sub, readmeName)
 	} else if strings.TrimSpace(body) != "" {
@@ -174,6 +191,16 @@ func Load(dir string) (Project, error) {
 // root, that project's own README.md gets the entry and points at dir. A project without a
 // status becomes active. Record returns the path of the file it wrote.
 func Record(root, dir, session, cwd string) (string, error) {
+	return record(root, dir, session, cwd, func(string) bool { return false })
+}
+
+// RecordFresh is Record for a session that is about to start. The session it replaces stays
+// known as the previous one, if it is resumable.
+func RecordFresh(root, dir, session, cwd string, resumable func(session string) bool) (string, error) {
+	return record(root, dir, session, cwd, resumable)
+}
+
+func record(root, dir, session, cwd string, keep func(session string) bool) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
@@ -189,23 +216,51 @@ func Record(root, dir, session, cwd string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p, err := Load(home)
-	if err != nil {
-		return "", err
-	}
-	fields := []field{{keySession, session}, {keyCwd, cwd}, {keyCheckpoint, checkpoint}}
-	if p.Status == "" {
-		fields = append([]field{{keyStatus, Active}}, fields...)
+	if home != dir {
+		// A new session could not start from a checkpoint without this file.
+		if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
+			return "", fmt.Errorf("not a checkpoint: %w", err)
+		}
 	}
 	readme := filepath.Join(home, readmeName)
-	return readme, writeFields(readme, fields)
+	return readme, writeFields(readme, func(lines []string, body string) []field {
+		var fields []field
+		if getField(lines, keyStatus) == "" {
+			fields = append(fields, field{keyStatus, Active})
+		}
+		if old := recorded(lines, body); old != "" && old != session && keep(old) {
+			fields = append(fields, field{keyPrevious, old})
+		}
+		return append(fields, field{keySession, session}, field{keyCwd, cwd}, field{keyCheckpoint, checkpoint})
+	})
+}
+
+// SetSession notes a session as Record does, and leaves a checkpoint that is set as it is. It
+// returns the path of the file it wrote.
+func (p *Project) SetSession(session, cwd string) (string, error) {
+	readme := filepath.Join(p.Dir, readmeName)
+	return readme, writeFields(readme, func(lines []string, _ string) []field {
+		fields := []field{{keySession, session}, {keyCwd, cwd}}
+		if getField(lines, keyStatus) == "" {
+			fields = append([]field{{keyStatus, Active}}, fields...)
+		}
+		if getField(lines, keyCheckpoint) == "" {
+			fields = append(fields, field{keyCheckpoint, "."})
+		}
+		return fields
+	})
+}
+
+// recorded returns the session a README.md names, or "".
+func recorded(lines []string, body string) string {
+	return cmp.Or(getField(lines, keySession), lastListedSession(body))
 }
 
 // SetRank writes a project's rank to its README.md, creating the file when the project has
 // none.
 func (p *Project) SetRank(rank float64) error {
 	value := strconv.FormatFloat(rank, 'f', -1, 64)
-	if err := writeFields(filepath.Join(p.Dir, readmeName), []field{{keyRank, value}}); err != nil {
+	if err := writeFields(filepath.Join(p.Dir, readmeName), only(field{keyRank, value})); err != nil {
 		return err
 	}
 	p.Rank = rank
@@ -215,7 +270,7 @@ func (p *Project) SetRank(rank float64) error {
 // SetStatus writes a project's status to its README.md, creating the file when the project
 // has none. An empty status leaves the property blank.
 func (p *Project) SetStatus(status string) error {
-	if err := writeFields(filepath.Join(p.Dir, readmeName), []field{{keyStatus, status}}); err != nil {
+	if err := writeFields(filepath.Join(p.Dir, readmeName), only(field{keyStatus, status})); err != nil {
 		return err
 	}
 	p.Status = status
@@ -227,13 +282,33 @@ func (p *Project) SetStatus(status string) error {
 func owner(root, dir string) string {
 	for d := dir; ; d = filepath.Dir(d) {
 		parent := filepath.Dir(d)
-		if number(filepath.Base(d)) > 0 && (parent == root || parent == filepath.Join(root, inactiveDir)) {
+		if number(filepath.Base(d)) > 0 && (same(parent, root) || same(parent, filepath.Join(root, inactiveDir))) {
 			return d
 		}
 		if parent == d {
 			return dir
 		}
 	}
+}
+
+// same reports whether two paths lead to one directory, whatever links or letter case they
+// go through.
+func same(a, b string) bool {
+	if a == b {
+		return true
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
+}
+
+// isDir reports whether an entry is a directory or a link to one.
+func isDir(parent string, e fs.DirEntry) bool {
+	if e.Type()&fs.ModeSymlink == 0 {
+		return e.IsDir()
+	}
+	info, err := os.Stat(filepath.Join(parent, e.Name()))
+	return err == nil && info.IsDir()
 }
 
 // folders lists the numbered project folders in root and its inactive folder.
@@ -248,7 +323,7 @@ func folders(root string) ([]string, error) {
 			return nil, err
 		}
 		for _, e := range entries {
-			if e.IsDir() && numberPattern.MatchString(e.Name()) {
+			if isDir(parent, e) && numberPattern.MatchString(e.Name()) {
 				dirs = append(dirs, filepath.Join(parent, e.Name()))
 			}
 		}
@@ -262,7 +337,10 @@ func number(name string) int {
 	if m == nil {
 		return 0
 	}
-	n, _ := strconv.Atoi(m[1])
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0 // too many digits
+	}
 	return n
 }
 

@@ -15,11 +15,13 @@ go install .
 | Command | What it does |
 |---|---|
 | `proj new TITLE` | Creates the next numbered folder and prints its path. Concurrent calls get different numbers. |
-| `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint. |
+| `proj record 26` | Makes the current Claude Code session the one that `proj open` resumes. A path instead of a number also sets the checkpoint, which must have a `README.md`. |
 | `proj open 26` | Resumes the recorded session in a new Rex tab, or switches to its tab when it is already open. |
 | `proj open 26 --fresh` | Starts a new session that reads the checkpoint, and records it as the one to resume. |
 | `proj board` | Shows the projects as a kanban board. |
 | `proj board --float`, `-f` | Shows the board over the current Rex tab, or hides it when it is there. Opening a project closes it. |
+
+In Rex, opening a project again within 15 seconds is refused until its tab shows up as a Claude Code session, so that no session runs twice.
 
 `proj open` and `proj record` also take words from the title (`proj open 21 nvim`) or a path. When several projects match, it asks which one. Outside Rex it runs Claude Code in the current terminal.
 
@@ -80,6 +82,7 @@ The state of a project is in its `README.md` frontmatter. `proj` changes only it
 | `rank` | The order within a column, highest first. The project number counts when there is none. |
 | `claude_session` | The session that `proj open` resumes. |
 | `claude_cwd` | The directory that session was started in. |
+| `claude_previous` | The session before the one that `--fresh` started. `proj open` goes back to it when the newer one has no transcript. |
 | `checkpoint` | The folder, relative to the project, whose `README.md` a new session reads. |
 
 A `README.md` without `claude_session` falls back to the last dated entry under `## Sessions`.

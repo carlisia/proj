@@ -3,15 +3,18 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"uuid"
 
 	"github.com/spf13/cobra"
@@ -19,6 +22,7 @@ import (
 
 	"github.com/carlisia/proj/internal/board"
 	"github.com/carlisia/proj/internal/claude"
+	"github.com/carlisia/proj/internal/lock"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -82,16 +86,17 @@ func recordCmd() *cobra.Command {
 					return err
 				}
 			}
-			dir := args[0]
-			if len(args) > 1 || !isPath(dir) {
+			var readme string
+			if len(args) > 1 || !isPath(args[0]) {
 				p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
 				if err != nil {
 					return err
 				}
-				dir = checkpointDir(p)
-			}
-			readme, err := project.Record(root, dir, session, cwd)
-			if err != nil {
+				readme, err = p.SetSession(session, cwd)
+				if err != nil {
+					return err
+				}
+			} else if readme, err = project.Record(root, args[0], session, cwd); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, cwd, readme)
@@ -126,15 +131,6 @@ func openCmd() *cobra.Command {
 
 func isPath(arg string) bool {
 	return arg == "." || arg == ".." || strings.ContainsRune(arg, filepath.Separator)
-}
-
-// checkpointDir returns the folder of a project's checkpoint, or the project's own folder
-// when it has none.
-func checkpointDir(p project.Project) string {
-	if p.Checkpoint == "" {
-		return p.Dir
-	}
-	return filepath.Dir(p.Checkpoint)
 }
 
 // choose finds the project the arguments name, and asks when several match.
@@ -233,6 +229,16 @@ func boardCmd() *cobra.Command {
 }
 
 func open(out io.Writer, p project.Project, fresh bool) error {
+	if p.Dir != "" {
+		// The board can hold a project as it was some seconds ago.
+		if _, err := os.Stat(p.Dir); err != nil {
+			return err
+		}
+		var err error
+		if p, err = project.Load(p.Dir); err != nil {
+			return err
+		}
+	}
 	if fresh {
 		return startFresh(out, p)
 	}
@@ -246,12 +252,27 @@ func resume(out io.Writer, p project.Project) error {
 		}
 		return fmt.Errorf("%s has no recorded session; start from the checkpoint with --fresh", p.Name)
 	}
+	err := resumeSession(out, p, p.Session)
+	if errors.Is(err, claude.ErrNoTranscript) && p.Previous != "" {
+		if err = resumeSession(out, p, p.Previous); err == nil {
+			fmt.Fprintf(out, "(the one before session %s, which has no transcript)\n", p.Session)
+		}
+	}
+	if errors.Is(err, claude.ErrNoTranscript) {
+		return fmt.Errorf("%s: the transcript of session %s is gone; start from the checkpoint with --fresh",
+			p.Name, p.Session)
+	}
+	return err
+}
+
+// resumeSession switches to a session's tab, or resumes the session when it has none.
+func resumeSession(out io.Writer, p project.Project, session string) error {
 	if rex.Available() {
 		panes, err := rex.ClaudePanes()
 		if err != nil {
-			return err
+			return fmt.Errorf("cannot tell whether the session is open: %w", err)
 		}
-		if pane, open := panes[p.Session]; open {
+		if pane, open := panes[session]; open {
 			if err := rex.Focus(pane); err != nil {
 				return err
 			}
@@ -259,35 +280,35 @@ func resume(out io.Writer, p project.Project) error {
 			return nil
 		}
 	}
-	cwd, err := claude.SessionDir(p.Session)
-	if errors.Is(err, claude.ErrNoTranscript) {
-		return fmt.Errorf("%s: the transcript of session %s is gone; start from the checkpoint with --fresh",
-			p.Name, p.Session)
-	}
+	cwd, err := claude.SessionDir(session)
 	if err != nil {
 		return err
 	}
 	if cwd == "" {
 		cwd = p.Cwd
 	}
-	return launch(out, p.Name, cwd, []string{"claude", "--resume", p.Session}, nil)
+	return launch(out, p, cwd, []string{"claude", "--resume", session}, nil)
 }
 
-// startFresh starts a new session from the project's checkpoint, and records it as the one
-// to resume from then on.
+// startFresh records a new session as the one to resume, and starts it from the project's
+// checkpoint. Recording comes first, so that no session runs without being recorded. When the
+// start then fails, "proj open" goes back to the session before it.
 func startFresh(out io.Writer, p project.Project) error {
 	if p.Checkpoint == "" {
 		return fmt.Errorf("%s has no checkpoint to start from", p.Name)
 	}
 	if _, err := os.Stat(p.Checkpoint); err != nil {
-		return err
+		return fmt.Errorf("the checkpoint is not usable: %w; set another with \"proj record PATH\"", err)
 	}
 	cwd := p.Cwd
 	if cwd == "" && p.Session != "" {
 		// Without a transcript the project folder is the best place left to start in.
 		cwd, _ = claude.SessionDir(p.Session)
 	}
-	if cwd == "" {
+	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
+		if cwd != "" {
+			fmt.Fprintf(out, "%s is gone, so this starts in the project folder\n", cwd)
+		}
 		cwd = p.Dir
 	}
 	prompt := fmt.Sprintf("Continue the work checkpointed in %q. Read that file first, "+
@@ -297,29 +318,50 @@ func startFresh(out io.Writer, p project.Project) error {
 		return err
 	}
 	session := uuid.New().String()
-	return launch(out, p.Name, cwd, []string{"claude", "--session-id", session, prompt}, func() error {
-		_, err := project.Record(root, checkpointDir(p), session, cwd)
+	return launch(out, p, cwd, []string{"claude", "--session-id", session, prompt}, func() error {
+		_, err := project.RecordFresh(root, filepath.Dir(p.Checkpoint), session, cwd, func(old string) bool {
+			_, err := claude.SessionDir(old)
+			return !errors.Is(err, claude.ErrNoTranscript)
+		})
 		return err
 	})
 }
 
-// launch runs a command in a new Rex tab, or in this terminal outside Rex. It calls started,
-// unless that is nil, only when nothing is left that could keep the command from starting.
-func launch(out io.Writer, label, cwd string, command []string, started func() error) error {
-	if started == nil {
-		started = func() error { return nil }
+// startup is how long a new tab gets to show up in Rex as a Claude Code session. Until then,
+// opening the project again would start a second one.
+const startup = 15 * time.Second
+
+// launch runs a command for a project in a new Rex tab, or in this terminal outside Rex. It
+// calls before, unless that is nil, right before the command starts.
+func launch(out io.Writer, p project.Project, cwd string, command []string, before func() error) error {
+	if before == nil {
+		before = func() error { return nil }
 	}
 	if info, err := os.Stat(cwd); err != nil {
-		return fmt.Errorf("the session's directory is not usable: %w", err)
+		return fmt.Errorf("the session's directory is not usable: %w; start from the checkpoint with --fresh", err)
 	} else if !info.IsDir() {
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}
 	if rex.Available() {
-		if err := rex.OpenTab(label, cwd, command); err != nil {
+		giveBack, err := lock.Claim("open "+cmp.Or(p.Dir, p.Session), startup)
+		var taken lock.Taken
+		if errors.As(err, &taken) {
+			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
+				p.Name, taken.Ago.Seconds(), math.Ceil(taken.Left.Seconds()))
+		}
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "opened %s in a new tab\n", label)
-		return started()
+		if err := before(); err != nil {
+			giveBack()
+			return err
+		}
+		if err := rex.OpenTab(p.Name, cwd, command); err != nil {
+			// The claim stays, because Rex can fail to answer after it made the tab.
+			return fmt.Errorf("%w; if no tab appeared, try again in %.0f seconds", err, startup.Seconds())
+		}
+		fmt.Fprintf(out, "opened %s in a new tab\n", p.Name)
+		return nil
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("run this in a Rex tab or an interactive terminal")
@@ -331,7 +373,7 @@ func launch(out io.Writer, label, cwd string, command []string, started func() e
 	if err := os.Chdir(cwd); err != nil {
 		return err
 	}
-	if err := started(); err != nil {
+	if err := before(); err != nil {
 		return err
 	}
 	return syscall.Exec(path, command, os.Environ())

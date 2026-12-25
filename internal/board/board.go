@@ -38,6 +38,7 @@ var columns = []string{
 
 // Options connects the board to the projects and to Rex.
 type Options struct {
+	// Load returns the projects. Those that come with an error are shown too.
 	Load func() ([]project.Project, error)
 
 	// Panes finds the running Claude Code sessions. When it is nil, cards carry no badges
@@ -100,7 +101,12 @@ type model struct {
 
 	message string
 	failed  bool
-	choice  *Choice
+
+	// The last error of each kind of refresh. It leaves the status bar when the next refresh
+	// of that kind succeeds.
+	loadError, panesError string
+
+	choice *Choice
 }
 
 type (
@@ -186,17 +192,16 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case loadPanesMsg:
 		return m, m.loadPanes()
 	case projectsMsg:
-		if msg.err != nil {
-			m.report("", msg.err)
-		} else if msg.edits == m.edits {
+		m.refreshed(&m.loadError, msg.err)
+		if msg.edits == m.edits && (msg.err == nil || msg.projects != nil) {
 			m.place(msg.projects)
 		}
 		return m, after(loadProjectsMsg{})
 	case panesMsg:
-		if msg.err != nil {
-			m.report("", msg.err)
+		m.refreshed(&m.panesError, msg.err)
+		if msg.err == nil {
+			m.panes, m.did = msg.panes, msg.did
 		}
-		m.panes, m.did = msg.panes, msg.did
 		if m.loaded {
 			m.place(m.all)
 		}
@@ -349,11 +354,25 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 }
 
 func (m *model) report(text string, err error) {
-	m.message, m.failed = text, err != nil
+	m.failed = err != nil
 	if err != nil {
-		// The status bar is one line.
-		m.message = strings.Join(strings.Fields(err.Error()), " ")
+		text = err.Error()
 	}
+	// The status bar is one line.
+	m.message = strings.Join(strings.Fields(text), " ")
+}
+
+// refreshed shows the error of a refresh, or takes down the last one of its kind.
+func (m *model) refreshed(last *string, err error) {
+	if err != nil {
+		m.report("", err)
+		*last = m.message
+		return
+	}
+	if m.failed && m.message == *last {
+		m.report("", nil)
+	}
+	*last = ""
 }
 
 // place sorts the projects into columns, highest rank first, and keeps the selection on

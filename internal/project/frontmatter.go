@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/carlisia/proj/internal/lock"
 )
 
 // field is one top-level frontmatter property with a plain string value.
@@ -15,10 +18,12 @@ type field struct{ key, value string }
 
 // splitFrontmatter separates the lines between a leading pair of "---" lines from the
 // rest of the text. ok is false when the text has no frontmatter, and body is then the
-// whole text.
+// whole text. Line ends can be "\r\n", which the lines come without, and a byte order mark is
+// dropped.
 func splitFrontmatter(text string) (lines []string, body string, ok bool) {
-	rest, found := strings.CutPrefix(text, "---\n")
-	if !found {
+	text = strings.TrimPrefix(text, "\ufeff")
+	first, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimSuffix(first, "\r") != "---" || rest == "" {
 		return nil, text, false
 	}
 	for {
@@ -29,7 +34,7 @@ func splitFrontmatter(text string) (lines []string, body string, ok bool) {
 		if !more {
 			return nil, text, false
 		}
-		lines = append(lines, line)
+		lines = append(lines, strings.TrimSuffix(line, "\r"))
 		rest = after
 	}
 }
@@ -103,43 +108,73 @@ func decodeScalar(raw string) string {
 	return strings.TrimSpace(value)
 }
 
+// only returns a change that sets fixed properties.
+func only(fields ...field) func([]string, string) []field {
+	return func([]string, string) []field { return fields }
+}
+
+// maxTries is how often writeFields starts over because something else wrote the file.
+const maxTries = 10
+
 // writeFields sets properties in a Markdown file, creating the file when it is missing.
-// The body and all other properties keep their exact text.
-func writeFields(path string, fields []field) error {
+// change picks them, from the frontmatter lines and the body as they are at that moment. The
+// body and all other properties keep their exact text. Runs of proj take turns, and a change
+// that another program saves in the meantime is kept too.
+func writeFields(path string, change func(lines []string, body string) []field) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	}
-	mode := fs.FileMode(0o644)
-	data, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		info, err := os.Stat(path)
-		if err != nil {
+	held, err := lock.On(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer held.Close()
+	for range maxTries {
+		if done, err := tryWriteFields(path, change); done || err != nil {
 			return err
 		}
+	}
+	return fmt.Errorf("%s keeps changing; try again", path)
+}
+
+// tryWriteFields reports false when the file changed before it could be replaced.
+func tryWriteFields(path string, change func(lines []string, body string) []field) (done bool, err error) {
+	mode := fs.FileMode(0o644)
+	data, err := os.ReadFile(path)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !missing {
+		return false, err
+	}
+	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
-	case !errors.Is(err, fs.ErrNotExist):
-		return err
 	}
 
 	lines, body, had := splitFrontmatter(string(data))
-	for _, f := range fields {
+	for _, f := range change(lines, body) {
 		lines = setField(lines, f)
 	}
 	if !had && body != "" {
 		body = "\n" + body
 	}
-	text := "---\n" + strings.Join(lines, "\n") + "\n---\n" + body
+	end := "\n"
+	if had && bytes.Contains(data[:bytes.IndexByte(data, '\n')], []byte("\r")) {
+		end = "\r\n"
+	}
+	text := "---" + end + strings.Join(lines, end) + end + "---" + end + body
 
-	// Rename makes the replacement atomic, so Obsidian never reads a half-written note.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".proj-*")
-	if err != nil {
-		return err
+	// Rename makes the replacement atomic, so Obsidian never reads a half-written note. The
+	// name is fixed, so that the next write replaces what an interrupted one left behind.
+	tmp := filepath.Join(filepath.Dir(path), ".proj-tmp")
+	defer os.Remove(tmp)
+	if err := os.WriteFile(tmp, []byte(text), mode); err != nil {
+		return false, err
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(text)
-	if err = errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
-		return err
+	if err := os.Chmod(tmp, mode); err != nil {
+		return false, err
 	}
-	return os.Rename(tmp.Name(), path)
+	now, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) != missing || !bytes.Equal(now, data) {
+		return false, nil
+	}
+	return true, os.Rename(tmp, path)
 }

@@ -12,7 +12,12 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/proj/internal/lock"
 )
+
+// errNotFound means that Rex knows no such session or pane.
+var errNotFound = errors.New("not found")
 
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
@@ -34,7 +39,9 @@ type Pane struct {
 	Since time.Time // when the state was reported
 }
 
-// ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID.
+// ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID. It
+// fails when it cannot look into every pane, because a session that is left out looks like
+// one that is not open.
 func ClaudePanes() (map[string]Pane, error) {
 	var list struct {
 		Sessions []struct {
@@ -43,6 +50,9 @@ func ClaudePanes() (map[string]Pane, error) {
 	}
 	if err := query(&list, "ls", "--json"); err != nil {
 		return nil, err
+	}
+	if len(list.Sessions) == 0 {
+		return nil, errors.New("rex ls: no sessions, not even the one this runs in")
 	}
 	panes := map[string]Pane{}
 	for _, s := range list.Sessions {
@@ -54,14 +64,22 @@ func ClaudePanes() (map[string]Pane, error) {
 			} `json:"blocks"`
 		}
 		// A session or pane that closed after it was listed has nothing to report.
-		if query(&blocks, "block", "ls", "-s", s.ID, "--json") != nil {
+		err := query(&blocks, "block", "ls", "-s", s.ID, "--json")
+		if errors.Is(err, errNotFound) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, b := range blocks.Blocks {
 			if b.Creator != "com.superlogical.terminal" {
 				continue
 			}
-			if id := claudeSession(s.ID, b.ID); id != "" {
+			id, err := claudeSession(s.ID, b.ID)
+			if err != nil && !errors.Is(err, errNotFound) {
+				return nil, err
+			}
+			if id != "" {
 				pane := Pane{ID: b.ID, Session: s.ID, Label: strings.Join(strings.Fields(ansi.Strip(b.Label)), " ")}
 				pane.readStatus()
 				panes[id] = pane
@@ -73,22 +91,22 @@ func ClaudePanes() (map[string]Pane, error) {
 
 // claudeSession returns the Claude Code session running in a pane, or "". It comes from the
 // command that Rex would resume the session with.
-func claudeSession(session, block string) string {
+func claudeSession(session, block string) (string, error) {
 	var resume struct {
 		Records []struct {
 			Program string   `json:"program"`
 			Command []string `json:"command"`
 		} `json:"records"`
 	}
-	if query(&resume, "block", "call", "-s", session, "-b", block, "program_resume_records") != nil {
-		return ""
+	if err := query(&resume, "block", "call", "-s", session, "-b", block, "program_resume_records"); err != nil {
+		return "", err
 	}
 	for _, r := range resume.Records {
 		if i := slices.Index(r.Command, "--resume"); r.Program == "claude" && i >= 0 && i+1 < len(r.Command) {
-			return r.Command[i+1]
+			return r.Command[i+1], nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // readStatus fills in what Claude Code reports, if anything.
@@ -147,8 +165,14 @@ func OpenTab(label, cwd string, command []string) error {
 
 // Float shows or hides a floating pane, known by its label. The pane runs a command and
 // closes when the command exits. A session has one such pane at most: when it belongs to
-// another tab, it is closed and a new one opens over the current tab.
+// another tab, it is closed and a new one opens over the current tab. Calls take turns, so
+// that each one sees the pane that the one before it opened.
 func Float(label string, command []string, env map[string]string) error {
+	turn, err := lock.Named("float " + label)
+	if err != nil {
+		return err
+	}
+	defer turn.Close()
 	var view struct {
 		Active  string `json:"active_window_id"`
 		Windows []struct {
@@ -226,10 +250,16 @@ func query(into any, args ...string) error {
 	return nil
 }
 
+// exitNotFound is the exit code of the rex command for a target that does not exist.
+const exitNotFound = 3
+
 func run(args ...string) ([]byte, error) {
 	out, err := exec.Command("rex", args...).Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		if exit.ExitCode() == exitNotFound {
+			return nil, fmt.Errorf("rex %s: %w", args[0], errNotFound)
+		}
 		return nil, fmt.Errorf("rex %s: %s", args[0], strings.TrimSpace(string(exit.Stderr)))
 	}
 	return out, err
