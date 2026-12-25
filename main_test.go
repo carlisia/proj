@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 // fakeRex has one pane per file in $FAKE_REX/panes, named after its Claude Code session. A
 // call that contains the text in $FAKE_REX/fail fails. New tabs are listed in
 // $FAKE_REX/tabs, and floating panes are files in $FAKE_REX/layers.
+//
+// As in Rex, the server's active tab, $FAKE_REX/active, and the one that the app shows,
+// $FAKE_REX/screen, are apart: focus and new tabs change the first, session.select both.
 func fakeRex(args []string) int {
 	dir, line := os.Getenv("FAKE_REX"), strings.Join(args, " ")
 	if fail, err := os.ReadFile(filepath.Join(dir, "fail")); err == nil && strings.Contains(line, string(fail)) {
@@ -43,41 +46,49 @@ func fakeRex(args []string) int {
 		}
 		return all
 	}
+	set := func(name, text string) { _ = os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644) }
 	var answer any = map[string]any{}
 	switch {
 	case strings.HasPrefix(line, "do --json"):
 		panes := []map[string]any{}
 		for _, pane := range names("panes") {
-			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "window_id": "w1", "here": true})
+			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "window_id": "w-" + pane, "here": true})
 		}
 		answer = map[string]any{"sessions": 1, "panes": panes}
 		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
 			answer = map[string]any{"sessions": 0}
 		}
-	case strings.HasPrefix(line, "block call -s tab -b tab process"):
+	case strings.HasPrefix(line, "block call -s tab"):
 		shell, err := os.ReadFile(filepath.Join(dir, "tab"))
 		if err != nil {
 			return 3
 		}
 		answer = map[string]any{"child": map[string]string{"argv0": string(shell)}}
-	case strings.HasPrefix(line, "block inspect"), strings.HasPrefix(line, "whoami"):
-		answer = map[string]any{"session_id": "s1", "block": map[string]string{"window_id": "w1"}}
-	case strings.HasPrefix(line, "focus"):
-		_ = os.WriteFile(filepath.Join(dir, "focused"), []byte(line), 0o644)
+	case strings.HasPrefix(line, "block inspect"):
+		answer = map[string]any{"session_id": "s1", "block": map[string]string{"window_id": "w-" + args[2]}}
+	case strings.HasPrefix(line, "whoami"):
+		answer = map[string]any{"session_id": "s1"}
+	case strings.HasPrefix(line, "focus -s s1 "):
+		set("active", "w-"+args[3])
 	case strings.HasPrefix(line, "do session.select"):
 		if _, err := os.Stat(filepath.Join(dir, "no app")); err == nil {
 			return 3
 		}
-		_ = os.WriteFile(filepath.Join(dir, "shown"), []byte(line), 0o644)
+		_, window, _ := strings.Cut(line, "session_id=s1 window_id=")
+		set("active", window)
+		set("screen", window)
 	case strings.HasPrefix(line, "window new"):
-		answer = map[string]any{"block_ids": []string{"tab"}}
+		made, _ := os.ReadFile(filepath.Join(dir, "tabs"))
+		tab := fmt.Sprintf("tab%d", strings.Count(string(made), "\n")+1)
+		set("active", "w-"+tab)
+		answer = map[string]any{"block_ids": []string{tab}}
 		if _, err := os.Stat(filepath.Join(dir, "silent")); err == nil {
 			answer = map[string]any{}
 		}
 		f, _ := os.OpenFile(filepath.Join(dir, "tabs"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		at := slices.Index(args, "claude")
 		fmt.Fprintln(f, args[4], args[at+2])
-		_ = os.WriteFile(filepath.Join(dir, "note"), []byte(args[at-1]), 0o644)
+		set("note", args[at-1])
 	case strings.HasSuffix(line, "session.view"):
 		layers := []any{}
 		for _, id := range names("layers") {
@@ -147,6 +158,23 @@ func (w *world) load(dir string) project.Project {
 	return p
 }
 
+// open opens a project. When that succeeds, the app has to show the tab with the focus.
+func (w *world) open(p project.Project, fresh bool) error {
+	w.t.Helper()
+	err := open(io.Discard, p, fresh)
+	_, noApp := os.Stat(filepath.Join(w.fake, "no app"))
+	if active := w.read("active"); err == nil && noApp != nil && (active == "" || w.read("screen") != active) {
+		w.t.Errorf("the app shows %q while %q has the focus", w.read("screen"), active)
+	}
+	return err
+}
+
+// read returns what the fake keeps under a name, or "".
+func (w *world) read(name string) string {
+	data, _ := os.ReadFile(filepath.Join(w.fake, name))
+	return string(data)
+}
+
 // tabs returns "directory session" for each tab that was opened.
 func (w *world) tabs() []string {
 	data, _ := os.ReadFile(filepath.Join(w.fake, "tabs"))
@@ -169,14 +197,14 @@ func TestOpenFailsWhenItCannotLook(t *testing.T) {
 	t.Run("failed answer", func(t *testing.T) {
 		w := newWorld(t)
 		w.write(filepath.Join(w.fake, "fail"), "do --json")
-		if err := open(io.Discard, w.p, false); err == nil || len(w.tabs()) != 0 {
+		if err := w.open(w.p, false); err == nil || len(w.tabs()) != 0 {
 			t.Errorf("err = %v, tabs = %q", err, w.tabs())
 		}
 	})
 	t.Run("empty answer", func(t *testing.T) {
 		w := newWorld(t)
 		w.write(filepath.Join(w.fake, "empty"), "")
-		if err := open(io.Discard, w.p, false); err == nil || len(w.tabs()) != 0 {
+		if err := w.open(w.p, false); err == nil || len(w.tabs()) != 0 {
 			t.Errorf("err = %v, tabs = %q", err, w.tabs())
 		}
 	})
@@ -186,17 +214,17 @@ func TestOpenTwiceMakesOneTab(t *testing.T) {
 	for _, fresh := range []bool{false, true} {
 		w := newWorld(t)
 		w.write(filepath.Join(w.fake, "silent"), "")
-		if err := open(io.Discard, w.p, fresh); err == nil || !strings.Contains(err.Error(), "no tab appeared") {
+		if err := w.open(w.p, fresh); err == nil || !strings.Contains(err.Error(), "no tab appeared") {
 			t.Fatalf("err = %v, though Rex named no tab", err)
 		}
-		if err := open(io.Discard, w.p, fresh); err == nil || len(w.tabs()) != 1 {
+		if err := w.open(w.p, fresh); err == nil || len(w.tabs()) != 1 {
 			t.Errorf("fresh %v: err = %v, tabs = %q", fresh, err, w.tabs())
 		}
 		w.later()
 		if err := os.Remove(filepath.Join(w.fake, "silent")); err != nil {
 			t.Fatal(err)
 		}
-		if err := open(io.Discard, w.p, fresh); err != nil {
+		if err := w.open(w.p, fresh); err != nil {
 			t.Errorf("fresh %v, later: %v", fresh, err)
 		}
 	}
@@ -207,10 +235,10 @@ func TestOpenAfterTheDirectoryIsGone(t *testing.T) {
 	if err := os.Remove(w.cwd); err != nil {
 		t.Fatal(err)
 	}
-	if err := open(io.Discard, w.p, false); err == nil || !strings.Contains(err.Error(), "--fresh") {
+	if err := w.open(w.p, false); err == nil || !strings.Contains(err.Error(), "--fresh") {
 		t.Errorf("err = %v, want one that points to --fresh", err)
 	}
-	if err := open(io.Discard, w.p, true); err != nil {
+	if err := w.open(w.p, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.load(w.p.Dir); got.Cwd != w.p.Dir {
@@ -222,12 +250,12 @@ func TestOpenAfterTheDirectoryIsGone(t *testing.T) {
 func TestOpenGoesBackAfterFailedStarts(t *testing.T) {
 	w := newWorld(t)
 	for range 2 {
-		if err := open(io.Discard, w.p, true); err != nil {
+		if err := w.open(w.p, true); err != nil {
 			t.Fatal(err)
 		}
 		w.later()
 	}
-	if err := open(io.Discard, w.load(w.p.Dir), false); err != nil {
+	if err := w.open(w.load(w.p.Dir), false); err != nil {
 		t.Fatal(err)
 	}
 	if tabs := w.tabs(); !strings.HasSuffix(tabs[len(tabs)-1], " "+old) {
@@ -241,14 +269,14 @@ func TestFreshSessionIsRecordedBeforeItRuns(t *testing.T) {
 	if err := os.Chmod(w.p.Dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
-	err := open(io.Discard, w.p, true)
+	err := w.open(w.p, true)
 	if err := os.Chmod(w.p.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err == nil || len(w.tabs()) != 0 {
 		t.Errorf("err = %v, tabs = %q", err, w.tabs())
 	}
-	if err := open(io.Discard, w.p, true); err != nil {
+	if err := w.open(w.p, true); err != nil {
 		t.Errorf("again: %v", err)
 	}
 }
@@ -257,7 +285,7 @@ func TestOpenReadsTheProjectAgain(t *testing.T) {
 	w := newWorld(t)
 	stale := w.p
 	stale.Session = "22222222-2222-2222-2222-222222222222"
-	if err := open(io.Discard, stale, false); err != nil {
+	if err := w.open(stale, false); err != nil {
 		t.Fatal(err)
 	}
 	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
@@ -279,7 +307,7 @@ func TestRecordNumberKeepsTheCheckpoint(t *testing.T) {
 	if p.Session != old || p.Checkpoint != filepath.Join(w.p.Dir, "2026-12-01", "README.md") {
 		t.Errorf("p = %+v", p)
 	}
-	if err := open(io.Discard, p, true); err == nil || !strings.Contains(err.Error(), "proj record PATH") {
+	if err := w.open(p, true); err == nil || !strings.Contains(err.Error(), "proj record PATH") {
 		t.Errorf("err = %v, want one that says how to set another checkpoint", err)
 	}
 }
@@ -303,12 +331,11 @@ func TestFloatTwiceMakesOnePane(t *testing.T) {
 func TestOpenSwitchesToAnOpenSession(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.fake, "panes", old), "")
-	if err := open(io.Discard, w.p, false); err != nil {
+	if err := w.open(w.p, false); err != nil {
 		t.Fatal(err)
 	}
-	focused, _ := os.ReadFile(filepath.Join(w.fake, "focused"))
-	if string(focused) != "focus -s s1 "+old || len(w.tabs()) != 0 {
-		t.Errorf("focused = %q, tabs = %q", focused, w.tabs())
+	if active := w.read("active"); active != "w-"+old || len(w.tabs()) != 0 {
+		t.Errorf("%q has the focus, tabs = %q", active, w.tabs())
 	}
 }
 
@@ -331,19 +358,15 @@ func TestOpenAgainRightAway(t *testing.T) {
 			if test.tab != "" {
 				w.write(filepath.Join(w.fake, "tab"), test.tab)
 			}
-			if err := open(io.Discard, w.p, test.first); err != nil {
+			if err := w.open(w.p, test.first); err != nil {
 				t.Fatal(err)
 			}
-			if err := open(io.Discard, w.p, test.second); err != nil {
+			if err := w.open(w.p, test.second); err != nil {
 				t.Fatal(err)
 			}
-			focused, _ := os.ReadFile(filepath.Join(w.fake, "focused"))
-			if tabs := w.tabs(); len(tabs) != test.tabs || (string(focused) == "focus -s s1 tab") != (test.tabs == 1) {
-				t.Errorf("tabs = %q, focused = %q", tabs, focused)
-			}
-			shown, _ := os.ReadFile(filepath.Join(w.fake, "shown"))
-			if want := "do session.select session_id=s1 window_id=w1"; string(shown) != want {
-				t.Errorf("asked the app for %q", shown)
+			want := fmt.Sprintf("w-tab%d", test.tabs)
+			if tabs := w.tabs(); len(tabs) != test.tabs || w.read("active") != want {
+				t.Errorf("%q has the focus, want %q; tabs = %q", w.read("active"), want, tabs)
 			}
 		})
 	}
@@ -351,11 +374,11 @@ func TestOpenAgainRightAway(t *testing.T) {
 
 func TestOpenAgainWhenTheTabCannotBeSeen(t *testing.T) {
 	w := newWorld(t)
-	if err := open(io.Discard, w.p, false); err != nil {
+	if err := w.open(w.p, false); err != nil {
 		t.Fatal(err)
 	}
 	w.write(filepath.Join(w.fake, "fail"), "process")
-	if err := open(io.Discard, w.p, false); err == nil || len(w.tabs()) != 1 {
+	if err := w.open(w.p, false); err == nil || len(w.tabs()) != 1 {
 		t.Errorf("err = %v, tabs = %q", err, w.tabs())
 	}
 }
@@ -365,7 +388,7 @@ func TestOpenLeavesOtherFoldersAlone(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "repo")
 	readme := filepath.Join(repo, "README.md")
 	w.write(readme, "# Repo\n")
-	if err := open(io.Discard, w.load(repo), false); err == nil || len(w.tabs()) != 0 {
+	if err := w.open(w.load(repo), false); err == nil || len(w.tabs()) != 0 {
 		t.Errorf("err = %v, tabs = %q", err, w.tabs())
 	}
 	if text, _ := os.ReadFile(readme); string(text) != "# Repo\n" {
@@ -384,7 +407,7 @@ func TestOpenStartsTheFirstSession(t *testing.T) {
 			if readme != "" {
 				w.write(path, readme)
 			}
-			if err := open(io.Discard, w.load(w.p.Dir), false); err != nil {
+			if err := w.open(w.load(w.p.Dir), false); err != nil {
 				t.Fatal(err)
 			}
 			p, tabs := w.load(w.p.Dir), w.tabs()
@@ -675,7 +698,7 @@ func TestOpenFollowsARenamedFolder(t *testing.T) {
 	if err := os.Rename(w.p.Dir, filepath.Join(filepath.Dir(w.p.Dir), "P-001 y")); err != nil {
 		t.Fatal(err)
 	}
-	if err := open(io.Discard, stale, false); err != nil || len(w.tabs()) != 1 {
+	if err := w.open(stale, false); err != nil || len(w.tabs()) != 1 {
 		t.Errorf("err = %v, tabs = %q", err, w.tabs())
 	}
 }
@@ -683,7 +706,7 @@ func TestOpenFollowsARenamedFolder(t *testing.T) {
 func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: lost\n---\n# X\n")
-	if err := open(io.Discard, w.p, false); err != nil {
+	if err := w.open(w.p, false); err != nil {
 		t.Fatal(err)
 	}
 	note, _ := os.ReadFile(filepath.Join(w.fake, "note"))
@@ -802,8 +825,8 @@ func TestCompleteProjectFindsAnInactiveOne(t *testing.T) {
 
 // The Rex app can stay on another tab when only the server changes tabs.
 func TestOpenShowsTheTabInTheApp(t *testing.T) {
-	for name, c := range map[string]struct{ file, text, shown, err string }{
-		"app":         {shown: "do session.select session_id=s1 window_id=w1"},
+	for name, c := range map[string]struct{ file, text, screen, err string }{
+		"app":         {screen: "w-" + old},
 		"no app":      {file: "no app"},
 		"app refuses": {file: "fail", text: "session.select", err: "the Rex app may still show another tab"},
 	} {
@@ -813,47 +836,39 @@ func TestOpenShowsTheTabInTheApp(t *testing.T) {
 			if c.file != "" {
 				w.write(filepath.Join(w.fake, c.file), c.text)
 			}
-			err := open(io.Discard, w.p, false)
+			err := w.open(w.p, false)
 			if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
 				t.Errorf("got error %v; want %q", err, c.err)
 			}
-			if _, err := os.Stat(filepath.Join(w.fake, "focused")); err != nil {
-				t.Error("the pane was not focused:", err)
-			}
-			if shown, _ := os.ReadFile(filepath.Join(w.fake, "shown")); string(shown) != c.shown {
-				t.Errorf("asked the app for %q; want %q", shown, c.shown)
+			if active, screen := w.read("active"), w.read("screen"); active != "w-"+old || screen != c.screen {
+				t.Errorf("%q has the focus and the app shows %q; want %q", active, screen, c.screen)
 			}
 		})
 	}
 }
 
 func TestOpenShowsANewTabInTheApp(t *testing.T) {
-	const want = "do session.select session_id=s1 window_id=w1"
-	shown := func(w *world) string {
-		data, _ := os.ReadFile(filepath.Join(w.fake, "shown"))
-		return string(data)
-	}
 	for _, fresh := range []bool{false, true} {
 		t.Run(fmt.Sprintf("fresh %v", fresh), func(t *testing.T) {
 			w := newWorld(t)
 			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
-			if err := open(io.Discard, w.p, fresh); err != nil || shown(w) != want {
-				t.Errorf("err = %v, asked the app for %q", err, shown(w))
+			if err := w.open(w.p, fresh); err != nil || w.read("screen") != "w-tab1" {
+				t.Errorf("err = %v, the app shows %q", err, w.read("screen"))
 			}
 		})
 		t.Run(fmt.Sprintf("fresh %v, app refuses", fresh), func(t *testing.T) {
 			w := newWorld(t)
 			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
 			w.write(filepath.Join(w.fake, "fail"), "session.select")
-			err := open(io.Discard, w.p, fresh)
+			err := w.open(w.p, fresh)
 			if err == nil || !strings.Contains(err.Error(), "in a new tab; the tab is focused, but the Rex app may still show another") {
 				t.Errorf("err = %v", err)
 			}
 			if err := os.Remove(filepath.Join(w.fake, "fail")); err != nil {
 				t.Fatal(err)
 			}
-			if err := open(io.Discard, w.p, fresh); err != nil || shown(w) != want || len(w.tabs()) != 1 {
-				t.Errorf("again: err = %v, asked the app for %q, tabs = %q", err, shown(w), w.tabs())
+			if err := w.open(w.p, fresh); err != nil || w.read("screen") != "w-tab1" || len(w.tabs()) != 1 {
+				t.Errorf("again: err = %v, the app shows %q, tabs = %q", err, w.read("screen"), w.tabs())
 			}
 		})
 	}

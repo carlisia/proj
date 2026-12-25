@@ -1,0 +1,39 @@
+# Working with Rex
+
+What Rex's own help leaves out, found by running Rex 1.0.1. `rex help`, `rex api describe METHOD` and `rex skill show` have the rest.
+
+## The server and the app are apart
+
+The server has an active tab, and the app has a tab on its screen. They can differ, and keys then act on a tab nobody sees.
+
+- `rex focus` and `rex window new` change the server's active tab. The app can stay where it was.
+- `rex do session.select session_id=... window_id=...` moves the app. It exits 3 when no app is connected, and when several are, the default client is ambiguous.
+
+So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/rex` do. In `main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
+
+## Names of tabs
+
+`rex window new LABEL` refuses a label over 128 characters or with a control character, and reads a leading dash as an option: `--help` prints help, exits 0 and makes no tab. `tabLabel` handles all three.
+
+## Answers
+
+- `rex window new --json` names the window and its panes, but not the session. `rex block inspect PANE --json` gives both, and exits 3 once the pane has closed.
+- Exit code 3 means that something was not found.
+
+## Testing
+
+- `/Applications/Rex.app/Contents/MacOS/Rex` starts a second copy of the app, even with `--help`. The command-line tool is `rex`.
+- A new pane runs the login shell's configuration, which can set `VAULT_MAIN` again. A board started in a live pane can so read the real vault, whatever its parent was given.
+- Test on a server of your own: `rex server run --listen SOCKET`, then `REX_SERVER=unix://SOCKET`. The path of a socket has to be short, so put it in `/tmp`.
+- No private server shows what the app does. Only the person at the screen can confirm that.
+
+On the maintainer's computer, `~/.claude/harness/proj` has a script for the private server, a fake Rex that can be told to fail, and one that runs every check. The top of each file says how to use it.
+
+## Reading the server's log
+
+`rex server status` names the server, and `rex server logs` prints its log.
+
+- A key press or an action that succeeds is not logged; one that fails is.
+- Each app numbers its requests: `rex-app-1138`, `rex-app-1139`. A gap means that this app sent something that was not logged, and no gap means that it sent nothing.
+- Times are in whole seconds. For finer ones, record `rex events --json` with a clock while the problem happens.
+- Each `proj board --float` leaves two short connections: one that reads the view, and one that shows, hides or creates the board. A board that hides is a second run of the command, most often a second press of the key.
