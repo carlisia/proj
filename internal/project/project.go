@@ -71,7 +71,7 @@ type Project struct {
 func Root() (string, error) {
 	vault := os.Getenv("VAULT_MAIN")
 	if vault == "" {
-		return "", errors.New("VAULT_MAIN is not set; it must name the Obsidian vault")
+		return "", errors.New("VAULT_MAIN is not set; it must name the Obsidian vault, as in fish: set -Ux VAULT_MAIN ~/path/to/vault")
 	}
 	root, err := filepath.Abs(filepath.Join(vault, "01 Projects"))
 	if err != nil {

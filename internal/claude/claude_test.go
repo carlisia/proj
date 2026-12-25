@@ -31,3 +31,15 @@ func TestSessionDir(t *testing.T) {
 		t.Errorf("missing: err = %v", err)
 	}
 }
+
+func TestSessionDirBeforeTheFirstTranscript(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	if _, err := SessionDir("x"); !errors.Is(err, ErrNoTranscript) {
+		t.Errorf("nothing saved yet: err = %v", err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(config, "typo"))
+	if _, err := SessionDir("x"); err == nil || errors.Is(err, ErrNoTranscript) {
+		t.Errorf("no such setting: err = %v", err)
+	}
+}

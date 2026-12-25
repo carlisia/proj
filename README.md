@@ -6,8 +6,25 @@ Projects live in `$VAULT_MAIN/01 Projects`, one folder each, named `P-<number> <
 
 ## Install
 
+`proj` needs [Go](https://go.dev/dl/) to build, and [Claude Code](https://code.claude.com/docs/en/setup) to open a project. Rex, a terminal, is optional: with it, projects open in tabs of their own and the board shows what each session is doing.
+
+In a clone of this repository:
+
 ```sh
 go install .
+```
+
+That puts `proj` in `~/go/bin`, or in the folder that `go env GOBIN` prints. Make sure that folder is in your `PATH`, and set `VAULT_MAIN` to your Obsidian vault, or to any other folder. Both last in fish; in zsh, put `export PATH="$HOME/go/bin:$PATH"` and `export VAULT_MAIN="$HOME/path/to/vault"` in `~/.zshrc`:
+
+```fish
+fish_add_path ~/go/bin
+set -Ux VAULT_MAIN ~/path/to/vault
+```
+
+Then make the first project and start a session in it:
+
+```sh
+proj new Website newsletter --open
 ```
 
 To complete commands, flags and projects with Tab in fish (`proj completion --help` covers other shells):
@@ -57,17 +74,17 @@ The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted ho
 
 In Rex, a card shows what Claude Code is doing in that project's open session: `* working`, `! needs you`, `+ finished`, `x failed` or `o open`. Next to that are the model, where there is room, and how long ago that was reported. Under the title is what Claude asks for, such as a command to approve, its latest steps while it works, or a line of its last message. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. The board starts with only the sessions at work, when there are any, and goes back to all projects when the last of them stops. A badge never changes the status. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
 
-To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`:
+To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`, which `which proj rex` prints. `rex config check` then says whether the file is right, and `rex config reload` reads it:
 
 ```lua
 rex.action{
   name = "proj_board",
   title = "Show or Hide the Project Board",
   run = function(ctx)
-    local path = "/path/to/proj/folder:/path/to/rex/folder:" .. os.getenv("PATH")
+    local proj, rex_folder = "/path/to/proj/folder", "/path/to/rex/folder"
     local r, err = rex.exec(
-      { "/path/to/proj/folder/proj", "board", "--float" },
-      { env = { PATH = path, REX_BLOCK = ctx.block_id } }
+      { proj .. "/proj", "board", "--float" },
+      { env = { PATH = proj .. ":" .. rex_folder .. ":" .. os.getenv("PATH"), REX_BLOCK = ctx.block_id } }
     )
     if not r then error(err, 0) end
     if r.code ~= 0 then error(r.stderr, 0) end

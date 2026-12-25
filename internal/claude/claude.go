@@ -41,6 +41,13 @@ func transcript(session string) (string, error) {
 	}
 	projects := filepath.Join(config, "projects")
 	folders, err := os.ReadDir(projects)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Claude Code makes the folder for its first transcript. Without the one around it,
+		// the setting may be wrong, which says nothing about the session.
+		if _, err := os.Stat(config); err == nil {
+			return "", ErrNoTranscript
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("look for the transcript: %w", err)
 	}

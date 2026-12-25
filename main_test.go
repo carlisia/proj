@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -425,14 +427,20 @@ func TestOpenSaysHowToGoOn(t *testing.T) {
 }
 
 func TestCompleteProject(t *testing.T) {
-	newWorld(t)
+	w := newWorld(t)
+	for _, name := range []string{"P-007 y", "P-007 z"} {
+		if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_inActive", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, test := range []struct {
 		args  []string
 		typed string
 		want  string
 	}{
 		{nil, "", "P-001 x"},
-		{[]string{"1"}, "", "x"},
+		{[]string{"1"}, "", ""},
+		{[]string{"7"}, "", "y,z"},
 		{[]string{"2"}, "", ""},
 		{nil, "./", ""},
 	} {
@@ -744,5 +752,38 @@ func TestNewOpens(t *testing.T) {
 	}
 	if tabs := w.tabs(); len(tabs) != 1 || !strings.Contains(tabs[0], "P-002 y") {
 		t.Errorf("tabs = %q", tabs)
+	}
+}
+
+func TestBoardCompletesNoFiles(t *testing.T) {
+	if f := boardCmd().ValidArgsFunction; f == nil {
+		t.Fatal("Tab offers files")
+	} else if _, directive := f(nil, nil, ""); directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("directive = %v", directive)
+	}
+}
+
+func TestCompleteProjectStartsWithTheNewest(t *testing.T) {
+	w := newWorld(t)
+	for _, name := range []string{"P-002 y", "P-010 z"} {
+		if err := os.Mkdir(filepath.Join(filepath.Dir(w.p.Dir), name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, directive := completeProject(nil, nil, "")
+	if strings.Join(got, ",") != "P-010 z,P-002 y,P-001 x" || directive&cobra.ShellCompDirectiveKeepOrder == 0 {
+		t.Errorf("offers = %q, directive = %v", got, directive)
+	}
+}
+
+func TestCompleteProjectFindsAnInactiveOne(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_inActive", "P-002 old thing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for typed, want := range map[string]bool{"": false, "0": false, "X": false, "old": true} {
+		if got, _ := completeProject(nil, nil, typed); slices.Contains(got, "P-002 old thing") != want || !slices.Contains(got, "P-001 x") {
+			t.Errorf("%q offers %q", typed, got)
+		}
 	}
 }

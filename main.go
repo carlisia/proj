@@ -149,7 +149,8 @@ func recordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&session, "session", os.Getenv("CLAUDE_CODE_SESSION_ID"),
 		"Claude Code session ID, or \"none\" to unlink the project")
 	// Without this the shell would offer file names.
-	_ = cmd.RegisterFlagCompletionFunc("session", cobra.NoFileCompletions)
+	_ = cmd.RegisterFlagCompletionFunc("session", cobra.FixedCompletions(
+		[]string{"none\tunlink the project from its session"}, cobra.ShellCompDirectiveNoFileComp))
 	return cmd
 }
 
@@ -283,16 +284,28 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	var offers []string
 	if len(args) == 0 {
 		found, _ := project.Current(root)
+		// Inactive projects are offered too once what is typed is in no other name.
+		if !slices.ContainsFunc(found, func(p project.Project) bool {
+			return strings.Contains(strings.ToLower(p.Name), strings.ToLower(typed))
+		}) {
+			found, _ = project.Find(root, nil)
+		}
+		// Like on the board, the newest comes first unless a rank says otherwise.
+		slices.SortStableFunc(found, func(a, b project.Project) int {
+			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
+		})
 		for _, p := range found {
 			offers = append(offers, p.Name)
 		}
 	} else {
-		found, _ := project.Find(root, args)
-		for _, p := range found {
-			offers = append(offers, strings.Fields(p.Name)[1:]...)
+		// Words from the title help only while they tell projects apart.
+		if found, _ := project.Find(root, args); len(found) > 1 {
+			for _, p := range found {
+				offers = append(offers, strings.Fields(p.Name)[1:]...)
+			}
 		}
 	}
-	return offers, cobra.ShellCompDirectiveNoFileComp
+	return offers, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
 }
 
 func isFolder(path string) bool {
@@ -400,6 +413,8 @@ func boardCmd() *cobra.Command {
 		Use:   "board",
 		Short: "Show the projects as a kanban board",
 		Args:  cobra.NoArgs,
+
+		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if float {
 				if !rex.Available() {
@@ -657,7 +672,7 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 	}
 	path, err := exec.LookPath(command[0])
 	if err != nil {
-		return err
+		return fmt.Errorf("opening a project needs Claude Code: %w", err)
 	}
 	if err := os.Chdir(cwd); err != nil {
 		return err
