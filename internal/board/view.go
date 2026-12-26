@@ -131,7 +131,7 @@ var badges = map[string]struct {
 	hue  hue
 	fill float64
 }{
-	"working":   {"* working", cyan, 0.62},
+	"working":   {"* working", cyan, 0.42},
 	"blocked":   {"! needs you", yellow, 1},
 	commitReady: {"$ commit ready", purple, 1},
 	"error":     {"x failed", red, 1},
