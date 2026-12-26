@@ -2,6 +2,12 @@
 
 A kanban TUI for the Rex terminal that puts two things side by side: your **projects** and every open **Claude Code session**, linked to a project or not. At a glance you can see which session needs an answer; pressing `enter` on any card jumps straight to its Rex tab, or starts a session if the project doesn't have one open.
 
+To turn a wip Claude Code session into a project, type this in it, once you have the [`/proj` skill](#the-proj-skill):
+
+```text
+/proj
+```
+
 ![The proj board in a Rex terminal](assets/board.png)
 
 ## Two things on one board
@@ -82,6 +88,27 @@ For Tab completion, `proj completion --help` lists the supported shells, and `pr
 - **Exit behavior:** Rex tabs close automatically when Claude Code exits cleanly. On error, a shell stays open with the failure output above it.
 
 </details>
+
+## The `/proj` skill
+
+`proj record` links a session to a project. The optional [`/proj` skill](skills/proj/SKILL.md) for Claude Code also has Claude write a **checkpoint** first: why the work started, its status, the next steps, decisions and dead ends, and your instructions. It goes in the project's `README.md`, below the frontmatter, so that `proj open --fresh` can continue the work in a new session.
+
+The skill runs the `proj` command, so [install `proj`](#install) and set `VAULT_MAIN` first. Then install the skill for all your Claude Code sessions:
+
+```sh
+mkdir -p ~/.claude/skills/proj
+curl -fsSL https://raw.githubusercontent.com/carlisia/proj/main/skills/proj/SKILL.md -o ~/.claude/skills/proj/SKILL.md
+```
+
+Then type it in the session you want to keep:
+
+| Input                     | What Claude does                                        |
+| ------------------------- | ------------------------------------------------------- |
+| `/proj`                   | Uses the project that covers this work, or creates one  |
+| `/proj 26`                | Uses project 26; title words and paths work too         |
+| `/proj 26 the parser bug` | The same, with the checkpoint focused on the parser bug |
+
+If it isn't clear which project you mean, Claude asks before it writes anything. Running it again updates the checkpoint and keeps what you wrote in it. It only runs when you type it, and it creates `$VAULT_MAIN/01 Projects` if that is missing.
 
 ## Board
 
