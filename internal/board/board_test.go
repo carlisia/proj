@@ -527,6 +527,61 @@ func TestLooseSessions(t *testing.T) {
 	}
 }
 
+func TestCardNamesItsFolder(t *testing.T) {
+	panes := map[string]rex.Pane{
+		"s1": {State: "working"},
+		"s2": {State: "done", Label: "A2 - Fix the login"},
+		"s3": {State: "done", Label: "api"},
+	}
+	did := map[string]claude.Activity{
+		"s1": {Dir: "/work/elsewhere"},
+		"s2": {Dir: "/work/web"},
+		"s3": {Dir: "/work/API"},
+	}
+	m, root := newBoard(t, map[string]string{"P-001 open": "active", "P-002 closed": "active", "P-003 home": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
+	})
+	for i, p := range m.all {
+		switch p.Name {
+		case "P-001 open":
+			// Where the session started outlasts where its latest step was.
+			m.all[i].Session, m.all[i].Cwd = "s1", "/work/repo/"
+		case "P-002 closed":
+			m.all[i].Cwd = "/work/tool"
+		case "P-003 home":
+			m.all[i].Cwd = filepath.Join(root, "P-003 home")
+		}
+	}
+	m = update(m, panesMsg{panes: panes, did: did})
+	m.setFilter(everything)
+	out := ansi.Strip(m.render())
+	lines := strings.Split(out, "\n")
+	// The folder has the line under the name, and starts under it.
+	for name, folder := range map[string]string{"P-001  open": "repo/", "P-002 closed": "tool/", "A2  Fix the login": "web/"} {
+		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) })
+		if at < 0 || at+1 >= len(lines) {
+			t.Errorf("the board lacks %q:\n%s", name, out)
+			continue
+		}
+		under := name
+		if _, title, cut := strings.Cut(name, "  "); cut {
+			under = title
+		}
+		column := strings.Index(lines[at], under)
+		if name == "P-002 closed" {
+			column = strings.Index(lines[at], name)
+		}
+		if got := strings.Index(lines[at+1], folder); got != column {
+			t.Errorf("under %q, %q starts at %d, want %d:\n%s", name, folder, got, column, out)
+		}
+	}
+	for _, not := range []string{"home/", "api/", "API/", "elsewhere/"} {
+		if strings.Contains(out, not) {
+			t.Errorf("the board has %q:\n%s", not, out)
+		}
+	}
+}
+
 func TestRuleSetsSessionsApart(t *testing.T) {
 	panes := map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "working", Label: "A2 - Fix the login"}}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{

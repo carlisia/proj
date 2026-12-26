@@ -159,9 +159,13 @@ func TestActivityCommitPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTranscript(t, string(line))
-	got := new(Reader).Activity("s1").Commit
+	activity := new(Reader).Activity("s1")
+	got := activity.Commit
 	if got.Title != "fix: It" || got.Dir != "/work/repo" || !got.At.Equal(at) {
 		t.Errorf("got %+v, at %v", got, at)
+	}
+	if activity.Dir != "/work/repo" {
+		t.Errorf("the session is in %q", activity.Dir)
 	}
 }
 

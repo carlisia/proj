@@ -37,6 +37,7 @@ type Activity struct {
 
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
+	Dir   string // where the session was at its latest step, empty when unknown
 
 	// Times has the time of every step in the last History, as far as the end of the
 	// transcript reaches back.
@@ -161,6 +162,7 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 		if activity.Model == "" {
 			activity.Model = modelName(entry.Message.Model)
 		}
+		activity.Dir = cmp.Or(activity.Dir, entry.Cwd)
 		for _, c := range slices.Backward(entry.Message.Content) {
 			step := c.step()
 			if step.Text == "" {

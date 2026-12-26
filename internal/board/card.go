@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"image/color"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,7 +18,8 @@ import (
 const (
 	answerButton = " Answer "
 	commitButton = " Commit "
-	cardEdge     = 1 // columns left of a card's text
+	cardEdge     = 1   // columns left of a card's text
+	folderMark   = "/" // ends the name of a folder on a card, which tells it from a title
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
@@ -118,11 +120,15 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	if parts := pattern.FindStringSubmatch(p.Name); parts != nil {
 		number, title = parts[1], parts[2]
 	}
+	folder := m.folder(p)
+	if strings.EqualFold(folder, title) {
+		folder = ""
+	}
 	inner := max(1, width-2*cardEdge)
 	var lines []string
 	pane, isOpen := m.pane(p)
 	if isOpen {
-		lines = append(lines, m.titleBar(pane, number, title, width)...)
+		lines = append(lines, m.titleBar(pane, number, title, folder, width)...)
 		badge := badgeOf(pane.State)
 		sign, state, _ := strings.Cut(badge.text, " ")
 		status := []span{{sign + " ", bold.Foreground(m.ink(badge.hue))}, {state, normal}}
@@ -139,6 +145,9 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	} else {
 		for _, text := range wrap(strings.TrimSpace(number+" "+title), inner, maxTitleLines) {
 			lines = append(lines, line(span{text, bold}))
+		}
+		if folder != "" {
+			lines = append(lines, line(span{folder + folderMark, dim}))
 		}
 	}
 	if isOpen {
@@ -160,9 +169,24 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// folder names the directory that a card's session works in: the one it was started in, or
+// else the one of its latest step. It is empty when that is unknown, and when it is the
+// project's own folder, which the card names already.
+func (m model) folder(p project.Project) string {
+	dir := cmp.Or(p.Cwd, m.did[p.Session].Dir)
+	if dir == "" || filepath.Clean(dir) == p.Dir {
+		return ""
+	}
+	if name := filepath.Base(dir); name != "." && name != string(filepath.Separator) {
+		return name
+	}
+	return ""
+}
+
 // titleBar is the top of a card whose session is open: its name, on a bar of the color of
-// what Claude Code is doing, and for how long.
-func (m model) titleBar(pane rex.Pane, number, name string, width int) []string {
+// what Claude Code is doing, and for how long. A folder, when there is one, has a line of
+// its own on the bar, under the name.
+func (m model) titleBar(pane rex.Pane, number, name, folder string, width int) []string {
 	badge := badgeOf(pane.State)
 	tint := m.ink(badge.hue)
 	ground := m.mix(tint, badge.fill)
@@ -197,6 +221,9 @@ func (m model) titleBar(pane rex.Pane, number, name string, width int) []string 
 		}
 		// A second line has the whole width, and starts under the first.
 		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {text, title}}, nil))
+	}
+	if folder != "" {
+		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {folder + folderMark, note}}, nil))
 	}
 	return lines
 }
