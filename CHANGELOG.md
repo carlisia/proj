@@ -1,0 +1,24 @@
+# Changelog
+
+What changes for someone who uses `proj`. The section of a version is the text of its GitHub release.
+
+## Unreleased
+
+## v0.1.0 - 2026-12-26
+
+The first release: your project folders and your open Claude Code sessions on one kanban board in the terminal. Runs on macOS and Linux. Live sessions, alerts and plan usage need the [Rex](https://www.superlogical.com/rex) terminal; the rest works in any.
+
+### Projects
+
+- **Numbered folders:** `proj new` creates the next one, for any kind of file. Status, order and the linked session live in its `README.md`.
+- **Pick up where you left off:** `proj open` goes to the project's Claude Code session, resumes it, or starts the first one. `proj record` links the session you are in.
+- **Checkpoints:** `proj open --fresh` starts a new session from the project's written state. The optional `/proj` skill has Claude write that checkpoint for you.
+
+### Board
+
+- **Projects by status:** `proj board` shows them in columns. Move and reorder cards with the keyboard or the mouse, and search them all with `/`.
+- **Live sessions:** every open Claude Code session is there, with or without a project. Its color says whether it needs you, has a commit ready, failed, is working, has finished or is idle.
+- **Straight to what needs you:** the cards show what Claude asks or does, filters narrow the board, and `enter` jumps to the session's tab.
+- **Floating board:** `proj board --float` shows or hides the board over your work, and can be bound to a key in Rex.
+- **Alerts:** run a command of your choice, such as a push to your phone, when a session needs you.
+- **Plan usage:** how much of your Claude limits is used, and whether the rest lasts until the reset.
