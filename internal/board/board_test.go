@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1266,14 +1267,14 @@ func TestLimits(t *testing.T) {
 	for i, want := range []string{
 		"PROJECTS",
 		"Weekly limit, resets " + resets.Format("Mon 3 PM") + "  ",
-		"All models  " + bar(4, 6) + "   20% -> ~50%",
-		"Fable       " + bar(7, 11) + "   35% -> ~87%",
+		"All models  " + bar(4, 6) + "   20%  (~50% at reset)",
+		"Fable       " + bar(7, 11) + "   35%  (~87% at reset)",
 	} {
 		if got := strings.Split(out, "\n")[i]; !strings.Contains(got, want) {
 			t.Errorf("no %q in line %d of:\n%s", want, i, out)
 		}
 	}
-	for i, end := range []string{"  4d 4h left", "~50%", "~87%"} {
+	for i, end := range []string{"  4d 4h left", "(~50% at reset)", "(~87% at reset)"} {
 		if line := strings.Split(out, "\n")[i+1]; !strings.HasSuffix(line, end+metersMargin) || ansi.StringWidth(line) != 130 {
 			t.Errorf("line %d does not end at the margin with %q:\n%s", i+1, end, out)
 		}
@@ -1292,7 +1293,7 @@ func TestLimits(t *testing.T) {
 	}
 	limits.Each[1].Resets = resets
 	limits.Each = append([]claude.Limit{{Name: "5h", Used: 95, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour}}, limits.Each...)
-	if lines := strings.Split(top(), "\n"); !strings.Contains(lines[0], "5h  ") || !strings.Contains(lines[0], ", resets ") || !strings.Contains(lines[1], "Weekly") {
+	if lines := strings.Split(top(), "\n"); !strings.Contains(lines[0], "5h  ") || !strings.Contains(lines[0], "  resets ") || !strings.Contains(lines[1], "Weekly") {
 		t.Errorf("the limit of 5 hours does not come first, with its own reset:\n%s", strings.Join(lines, "\n"))
 	}
 	limits.Each = append(limits.Each, limits.Each...)
@@ -1346,18 +1347,18 @@ func TestLimits(t *testing.T) {
 func TestOutlook(t *testing.T) {
 	const day = 24 * time.Hour
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.Local) // a Friday
-	var m model
+	m := model{background: color.Black}
 	for name, tt := range map[string]struct {
 		used   int
 		passed time.Duration
 		words  string
 		color  hue
 	}{
-		"will last":         {20, 2 * day, " -> ~70%", green},
-		"will be close":     {25, 2 * day, " -> ~87%", yellow},
-		"will run out":      {60, 3 * day, " -> runs out Sun 12 PM", red},
-		"nearly used up":    {90, 6*day + 20*time.Hour, " -> ~92%", red},
-		"used up":           {100, 6 * day, " used up", red},
+		"will last":         {20, 2 * day, "  (~70% at reset)", green},
+		"will be close":     {25, 2 * day, "  (~87% at reset)", yellow},
+		"will run out":      {60, 3 * day, "  (runs out Sun 12 PM)", red},
+		"nearly used up":    {90, 6*day + 20*time.Hour, "  (~92% at reset)", red},
+		"used up":           {100, 6 * day, "  (used up)", red},
 		"too early to tell": {9, 12 * time.Hour, "", green},
 		"not used":          {0, 3 * day, "", green},
 	} {
@@ -1371,6 +1372,14 @@ func TestOutlook(t *testing.T) {
 		}
 		if got := verdict(l, now); got != tt.color {
 			t.Errorf("%s: color %v, want %v", name, got, tt.color)
+		}
+		// The number has the color of what is used, and the forecast only one that warns.
+		full := m.ink(tt.color)
+		if meter := m.meter(l, now); meter[0].style.GetForeground() != full || meter[3].style.GetForeground() != full {
+			t.Errorf("%s: the bar and the number are not both %v", name, full)
+		}
+		if warns := m.forecastStyle(l, now).GetForeground() == full; warns != (tt.color != green) {
+			t.Errorf("%s: the forecast is in full color: %v", name, warns)
 		}
 	}
 }

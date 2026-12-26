@@ -196,7 +196,7 @@ func (m model) meters() [][]span {
 		if m.width >= minWordsWidth {
 			line = append(line, m.outlook(l, now)...)
 			if !l.Resets.Equal(titled) {
-				line = append(line, span{", resets " + clock(l.Resets, now), dim})
+				line = append(line, span{"  resets " + clock(l.Resets, now), dim})
 			}
 		}
 		block = append(block, line)
@@ -234,17 +234,30 @@ func (m model) meters() [][]span {
 
 // meter shows a limit as a bar and a number. The bar has a stroke of its own for what is
 // used, for what will be when the limit resets, and for the rest, so that it reads without
-// colors too.
+// colors too. The number looks like the part of the bar that it tells of.
 func (m model) meter(l claude.Limit, now time.Time) []span {
-	color := normal.Foreground(m.ink(verdict(l, now)))
+	color := m.ink(verdict(l, now))
 	used := cellsOf(l.Used)
 	later := max(used, cellsOf(min(100, forecast(l, now))))
 	return []span{
-		{strings.Repeat("\u2501", used), color},
-		{strings.Repeat("\u2504", later-used), color},
+		{strings.Repeat("\u2501", used), normal.Foreground(color)},
+		{strings.Repeat("\u2504", later-used), m.forecastStyle(l, now)},
 		{strings.Repeat("\u2500", meterWidth-later), normal.Foreground(m.ink(shades[1]))},
-		{fmt.Sprintf("  %3d%%", l.Used), bold},
+		{fmt.Sprintf("  %3d%%", l.Used), bold.Foreground(color)},
 	}
+}
+
+// forecastStyle is that of what a forecast says, in the bar and in words. It is muted while
+// the limit will last, so that what is used stands out, and in full color otherwise.
+func (m model) forecastStyle(l claude.Limit, now time.Time) lipgloss.Style {
+	h := verdict(l, now)
+	if h != green {
+		return normal.Foreground(m.ink(h))
+	}
+	if muted := m.mix(m.ink(h), 0.55); muted != nil {
+		return normal.Foreground(muted)
+	}
+	return dim
 }
 
 // cellsOf is how much of a meter a percentage fills. Anything above zero shows.
@@ -276,19 +289,20 @@ func verdict(l claude.Limit, now time.Time) hue {
 // outlook says what forecast finds, to follow how much is used. It is empty when there is
 // nothing to tell.
 func (m model) outlook(l claude.Limit, now time.Time) []span {
-	style := normal.Foreground(m.ink(verdict(l, now)))
+	words := ""
 	later := forecast(l, now)
 	switch {
 	case l.Used >= 100:
-		return []span{{" used up", style}}
+		words = "used up"
 	case later >= 100:
 		began := l.Resets.Add(-l.Window)
-		out := began.Add(time.Duration(float64(now.Sub(began)) * 100 / float64(l.Used)))
-		return []span{{" -> ", dim}, {"runs out " + clock(out, now), style}}
+		words = "runs out " + clock(began.Add(time.Duration(float64(now.Sub(began))*100/float64(l.Used))), now)
 	case later > 0:
-		return []span{{" -> ", dim}, {fmt.Sprintf("~%d%%", later), style}}
+		words = fmt.Sprintf("~%d%% at reset", later)
+	default:
+		return nil
 	}
-	return nil
+	return []span{{"  (" + words + ")", m.forecastStyle(l, now)}}
 }
 
 // left is a time to go, in its two largest units.
