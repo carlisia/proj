@@ -26,28 +26,34 @@ type seen struct {
 
 // look takes in a look at the panes, and turns each finished session that the user has seen
 // into an idle one. A session is seen when its tab is the one that is up after it was not:
-// one that finishes in front of the user may do so while they are away.
+// one that finishes in front of the user may do so while they are away. One that offered a
+// commit is seen as well, by the time that commit is made.
 func (s *seen) look(panes map[string]rex.Pane) {
 	if s == nil {
 		return
 	}
 	s.change(func(all map[string]finish) (changed bool) {
 		for session, was := range all {
-			if pane, open := panes[session]; !open || pane.State != "done" || !pane.Since.Equal(was.Since) {
+			pane, open := panes[session]
+			if over := pane.State == "done" || pane.State == commitReady; !open || !over || !pane.Since.Equal(was.Since) {
 				delete(all, session)
 				changed = true
 			}
 		}
 		for session, pane := range panes {
-			if pane.State != "done" {
+			if pane.State != "done" && pane.State != commitReady {
 				continue
 			}
 			was, known := all[session]
 			now := finish{Since: pane.Since, Left: was.Left || !pane.Active, Seen: was.Seen || was.Left && pane.Active}
+			// Whoever makes the commit that a session offers has read the offer.
+			if pane.State == commitReady {
+				now.Seen = true
+			}
 			if all[session] = now; !known || now != was {
 				changed = true
 			}
-			if now.Seen {
+			if now.Seen && pane.State == "done" {
 				pane.State = "idle"
 				panes[session] = pane
 			}

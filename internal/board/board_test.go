@@ -417,7 +417,7 @@ func TestCommitReady(t *testing.T) {
 		t.Errorf("before the commit: state %q", m.panes["s1"].State)
 	}
 	made = true
-	if m = update(m, m.loadPanes()()); m.panes["s1"].State != "done" {
+	if m = update(m, m.loadPanes()()); m.panes["s1"].State != "idle" {
 		t.Errorf("after the commit: state %q", m.panes["s1"].State)
 	}
 

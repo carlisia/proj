@@ -88,3 +88,21 @@ func TestFinishedFilter(t *testing.T) {
 		t.Errorf("the filter shows:\n%s", out)
 	}
 }
+
+// Whoever makes the commit that a session offered has read the offer, so the session has no
+// news left when the commit is made.
+func TestSessionIsIdleOnceItsCommitIsMade(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m.place(m.all)
+	at := time.Now().Add(-time.Hour)
+	for _, step := range []struct{ state, want string }{
+		{commitReady, "$ commit ready"},
+		{"done", "o idle"},
+	} {
+		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: step.state, Since: at}}})
+		if out := ansi.Strip(m.render()); !strings.Contains(out, step.want) {
+			t.Errorf("as %s, the card lacks %q:\n%s", step.state, step.want, out)
+		}
+	}
+}
