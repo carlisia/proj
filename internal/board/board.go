@@ -59,6 +59,10 @@ type Options struct {
 	// nil, the board closes and Run returns the choice instead.
 	Open func(p project.Project, fresh bool) (string, error)
 
+	// Notify gives a notice outside the board, such as on a phone, when a session starts to
+	// need the user. It can be nil. It may be called concurrently.
+	Notify func(Notice) error
+
 	// Once closes the board after Open succeeds.
 	Once bool
 }
@@ -82,7 +86,9 @@ func Run(opts Options) (*Choice, error) {
 type model struct {
 	opts          Options
 	width, height int
-	background    color.Color // nil until the terminal reports it
+	background    color.Color     // nil until the terminal reports it
+	reported      string          // the status that the terminal was last told, see statusReport
+	told          map[string]bool // what needed the user at the last look, see notify; nil before it
 
 	all    []project.Project
 	loose  []project.Project // stand-ins for sessions of no project, see looseSessions
@@ -218,6 +224,14 @@ func after(msg tea.Msg) tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.handle(msg)
 	next.settle()
+	// The terminal hears of it only when what the board reports changes.
+	if report := next.statusReport(); next.loaded && report != next.reported {
+		next.reported = report
+		cmd = tea.Batch(cmd, tea.Raw(report))
+	}
+	if next.loaded {
+		cmd = tea.Batch(cmd, next.notify())
+	}
 	return next, cmd
 }
 
@@ -255,6 +269,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.frame++
 		if m.spinning = m.count(working) > 0; m.spinning {
 			return m, spin()
+		}
+	case notifiedMsg:
+		if msg.err != nil {
+			m.report("", msg.err)
 		}
 	case openedMsg:
 		if msg.key == m.opening {

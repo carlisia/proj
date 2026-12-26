@@ -1,6 +1,7 @@
 package board
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -914,6 +915,83 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	}
 	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"HJKL move") {
 		t.Errorf("the keys read %q", lines[29])
+	}
+}
+
+func TestTellsTheTerminalWhenSomethingNeedsYou(t *testing.T) {
+	panes := map[string]rex.Pane{"s1": {State: "working"}}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
+	})
+	m.all[0].Session = "s1"
+	m = update(m, panesMsg{panes: panes})
+	if m.reported != "\x1b]7501;state=idle:app=proj\x1b\\" {
+		t.Errorf("at work, the board reports %q", m.reported)
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}}})
+	want := "\x1b]7501;state=blocked:kind=question:app=proj:msg=" + base64.StdEncoding.EncodeToString([]byte("1 need you")) + "\x1b\\"
+	if m.reported != want {
+		t.Errorf("with a session that needs you, the board reports %q", m.reported)
+	}
+	if m = update(m, panesMsg{panes: panes}); m.reported != "\x1b]7501;state=idle:app=proj\x1b\\" {
+		t.Errorf("at work again, the board reports %q", m.reported)
+	}
+
+	// Without Rex there are no sessions to look at, and nothing to report.
+	plain, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	if plain.reported != "" {
+		t.Errorf("without sessions, the board reports %q", plain.reported)
+	}
+}
+
+func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
+	var got []Notice
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
+		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
+		Notify: func(n Notice) error { got = append(got, n); return nil },
+	})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	// send gives the board a look at the panes, and runs the notices it then asks for.
+	send := func(states map[string]string) {
+		m.panes = map[string]rex.Pane{}
+		for session, state := range states {
+			m.panes[session] = rex.Pane{State: state, Message: "approve Bash: ls"}
+		}
+		got = nil
+		cmd := m.notify()
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				m = update(m, c())
+			}
+		default:
+			m = update(m, msg)
+		}
+	}
+
+	// What needs you when the board comes up is on the board, and gets no notice.
+	if send(map[string]string{"s1": "blocked", "s2": "working"}); len(got) != 0 {
+		t.Fatalf("at the start: %+v", got)
+	}
+	send(map[string]string{"s1": "blocked", "s2": "blocked"})
+	want := Notice{Name: "P-002 b", State: "needs you", Text: "approve Bash: ls", Count: 2}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("a second session needs you: %+v, want %+v", got, want)
+	}
+	// One notice for each time, and none when a session stops needing you.
+	if send(map[string]string{"s1": "blocked", "s2": "blocked"}); len(got) != 0 {
+		t.Errorf("nothing changed: %+v", got)
+	}
+	if send(map[string]string{"s1": "working", "s2": "blocked"}); len(got) != 0 {
+		t.Errorf("one was answered: %+v", got)
+	}
+	if send(map[string]string{"s1": "blocked", "s2": "blocked"}); len(got) != 1 || got[0].Name != "P-001 a" {
+		t.Errorf("it needs you again: %+v", got)
 	}
 }
 

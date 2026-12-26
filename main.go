@@ -410,6 +410,7 @@ func pick(found []project.Project, answer []string) []project.Project {
 
 func boardCmd() *cobra.Command {
 	var once, float bool
+	var notify string
 	cmd := &cobra.Command{
 		Use:   "board",
 		Short: "Show the projects as a kanban board",
@@ -430,6 +431,9 @@ func boardCmd() *cobra.Command {
 				if vault := os.Getenv("VAULT_MAIN"); vault != "" {
 					env["VAULT_MAIN"] = vault
 				}
+				if notify != "" {
+					env["PROJ_NOTIFY"] = notify
+				}
 				return rex.Float("Projects", []string{self, "board", "--once"}, env)
 			}
 			root, err := project.Root()
@@ -445,6 +449,9 @@ func boardCmd() *cobra.Command {
 				opts.Panes = rex.ClaudePanes
 				opts.Activity = new(claude.Reader).Activity
 				opts.Committed = committed
+				if notify != "" {
+					opts.Notify = func(n board.Notice) error { return runNotify(notify, n) }
+				}
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
 					err := open(&out, p, fresh)
@@ -463,8 +470,35 @@ func boardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a project")
+	cmd.Flags().StringVar(&notify, "notify", os.Getenv("PROJ_NOTIFY"),
+		"shell command to run when a session starts to need you (default $PROJ_NOTIFY)")
 	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
 	return cmd
+}
+
+// notifyLimit is how long the command of a notice may run.
+const notifyLimit = 20 * time.Second
+
+// runNotify runs the user's command for a notice, in a shell. The notice is in the command's
+// environment, and not in its text, so that no word of a session reaches the shell as code.
+func runNotify(command string, n board.Notice) error {
+	ctx, cancel := context.WithTimeout(context.Background(), notifyLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Env = append(os.Environ(),
+		"PROJ_NOTIFY_NAME="+n.Name,
+		"PROJ_NOTIFY_STATE="+n.State,
+		"PROJ_NOTIFY_TEXT="+n.Text,
+		"PROJ_NOTIFY_COUNT="+strconv.Itoa(n.Count),
+	)
+	out, err := cmd.CombinedOutput()
+	switch {
+	case ctx.Err() != nil:
+		return fmt.Errorf("notify: no answer in %s", notifyLimit)
+	case err != nil:
+		return fmt.Errorf("notify: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func open(out io.Writer, p project.Project, fresh bool) error {

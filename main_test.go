@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/carlisia/proj/internal/board"
 	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
@@ -907,5 +908,23 @@ func TestOpenShowsANewTabInTheApp(t *testing.T) {
 				t.Errorf("again: err = %v, the app shows %q, tabs = %q", err, w.read("screen"), w.tabs())
 			}
 		})
+	}
+}
+
+func TestRunNotify(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	t.Setenv("OUT", out)
+	notice := board.Notice{Name: "P-001 a; touch /nope", State: "needs you", Text: `approve "ls" $(id)`, Count: 2}
+	command := `printf '%s|%s|%s|%s' "$PROJ_NOTIFY_NAME" "$PROJ_NOTIFY_STATE" "$PROJ_NOTIFY_TEXT" "$PROJ_NOTIFY_COUNT" > "$OUT"`
+	if err := runNotify(command, notice); err != nil {
+		t.Fatal(err)
+	}
+	// The words of a session arrive as they are, and the shell runs none of them.
+	got, err := os.ReadFile(out)
+	if want := `P-001 a; touch /nope|needs you|approve "ls" $(id)|2`; err != nil || string(got) != want {
+		t.Errorf("the command got %q, %v, want %q", got, err, want)
+	}
+	if err := runNotify("echo no such service >&2; exit 3", notice); err == nil || !strings.Contains(err.Error(), "notify: exit status 3: no such service") {
+		t.Errorf("a failing command: %v", err)
 	}
 }
