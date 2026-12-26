@@ -33,6 +33,15 @@ Optional:
 
 - **[Rex](https://www.superlogical.com/rex)** for live session tracking, tab jumping, alerts, and Claude plan usage
 - **Git** so the board clears `commit ready` once you commit (projects do not need to be Git repos)
+- **Longer transcript history** so `proj open` can resume older sessions. Claude Code deletes transcripts after 30 days by default. To keep them for a year, add this key to the settings you already have in `~/.claude/settings.json`:
+
+  ```json
+  {
+    "cleanupPeriodDays": 365
+  }
+  ```
+
+  Transcripts take up disk space and hold everything said in a session, including any secrets, so keep them only as long as you need.
 
 ## Install
 
@@ -261,6 +270,6 @@ fi
 <summary>Legacy session fallback and transcript cleanup</summary>
 
 - If `claude_session` is absent, `proj` falls back to the last dated entry under `## Sessions` in `README.md`.
-- Claude Code deletes old transcripts automatically (`cleanupPeriodDays` in its settings, 30 days by default). If a session's transcript is gone, it cannot be resumed; `proj open` starts a new session (reading the checkpoint if present) and notes this above the session.
+- Claude Code deletes old transcripts automatically (after 30 days, unless you [keep them longer](#requirements)). If a session's transcript is gone, it cannot be resumed; `proj open` starts a new session (reading the checkpoint if present) and notes this above the session.
 
 </details>
