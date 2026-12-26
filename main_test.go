@@ -1063,6 +1063,20 @@ func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
 	}
 }
 
+// A session that Claude Code has named and not yet saved is not recorded, and the error says
+// what to do.
+func TestRecordOfASessionNotYetSaved(t *testing.T) {
+	w := newWorld(t)
+	before := w.load(w.p.Dir).Session
+	_, err := w.record("named-and-not-saved", "1")
+	if err == nil || !strings.Contains(err.Error(), "no transcript") || !strings.Contains(err.Error(), "record again") {
+		t.Errorf("got %v; want what to do about a session with no transcript", err)
+	}
+	if now := w.load(w.p.Dir).Session; now != before {
+		t.Errorf("the project's session went from %q to %q", before, now)
+	}
+}
+
 func TestRecordRefusesASessionThatIsAPath(t *testing.T) {
 	w := newWorld(t)
 	before := w.load(w.p.Dir).Session

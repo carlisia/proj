@@ -155,6 +155,10 @@ func recordCmd() *cobra.Command {
 				return fmt.Errorf("%q is a path, and a session ID has none; give the ID alone", session)
 			}
 			cwd, err := claude.SessionDir(session)
+			if errors.Is(err, claude.ErrNoTranscript) {
+				// Claude Code saves a session at its first message, and names it before.
+				return fmt.Errorf("session %s: %w; a new session is saved at its first message, so send it one and record again", session, err)
+			}
 			if err != nil {
 				return fmt.Errorf("session %s: %w", session, err)
 			}
