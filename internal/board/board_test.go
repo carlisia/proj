@@ -582,6 +582,24 @@ func TestCardNamesItsFolder(t *testing.T) {
 	}
 }
 
+func TestProjectCardNamesItsPosition(t *testing.T) {
+	for _, c := range []struct{ name, label, want string }{
+		{"P-001 a plan", "K1 - Something else", " K1  P-001  a plan "},
+		{"P-001 a plan", "Something else", " P-001  a plan "},
+	} {
+		m, _ := newBoard(t, map[string]string{c.name: "active"}, Options{})
+		m.all[0].Session, m.all[0].Cwd = "s1", "/work/repo"
+		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done", Label: c.label}}})
+		lines := strings.Split(ansi.Strip(m.renderCard(*m.selected(), 40, false)), "\n")
+		if !strings.HasPrefix(lines[0], c.want) {
+			t.Errorf("in the pane %q the bar is %q, want %q", c.label, lines[0], c.want)
+		}
+		if got, want := strings.Index(lines[1], "repo/"), strings.Index(lines[0], "a plan"); got != want {
+			t.Errorf("in the pane %q the folder starts at %d, want %d", c.label, got, want)
+		}
+	}
+}
+
 func TestRuleSetsSessionsApart(t *testing.T) {
 	panes := map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "working", Label: "A2 - Fix the login"}}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{

@@ -128,6 +128,10 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	var lines []string
 	pane, isOpen := m.pane(p)
 	if isOpen {
+		// The name of a loose session is its pane's label, so its number is the position already.
+		if parts := labelPattern.FindStringSubmatch(pane.Label); parts != nil && !isLoose(p) {
+			number = parts[1] + "  " + number
+		}
 		lines = append(lines, m.titleBar(pane, number, title, folder, width)...)
 		badge := badgeOf(pane.State)
 		sign, state, _ := strings.Cut(badge.text, " ")
