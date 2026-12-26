@@ -151,6 +151,9 @@ func recordCmd() *cobra.Command {
 			if session == "none" {
 				return unlink(cmd, args)
 			}
+			if strings.ContainsAny(session, `/\`) {
+				return fmt.Errorf("%q is a path, and a session ID has none; give the ID alone", session)
+			}
 			cwd, err := claude.SessionDir(session)
 			if err != nil {
 				return fmt.Errorf("session %s: %w", session, err)

@@ -217,3 +217,87 @@ func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
 		t.Errorf("NewRoot: %v", err)
 	}
 }
+
+// A path that is typed in another letter case still leads to its project.
+func TestRecordFindsTheProjectInAnotherCase(t *testing.T) {
+	vault := t.TempDir()
+	t.Setenv("VAULT_MAIN", vault)
+	root := filepath.Join(vault, "01 Projects")
+	dir := filepath.Join(root, "P-001 Alpha")
+	write(t, filepath.Join(dir, "README.md"), "---\nstatus: waiting\n---\n# X\n")
+	write(t, filepath.Join(dir, "notes", "README.md"), "# Notes\n")
+	typed := filepath.Join(root, "p-001 alpha", "notes")
+	if _, err := os.Stat(typed); err != nil {
+		t.Skip("this disk tells upper case from lower case")
+	}
+	readme, err := Record(root, typed, idA, "/w", never)
+	if err != nil || readme != filepath.Join(dir, "README.md") {
+		t.Fatalf("Record wrote %q, %v", readme, err)
+	}
+	if got := read(t, filepath.Join(dir, "notes", "README.md")); got != "# Notes\n" {
+		t.Errorf("the note of the folder changed:\n%s", got)
+	}
+	p, err := Load(dir)
+	if err != nil || p.Session != idA || p.Checkpoint != filepath.Join(dir, "notes", "README.md") {
+		t.Errorf("Load = %+v, %v", p, err)
+	}
+	if home, err := Containing(Project{Dir: typed}); err != nil || home.Name != "P-001 Alpha" || home.Session != idA {
+		t.Errorf("Containing = %+v, %v", home, err)
+	}
+	if _, err := Record(root, filepath.Join(root, "p-001 alpha"), idB, "/w", never); err != nil {
+		t.Errorf("the project itself in another case: %v", err)
+	}
+}
+
+// A README.md that is a link to a note on a disk that is away stays that link.
+func TestWriteRefusesALinkToNowhere(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "P-001 x")
+	readme := filepath.Join(dir, "README.md")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "away.md"), readme); err != nil {
+		t.Fatal(err)
+	}
+	p := Project{Dir: dir}
+	if err := p.SetStatus(Done); err == nil || !strings.Contains(err.Error(), "link to a note that is not there") {
+		t.Errorf("SetStatus: %v", err)
+	}
+	if info, err := os.Lstat(readme); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is gone: %v", err)
+	}
+}
+
+// A property whose name is in quotes, or has a space before its colon, is the same property.
+func TestPropertyNamesInOtherShapes(t *testing.T) {
+	for _, line := range []string{"status : waiting", `"status": waiting`, "'status': waiting", "status:\twaiting"} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "P-001 x")
+		write(t, filepath.Join(dir, "README.md"), "---\n"+line+"\nstatus_note: x\n---\n# X\n")
+		if _, err := Record(root, dir, idA, "/w", never); err != nil {
+			t.Fatal(err)
+		}
+		got := read(t, filepath.Join(dir, "README.md"))
+		if strings.Count(got, "status") != 2 || !strings.Contains(got, line+"\n") {
+			t.Errorf("%q became:\n%s", line, got)
+		}
+		p := Project{Dir: dir}
+		if err := p.SetStatus(Done); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, filepath.Join(dir, "README.md")); !strings.HasPrefix(got, "---\nstatus: done\nstatus_note: x\n") {
+			t.Errorf("%q after a move:\n%s", line, got)
+		}
+	}
+}
+
+// A rank that is typed as "nan", "inf" or a number beyond any use counts as no rank.
+func TestLoadTakesOnlyARankThatOrders(t *testing.T) {
+	for value, want := range map[string]float64{"nan": 7, "inf": 7, "-Inf": 7, "1e308": 7, "0x1p99": 7, "12.5": 12.5, "-3": -3, "1e14": 1e14} {
+		dir := filepath.Join(t.TempDir(), "P-007 x")
+		write(t, filepath.Join(dir, "README.md"), "---\nrank: "+value+"\n---\n")
+		if p, err := Load(dir); err != nil || p.Rank != want {
+			t.Errorf("rank %s: Load gave %v, %v, want %v", value, p.Rank, err, want)
+		}
+	}
+}

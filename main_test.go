@@ -1010,3 +1010,14 @@ func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
 		t.Errorf("out = %q, notes = %q, %v", out.String(), notes.String(), err)
 	}
 }
+
+func TestRecordRefusesASessionThatIsAPath(t *testing.T) {
+	w := newWorld(t)
+	before := w.load(w.p.Dir).Session
+	if out, err := w.record("x/../"+old, "1"); err == nil || !strings.Contains(err.Error(), "is a path") {
+		t.Errorf("out = %q, %v", out, err)
+	}
+	if now := w.load(w.p.Dir).Session; now != before {
+		t.Errorf("the session became %q", now)
+	}
+}

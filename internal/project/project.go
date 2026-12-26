@@ -19,6 +19,9 @@ import (
 )
 
 const (
+	// maxRank is above every rank that a project gets from its number or from moves.
+	maxRank = 1e15
+
 	readmeName  = "README.md"
 	inactiveDir = "x_inActive"
 
@@ -252,7 +255,9 @@ func Load(dir string) (Project, error) {
 
 	lines, body, _ := splitFrontmatter(string(data))
 	p.Status = getField(lines, keyStatus)
-	if rank, err := strconv.ParseFloat(getField(lines, keyRank), 64); err == nil {
+	// A rank that is no number, or so large that adding one to it changes nothing, would go
+	// into the note of every card that is moved next to this one.
+	if rank, err := strconv.ParseFloat(getField(lines, keyRank), 64); err == nil && math.Abs(rank) < maxRank {
 		p.Rank = rank
 	}
 	p.Session = recorded(lines, body)
@@ -282,12 +287,8 @@ func Record(root, dir, session, cwd string, resumable func(session string) bool)
 		return "", fmt.Errorf("%s is not a directory", dir)
 	}
 
-	home := owner(root, dir)
-	checkpoint, err := filepath.Rel(home, dir)
-	if err != nil {
-		return "", err
-	}
-	if home != dir {
+	home, checkpoint := owner(root, dir)
+	if checkpoint != "." {
 		// A new session could not start from a checkpoint without this file.
 		if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
 			return "", fmt.Errorf("a checkpoint needs a README.md, so write that first: %w", err)
@@ -313,16 +314,12 @@ func SetCheckpoint(root, dir string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	home := owner(root, dir)
+	home, checkpoint := owner(root, dir)
 	if number(filepath.Base(home)) == 0 {
 		return Project{}, fmt.Errorf("%s is not in a numbered project", dir)
 	}
 	if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
 		return Project{}, fmt.Errorf("a checkpoint needs a README.md, so write that first: %w", err)
-	}
-	checkpoint, err := filepath.Rel(home, dir)
-	if err != nil {
-		return Project{}, err
 	}
 	if err := writeFields(filepath.Join(home, readmeName), only(field{keyCheckpoint, checkpoint})); err != nil {
 		return Project{}, err
@@ -381,17 +378,43 @@ func (p *Project) SetStatus(status string) error {
 }
 
 // owner returns the numbered project folder below root that contains dir, or dir itself
-// when there is none.
-func owner(root, dir string) string {
+// when there is none, and where dir lies in it, "." for the folder itself. The project has
+// its name as the disk spells it, also when dir is typed in another letter case.
+func owner(root, dir string) (home, within string) {
 	for d := dir; ; d = filepath.Dir(d) {
 		parent := filepath.Dir(d)
-		if number(filepath.Base(d)) > 0 && (Same(parent, root) || Same(parent, filepath.Join(root, inactiveDir))) {
-			return d
+		if Same(parent, root) || Same(parent, filepath.Join(root, inactiveDir)) {
+			if name := spelled(parent, d); number(name) > 0 {
+				if within, err := filepath.Rel(d, dir); err == nil {
+					return filepath.Join(parent, name), within
+				}
+			}
 		}
 		if parent == d {
-			return dir
+			return dir, "."
 		}
 	}
+}
+
+// spelled returns the name that parent lists for the folder at path, which can differ in its
+// letter case from the last name of path. That name is returned when parent cannot tell.
+func spelled(parent, path string) string {
+	typed := filepath.Base(path)
+	entries, err := os.ReadDir(parent)
+	target, gone := os.Stat(path)
+	if err != nil || gone != nil {
+		return typed
+	}
+	found := typed
+	for _, e := range entries {
+		if e.Name() == typed {
+			return typed
+		}
+		if info, err := os.Stat(filepath.Join(parent, e.Name())); err == nil && os.SameFile(info, target) {
+			found = e.Name()
+		}
+	}
+	return found
 }
 
 // Containing returns the numbered project that a folder lies in, or p itself when there is
@@ -401,7 +424,7 @@ func Containing(p Project) (Project, error) {
 	if err != nil {
 		return p, nil // a path needs no vault
 	}
-	if home := owner(root, p.Dir); home != p.Dir {
+	if home, _ := owner(root, p.Dir); home != p.Dir {
 		return Load(home)
 	}
 	return p, nil

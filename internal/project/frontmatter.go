@@ -43,11 +43,22 @@ func splitFrontmatter(text string) (lines []string, body string, ok bool) {
 // getField returns the value of a top-level property, or "" when it is absent.
 func getField(lines []string, key string) string {
 	for _, line := range lines {
-		if raw, ok := strings.CutPrefix(line, key+":"); ok {
+		if raw, ok := valueOf(line, key); ok {
 			return decodeScalar(strings.TrimSpace(raw))
 		}
 	}
 	return ""
+}
+
+// valueOf returns what follows the colon in a line that sets a top-level property. The name
+// can be in quotes, and spaces can come before the colon, as YAML allows.
+func valueOf(line, key string) (raw string, ok bool) {
+	for _, name := range []string{key, `"` + key + `"`, "'" + key + "'"} {
+		if rest, found := strings.CutPrefix(line, name); found {
+			return strings.CutPrefix(strings.TrimLeft(rest, " \t"), ":")
+		}
+	}
+	return "", false
 }
 
 // setField replaces a top-level property where it stands, along with any indented or list
@@ -55,7 +66,7 @@ func getField(lines []string, key string) string {
 func setField(lines []string, f field) []string {
 	entry := strings.TrimSpace(f.key + ": " + encodeScalar(f.value))
 	for i, line := range lines {
-		if !strings.HasPrefix(line, f.key+":") {
+		if _, ok := valueOf(line, f.key); !ok {
 			continue
 		}
 		end := i + 1
@@ -124,6 +135,9 @@ const maxTries = 10
 func writeFields(path string, change func(lines []string, body string) []field) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
+	} else if info, linked := os.Lstat(path); linked == nil && info.Mode()&fs.ModeSymlink != 0 {
+		// Writing here would put a file in the place of the link, and cut the note off.
+		return fmt.Errorf("%s is a link to a note that is not there", path)
 	}
 	held, err := lock.On(filepath.Dir(path))
 	if err != nil {
@@ -182,6 +196,9 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 		return false, nil
 	}
 	beforeRename()
+	if !missing {
+		keepSigns(path, tmp)
+	}
 	if err := os.Rename(tmp, path); err != nil || missing {
 		return err == nil, err
 	}
@@ -194,6 +211,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if err := replaceFile(tmp, late, mode); err != nil {
 		return false, err
 	}
+	keepSigns(path, tmp)
 	return false, os.Rename(tmp, path)
 }
 
