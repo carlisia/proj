@@ -34,6 +34,7 @@ type Pane struct {
 	Session string // the Rex session that holds the pane
 	Window  string // the tab that holds the pane
 	Here    bool   // whether that is the Rex session this process runs in
+	Active  bool   // whether its tab is the one that is up in its Rex session
 	Label   string
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
@@ -74,6 +75,7 @@ local sessions, panes = listed and listed.sessions or {}, {}
 for _, s in ipairs(sessions) do
   local at, here, first = {session_id = s.session_id}, false, #panes + 1
   local list = ask("session.attach", at) and ask("session.list_blocks", at)
+  local view = list and ask("session.view", at)
   for _, b in ipairs(list and list.blocks or {}) do
     here = here or b.block_id == rex.args.here
     if b.creator_name == "com.superlogical.terminal" then
@@ -84,7 +86,7 @@ for _, s in ipairs(sessions) do
         local status = rex.call("block.method", pane) or {}
         panes[#panes + 1] = {
           claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
-          label = b.label,
+          label = b.label, active = view ~= nil and b.window_id == view.active_window_id,
           records = status.records, pid = pid,
         }
       end
@@ -111,6 +113,7 @@ func findPanes(script string) (map[string]Pane, error) {
 			Window  string `json:"window_id"`
 			Label   string `json:"label"`
 			Here    bool   `json:"here"`
+			Active  bool   `json:"active"`
 			PID     int    `json:"pid"`
 			Records []struct {
 				State   string    `json:"state"`
@@ -142,7 +145,7 @@ func findPanes(script string) (map[string]Pane, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Label: oneLine(f.Label)}
+		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Label: oneLine(f.Label)}
 		for _, r := range f.Records {
 			if r.App == "claude-code" {
 				pane.State, pane.Since, pane.Message = r.State, r.Updated, oneLine(r.Message)

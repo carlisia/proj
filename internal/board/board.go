@@ -73,6 +73,10 @@ type Options struct {
 
 	// Once closes the board after Open succeeds.
 	Once bool
+
+	// SeenFile is where the board keeps which finished sessions the user has looked at, for
+	// other boards and later ones. When it is empty, the board alone knows.
+	SeenFile string
 }
 
 // Choice is a project picked for opening.
@@ -97,6 +101,7 @@ type model struct {
 	background    color.Color        // nil until the terminal reports it
 	reported      string             // the status that the terminal was last told, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
+	seen          *seen              // which finished sessions the user has looked at
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
 	all    []project.Project
@@ -184,7 +189,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, seen: &seen{file: opts.SeenFile}, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -275,6 +280,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.refreshed(&m.panesError, msg.err)
 		m.limits = msg.limits
 		if msg.err == nil {
+			m.seen.look(msg.panes)
 			m.panes, m.did = msg.panes, msg.did
 		}
 		if m.loaded {
@@ -303,6 +309,13 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.opening = ""
 		}
 		m.report(msg.text, msg.err)
+		if msg.err == nil {
+			for _, p := range m.everyone() {
+				if key(p) == msg.key {
+					m.seen.opened(p.Session)
+				}
+			}
+		}
 		if msg.err == nil && m.opts.Once {
 			return m, tea.Quit
 		}
