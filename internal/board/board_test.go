@@ -313,7 +313,7 @@ func TestFilter(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s3": {State: "done"}}})
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s3": {State: "idle"}}})
 	shown := func() int { return len(slices.Concat(m.cards...)) }
 	if m.filter != blocked || shown() != 1 {
 		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())

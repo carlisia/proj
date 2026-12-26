@@ -74,3 +74,17 @@ func TestOpeningFromTheBoardSeesIt(t *testing.T) {
 		t.Errorf("the session still has news after it was opened:\n%s", out)
 	}
 }
+
+// The finished filter has the sessions with news, and not the ones that only rest.
+func TestFinishedFilter(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 news": "active", "P-002 rests": "active", "P-003 closed": "active"}, Options{})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "idle"}}})
+	m.setFilter(finished)
+	out := ansi.Strip(m.render())
+	if !strings.Contains(out, " 1 finished ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
+		t.Errorf("the filter shows:\n%s", out)
+	}
+}

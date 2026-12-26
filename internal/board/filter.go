@@ -16,6 +16,7 @@ const (
 	everything filter = iota
 	open
 	working
+	finished
 	blocked
 	filters // how many there are
 )
@@ -38,6 +39,8 @@ func (m model) passes(p project.Project, f filter) bool {
 		return isOpen && pane.State == "working"
 	case blocked:
 		return isOpen && waits(pane.State)
+	case finished:
+		return isOpen && pane.State == "done"
 	}
 	return true
 }
@@ -92,7 +95,7 @@ type chip struct {
 }
 
 func (m model) chips() []chip {
-	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d needs you "}
+	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d finished ", " %d needs you "}
 	chips := make([]chip, filters)
 	x := 0
 	for f := range filters {

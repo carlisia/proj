@@ -137,7 +137,7 @@ var badges = map[string]struct {
 	commitReady: {"$ commit ready", purple, 1},
 	"error":     {"x failed", red, 1},
 	"done":      {"+ finished", green, 0.42},
-	"idle":      {"o open", gray, 0.3},
+	"idle":      {"o idle", gray, 0.3},
 	noReport:    {"? no report", gray, 0},
 }
 

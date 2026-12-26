@@ -163,7 +163,7 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 }
 
 // A session without a report, or with a state that the board does not know, may need the
-// user, so its card must not say that it is only open.
+// user, so its card must not say that it is idle.
 func TestUnknownStateIsNotOpen(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
 		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
@@ -178,8 +178,8 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 			t.Errorf("%q is not on the board", want)
 		}
 	}
-	if n := strings.Count(out, "o open"); n != 1 {
-		t.Errorf("%d cards say that their session is only open, want the idle one", n)
+	if n := strings.Count(out, "o idle"); n != 2 {
+		t.Errorf("idle is on the board %d times, want the card of the one that is and its count", n)
 	}
 }
 
