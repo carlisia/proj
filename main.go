@@ -726,17 +726,48 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 	return syscall.Exec(path, command, os.Environ())
 }
 
-// committed reports whether the repository that Claude offered a commit in has had a commit
-// of that title since, or any commit when the offer named no title. It is false when git
-// cannot tell.
+// committed reports whether a repository that Claude worked in has had a commit of the
+// offered title since. An offer with no title is made by any commit where the session was. It
+// is false when git cannot tell.
 func committed(c claude.Commit) bool {
-	if c.Dir == "" || c.At.IsZero() {
+	if c.At.IsZero() {
 		return false
 	}
+	dirs := []string{c.Dir}
+	if c.Title != claude.Untitled {
+		dirs = append(dirs, c.Worked...)
+	}
+	var repos []string
+	for _, dir := range dirs {
+		if repo := repository(dir); repo != "" && !slices.Contains(repos, repo) {
+			repos = append(repos, repo)
+		}
+	}
+	return slices.ContainsFunc(repos, func(repo string) bool { return committedIn(repo, c) })
+}
+
+// repository returns the closest directory with a .git, from dir up, and is empty when there
+// is none. It finds the main folder from inside a worktree there that has been removed.
+func repository(dir string) string {
+	for filepath.IsAbs(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			break
+		}
+		dir = up
+	}
+	return ""
+}
+
+// committedIn is committed for one repository.
+func committedIn(repo string, c claude.Commit) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	since := "--since=" + c.At.Format(time.RFC3339)
-	subjects, err := exec.CommandContext(ctx, "git", "-C", c.Dir, "log", since, "--format=%s").Output()
+	subjects, err := exec.CommandContext(ctx, "git", "-C", repo, "log", since, "--format=%s").Output()
 	if err != nil {
 		return false
 	}

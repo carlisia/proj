@@ -52,6 +52,10 @@ type Commit struct {
 	Title string    // the first line of its message, or Untitled
 	Dir   string    // where the session was when Claude offered it
 	At    time.Time // when Claude offered it
+
+	// Worked has the other directories that Claude's steps name, from the offer to History
+	// before it, latest first. The commit can belong to the repository of any of them.
+	Worked []string
 }
 
 // Step is one thing that Claude said or did, as a line of text.
@@ -129,7 +133,8 @@ func readActivity(path string, size int64, since time.Time) Activity {
 	}
 }
 
-// parse reads the end of a transcript, and reports whether it goes back to a time.
+// parse reads the end of a transcript, and reports whether it goes back to a time, and to
+// History before the commit it offers.
 func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
@@ -154,9 +159,7 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 		if json.Unmarshal(line, &entry) != nil || entry.Type != "assistant" || entry.Sidechain {
 			continue
 		}
-		if entry.Timestamp.Before(since) {
-			reached = true
-		} else {
+		if !entry.Timestamp.Before(since) {
 			activity.Times = append(activity.Times, entry.Timestamp)
 		}
 		if activity.Model == "" {
@@ -176,8 +179,24 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 				if len(activity.Steps) == 1 {
 					_, activity.Asks = gist(c.Text)
 					if title := commitTitle(c.Text); title != "" {
-						activity.Commit = Commit{title, entry.Cwd, entry.Timestamp}
+						activity.Commit = Commit{Title: title, Dir: entry.Cwd, At: entry.Timestamp}
 					}
+				}
+			}
+		}
+		offer := &activity.Commit
+		if offer.Title == "" {
+			reached = entry.Timestamp.Before(since)
+			continue
+		}
+		reached = entry.Timestamp.Before(since) && entry.Timestamp.Before(offer.At.Add(-History))
+		if entry.Timestamp.Before(offer.At.Add(-History)) {
+			continue
+		}
+		for _, c := range slices.Backward(entry.Message.Content) {
+			for _, dir := range c.dirs(entry.Cwd) {
+				if dir != offer.Dir && !slices.Contains(offer.Worked, dir) {
+					offer.Worked = append(offer.Worked, dir)
 				}
 			}
 		}
@@ -214,6 +233,39 @@ func (c content) step() Step {
 		return Step{Text: printable(c.Name + " " + filepath.Base(c.Input.FilePath))}
 	}
 	return Step{Text: printable(c.Name + " " + c.Input.Description)}
+}
+
+var named = regexp.MustCompile(`(?:^|[\s;&|(])(?:cd|git\s+-C)\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|()]+))`)
+
+// dirs lists the directories that a step in cwd names: those its commands go to, and that of
+// the file it touches. One that only a shell could work out, such as $D, is left out.
+func (c content) dirs(cwd string) []string {
+	var dirs []string
+	add := func(dir string) {
+		if rest, ok := strings.CutPrefix(dir, "~"); ok && (rest == "" || rest[0] == '/') {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return
+			}
+			dir = home + rest
+		}
+		if dir == "" || strings.ContainsAny(dir, "$`*") {
+			return
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(cwd, dir)
+		}
+		if filepath.IsAbs(dir) {
+			dirs = append(dirs, filepath.Clean(dir))
+		}
+	}
+	for _, parts := range named.FindAllStringSubmatch(c.Input.Command+"\n"+c.Text, -1) {
+		add(parts[1] + parts[2] + parts[3])
+	}
+	if c.Input.FilePath != "" {
+		add(filepath.Dir(c.Input.FilePath))
+	}
+	return dirs
 }
 
 var modelID = regexp.MustCompile(`^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)`)

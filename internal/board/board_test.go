@@ -407,7 +407,7 @@ func TestCommitReady(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
 		Panes:     func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": {State: "done"}}, nil },
 		Activity:  func(string) claude.Activity { return said },
-		Committed: func(c claude.Commit) bool { return made && c == said.Commit },
+		Committed: func(c claude.Commit) bool { return made && c.Title == said.Commit.Title },
 	})
 	m.all[0].Session = "s1"
 	m.place(m.all)

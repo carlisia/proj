@@ -437,6 +437,7 @@ func TestCommitted(t *testing.T) {
 	git("init", "-q")
 	git("commit", "-q", "--allow-empty", "-m", "fix: The  old one", "--date=2020-01-01T00:00:00Z")
 	offered := time.Now().Add(-time.Minute)
+	elsewhere := t.TempDir()
 	for name, tt := range map[string]struct {
 		commit claude.Commit
 		want   bool
@@ -447,7 +448,13 @@ func TestCommitted(t *testing.T) {
 		"made before":      {claude.Commit{Title: "fix: The old one", Dir: repo, At: time.Now().Add(time.Hour)}, false},
 		"not a repository": {claude.Commit{Title: "fix: The old one", Dir: t.TempDir(), At: offered}, false},
 		"no directory":     {claude.Commit{Title: "fix: The old one", At: offered}, false},
-		"no time":          {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
+		"another repository": {claude.Commit{Title: "fix: The old one", Dir: elsewhere,
+			Worked: []string{elsewhere, filepath.Join(repo, "a", "b")}, At: offered}, true},
+		"no title, another repository": {claude.Commit{Title: claude.Untitled, Dir: elsewhere,
+			Worked: []string{repo}, At: offered}, false},
+		"a directory that is gone": {claude.Commit{Title: "fix: The old one",
+			Dir: filepath.Join(repo, "worktrees", "gone"), At: offered}, true},
+		"no time": {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
 	} {
 		if got := committed(tt.commit); got != tt.want {
 			t.Errorf("%s: got %v", name, got)
