@@ -102,6 +102,7 @@ type model struct {
 	reported      string             // the status that the terminal was last told, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
 	seen          *seen              // which finished sessions the user has looked at
+	drawn         *drawn             // the board as View last returned it
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
 	all    []project.Project
@@ -189,7 +190,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, seen: &seen{file: opts.SeenFile}, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -248,6 +249,20 @@ func after(msg tea.Msg) tea.Cmd {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.handle(msg)
+	switch msg.(type) {
+	case spinMsg:
+		// A turn of the spinner moves no column and changes nothing that the board reports.
+		if next.loaded {
+			cmd = tea.Batch(cmd, next.notify())
+		}
+		return next, cmd
+	case loadProjectsMsg, loadPanesMsg:
+		// These start a look, and leave what the board shows as it is.
+	default:
+		if next.drawn != nil {
+			next.drawn.changed()
+		}
+	}
 	next.settle()
 	// The terminal hears of it only when what the board reports changes.
 	if report := next.statusReport(); next.loaded && report != next.reported {
