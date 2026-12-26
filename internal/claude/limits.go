@@ -23,6 +23,10 @@ const (
 type Limits struct {
 	Each []Limit
 	At   time.Time // about when Claude Code learned of them
+
+	// Looked is when Claude Code last looked at all limits. It is before At when Each comes
+	// from the status line command, which gets no limit of a single model.
+	Looked time.Time
 }
 
 // Limit is what is used of the plan's allowance for one window of time.
@@ -42,6 +46,7 @@ func ReadLimits(old time.Duration) Limits {
 		return kept
 	}
 	if saved := savedLimits(); len(saved.Each) > 0 && saved.At.After(kept.At) {
+		saved.Looked = kept.Looked
 		return saved
 	}
 	return kept
@@ -85,7 +90,8 @@ func keptLimits() Limits {
 		return Limits{}
 	}
 	usage := state.Usage.Usage
-	limits := Limits{At: time.UnixMilli(state.Usage.Fetched)}
+	looked := time.UnixMilli(state.Usage.Fetched)
+	limits := Limits{At: looked, Looked: looked}
 	if w := usage.FiveHour; w != nil && w.Used != nil {
 		limits.Each = append(limits.Each, Limit{Name: "5h", Used: percent(*w.Used), Resets: w.Resets, Window: fiveHours})
 	}

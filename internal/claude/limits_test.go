@@ -67,6 +67,9 @@ func TestReadLimits(t *testing.T) {
 	check("new ones and older saved ones", now, all...)
 	keep(now.Add(-3*time.Hour), full)
 	check("old ones and newer saved ones", saved, fallback...)
+	if got := ReadLimits(time.Hour).Looked; !got.Equal(now.Add(-3 * time.Hour)) {
+		t.Errorf("with saved ones, the last look at all limits was at %v", got)
+	}
 	keep(now.Add(-150*time.Minute), full)
 	write(`{"seven_day":{"used_percentage":"41"}}`, saved, "state", "rate-limits.json")
 	check("old ones and damaged saved ones", now.Add(-150*time.Minute), all...)

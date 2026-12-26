@@ -157,11 +157,11 @@ func (m model) ruleLine(text string) string {
 	return text + strings.Repeat(" ", at-lipgloss.Width(text)) + dim.Render(rule)
 }
 
-// refreshLimits looks for new limits when the ones on the board are too old. One that fails
-// says nothing: the limits then show their age, and the next try is refreshAfter later.
+// refreshLimits looks for new limits when the last look at all of them is too old. One that
+// fails says nothing: old limits show their age, and the next try is refreshAfter later.
 func (m *model) refreshLimits() tea.Cmd {
 	refresh := m.opts.RefreshLimits
-	if refresh == nil || m.refreshing || time.Since(m.limits.At) < refreshAfter || time.Since(m.asked) < refreshAfter {
+	if refresh == nil || m.refreshing || time.Since(m.limits.Looked) < refreshAfter || time.Since(m.asked) < refreshAfter {
 		return nil
 	}
 	m.refreshing, m.asked = true, time.Now()

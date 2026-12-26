@@ -1387,11 +1387,12 @@ func TestOutlook(t *testing.T) {
 func TestLimitsRefresh(t *testing.T) {
 	calls := 0
 	m := newModel(Options{RefreshLimits: func() error { calls++; return errors.New("signed out") }})
-	m.limits.At = time.Now()
+	m.limits.Looked = time.Now()
 	if m.refreshLimits() != nil {
 		t.Error("new limits are refreshed")
 	}
-	m.limits.At = time.Now().Add(-refreshAfter)
+	// The numbers of the status line are new, but lack the limits of single models.
+	m.limits.At, m.limits.Looked = time.Now(), time.Now().Add(-refreshAfter)
 	cmd := m.refreshLimits()
 	if cmd == nil {
 		t.Fatal("old limits are not refreshed")
