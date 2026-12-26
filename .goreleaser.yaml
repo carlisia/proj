@@ -1,6 +1,10 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
 
+before:
+  hooks:
+    - scripts/notices.sh
+
 builds:
   - env:
       - CGO_ENABLED=0
@@ -13,6 +17,7 @@ builds:
 archives:
   # Without the version in the name, releases/latest/download/ has a fixed URL for each file.
   - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md, THIRD_PARTY_NOTICES.txt]
 
 checksum:
   name_template: checksums.txt

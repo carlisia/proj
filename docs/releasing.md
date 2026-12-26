@@ -13,4 +13,6 @@ The `release` workflow runs the checks on the tag, then [GoReleaser](https://gor
 - **Changelog:** commits titled `feat` and `fix` get a section each, and `docs`, `test`, `chore` and `ci` are left out.
 - **Never move a published tag:** the Go module proxy keeps the first commit it saw for a version. Fix a bad release with a new one.
 
+- **Licenses:** each archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt`, which `scripts/notices.sh` writes from the modules in the build. A module without a license file stops the release.
+
 To build the archives in `dist/` without publishing: `goreleaser release --snapshot --clean`.
