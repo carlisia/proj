@@ -64,12 +64,24 @@ func Try(name string) (*os.File, error) {
 	return f, nil
 }
 
+// waitLimit is how long a lock is waited for. What runs under one takes milliseconds, so a
+// holder that keeps it longer is stuck.
+var waitLimit = 10 * time.Second
+
 func wait(f *os.File) error {
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return fmt.Errorf("lock %s: %w", f.Name(), err)
+	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		switch {
+		case err == nil:
+			return nil
+		case !errors.Is(err, syscall.EWOULDBLOCK):
+			f.Close()
+			return fmt.Errorf("lock %s: %w", f.Name(), err)
+		case time.Since(start) > waitLimit:
+			f.Close()
+			return fmt.Errorf("%s stays locked by another run of proj; end that one and try again", f.Name())
+		}
 	}
-	return nil
 }
 
 // Taken is the error for a claim that was made a moment ago.

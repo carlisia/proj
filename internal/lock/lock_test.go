@@ -3,6 +3,7 @@ package lock
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,5 +82,25 @@ func TestDamagedFileIsNoClaim(t *testing.T) {
 	}
 	if err := Claim("x", time.Minute); err != nil {
 		t.Errorf("the name is taken: %v", err)
+	}
+}
+
+// A lock that its holder keeps is not waited for without end.
+func TestWaitEnds(t *testing.T) {
+	waitLimit = 100 * time.Millisecond
+	t.Cleanup(func() { waitLimit = 10 * time.Second })
+	dir := t.TempDir()
+	held, err := On(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := On(dir); err == nil || !strings.Contains(err.Error(), "stays locked") {
+		t.Errorf("a second lock while the first is held: %v, %v", second, err)
+	}
+	held.Close()
+	if third, err := On(dir); err != nil {
+		t.Errorf("after the first was released: %v", err)
+	} else {
+		third.Close()
 	}
 }
