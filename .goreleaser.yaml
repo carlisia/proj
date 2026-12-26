@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    # No version here: Go stamps the tag into the binary, and "proj --version" reads it.
+    ldflags: [-s -w]
+
+archives:
+  # Without the version in the name, releases/latest/download/ has a fixed URL for each file.
+  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: git
+  filters:
+    exclude: ["^(docs|test|chore|ci)\\b"]
+  groups:
+    - title: Features
+      regexp: "\\bfeat\\b"
+      order: 0
+    - title: Fixes
+      regexp: "\\bfix\\b"
+      order: 1
+    - title: Other changes
+      order: 999
+
+release:
+  # A tag such as v1.0.0-rc.1 makes a pre-release.
+  prerelease: auto
