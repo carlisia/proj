@@ -133,13 +133,18 @@ const maxTries = 10
 // body and all other properties keep their exact text. Runs of proj take turns, and a change
 // that another program saves in the meantime is kept too.
 func writeFields(path string, change func(lines []string, body string) []field) error {
+	return writeFieldsUnder(lock.On, path, change)
+}
+
+// writeFieldsUnder is writeFields with the way to take the lock on the note's folder.
+func writeFieldsUnder(take func(dir string) (*os.File, error), path string, change func(lines []string, body string) []field) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	} else if info, linked := os.Lstat(path); linked == nil && info.Mode()&fs.ModeSymlink != 0 {
 		// Writing here would put a file in the place of the link, and cut the note off.
 		return fmt.Errorf("%s is a link to a note that is not there", path)
 	}
-	held, err := lock.On(filepath.Dir(path))
+	held, err := take(filepath.Dir(path))
 	if err != nil {
 		return err
 	}

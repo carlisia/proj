@@ -3,6 +3,7 @@ package lock
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func TestWaitEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second, err := On(dir); err == nil || !strings.Contains(err.Error(), "stays locked") {
+	if second, err := On(dir); err == nil || !strings.HasPrefix(err.Error(), filepath.Base(dir)+" is locked by another proj; try again") {
 		t.Errorf("a second lock while the first is held: %v, %v", second, err)
 	}
 	held.Close()
@@ -102,5 +103,40 @@ func TestWaitEnds(t *testing.T) {
 		t.Errorf("after the first was released: %v", err)
 	} else {
 		third.Close()
+	}
+}
+
+// A caller that a person waits for gives up on a held lock within the second.
+func TestBrieflyGivesUpSoon(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	first, err := On(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, err := Named("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if second, err := OnBriefly(dir); err == nil {
+		second.Close()
+		t.Error("took a lock that is held")
+	}
+	if second, err := NamedBriefly("x"); err == nil {
+		second.Close()
+		t.Error("took a named lock that is held")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("gave up after %s", took)
+	}
+	first.Close()
+	named.Close()
+	for _, take := range []func() (*os.File, error){func() (*os.File, error) { return OnBriefly(dir) }, func() (*os.File, error) { return NamedBriefly("x") }} {
+		free, err := take()
+		if err != nil {
+			t.Fatalf("a lock that is free: %v", err)
+		}
+		free.Close()
 	}
 }

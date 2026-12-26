@@ -89,7 +89,8 @@ func (s *seen) change(with func(all map[string]finish) bool) {
 		with(s.all)
 		return
 	}
-	turn, err := lock.Named("seen")
+	// A look runs between two keys, so a turn that does not come is not waited for.
+	turn, err := lock.NamedBriefly("seen")
 	if err != nil {
 		with(s.all)
 		return

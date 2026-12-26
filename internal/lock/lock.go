@@ -21,7 +21,7 @@ func On(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f)
+	return f, wait(f, filepath.Base(path), waitLimit)
 }
 
 // Named waits for a lock that is known by a name.
@@ -30,7 +30,29 @@ func Named(name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f)
+	return f, wait(f, name, waitLimit)
+}
+
+// Brief is how long a program waits for a lock while a person waits for the program: long
+// enough for a holder that is at work, and too short to be felt.
+const Brief = 250 * time.Millisecond
+
+// OnBriefly is On, for a caller that a person waits for. It gives up after Brief.
+func OnBriefly(path string) (*os.File, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return f, wait(f, filepath.Base(path), Brief)
+}
+
+// NamedBriefly is Named, for a caller that a person waits for. It gives up after Brief.
+func NamedBriefly(name string) (*os.File, error) {
+	f, err := named(name)
+	if err != nil {
+		return nil, err
+	}
+	return f, wait(f, name, Brief)
 }
 
 // named opens the file of a lock that is known by a name.
@@ -68,7 +90,8 @@ func Try(name string) (*os.File, error) {
 // holder that keeps it longer is stuck.
 var waitLimit = 10 * time.Second
 
-func wait(f *os.File) error {
+// wait takes the lock on f within limit. what names the lock in the error.
+func wait(f *os.File, what string, limit time.Duration) error {
 	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		switch {
@@ -77,9 +100,9 @@ func wait(f *os.File) error {
 		case !errors.Is(err, syscall.EWOULDBLOCK):
 			f.Close()
 			return fmt.Errorf("lock %s: %w", f.Name(), err)
-		case time.Since(start) > waitLimit:
+		case time.Since(start) > limit:
 			f.Close()
-			return fmt.Errorf("%s stays locked by another run of proj; end that one and try again", f.Name())
+			return fmt.Errorf("%s is locked by another proj; try again, or end that proj", what)
 		}
 	}
 }

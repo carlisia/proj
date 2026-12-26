@@ -360,7 +360,8 @@ func recorded(lines []string, body string) string {
 // none.
 func (p *Project) SetRank(rank float64) error {
 	value := strconv.FormatFloat(rank, 'f', -1, 64)
-	if err := writeFields(filepath.Join(p.Dir, readmeName), only(field{keyRank, value})); err != nil {
+	// The board writes this between two keys, so a lock that is held is not waited out.
+	if err := writeFieldsUnder(lock.OnBriefly, filepath.Join(p.Dir, readmeName), only(field{keyRank, value})); err != nil {
 		return err
 	}
 	p.Rank = rank
@@ -370,7 +371,8 @@ func (p *Project) SetRank(rank float64) error {
 // SetStatus writes a project's status to its README.md, creating the file when the project
 // has none. An empty status leaves the property blank.
 func (p *Project) SetStatus(status string) error {
-	if err := writeFields(filepath.Join(p.Dir, readmeName), only(field{keyStatus, status})); err != nil {
+	// The board writes this between two keys, so a lock that is held is not waited out.
+	if err := writeFieldsUnder(lock.OnBriefly, filepath.Join(p.Dir, readmeName), only(field{keyStatus, status})); err != nil {
 		return err
 	}
 	p.Status = status
