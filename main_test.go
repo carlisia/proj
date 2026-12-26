@@ -467,6 +467,58 @@ func TestCommitted(t *testing.T) {
 	}
 }
 
+// git is asked about an offer once, and again when the repository's history has moved.
+func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.com"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "the first")
+	asked := 0
+	k := &commits{ask: func(repo string, c claude.Commit) bool { asked++; return committedIn(repo, c) }}
+	offered := claude.Commit{Title: "fix: The one", Dir: repo, At: time.Now().Add(-time.Minute)}
+	for range 3 {
+		if k.committed(offered) {
+			t.Fatal("committed before the commit")
+		}
+	}
+	if asked != 1 {
+		t.Errorf("git was asked %d times about a repository that stayed as it was", asked)
+	}
+	git("commit", "-q", "--allow-empty", "-m", "fix: The one")
+	for range 3 {
+		if !k.committed(offered) {
+			t.Fatal("not committed after the commit")
+		}
+	}
+	if asked != 2 {
+		t.Errorf("git was asked %d times in all, and the history moved once", asked)
+	}
+
+	// A worktree has a history of its own, and no log means no answer is kept.
+	tree := filepath.Join(t.TempDir(), "tree")
+	git("worktree", "add", "-q", tree)
+	if log := headLog(tree); log == nil {
+		t.Error("no log of HEAD for a worktree")
+	}
+	bare := t.TempDir()
+	if log := headLog(bare); log != nil {
+		t.Error("a log of HEAD where there is no repository")
+	}
+	asked = 0
+	for range 2 {
+		k.committedIn(bare, offered)
+	}
+	if asked != 2 {
+		t.Errorf("git was asked %d times of 2 where there is no log to go by", asked)
+	}
+}
+
 func TestPick(t *testing.T) {
 	many := []project.Project{}
 	for i := range 20 {

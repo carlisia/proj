@@ -2,6 +2,7 @@ package rex
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,6 +100,62 @@ func TestFindPanes(t *testing.T) {
 				t.Errorf("got %+v, %v; want %+v", got, err, *want)
 			}
 		})
+	}
+}
+
+// A Watcher finds what findPanes finds, look after look and through one rex command, and makes
+// a look with a command of its own when the script fails or its command has ended.
+func TestWatcher(t *testing.T) {
+	startServer(t)
+	want, err := findPanes(strings.Replace(stub, "%", "", 1) + panesScript)
+	if err != nil || len(want) != 1 {
+		t.Fatalf("findPanes: %v, %v", want, err)
+	}
+	w := &Watcher{script: strings.Replace(stub, "%", "", 1) + panesScript}
+	defer w.Close()
+	var first *os.Process
+	for look := range 4 {
+		got, err := w.ClaudePanes()
+		if err != nil || !maps.Equal(got, want) {
+			t.Fatalf("look %d: got %+v, %v; want %+v", look, got, err, want)
+		}
+		if w.cmd == nil || first != nil && w.cmd.Process != first {
+			t.Fatalf("look %d: the rex command did not stay up", look)
+		}
+		first = w.cmd.Process
+	}
+
+	// The command is ended from outside, as when the server restarts.
+	_ = first.Kill()
+	time.Sleep(100 * time.Millisecond)
+	if got, err := w.ClaudePanes(); err != nil || !maps.Equal(got, want) {
+		t.Errorf("after the command ended: got %+v, %v", got, err)
+	}
+	if got, err := w.ClaudePanes(); err != nil || !maps.Equal(got, want) || w.cmd == nil || w.cmd.Process == first {
+		t.Errorf("the look after that: got %+v, %v, and no other command", got, err)
+	}
+
+	failing := &Watcher{script: strings.Replace(stub, "%", "session.attach", 1) + panesScript}
+	defer failing.Close()
+	for look := range 2 {
+		if got, err := failing.ClaudePanes(); err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("look %d of a script that fails: got %v, %v; want the error of findPanes", look, got, err)
+		}
+	}
+	if failing.cmd == nil {
+		t.Error("a script that failed ended its command")
+	}
+
+	t.Setenv("REX_SERVER", "unix:///tmp/proj-no-such-server")
+	gone := new(Watcher)
+	defer gone.Close()
+	for look := range 2 {
+		if _, err := gone.ClaudePanes(); err == nil {
+			t.Errorf("look %d without a server: no error", look)
+		}
+	}
+	if !gone.unfit {
+		t.Error("a command that never answered is started again at every look")
 	}
 }
 

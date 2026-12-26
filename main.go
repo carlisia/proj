@@ -479,10 +479,12 @@ func boardCmd() *cobra.Command {
 				Load: func() ([]project.Project, error) { return project.Current(root) },
 				Once: once,
 			}
+			panes := new(rex.Watcher)
+			defer panes.Close()
 			if rex.Available() {
-				opts.Panes = rex.ClaudePanes
+				opts.Panes = panes.ClaudePanes
 				opts.Activity = new(claude.Reader).Activity
-				opts.Committed = committed
+				opts.Committed = new(commits).committed
 				opts.Limits = claude.ReadLimits
 				opts.RefreshLimits = claude.RefreshLimits
 				if notify != "" {
@@ -505,6 +507,7 @@ func boardCmd() *cobra.Command {
 			if err != nil || choice == nil {
 				return err
 			}
+			panes.Close()
 			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
 		},
 	}
@@ -805,7 +808,10 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 // committed reports whether a repository that Claude worked in has had a commit of the
 // offered title since. An offer with no title is made by any commit where the session was. It
 // is false when git cannot tell.
-func committed(c claude.Commit) bool {
+func committed(c claude.Commit) bool { return committedBy(committedIn, c) }
+
+// committedBy is committed, with in to tell of one repository.
+func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bool {
 	if c.At.IsZero() {
 		return false
 	}
@@ -819,7 +825,7 @@ func committed(c claude.Commit) bool {
 			repos = append(repos, repo)
 		}
 	}
-	return slices.ContainsFunc(repos, func(repo string) bool { return committedIn(repo, c) })
+	return slices.ContainsFunc(repos, func(repo string) bool { return in(repo, c) })
 }
 
 // repository returns the closest directory with a .git, from dir up, and is empty when there
@@ -836,6 +842,71 @@ func repository(dir string) string {
 		dir = up
 	}
 	return ""
+}
+
+// commits answers committed for the same offers again and again. It asks git about a
+// repository when the history of what is checked out there has changed since its last answer,
+// and when that answer is older than keepAnswer, for what changes a branch from elsewhere.
+type commits struct {
+	known map[offer]answer
+	ask   func(repo string, c claude.Commit) bool // committedIn when nil
+}
+
+type offer struct {
+	repo, title string
+	at          time.Time
+}
+
+type answer struct {
+	made  bool
+	when  time.Time
+	moved fs.FileInfo // the log of HEAD at the time; nil when there is none to go by
+}
+
+// keepAnswer is how long an answer of git holds while the repository's history is as it was.
+const keepAnswer = time.Minute
+
+func (k *commits) committed(c claude.Commit) bool { return committedBy(k.committedIn, c) }
+
+func (k *commits) committedIn(repo string, c claude.Commit) bool {
+	asked := offer{repo, c.Title, c.At}
+	moved := headLog(repo)
+	last, known := k.known[asked]
+	if known && moved != nil && last.moved != nil && time.Since(last.when) < keepAnswer &&
+		moved.Size() == last.moved.Size() && moved.ModTime().Equal(last.moved.ModTime()) {
+		return last.made
+	}
+	if k.known == nil || len(k.known) >= 256 {
+		k.known = map[offer]answer{}
+	}
+	ask := k.ask
+	if ask == nil {
+		ask = committedIn
+	}
+	made := ask(repo, c)
+	k.known[asked] = answer{made, time.Now(), moved}
+	return made
+}
+
+// headLog returns the file where git notes every commit, checkout and reset of what is checked
+// out in a repository, or nil when there is none.
+func headLog(repo string) fs.FileInfo {
+	git := filepath.Join(repo, ".git")
+	// In a worktree, .git is a file that names the folder.
+	if link, err := os.ReadFile(git); err == nil {
+		dir, ok := strings.CutPrefix(strings.TrimSpace(string(link)), "gitdir: ")
+		if !ok {
+			return nil
+		}
+		if git = dir; !filepath.IsAbs(git) {
+			git = filepath.Join(repo, git)
+		}
+	}
+	info, err := os.Stat(filepath.Join(git, "logs", "HEAD"))
+	if err != nil {
+		return nil
+	}
+	return info
 }
 
 // committedIn is committed for one repository.

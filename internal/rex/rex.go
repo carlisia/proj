@@ -104,6 +104,28 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
 
 func findPanes(script string) (map[string]Pane, error) {
+	args, env, err := lookingAtPanes()
+	if err != nil {
+		return nil, err
+	}
+	out, err := within(env, "do", "--json", "--args", args, "-e", script)
+	if err != nil {
+		return nil, err
+	}
+	return readPanes(out)
+}
+
+// lookingAtPanes returns the arguments and the environment for a script that looks at the
+// panes.
+func lookingAtPanes() (args string, env []string, err error) {
+	here, err := json.Marshal(map[string]string{"here": os.Getenv("REX_BLOCK")})
+	// Rex refuses to run a script for a pane that is gone, though this one looks at them all.
+	env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
+	return string(here), env, err
+}
+
+// readPanes reads what a script that looks at the panes found.
+func readPanes(out []byte) (map[string]Pane, error) {
 	var found struct {
 		Sessions int `json:"sessions"`
 		Panes    []struct {
@@ -122,16 +144,6 @@ func findPanes(script string) (map[string]Pane, error) {
 				Updated time.Time `json:"updated_at"`
 			} `json:"records"`
 		} `json:"panes"`
-	}
-	args, err := json.Marshal(map[string]string{"here": os.Getenv("REX_BLOCK")})
-	if err != nil {
-		return nil, err
-	}
-	// Rex refuses to run a script for a pane that is gone, though this one looks at them all.
-	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
-	out, err := within(env, "do", "--json", "--args", string(args), "-e", script)
-	if err != nil {
-		return nil, err
 	}
 	if err := json.Unmarshal(out, &found); err != nil {
 		return nil, fmt.Errorf("rex do: %w", err)
