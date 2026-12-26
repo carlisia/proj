@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"uuid"
@@ -34,6 +35,7 @@ func main() {
 	root := &cobra.Command{
 		Use:          "proj",
 		Short:        "Manage project folders and the Claude Code sessions behind them",
+		Long:         about,
 		SilenceUsage: true,
 	}
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
@@ -44,6 +46,31 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// about opens the help of proj, above the commands, which cobra lists by itself.
+const about = `proj - project folders and Claude Code sessions on a kanban board
+
+Manages numbered project folders and the Claude Code sessions that work on them.
+A project is a plain folder for any type of file. Built for the Rex terminal.
+
+Requirements:
+  - macOS or Linux
+  - Claude Code, to open projects; other coding agents are not supported
+
+Optional:
+  - Rex, for live sessions, alerts and plan usage
+  - Git, to clear "commit ready" on the board once you commit
+
+Environment:
+  VAULT_MAIN   Directory that holds "01 Projects" (required)
+  PROJ_NOTIFY  Command the board runs when a session needs you
+
+Files:
+  $VAULT_MAIN/01 Projects/             Folders named "P-<number> <title>"
+  $VAULT_MAIN/01 Projects/x_inActive/  Inactive ones: not on the board, but
+                                       "proj open" finds them
+  <project>/README.md                  The only project file proj writes:
+                                       status, rank, session and checkpoint`
 
 func newCmd() *cobra.Command {
 	var start bool
@@ -63,15 +90,14 @@ func newCmd() *cobra.Command {
 				return err
 			}
 			title := strings.Join(args, " ")
-			twin, err := project.Titled(root, title)
-			if err != nil {
-				return err
-			}
 			dir, err := project.Create(root, title)
 			if err != nil {
 				return err
 			}
-			if twin != "" {
+			// Looked for once the folder is there, so that of two runs at once, one sees the other.
+			if twin, err := project.Titled(root, title, filepath.Base(dir)); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not look for the same title: %v\n", err)
+			} else if twin != "" {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s has the same title\n", twin)
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), dir)
@@ -452,7 +478,10 @@ func boardCmd() *cobra.Command {
 				opts.Limits = claude.ReadLimits
 				opts.RefreshLimits = claude.RefreshLimits
 				if notify != "" {
-					opts.Notify = func(n board.Notice) error { return runNotify(notify, n) }
+					opts.Notify = oneNotifier(func(n board.Notice) error { return runNotify(notify, n) })
+				}
+				if cache, err := os.UserCacheDir(); err == nil {
+					opts.SeenFile = filepath.Join(cache, "proj", "seen.json")
 				}
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
@@ -478,15 +507,49 @@ func boardCmd() *cobra.Command {
 	return cmd
 }
 
+// oneNotifier returns give for one board at a time: the first that has a notice to give, and
+// after it has closed the next that does. Every board that is up sees the same sessions, so
+// without it each of them would give the same notice.
+func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
+	var (
+		mu   sync.Mutex
+		turn *os.File
+	)
+	return func(n board.Notice) error {
+		mu.Lock()
+		if turn == nil {
+			held, err := lock.Try("notify")
+			if err != nil {
+				mu.Unlock()
+				return err
+			}
+			turn = held
+		}
+		mine := turn != nil
+		mu.Unlock()
+		if !mine {
+			return nil
+		}
+		return give(n)
+	}
+}
+
 // notifyLimit is how long the command of a notice may run.
 const notifyLimit = 20 * time.Second
 
 // runNotify runs the user's command for a notice, in a shell. The notice is in the command's
 // environment, and not in its text, so that no word of a session reaches the shell as code.
-func runNotify(command string, n board.Notice) error {
-	ctx, cancel := context.WithTimeout(context.Background(), notifyLimit)
+func runNotify(command string, n board.Notice) error { return notifyWithin(notifyLimit, command, n) }
+
+func notifyWithin(limit time.Duration, command string, n board.Notice) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	// What the shell started, such as curl, holds the output open after the shell is gone.
+	// It is in a process group with the shell, and ends with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 	cmd.Env = append(os.Environ(),
 		"PROJ_NOTIFY_NAME="+n.Name,
 		"PROJ_NOTIFY_STATE="+n.State,
@@ -496,7 +559,7 @@ func runNotify(command string, n board.Notice) error {
 	out, err := cmd.CombinedOutput()
 	switch {
 	case ctx.Err() != nil:
-		return fmt.Errorf("notify: no answer in %s", notifyLimit)
+		return fmt.Errorf("notify: no answer in %s", limit)
 	case err != nil:
 		return fmt.Errorf("notify: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -591,14 +654,18 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 			return fmt.Errorf("cannot tell whether the session is open: %w", err)
 		}
 		if pane, open := panes[session]; open {
-			if err := rex.Focus(pane); err != nil {
+			err := rex.Focus(pane)
+			if err == nil {
+				fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.Name)
+				if note != "" {
+					fmt.Fprintln(out, note)
+				}
+				return nil
+			}
+			// A tab that closed since Rex listed it leaves the session as one that is not open.
+			if !errors.Is(err, rex.ErrClosed) {
 				return err
 			}
-			fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.Name)
-			if note != "" {
-				fmt.Fprintln(out, note)
-			}
-			return nil
 		}
 	}
 	cwd, err := claude.SessionDir(session)
@@ -673,8 +740,7 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 	}
 	if rex.Available() {
 		err := lock.Claim(claimName(p), startup)
-		var taken lock.Taken
-		if errors.As(err, &taken) {
+		if taken, ok := errors.AsType[lock.Taken](err); ok {
 			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
 				p.Name, taken.Ago.Seconds(), math.Ceil(taken.Left.Seconds()))
 		}

@@ -53,7 +53,7 @@ func TestCreateConcurrently(t *testing.T) {
 }
 
 func TestCreateRejectsTitle(t *testing.T) {
-	for _, title := range []string{"", "  ", "a/b", "a\nb"} {
+	for _, title := range []string{"", "  ", "a/b", "a\nb", "a\tb", "a\rb", "a\x1b[31mb"} {
 		if _, err := Create(t.TempDir(), title); err == nil {
 			t.Errorf("Create(%q) succeeded", title)
 		}

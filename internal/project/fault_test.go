@@ -182,3 +182,38 @@ func TestWriteKeepsAnEditInPlaceAtTheLastMoment(t *testing.T) {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
+
+// A project that is a link to a disk that is away now still has its number.
+func TestCreateCountsALinkToNowhere(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "P-001 here", "a.md"), "")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "away"), filepath.Join(root, "P-002 away")); err != nil {
+		t.Fatal(err)
+	}
+	if dir, err := Create(root, "t"); err != nil || filepath.Base(dir) != "P-003 t" {
+		t.Errorf("Create = %q, %v", dir, err)
+	}
+}
+
+func TestCreateRefusesAfterTheLastNumber(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "P-9223372036854775807 last", "a.md"), "")
+	dir, err := Create(root, "t")
+	if err == nil || !strings.Contains(err.Error(), "P-9223372036854775807") {
+		t.Errorf("Create = %q, %v", dir, err)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 1 {
+		t.Errorf("%d folders are there, want the one", len(entries))
+	}
+}
+
+func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
+	vault := t.TempDir()
+	if err := os.Symlink(filepath.Join(t.TempDir(), "away"), filepath.Join(vault, "01 Projects")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VAULT_MAIN", vault)
+	if _, err := NewRoot(); err == nil || !strings.Contains(err.Error(), "link to a folder that is not there") {
+		t.Errorf("NewRoot: %v", err)
+	}
+}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/carlisia/proj/internal/board"
 	"github.com/carlisia/proj/internal/claude"
+	"github.com/carlisia/proj/internal/lock"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -33,7 +34,8 @@ func TestMain(m *testing.M) {
 
 // fakeRex has one pane per file in $FAKE_REX/panes, named after its Claude Code session. A
 // call that contains the text in $FAKE_REX/fail fails. New tabs are listed in
-// $FAKE_REX/tabs, and floating panes are files in $FAKE_REX/layers.
+// $FAKE_REX/tabs, and floating panes are files in $FAKE_REX/layers. With $FAKE_REX/closed,
+// the panes are listed and cannot be focused, as ones that closed a moment ago.
 //
 // As in Rex, the server's active tab, $FAKE_REX/active, and the one that the app shows,
 // $FAKE_REX/screen, are apart: focus and new tabs change the first, session.select both.
@@ -73,6 +75,9 @@ func fakeRex(args []string) int {
 	case strings.HasPrefix(line, "whoami"):
 		answer = map[string]any{"session_id": "s1"}
 	case strings.HasPrefix(line, "focus -s s1 "):
+		if _, err := os.Stat(filepath.Join(dir, "closed")); err == nil {
+			return 3
+		}
 		set("active", "w-"+args[3])
 	case strings.HasPrefix(line, "do session.select"):
 		if _, err := os.Stat(filepath.Join(dir, "no app")); err == nil {
@@ -933,5 +938,75 @@ func TestRunNotify(t *testing.T) {
 	}
 	if err := runNotify("echo no such service >&2; exit 3", notice); err == nil || !strings.Contains(err.Error(), "notify: exit status 3: no such service") {
 		t.Errorf("a failing command: %v", err)
+	}
+}
+
+// The limit holds for a command that starts programs of its own, which outlive its shell.
+func TestNotifyEndsWhatItsCommandStarted(t *testing.T) {
+	start := time.Now()
+	err := notifyWithin(300*time.Millisecond, "sleep 30; true", board.Notice{})
+	if err == nil || !strings.Contains(err.Error(), "notify: no answer in") {
+		t.Errorf("a command that hangs: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("it took %s to give up", took.Round(time.Second))
+	}
+}
+
+func TestOneBoardGivesTheNotices(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	given := map[string]int{}
+	board1 := oneNotifier(func(board.Notice) error { given["first"]++; return nil })
+	board2 := oneNotifier(func(board.Notice) error { given["second"]++; return nil })
+	for range 2 {
+		for _, give := range []func(board.Notice) error{board1, board2} {
+			if err := give(board.Notice{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if given["first"] != 2 || given["second"] != 0 {
+		t.Errorf("two boards gave %v, want every notice from the first alone", given)
+	}
+}
+
+// A tab can close between the look that lists it and the focus on it.
+func TestOpenResumesWhenTheTabClosedMeanwhile(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "panes", old), "")
+	w.write(filepath.Join(w.fake, "closed"), "")
+	if err := w.open(w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
+		t.Errorf("tabs = %q, want one that resumes the session", tabs)
+	}
+}
+
+// Of two runs at once with one title, the later one says so.
+func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
+	newWorld(t)
+	root, err := project.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock.On(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := newCmd()
+	var out, notes strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&notes)
+	cmd.SetArgs([]string{"Meanwhile"})
+	done := make(chan error)
+	go func() { done <- cmd.Execute() }()
+	time.Sleep(300 * time.Millisecond) // the run waits for the lock by now
+	if err := os.Mkdir(filepath.Join(root, "P-002 meanwhile"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	held.Close()
+	if err := <-done; err != nil || notes.String() != "note: P-002 meanwhile has the same title\n" || !strings.HasSuffix(out.String(), "P-003 Meanwhile\n") {
+		t.Errorf("out = %q, notes = %q, %v", out.String(), notes.String(), err)
 	}
 }

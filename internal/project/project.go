@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/carlisia/proj/internal/lock"
 )
@@ -71,7 +73,7 @@ type Project struct {
 func Root() (string, error) {
 	vault := os.Getenv("VAULT_MAIN")
 	if vault == "" {
-		return "", errors.New("VAULT_MAIN is not set; it must name the Obsidian vault, as in fish: set -Ux VAULT_MAIN ~/path/to/vault")
+		return "", errors.New("VAULT_MAIN is not set; it must name the directory that holds all your projects, as in fish: set -Ux VAULT_MAIN ~/path/to/vault")
 	}
 	root, err := filepath.Abs(filepath.Join(vault, "01 Projects"))
 	if err != nil {
@@ -90,15 +92,16 @@ func Root() (string, error) {
 	return root, nil
 }
 
-// Titled returns the name of a project with this title, whatever its case, or "" if none has it.
-func Titled(root, title string) (string, error) {
+// Titled returns the name of a project with this title, whatever its case, or "" if none has
+// it. The project named but does not count.
+func Titled(root, title, but string) (string, error) {
 	dirs, err := folders(root)
 	if err != nil {
 		return "", err
 	}
 	for _, dir := range dirs {
 		name := filepath.Base(dir)
-		if _, its, _ := strings.Cut(name, " "); strings.EqualFold(strings.TrimSpace(its), strings.TrimSpace(title)) {
+		if _, its, _ := strings.Cut(name, " "); name != but && strings.EqualFold(strings.TrimSpace(its), strings.TrimSpace(title)) {
 			return name, nil
 		}
 	}
@@ -110,8 +113,11 @@ func Titled(root, title string) (string, error) {
 func NewRoot() (string, error) {
 	vault := os.Getenv("VAULT_MAIN")
 	if info, err := os.Stat(vault); err == nil && info.IsDir() {
-		if err := os.Mkdir(filepath.Join(vault, "01 Projects"), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		root := filepath.Join(vault, "01 Projects")
+		if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", err
+		} else if _, gone := os.Stat(root); err != nil && errors.Is(gone, fs.ErrNotExist) {
+			return "", fmt.Errorf("%s is a link to a folder that is not there", root)
 		}
 	}
 	return Root()
@@ -121,8 +127,8 @@ func NewRoot() (string, error) {
 // both picking the number and making the folder, so concurrent calls get different numbers.
 func Create(root, title string) (string, error) {
 	title = strings.TrimSpace(title)
-	if title == "" || strings.ContainsAny(title, "/\n") {
-		return "", errors.New("the title must be one non-empty line without '/'")
+	if title == "" || strings.Contains(title, "/") || strings.ContainsFunc(title, unicode.IsControl) {
+		return "", errors.New("the title must be one non-empty line without '/' or control characters")
 	}
 	held, err := lock.On(root)
 	if err != nil {
@@ -130,16 +136,36 @@ func Create(root, title string) (string, error) {
 	}
 	defer held.Close()
 
-	dirs, err := folders(root)
+	highest, err := highestNumber(root)
 	if err != nil {
 		return "", err
 	}
-	highest := 0
-	for _, dir := range dirs {
-		highest = max(highest, number(filepath.Base(dir)))
+	if highest == math.MaxInt {
+		return "", fmt.Errorf("no number is left after P-%d; give that folder a lower one", highest)
 	}
 	dir := filepath.Join(root, fmt.Sprintf("P-%03d %s", highest+1, title))
 	return dir, os.Mkdir(dir, 0o755)
+}
+
+// highestNumber returns the highest number of a folder in root or its inactive folder. A link
+// counts wherever it leads, since a project on a disk that is away keeps its number.
+func highestNumber(root string) (int, error) {
+	highest := 0
+	for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
+		entries, err := os.ReadDir(parent)
+		if errors.Is(err, fs.ErrNotExist) && parent != root {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		for _, e := range entries {
+			if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+				highest = max(highest, number(e.Name()))
+			}
+		}
+	}
+	return highest, nil
 }
 
 // Current returns the projects in root, leaving out the inactive folder. The error names
