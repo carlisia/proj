@@ -21,7 +21,6 @@ A kanban TUI for the Rex terminal that puts two things side by side: your **proj
 ## Requirements
 
 - **macOS or Linux** (Windows is not supported)
-- **[Go](https://go.dev/dl/) 1.27.5+** to install with Go or build from source; a release binary does not need it
 - **[Claude Code](https://code.claude.com/docs/en/setup)** to open projects (other coding agents are not supported)
 
 Optional:
@@ -46,28 +45,22 @@ curl -fsSL https://github.com/carlisia/proj/releases/latest/download/proj_darwin
 
 From a clone of this repo, `go install .` builds what is checked out. `proj --version` says which version you have.
 
-Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `VAULT_MAIN` at your Obsidian vault or any existing folder:
-
-```fish
-# fish
-fish_add_path ~/go/bin
-set -Ux VAULT_MAIN ~/path/to/vault
-```
+Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `VAULT_MAIN` at your Obsidian vault or any existing folder, in your shell's startup file (such as `~/.zshrc` or `~/.bashrc`):
 
 ```sh
-# zsh (~/.zshrc)
 export PATH="$HOME/go/bin:$PATH"
 export VAULT_MAIN="$HOME/path/to/vault"
 ```
 
 Projects live in `$VAULT_MAIN/01 Projects/` (created on your first `proj new`), named `P-<number> <title>`. Folders in `01 Projects/x_inActive/` stay off the board, though `proj open` still finds them.
 
-Create your first project and enable Tab completion (see `proj completion --help` for other shells):
+Create your first project:
 
 ```sh
 proj new Website newsletter --open
-proj completion fish > ~/.config/fish/completions/proj.fish
 ```
+
+For Tab completion, `proj completion --help` lists the supported shells, and `proj completion SHELL --help` says how to set up yours.
 
 ## Commands
 
@@ -210,11 +203,11 @@ In Rex, the top-right corner shows how much of your Claude plan is used across y
 - **Background refresh:** Reads Claude Code's cached limits from `~/.claude.json`. When older than 5 minutes, the board runs `claude -p /usage` in the background (consuming no plan quota and leaving no transcript). If that fails (e.g., signed out) and data is over 10 minutes old, the age is prefixed before the numbers.
 - **Status line fallback:** Because `~/.claude.json` is internal to Claude Code, when its values are missing or over 10 minutes old, the board falls back to 5-hour and weekly limits saved by your Claude Code [status line command](https://code.claude.com/docs/en/statusline) at `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/rate-limits.json`.
 
-In a Bash status line script (using `jq`, with stdin read into `$json`), stamp the file with the transcript's mtime so idle sessions don't overwrite newer limits:
+In a status line script (using `jq`, with stdin read into `$json`), stamp the file with the transcript's mtime so idle sessions don't overwrite newer limits:
 
 ```sh
-limits=$(jq -c '.rate_limits // empty' <<<"$json")
-transcript=$(jq -r '.transcript_path // empty' <<<"$json")
+limits=$(printf '%s\n' "$json" | jq -c '.rate_limits // empty')
+transcript=$(printf '%s\n' "$json" | jq -r '.transcript_path // empty')
 saved="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/rate-limits.json"
 if [ -n "$limits" ] && [ -f "$transcript" ] && ! [ "$saved" -nt "$transcript" ]; then
   mkdir -p "${saved%/*}" && printf '%s\n' "$limits" >"$saved.$$" &&
