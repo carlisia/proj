@@ -363,8 +363,7 @@ func run(args ...string) ([]byte, error) { return output(exec.Command("rex", arg
 
 func output(cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if exit.ExitCode() == exitNotFound {
 			return nil, fmt.Errorf("rex %s: %w", cmd.Args[1], errNotFound)
 		}
