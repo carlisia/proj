@@ -69,10 +69,11 @@ func TestActivity(t *testing.T) {
 		stamp(2*time.Hour, asking), stamp(time.Hour, asking), stamp(2*time.Minute, hello), stamp(time.Minute, run),
 	}, "\n"))
 	got := new(Reader).Activity("s1")
-	if got.Model != "Opus 5.6" || len(got.Times) != 2 {
-		t.Errorf("model %q, %d recent steps", got.Model, len(got.Times))
+	if got.Model != "Opus 5.6" {
+		t.Errorf("model %q", got.Model)
 	}
 	want := []Step{
+		{Said: true, Text: "Want the rest too?"},
 		{Said: true, Text: "Want the rest too?"},
 		{Said: true, Text: "Done. See the log"},
 		{Command: true, Note: "Run tests", Text: "go test ./..."},
@@ -198,9 +199,6 @@ func TestActivityCommitWorked(t *testing.T) {
 	want := []string{"/work/other", "/x", "/work/side", "/home/me/dots", "/a b"}
 	if got := activity.Commit.Worked; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
-	}
-	if len(activity.Times) != 0 {
-		t.Errorf("%d recent steps, want none", len(activity.Times))
 	}
 }
 

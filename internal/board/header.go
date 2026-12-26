@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,15 +12,19 @@ import (
 )
 
 const (
-	headerLines  = 6
-	groupLines   = 2 // more, for the titles of the groups of columns and a line under them
-	chipRow      = 3
-	minHeight    = 24 // of a terminal that has room for the header
-	minBarsWidth = 90 // of a terminal that has room for the activity graph
-)
+	headerLines    = 6
+	groupLines     = 2 // more, for the titles of the groups of columns and a line under them
+	chipRow        = 3
+	minHeight      = 24 // of a terminal that has room for the header
+	minMetersWidth = 90 // of a terminal that has room for the limits of the plan
+	meterWidth     = 10
 
-// blocks fill a character from below, by eighths.
-var blocks = []rune(" \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588")
+	// A limit with this many percent left, or fewer, has a color.
+	low, veryLow = 25, 10
+
+	// oldLimits is the age from which the limits show how old they are.
+	oldLimits = 10 * time.Minute
+)
 
 func (m model) headerHeight() int {
 	if m.height < minHeight {
@@ -33,7 +36,7 @@ func (m model) headerHeight() int {
 	return headerLines
 }
 
-// header sums up the board: how many sessions are open, what they did lately, the filters,
+// header sums up the board: how many sessions are open, what is left of the plan, the filters,
 // and the share of each column.
 func (m model) header() string {
 	open := m.count(open)
@@ -56,7 +59,7 @@ func (m model) header() string {
 				span{fmt.Sprintf(" %s %d", name, n), dim})
 		}
 	}
-	top, bottom := m.graph()
+	top, bottom := m.allowance()
 	lines := []string{
 		row(m.width, nil, []span{{"PROJECTS", dim}}, top),
 		row(m.width, nil, left, bottom),
@@ -99,37 +102,56 @@ func (m model) ruleLine(text string) string {
 	return text + strings.Repeat(" ", at-lipgloss.Width(text)) + dim.Render(rule)
 }
 
-// graph shows how much Claude did in the open sessions over claude.History, two lines
-// high, a column for each minute.
-func (m model) graph() (top, bottom []span) {
-	if m.width < minBarsWidth {
+// allowance shows what is left of the user's plan, a line for each window of time. One that
+// is unknown, or has been reset since it was read, has an empty line.
+func (m model) allowance() (fiveHour, week []span) {
+	if m.width < minMetersWidth {
 		return nil, nil
 	}
-	minutes := int(claude.History / time.Minute)
-	steps := make([]int, minutes)
-	for _, p := range m.everyone() {
-		if _, isOpen := m.pane(p); !isOpen {
-			continue
-		}
-		for _, t := range m.did[p.Session].Times {
-			if ago := int(time.Since(t) / time.Minute); ago >= 0 && ago < minutes {
-				steps[minutes-1-ago]++
-			}
+	fiveHour, week = m.meter("5h", m.limits.FiveHour), m.meter("week", m.limits.Week)
+	if old := time.Since(m.limits.At); old >= oldLimits {
+		note := span{age(old) + " ago   ", dim}
+		switch {
+		case fiveHour != nil:
+			fiveHour = append([]span{note}, fiveHour...)
+		case week != nil:
+			week = append([]span{note}, week...)
 		}
 	}
-	most := slices.Max(steps)
-	if most == 0 {
-		return nil, nil
+	return fiveHour, week
+}
+
+// meter shows a limit in a bar and in words. It has a color only when little is left.
+func (m model) meter(name string, limit *claude.Limit) []span {
+	if limit == nil || !limit.Resets.After(time.Now()) {
+		return nil
 	}
-	var high, low strings.Builder
-	for _, n := range steps {
-		eighths := (n*16 + most - 1) / most
-		high.WriteRune(blocks[max(0, eighths-8)])
-		low.WriteRune(blocks[min(8, max(1, eighths))])
+	bar, words := normal.Foreground(m.ink(gray)), normal
+	switch {
+	case limit.Left <= veryLow:
+		bar = normal.Foreground(m.ink(red))
+		words = bold.Foreground(m.ink(red))
+	case limit.Left <= low:
+		bar = normal.Foreground(m.ink(yellow))
+		words = bold.Foreground(m.ink(yellow))
 	}
-	style := normal.Foreground(m.ink(cyan))
-	label := fmt.Sprintf("last %d min  ", minutes)
-	return []span{{high.String(), style}}, []span{{label, dim}, {low.String(), style}}
+	full := (limit.Left*meterWidth + 99) / 100
+	return []span{
+		{fmt.Sprintf("%-4s  ", name), dim},
+		{strings.Repeat("\u2584", full), bar},
+		{strings.Repeat("\u2584", meterWidth-full), normal.Foreground(m.ink(shades[0]))},
+		{fmt.Sprintf("  %3d%% left", limit.Left), words},
+		{fmt.Sprintf("  resets %-12s", clock(limit.Resets, time.Now())), dim},
+	}
+}
+
+// clock is a time within a week from now, with its weekday unless that is today.
+func clock(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
+		return t.Format("3:04 PM")
+	}
+	return t.Format("Mon 3:04 PM")
 }
 
 func (m model) filters() string {

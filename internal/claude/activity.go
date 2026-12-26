@@ -16,7 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// History is how far back Activity.Times goes.
+// History is how far back Commit.Worked goes.
 const History = 40 * time.Minute
 
 const (
@@ -38,10 +38,6 @@ type Activity struct {
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
 	Dir   string // where the session was at its latest step, empty when unknown
-
-	// Times has the time of every step in the last History, as far as the end of the
-	// transcript reaches back.
-	Times []time.Time
 }
 
 // Untitled is the title of a commit whose command names none.
@@ -98,7 +94,7 @@ func (r *Reader) Activity(session string) Activity {
 		return last.activity
 	}
 	last.size, last.modified = info.Size(), info.ModTime()
-	last.activity = readActivity(last.path, last.size, time.Now().Add(-History))
+	last.activity = readActivity(last.path, last.size)
 	if r.seen == nil {
 		r.seen = map[string]reading{}
 	}
@@ -107,9 +103,9 @@ func (r *Reader) Activity(session string) Activity {
 }
 
 // readActivity reads a transcript from its end, because transcripts grow to tens of
-// megabytes. It goes back until it has a message and every step since a time, and gives up
+// megabytes. It goes back until it has a message and all that goes with it, and gives up
 // on the older steps, but not on the message, after maxTail.
-func readActivity(path string, size int64, since time.Time) Activity {
+func readActivity(path string, size int64) Activity {
 	f, err := os.Open(path)
 	if err != nil {
 		return Activity{}
@@ -126,16 +122,16 @@ func readActivity(path string, size int64, since time.Time) Activity {
 			// The first line is most likely cut.
 			_, tail, _ = bytes.Cut(tail, []byte("\n"))
 		}
-		activity, reached := parse(tail, since)
+		activity, reached := parse(tail)
 		if start == 0 || activity.Text != "" && (reached || length >= maxTail) {
 			return activity
 		}
 	}
 }
 
-// parse reads the end of a transcript, and reports whether it goes back to a time, and to
+// parse reads the end of a transcript, and reports whether it goes back maxSteps, and to
 // History before the commit it offers.
-func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
+func parse(lines []byte) (activity Activity, reached bool) {
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
 		if i := bytes.LastIndexByte(lines, '\n'); i >= 0 {
@@ -158,9 +154,6 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 		}
 		if json.Unmarshal(line, &entry) != nil || entry.Type != "assistant" || entry.Sidechain {
 			continue
-		}
-		if !entry.Timestamp.Before(since) {
-			activity.Times = append(activity.Times, entry.Timestamp)
 		}
 		if activity.Model == "" {
 			activity.Model = modelName(entry.Message.Model)
@@ -185,12 +178,13 @@ func parse(lines []byte, since time.Time) (activity Activity, reached bool) {
 			}
 		}
 		offer := &activity.Commit
+		full := len(activity.Steps) == maxSteps
 		if offer.Title == "" {
-			reached = entry.Timestamp.Before(since)
+			reached = full
 			continue
 		}
-		reached = entry.Timestamp.Before(since) && entry.Timestamp.Before(offer.At.Add(-History))
 		if entry.Timestamp.Before(offer.At.Add(-History)) {
+			reached = full
 			continue
 		}
 		for _, c := range slices.Backward(entry.Message.Content) {

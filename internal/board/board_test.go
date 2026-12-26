@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -1241,5 +1242,60 @@ func TestMovingBackToUnsortedRestoresTheStatus(t *testing.T) {
 	p, err := project.Load(filepath.Join(root, "P-001 a"))
 	if err != nil || p.Status != "someday" {
 		t.Errorf("status = %q, %v", p.Status, err)
+	}
+}
+
+func TestLimits(t *testing.T) {
+	soon := time.Now().Add(time.Minute)
+	limits := claude.Limits{
+		FiveHour: &claude.Limit{Left: 58, Resets: soon},
+		Week:     &claude.Limit{Left: 81, Resets: soon.AddDate(0, 0, 3)},
+		At:       time.Now(),
+	}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes:  func() (map[string]rex.Pane, error) { return nil, errors.New("no answer") },
+		Limits: func() claude.Limits { return limits },
+	})
+	top := func() string {
+		m = update(m, m.loadPanes()())
+		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:2], "\n")
+	}
+	bar := strings.Repeat("\u2584", meterWidth)
+	out := top()
+	for _, want := range []string{
+		"5h    " + bar + "   58% left  resets " + soon.Format("Mon 3:04 PM")[len("Mon "):],
+		"week  " + bar + "   81% left  resets " + soon.AddDate(0, 0, 3).Format("Mon 3:04 PM"),
+	} {
+		// Around midnight the first one is not today.
+		if !strings.Contains(out, want) && soon.Day() == time.Now().Day() {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "ago") {
+		t.Errorf("fresh limits have an age:\n%s", out)
+	}
+
+	limits.At = time.Now().Add(-25 * time.Minute)
+	if out := top(); !strings.Contains(out, "25m ago   5h") {
+		t.Errorf("no age in:\n%s", out)
+	}
+	limits.FiveHour.Resets = time.Now().Add(-time.Second)
+	if out := top(); strings.Contains(out, "5h") || !strings.Contains(out, "25m ago   week") {
+		t.Errorf("after the reset of one:\n%s", out)
+	}
+	limits = claude.Limits{}
+	if out := top(); strings.Contains(out, "left") || strings.Contains(out, "ago") {
+		t.Errorf("without limits:\n%s", out)
+	}
+}
+
+func TestLimitColors(t *testing.T) {
+	var m model
+	for left, want := range map[int]*hue{100: nil, 26: nil, 25: &yellow, 11: &yellow, 10: &red, 0: &red} {
+		spans := m.meter("5h", &claude.Limit{Left: left, Resets: time.Now().Add(time.Hour)})
+		words := spans[3].style.GetForeground()
+		if _, plain := words.(lipgloss.NoColor); plain != (want == nil) || want != nil && words != m.ink(*want) {
+			t.Errorf("%d%% left: color %v", left, words)
+		}
 	}
 }

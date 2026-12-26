@@ -50,6 +50,10 @@ type Options struct {
 	// nil. It is never called concurrently.
 	Activity func(session string) claude.Activity
 
+	// Limits returns what is left of the user's plan, which goes at the top of the board. It
+	// can be nil.
+	Limits func() claude.Limits
+
 	// Committed reports whether a commit that Claude left for the user has been made. When
 	// it is nil, such a commit counts as ready until the session's next turn. It is never
 	// called concurrently.
@@ -96,7 +100,8 @@ type model struct {
 	cards  [][]project.Project        // those the filter lets through, one slice per column
 	panes  map[string]rex.Pane        // by Claude Code session ID
 	did    map[string]claude.Activity // the same
-	first  []int                      // topmost visible card of each column
+	limits claude.Limits
+	first  []int // topmost visible card of each column
 	column int
 	from   int      // leftmost column on screen
 	picked string   // key of the selected card, empty in an empty column
@@ -153,9 +158,10 @@ type (
 		edits    int
 	}
 	panesMsg struct {
-		panes map[string]rex.Pane
-		did   map[string]claude.Activity
-		err   error
+		panes  map[string]rex.Pane
+		did    map[string]claude.Activity
+		limits claude.Limits
+		err    error
 	}
 	openedMsg struct {
 		key  string // of the card
@@ -184,7 +190,7 @@ func (m model) loadProjects() tea.Cmd {
 }
 
 func (m model) loadPanes() tea.Cmd {
-	find, read, committed := m.opts.Panes, m.opts.Activity, m.opts.Committed
+	find, read, committed, left := m.opts.Panes, m.opts.Activity, m.opts.Committed, m.opts.Limits
 	if find == nil {
 		return nil
 	}
@@ -209,7 +215,11 @@ func (m model) loadPanes() tea.Cmd {
 				panes[session] = pane
 			}
 		}
-		return panesMsg{panes, did, err}
+		var limits claude.Limits
+		if left != nil {
+			limits = left()
+		}
+		return panesMsg{panes, did, limits, err}
 	}
 }
 
@@ -253,6 +263,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		return m, after(loadProjectsMsg{})
 	case panesMsg:
 		m.refreshed(&m.panesError, msg.err)
+		m.limits = msg.limits
 		if msg.err == nil {
 			m.panes, m.did = msg.panes, msg.did
 		}

@@ -74,7 +74,7 @@ The project columns are Unsorted, Backlog, Active, Waiting and Done. Unsorted ho
 
 Under a card's name, on a line of its own, is the folder that its session works in, with a `/` after it, as in `proj/`: the one the session was started in, or else the one of its latest step. The folder is left out when it is unknown, and when the card names it already, as for a session that runs in its project's own folder.
 
-In Rex, a card of an open session has its name on a bar at the top, with how long ago its state was reported. When the label of its pane starts with a position, as in `K1 - Newsletter`, that goes first on the bar, as in `K1  P-030  Website newsletter`. Under the bar is what Claude Code is doing in that session: `* working`, `! needs you`, `$ commit ready`, `+ finished`, `x failed` or `o open`, and next to that the model, in red. Other than for the model, and the orange of the selected card's name at the bottom, color tells that state and nothing else: a card that needs you, has a commit ready or failed has a bar of solid color, one at work or finished a bar tinted with its color, and one that is only open a gray bar. The colors are the board's own, one set for dark terminals and one for light ones. Under the title is what Claude asks for, such as a command to approve, or a line of its last message; while it works, under that line are the last two things it did, each as what Claude said it is for, or else the command itself. The top of the board counts the open sessions and graphs how much Claude did in them over the last 40 minutes; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. One whose last message has a `git commit` command in a code block, and no closing question, is `$ commit ready`: the card shows the commit's title, and the `needs you` filter and `n` treat it as one that needs you. It stays so until the folder that session works in has a commit of that title, made after the message. The board starts with only the sessions that need you, or else only those at work, when there are any, and goes back to all projects when the last of them is gone. A badge never changes the status. While a session needs you, the board reports itself to Rex as blocked, with how many do, and as idle otherwise, so that Rex can mark the board's tab; how it shows that is up to Rex. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
+In Rex, a card of an open session has its name on a bar at the top, with how long ago its state was reported. When the label of its pane starts with a position, as in `K1 - Newsletter`, that goes first on the bar, as in `K1  P-030  Website newsletter`. Under the bar is what Claude Code is doing in that session: `* working`, `! needs you`, `$ commit ready`, `+ finished`, `x failed` or `o open`, and next to that the model, in red. Other than for the model, the orange of the selected card's name at the bottom, and a usage limit that runs low, color tells that state and nothing else: a card that needs you, has a commit ready or failed has a bar of solid color, one at work or finished a bar tinted with its color, and one that is only open a gray bar. The colors are the board's own, one set for dark terminals and one for light ones. Under the title is what Claude asks for, such as a command to approve, or a line of its last message; while it works, under that line are the last two things it did, each as what Claude said it is for, or else the command itself. The top of the board counts the open sessions and, once [set up](#usage-limits), shows how much is left of your Claude plan; a terminal with fewer than 24 lines leaves the top out, and names the filter in the line above the keys. A session whose last message ends with a question also counts as `! needs you`. One whose last message has a `git commit` command in a code block, and no closing question, is `$ commit ready`: the card shows the commit's title, and the `needs you` filter and `n` treat it as one that needs you. It stays so until the folder that session works in has a commit of that title, made after the message. The board starts with only the sessions that need you, or else only those at work, when there are any, and goes back to all projects when the last of them is gone. A badge never changes the status. While a session needs you, the board reports itself to Rex as blocked, with how many do, and as idle otherwise, so that Rex can mark the board's tab; how it shows that is up to Rex. The board rereads the vault, Rex and the sessions' transcripts every few seconds.
 
 To show and hide the board with a key, define an action in Rex's `init.lua`. Rex's server has a `PATH` of its own, so give it the folders of `proj` and `rex`, which `which proj rex` prints. `rex config check` then says whether the file is right, and `rex config reload` reads it:
 
@@ -102,6 +102,26 @@ export PROJ_NOTIFY='curl -fsS -H "Title: $PROJ_NOTIFY_NAME" -d "$PROJ_NOTIFY_STA
 ```
 
 In the `init.lua` action above, the same goes into `env`, as `PROJ_NOTIFY = "..."`.
+
+### Usage limits
+
+In Rex, the top right of the board can show what is left of your Claude plan, for the current 5 hours and for the week, and when each resets. A limit turns yellow with 25% left and red with 10%. When the numbers are over 10 minutes old, their age stands before them. A limit that your plan does not have, or that has been reset since, is left out until Claude Code reports it. A weekly limit for a single model, which `/usage` can show, is not reported. A terminal with fewer than 90 columns leaves out all of this.
+
+Claude Code [gives these limits](https://code.claude.com/docs/en/statusline) only to your status line command, for Pro, Max and Ultra plans, and as percentages: it does not say how many tokens are left. So that command has to save them, as `state/rate-limits.json` in `~/.claude`, or in `CLAUDE_CONFIG_DIR` when that is set. In a status line script for Bash that has `jq` and has read its input into `json`:
+
+```sh
+limits=$(jq -c '.rate_limits // empty' <<<"$json")
+transcript=$(jq -r '.transcript_path // empty' <<<"$json")
+saved="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/rate-limits.json"
+if [ -n "$limits" ] && [ -f "$transcript" ] && ! [ "$saved" -nt "$transcript" ]; then
+  mkdir -p "${saved%/*}" && printf '%s\n' "$limits" >"$saved.$$" &&
+    touch -r "$transcript" "$saved.$$" && mv -f "$saved.$$" "$saved"
+fi
+```
+
+The file takes the time of the session's transcript, so that an idle session, which still has old limits, does not replace newer ones.
+
+### After a restart
 
 To bring the board back after a Rex server restart, add this to Rex's `init.lua`:
 

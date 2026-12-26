@@ -1,4 +1,4 @@
-// Package claude reads the transcripts that Claude Code keeps of its sessions.
+// Package claude reads what Claude Code keeps of its sessions and the plan's limits.
 package claude
 
 import (
@@ -30,14 +30,22 @@ func SessionDir(session string) (string, error) {
 	return startDir(path)
 }
 
+// configDir returns the folder where Claude Code keeps its settings and transcripts.
+func configDir() (string, error) {
+	if config := os.Getenv("CLAUDE_CONFIG_DIR"); config != "" {
+		return config, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
 func transcript(session string) (string, error) {
-	config := os.Getenv("CLAUDE_CONFIG_DIR")
-	if config == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		config = filepath.Join(home, ".claude")
+	config, err := configDir()
+	if err != nil {
+		return "", err
 	}
 	projects := filepath.Join(config, "projects")
 	folders, err := os.ReadDir(projects)

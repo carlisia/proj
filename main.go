@@ -449,6 +449,7 @@ func boardCmd() *cobra.Command {
 				opts.Panes = rex.ClaudePanes
 				opts.Activity = new(claude.Reader).Activity
 				opts.Committed = committed
+				opts.Limits = claude.ReadLimits
 				if notify != "" {
 					opts.Notify = func(n board.Notice) error { return runNotify(notify, n) }
 				}
