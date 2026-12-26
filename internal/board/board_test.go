@@ -922,8 +922,8 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 	m, _ := newBoard(t, statuses, Options{})
 	at := func(text string) (x, y int) {
 		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
-			if i := strings.Index(line, text); i >= 0 {
-				return ansi.StringWidth(line[:i]), y
+			if before, _, found := strings.Cut(line, text); found {
+				return ansi.StringWidth(before), y
 			}
 		}
 		t.Fatalf("no %q on screen", text)
