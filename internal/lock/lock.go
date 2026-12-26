@@ -138,7 +138,8 @@ func Release(name, note string) error {
 	return f.Truncate(0)
 }
 
-// read returns a claim's note and age. Without a claim the age is the largest there is.
+// read returns a claim's note and age. Without a claim the age is the largest there is, and
+// a file that does not start as a claim's does is no claim.
 func read(f *os.File) (note string, ago time.Duration, err error) {
 	info, err := f.Stat()
 	if err != nil {
@@ -148,10 +149,11 @@ func read(f *os.File) (note string, ago time.Duration, err error) {
 	if err != nil {
 		return "", 0, err
 	}
-	if ago = time.Since(info.ModTime()); len(data) == 0 || ago < 0 {
-		ago = math.MaxInt64
+	note, stands := strings.CutPrefix(string(data), claimed)
+	if ago = time.Since(info.ModTime()); !stands || ago < 0 {
+		return "", math.MaxInt64, nil
 	}
-	return strings.TrimPrefix(string(data), claimed), ago, nil
+	return note, ago, nil
 }
 
 func write(f *os.File, text string) error {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -140,10 +141,17 @@ func writeFields(path string, change func(lines []string, body string) []field) 
 // tryWriteFields reports false when the file changed before it could be replaced.
 func tryWriteFields(path string, change func(lines []string, body string) []field) (done bool, err error) {
 	mode := fs.FileMode(0o644)
-	data, err := os.ReadFile(path)
+	var data []byte
+	was, err := os.Open(path)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
 		return false, err
+	}
+	if !missing {
+		defer was.Close()
+		if data, err = io.ReadAll(was); err != nil {
+			return false, err
+		}
 	}
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -166,15 +174,39 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	// name is fixed, so that the next write replaces what an interrupted one left behind.
 	tmp := filepath.Join(filepath.Dir(path), ".proj-tmp")
 	defer os.Remove(tmp)
-	if err := os.WriteFile(tmp, []byte(text), mode); err != nil {
-		return false, err
-	}
-	if err := os.Chmod(tmp, mode); err != nil {
+	if err := replaceFile(tmp, []byte(text), mode); err != nil {
 		return false, err
 	}
 	now, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) != missing || !bytes.Equal(now, data) {
 		return false, nil
 	}
-	return true, os.Rename(tmp, path)
+	beforeRename()
+	if err := os.Rename(tmp, path); err != nil || missing {
+		return err == nil, err
+	}
+	// A program that writes the note in place can have done so since the comparison. Its text
+	// is in the file that was replaced, and goes back to the path for the next try.
+	late, err := io.ReadAll(io.NewSectionReader(was, 0, 1<<62))
+	if err != nil || bytes.Equal(late, data) {
+		return err == nil, err
+	}
+	if err := replaceFile(tmp, late, mode); err != nil {
+		return false, err
+	}
+	return false, os.Rename(tmp, path)
+}
+
+// beforeRename runs when a write is about to replace the file, for a test to edit it then.
+var beforeRename = func() {}
+
+// replaceFile writes a file anew with this mode, also over one that may not be written.
+func replaceFile(path string, data []byte, mode fs.FileMode) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.WriteFile(path, data, mode); err != nil {
+		return err
+	}
+	return os.Chmod(path, mode)
 }

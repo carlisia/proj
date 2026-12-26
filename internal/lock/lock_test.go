@@ -2,6 +2,7 @@ package lock
 
 import (
 	"errors"
+	"os"
 	"testing"
 	"time"
 )
@@ -61,5 +62,24 @@ func TestTry(t *testing.T) {
 	first.Close()
 	if third, err := Try("x"); err != nil || third == nil {
 		t.Errorf("a try after it was released: %v, %v", third, err)
+	}
+}
+
+// A file that holds something else than a claim, as after damage to the disk, claims nothing.
+func TestDamagedFileIsNoClaim(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	f, err := named("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.WriteFile(f.Name(), []byte("\x00\x00 not a claim"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if note, err := Claimed("x", time.Minute); note != "" || err != nil {
+		t.Errorf("note = %q, %v", note, err)
+	}
+	if err := Claim("x", time.Minute); err != nil {
+		t.Errorf("the name is taken: %v", err)
 	}
 }

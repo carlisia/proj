@@ -178,22 +178,37 @@ func TestOpenTabWithAnyName(t *testing.T) {
 	}
 }
 
-// A rex command that hangs must not end the looks of the board for good.
-func TestLookEndsWhenRexHangs(t *testing.T) {
+// A rex command that hangs must not end the looks of the board for good, nor leave "proj open"
+// without an end.
+func TestCallsEndWhenRexHangs(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	was := lookLimit
-	lookLimit = 300 * time.Millisecond
-	t.Cleanup(func() { lookLimit = was })
-	start := time.Now()
-	_, err := ClaudePanes()
-	if err == nil || !strings.Contains(err.Error(), "rex do: no answer in") {
-		t.Errorf("a rex that hangs: %v", err)
+	t.Setenv("REX_BLOCK", "here")
+	t.Setenv("HOME", t.TempDir()) // Float keeps a lock there
+	was := callLimit
+	callLimit = 300 * time.Millisecond
+	t.Cleanup(func() { callLimit = was })
+	pane := Pane{ID: "p", Session: "s", Window: "w", Here: true}
+	calls := map[string]func() error{
+		"do":     func() error { _, err := ClaudePanes(); return err },
+		"focus":  func() error { return Focus(pane) },
+		"block":  func() error { return Show("p") },
+		"window": func() error { _, err := OpenTab("x", t.TempDir(), "", []string{"true"}); return err },
+		"api":    func() error { return Float("x", []string{"true"}, nil) },
 	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Errorf("it took %s to give up", took.Round(time.Second))
+	for name, call := range calls {
+		ended := make(chan error, 1)
+		go func() { ended <- call() }()
+		select {
+		case err := <-ended:
+			if err == nil || !strings.Contains(err.Error(), "rex "+name+": no answer in") {
+				t.Errorf("rex %s that hangs: %v", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("rex %s that hangs: no end in 5 seconds", name)
+		}
 	}
 }

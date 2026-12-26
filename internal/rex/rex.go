@@ -22,6 +22,9 @@ import (
 // errNotFound means that Rex knows no such session or pane.
 var errNotFound = errors.New("not found")
 
+// ErrClosed is the error of Focus for a pane that is not there any more.
+var ErrClosed = errors.New("the tab has closed")
+
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 
@@ -98,10 +101,6 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 // one that is not open.
 func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
 
-// lookLimit is how long the rex command may take to list the panes. Rex itself gives up on a
-// request after 10 seconds, so only a rex command that hangs comes this far.
-var lookLimit = 20 * time.Second
-
 func findPanes(script string) (map[string]Pane, error) {
 	var found struct {
 		Sessions int `json:"sessions"`
@@ -125,16 +124,9 @@ func findPanes(script string) (map[string]Pane, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), lookLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "rex", "do", "--json", "--args", string(args), "-e", script)
-	cmd.WaitDelay = time.Second
 	// Rex refuses to run a script for a pane that is gone, though this one looks at them all.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
-	out, err := output(cmd)
-	if ctx.Err() != nil {
-		return nil, fmt.Errorf("rex do: no answer in %s", lookLimit)
-	}
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
+	out, err := within(env, "do", "--json", "--args", string(args), "-e", script)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +159,9 @@ func oneLine(text string) string { return strings.Join(strings.Fields(ansi.Strip
 // Focus brings a pane to the front of its session, and shows its tab in the Rex app, even
 // when that session is not the one on screen.
 func Focus(p Pane) error {
-	if _, err := run("focus", "-s", p.Session, p.ID); err != nil {
+	if _, err := run("focus", "-s", p.Session, p.ID); errors.Is(err, errNotFound) {
+		return ErrClosed
+	} else if err != nil {
 		return err
 	}
 	return show(p)
@@ -370,7 +364,26 @@ func query(into any, args ...string) error {
 // exitNotFound is the exit code of the rex command for a target that does not exist.
 const exitNotFound = 3
 
-func run(args ...string) ([]byte, error) { return output(exec.Command("rex", args...)) }
+// callLimit is how long a rex command may take. Rex itself gives up on a request after 10
+// seconds, so only a rex command that hangs comes this far.
+var callLimit = 20 * time.Second
+
+func run(args ...string) ([]byte, error) { return within(nil, args...) }
+
+// within runs the rex command and ends it at callLimit. A nil env is that of this process.
+func within(env []string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "rex", args...)
+	cmd.Env = env
+	// What rex started can hold its output open after rex itself is ended.
+	cmd.WaitDelay = time.Second
+	out, err := output(cmd)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("rex %s: no answer in %s", args[0], callLimit)
+	}
+	return out, err
+}
 
 func output(cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()

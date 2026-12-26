@@ -140,3 +140,45 @@ func TestRootIsAbsolute(t *testing.T) {
 		t.Errorf("Current = %v, %v", got, err)
 	}
 }
+
+// A write that was interrupted in a note that may not be written leaves a file of that mode.
+func TestWriteReplacesALeftoverItMayNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "README.md"), "---\nstatus: active\n---\n")
+	write(t, filepath.Join(dir, ".proj-tmp"), "half a no")
+	if err := os.Chmod(filepath.Join(dir, ".proj-tmp"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Project{Dir: dir}).SetStatus(Done); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: done\n---\n" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// An editor that writes the note in place can do so after the last comparison, into the
+// file that the write then replaces.
+func TestWriteKeepsAnEditInPlaceAtTheLastMoment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "README.md")
+	write(t, path, "---\nstatus: active\n---\nold\n")
+	edits := 0
+	beforeRename = func() {
+		if edits++; edits > 1 {
+			return
+		}
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString("edited\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { beforeRename = func() {} })
+	err := writeFields(path, only(field{keyStatus, Done}))
+	if got := read(t, path); err != nil || got != "---\nstatus: done\n---\nold\nedited\n" {
+		t.Errorf("got %q, %v", got, err)
+	}
+}
