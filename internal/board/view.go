@@ -126,6 +126,7 @@ func (m model) ink(h hue) color.RGBA {
 
 // badges describes what Claude Code is doing in a project's open session. The fill is the
 // share of the hue in the title bar of a card: the more a state calls for the user, the more.
+// A card whose fill is 0 has no bar.
 var badges = map[string]struct {
 	text string
 	hue  hue
@@ -137,7 +138,7 @@ var badges = map[string]struct {
 	"error":     {"x failed", red, 1},
 	"done":      {"+ finished", green, 0.42},
 	"idle":      {"o open", gray, 0.3},
-	noReport:    {"? no report", gray, 0.3},
+	noReport:    {"? no report", gray, 0},
 }
 
 // noReport is the state of a session that Rex has no report of. What it does is not known:

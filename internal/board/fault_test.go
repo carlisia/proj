@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/project"
@@ -178,5 +180,28 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	}
 	if n := strings.Count(out, "o open"); n != 1 {
 		t.Errorf("%d cards say that their session is only open, want the idle one", n)
+	}
+}
+
+// What a session without a report does is not known, so its card has no bar of a color, as a
+// card without a session has none. The gray bar is for a session that reports that it rests.
+func TestNoReportHasNoBar(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m = update(m, tea.BackgroundColorMsg{Color: lipgloss.Color("#121620")})
+	title := func(panes map[string]rex.Pane) string {
+		m = update(m, panesMsg{panes: panes})
+		first, _, _ := strings.Cut(m.renderCard(*m.selected(), 40, false), "\n")
+		return first
+	}
+	closed := title(nil)
+	if got := title(map[string]rex.Pane{"s1": {}}); got != closed {
+		t.Errorf("a card without a report has a bar:\n%s\n%s", got, closed)
+	}
+	if got := title(map[string]rex.Pane{"s1": {State: "paused"}}); got != closed {
+		t.Errorf("a card with a state that is not known has a bar:\n%s\n%s", got, closed)
+	}
+	if title(map[string]rex.Pane{"s1": {State: "idle"}}) == closed {
+		t.Error("a session at rest has no bar")
 	}
 }

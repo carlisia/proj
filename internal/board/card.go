@@ -127,14 +127,27 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 	inner := max(1, width-2*cardEdge)
 	var lines []string
+	// plain is the name of a card without a bar.
+	plain := func() {
+		for _, text := range wrap(strings.TrimSpace(number+" "+title), inner, maxTitleLines) {
+			lines = append(lines, line(span{text, bold}))
+		}
+		if folder != "" {
+			lines = append(lines, line(span{folder + folderMark, dim}))
+		}
+	}
 	pane, isOpen := m.pane(p)
 	if isOpen {
 		// The name of a loose session is its pane's label, so its number is the position already.
 		if parts := labelPattern.FindStringSubmatch(pane.Label); parts != nil && !isLoose(p) {
 			number = parts[1] + "  " + number
 		}
-		lines = append(lines, m.titleBar(pane, number, title, folder, width)...)
 		badge := badgeOf(pane.State)
+		if badge.fill == 0 {
+			plain()
+		} else {
+			lines = append(lines, m.titleBar(pane, number, title, folder, width)...)
+		}
 		sign, state, _ := strings.Cut(badge.text, " ")
 		status := []span{{sign + " ", bold.Foreground(m.ink(badge.hue))}, {state, normal}}
 		if model := m.did[p.Session].Model; model != "" {
@@ -148,12 +161,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		}
 		lines = append(lines, line(status...))
 	} else {
-		for _, text := range wrap(strings.TrimSpace(number+" "+title), inner, maxTitleLines) {
-			lines = append(lines, line(span{text, bold}))
-		}
-		if folder != "" {
-			lines = append(lines, line(span{folder + folderMark, dim}))
-		}
+		plain()
 	}
 	if isOpen {
 		for _, spans := range m.sessionLines(p, pane, inner) {
