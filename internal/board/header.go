@@ -2,9 +2,11 @@ package board
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -12,31 +14,64 @@ import (
 )
 
 const (
-	headerLines    = 6
-	groupLines     = 2 // more, for the titles of the groups of columns and a line under them
-	chipRow        = 3
-	minHeight      = 24 // of a terminal that has room for the header
-	minMetersWidth = 90 // of a terminal that has room for the limits of the plan
-	meterWidth     = 10
+	summaryLines   = 5   // above the bar of the shares
+	roomyLines     = 6   // the same, when there is room to spread them out
+	barLines       = 2   // the bar, and a line under it
+	groupLines     = 2   // more, for the titles of the groups of columns and a line under them
+	minHeight      = 24  // of a terminal that has room for the header
+	minRoomyHeight = 36  // of one that has room to spread it out
+	minMetersWidth = 90  // of a terminal that has room for the limits of the plan
+	minWordsWidth  = 130 // of one that has room to say how long they last
+	maxMeters      = 4   // with their title
+	meterWidth     = 20
 
-	// A limit with this many percent left, or fewer, has a color.
-	low, veryLow = 25, 10
+	weekTitle = "Weekly limit"
+
+	// metersMargin is between the limits of the plan and the right edge.
+	metersMargin = "  "
+
+	// veryHigh is the percentage used from which a limit is red.
+	veryHigh = 90
+
+	// closeCall is the percentage forecast from which a limit is yellow.
+	closeCall = 80
 
 	// oldLimits is the age from which the limits show how old they are.
 	oldLimits = 10 * time.Minute
+
+	// refreshAfter is the age from which the board asks for new ones, and how long it waits
+	// between two tries.
+	refreshAfter = 5 * time.Minute
 )
 
 func (m model) headerHeight() int {
 	if m.height < minHeight {
 		return 0
 	}
-	if m.leftmost() == sessions {
-		return headerLines + groupLines
+	lines := summaryLines + barLines
+	if m.roomy() {
+		lines = roomyLines + barLines
 	}
-	return headerLines
+	if m.leftmost() == sessions {
+		lines += groupLines
+	}
+	return lines
 }
 
-// header sums up the board: how many sessions are open, what is left of the plan, the filters,
+// roomy tells whether the header is spread out, for the limits of the plan to be easy to read.
+func (m model) roomy() bool {
+	return m.opts.Limits != nil && m.height >= minRoomyHeight && m.width >= minMetersWidth
+}
+
+// chipRow is the line of the filters.
+func (m model) chipRow() int {
+	if m.roomy() {
+		return 4
+	}
+	return 3
+}
+
+// header sums up the board: how many sessions are open, what is used of the plan, the filters,
 // and the share of each column.
 func (m model) header() string {
 	open := m.count(open)
@@ -59,14 +94,24 @@ func (m model) header() string {
 				span{fmt.Sprintf(" %s %d", name, n), dim})
 		}
 	}
-	top, bottom := m.allowance()
-	lines := []string{
-		row(m.width, nil, []span{{"PROJECTS", dim}}, top),
-		row(m.width, nil, left, bottom),
-		"",
-		m.filters(),
-		m.shares(),
+	// A roomy header has an empty line on top, and its filters are next to the last limit.
+	count, name := summaryLines, 0
+	if m.roomy() {
+		count, name = roomyLines, 1
 	}
+	starts, ends := make([][]span, count), make([][]span, count)
+	starts[name], starts[name+1], starts[m.chipRow()] = []span{{"PROJECTS", dim}}, left, m.filters()
+	meters := m.meters()
+	for i, meter := range meters {
+		if meter != nil {
+			ends[(count-len(meters))/2+i] = append(meter, span{metersMargin, normal})
+		}
+	}
+	var lines []string
+	for i := range count {
+		lines = append(lines, row(m.width, nil, starts[i], ends[i]))
+	}
+	lines = append(lines, m.shares())
 	if m.grouped() {
 		lines = append(lines, m.ruleLine(""), m.groupTitle(), m.ruleLine(""))
 	} else {
@@ -102,59 +147,170 @@ func (m model) ruleLine(text string) string {
 	return text + strings.Repeat(" ", at-lipgloss.Width(text)) + dim.Render(rule)
 }
 
-// allowance shows what is left of the user's plan, a line for each window of time. One that
-// is unknown, or has been reset since it was read, has an empty line.
-func (m model) allowance() (fiveHour, week []span) {
-	if m.width < minMetersWidth {
-		return nil, nil
-	}
-	fiveHour, week = m.meter("5h", m.limits.FiveHour), m.meter("week", m.limits.Week)
-	if old := time.Since(m.limits.At); old >= oldLimits {
-		note := span{age(old) + " ago   ", dim}
-		switch {
-		case fiveHour != nil:
-			fiveHour = append([]span{note}, fiveHour...)
-		case week != nil:
-			week = append([]span{note}, week...)
-		}
-	}
-	return fiveHour, week
-}
-
-// meter shows a limit in a bar and in words. It has a color only when little is left.
-func (m model) meter(name string, limit *claude.Limit) []span {
-	if limit == nil || !limit.Resets.After(time.Now()) {
+// refreshLimits looks for new limits when the ones on the board are too old. One that fails
+// says nothing: the limits then show their age, and the next try is refreshAfter later.
+func (m *model) refreshLimits() tea.Cmd {
+	refresh := m.opts.RefreshLimits
+	if refresh == nil || m.refreshing || time.Since(m.limits.At) < refreshAfter || time.Since(m.asked) < refreshAfter {
 		return nil
 	}
-	bar, words := normal.Foreground(m.ink(gray)), normal
-	switch {
-	case limit.Left <= veryLow:
-		bar = normal.Foreground(m.ink(red))
-		words = bold.Foreground(m.ink(red))
-	case limit.Left <= low:
-		bar = normal.Foreground(m.ink(yellow))
-		words = bold.Foreground(m.ink(yellow))
-	}
-	full := (limit.Left*meterWidth + 99) / 100
-	return []span{
-		{fmt.Sprintf("%-4s  ", name), dim},
-		{strings.Repeat("\u2584", full), bar},
-		{strings.Repeat("\u2584", meterWidth-full), normal.Foreground(m.ink(shades[0]))},
-		{fmt.Sprintf("  %3d%% left", limit.Left), words},
-		{fmt.Sprintf("  resets %-12s", clock(limit.Resets, time.Now())), dim},
+	m.refreshing, m.asked = true, time.Now()
+	return func() tea.Msg {
+		_ = refresh()
+		return refreshedMsg{}
 	}
 }
 
-// clock is a time within a week from now, with its weekday unless that is today.
+// meters shows what is used of the user's plan, a line for each limit, up to maxMeters
+// lines. The limits of the week come under a title, which says when they reset,
+// and has a nil line after it when the header is roomy.
+// One that has been reset since it was read is left out.
+func (m model) meters() [][]span {
+	if m.width < minMetersWidth {
+		return nil
+	}
+	now := time.Now()
+	var each []claude.Limit
+	nameWidth := 0
+	for _, l := range m.limits.Each {
+		if l.Resets.After(now) {
+			each = append(each, l)
+			nameWidth = max(nameWidth, lipgloss.Width(l.Name))
+		}
+	}
+	var block [][]span
+	var titled time.Time // when the limits under the title reset
+	for _, l := range each {
+		if l.Window > 24*time.Hour && titled.IsZero() {
+			titled = l.Resets
+			block = append(block, []span{
+				{weekTitle, normal},
+				{", resets " + clock(titled, now), dim},
+				{"  " + left(titled.Sub(now)) + " left", dim},
+			})
+			if m.roomy() {
+				block = append(block, nil)
+			}
+		}
+		line := append([]span{{fmt.Sprintf("%-*s  ", nameWidth, l.Name), dim}}, m.meter(l, now)...)
+		if m.width >= minWordsWidth {
+			line = append(line, m.outlook(l, now)...)
+			if !l.Resets.Equal(titled) {
+				line = append(line, span{", resets " + clock(l.Resets, now), dim})
+			}
+		}
+		block = append(block, line)
+	}
+	most := maxMeters
+	if m.roomy() {
+		most++
+	}
+	block = block[:min(len(block), most)]
+
+	widths, widest := make([]int, len(block)), 0
+	for i, line := range block {
+		for _, s := range line {
+			widths[i] += lipgloss.Width(s.text)
+		}
+		widest = max(widest, widths[i])
+	}
+	for i, line := range block {
+		if line == nil {
+			continue
+		}
+		// The last part of the title goes to the right edge, and other lines start at the left.
+		at, room := len(line), span{strings.Repeat(" ", widest-widths[i]), normal}
+		if line[0].text == weekTitle {
+			at--
+		}
+		line = slices.Insert(line, at, room)
+		if old := time.Since(m.limits.At); i == 0 && old >= oldLimits {
+			line = append([]span{{age(old) + " ago   ", dim}}, line...)
+		}
+		block[i] = line
+	}
+	return block
+}
+
+// meter shows a limit as a bar and a number. The bar has a stroke of its own for what is
+// used, for what will be when the limit resets, and for the rest, so that it reads without
+// colors too.
+func (m model) meter(l claude.Limit, now time.Time) []span {
+	color := normal.Foreground(m.ink(verdict(l, now)))
+	used := cellsOf(l.Used)
+	later := max(used, cellsOf(min(100, forecast(l, now))))
+	return []span{
+		{strings.Repeat("\u2501", used), color},
+		{strings.Repeat("\u2504", later-used), color},
+		{strings.Repeat("\u2500", meterWidth-later), normal.Foreground(m.ink(shades[1]))},
+		{fmt.Sprintf("  %3d%%", l.Used), bold},
+	}
+}
+
+// cellsOf is how much of a meter a percentage fills. Anything above zero shows.
+func cellsOf(percent int) int { return (percent*meterWidth + 99) / 100 }
+
+// forecast is the percentage that will be used when a limit resets, if use goes on as it has
+// since the window began. It is zero while too little of the window is over to tell.
+func forecast(l claude.Limit, now time.Time) int {
+	passed := l.Window - l.Resets.Sub(now)
+	if l.Window <= 0 || passed < l.Window/10 {
+		return 0
+	}
+	return int(float64(l.Used) * float64(l.Window) / float64(passed))
+}
+
+// verdict is the color of a limit: green while it will last, yellow when that will be close,
+// and red when it will run out before it resets, or nearly has.
+func verdict(l claude.Limit, now time.Time) hue {
+	later := forecast(l, now)
+	switch {
+	case l.Used >= veryHigh, later >= 100:
+		return red
+	case later >= closeCall:
+		return yellow
+	}
+	return green
+}
+
+// outlook says what forecast finds, to follow how much is used. It is empty when there is
+// nothing to tell.
+func (m model) outlook(l claude.Limit, now time.Time) []span {
+	style := normal.Foreground(m.ink(verdict(l, now)))
+	later := forecast(l, now)
+	switch {
+	case l.Used >= 100:
+		return []span{{" used up", style}}
+	case later >= 100:
+		began := l.Resets.Add(-l.Window)
+		out := began.Add(time.Duration(float64(now.Sub(began)) * 100 / float64(l.Used)))
+		return []span{{" -> ", dim}, {"runs out " + clock(out, now), style}}
+	case later > 0:
+		return []span{{" -> ", dim}, {fmt.Sprintf("~%d%%", later), style}}
+	}
+	return nil
+}
+
+// left is a time to go, in its two largest units.
+func left(d time.Duration) string {
+	days, hours, minutes := int(d.Hours())/24, int(d.Hours())%24, int(d.Minutes())%60
+	if days > 0 {
+		return fmt.Sprintf("%dd %dh", days, hours)
+	}
+	return fmt.Sprintf("%dh %dm", hours, minutes)
+}
+
+// clock is a time within a week from now, with its weekday unless that is today. Beyond
+// today it is a whole hour.
 func clock(t, now time.Time) string {
 	t, now = t.Local(), now.Local()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
 		return t.Format("3:04 PM")
 	}
-	return t.Format("Mon 3:04 PM")
+	return t.Format("Mon 3 PM")
 }
 
-func (m model) filters() string {
+func (m model) filters() []span {
 	var spans []span
 	for _, c := range m.chips() {
 		style := dim.Background(m.mix(m.ink(gray), 0.2))
@@ -169,7 +325,7 @@ func (m model) filters() string {
 		}
 		spans = append(spans, span{c.text, style}, span{" ", normal})
 	}
-	return row(m.width, nil, spans, nil)
+	return spans
 }
 
 // shares is the whole board in one bar. Done comes first, so that it reads as progress.

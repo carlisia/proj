@@ -50,9 +50,13 @@ type Options struct {
 	// nil. It is never called concurrently.
 	Activity func(session string) claude.Activity
 
-	// Limits returns what is left of the user's plan, which goes at the top of the board. It
-	// can be nil.
-	Limits func() claude.Limits
+	// Limits returns what is used of the user's plan, which goes at the top of the board. It
+	// can be nil. It gets the age from which limits count as old.
+	Limits func(old time.Duration) claude.Limits
+
+	// RefreshLimits makes Limits return new ones. It can be nil. It is called when they are
+	// old, in the background, and never concurrently.
+	RefreshLimits func() error
 
 	// Committed reports whether a commit that Claude left for the user has been made. When
 	// it is nil, such a commit counts as ready until the session's next turn. It is never
@@ -101,6 +105,10 @@ type model struct {
 	panes  map[string]rex.Pane        // by Claude Code session ID
 	did    map[string]claude.Activity // the same
 	limits claude.Limits
+
+	asked      time.Time // when the limits were last refreshed
+	refreshing bool      // whether they are being refreshed
+
 	first  []int // topmost visible card of each column
 	column int
 	from   int      // leftmost column on screen
@@ -170,6 +178,7 @@ type (
 	}
 	loadProjectsMsg struct{}
 	loadPanesMsg    struct{}
+	refreshedMsg    struct{}
 	spinMsg         struct{}
 )
 
@@ -217,7 +226,7 @@ func (m model) loadPanes() tea.Cmd {
 		}
 		var limits claude.Limits
 		if left != nil {
-			limits = left()
+			limits = left(oldLimits)
 		}
 		return panesMsg{panes, did, limits, err}
 	}
@@ -270,7 +279,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if m.loaded {
 			m.place(m.all)
 		}
-		next := after(loadPanesMsg{})
+		next := tea.Batch(after(loadPanesMsg{}), m.refreshLimits())
 		if !m.spinning && m.count(working) > 0 {
 			m.spinning = true
 			next = tea.Batch(next, spin())
@@ -281,6 +290,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if m.spinning = m.count(working) > 0; m.spinning {
 			return m, spin()
 		}
+	case refreshedMsg:
+		m.refreshing = false
 	case notifiedMsg:
 		if msg.err != nil {
 			m.report("", msg.err)
@@ -365,7 +376,7 @@ func (m model) press(key string) (model, tea.Cmd) {
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
 	m.held.key = ""
-	if m.headerHeight() > 0 && y == chipRow {
+	if m.headerHeight() > 0 && y == m.chipRow() {
 		for _, c := range m.chips() {
 			if x >= c.x && x < c.x+lipgloss.Width(c.text) {
 				m.setFilter(c.filter)

@@ -42,6 +42,19 @@ func configDir() (string, error) {
 	return filepath.Join(home, ".claude"), nil
 }
 
+// stateFile returns the file where Claude Code keeps its own state. It is inside
+// CLAUDE_CONFIG_DIR, but beside the default folder.
+func stateFile() (string, error) {
+	if config := os.Getenv("CLAUDE_CONFIG_DIR"); config != "" {
+		return filepath.Join(config, ".claude.json"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude.json"), nil
+}
+
 func transcript(session string) (string, error) {
 	config, err := configDir()
 	if err != nil {

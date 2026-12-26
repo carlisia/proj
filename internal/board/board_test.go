@@ -331,7 +331,7 @@ func TestFilter(t *testing.T) {
 		t.Fatalf("%d projects are left after moving a card", len(m.all))
 	}
 	all := m.chips()[everything]
-	if m = update(m, tea.MouseClickMsg{X: all.x + 1, Y: chipRow, Button: tea.MouseLeft}); shown() != 3 {
+	if m = update(m, tea.MouseClickMsg{X: all.x + 1, Y: m.chipRow(), Button: tea.MouseLeft}); shown() != 3 {
 		t.Errorf("clicking All shows %d", shown())
 	}
 	m = press(m, "shift+tab")
@@ -1134,7 +1134,7 @@ func TestPointerEndsFind(t *testing.T) {
 		Open: func(project.Project, bool) (string, error) { return "opened", nil },
 	})
 	all := m.chips()[everything]
-	if on := update(typed(m, "/2"), tea.MouseClickMsg{X: all.x + 1, Y: chipRow, Button: tea.MouseLeft}); on.finding || len(slices.Concat(on.cards...)) != 2 {
+	if on := update(typed(m, "/2"), tea.MouseClickMsg{X: all.x + 1, Y: m.chipRow(), Button: tea.MouseLeft}); on.finding || len(slices.Concat(on.cards...)) != 2 {
 		t.Error("a click on a filter leaves the search on")
 	}
 	m = typed(m, "/2")
@@ -1246,56 +1246,156 @@ func TestMovingBackToUnsortedRestoresTheStatus(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
-	soon := time.Now().Add(time.Minute)
-	limits := claude.Limits{
-		FiveHour: &claude.Limit{Left: 58, Resets: soon},
-		Week:     &claude.Limit{Left: 81, Resets: soon.AddDate(0, 0, 3)},
-		At:       time.Now(),
-	}
+	const day = 24 * time.Hour
+	resets := time.Now().Add(4*day + 4*time.Hour + 48*time.Minute + 30*time.Second) // 40% of the week is over
+	limits := claude.Limits{At: time.Now(), Each: []claude.Limit{
+		{Name: "All models", Used: 20, Resets: resets, Window: 7 * day},
+		{Name: "Fable", Used: 35, Resets: resets, Window: 7 * day},
+	}}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes:  func() (map[string]rex.Pane, error) { return nil, errors.New("no answer") },
-		Limits: func() claude.Limits { return limits },
+		Limits: func(time.Duration) claude.Limits { return limits },
 	})
 	top := func() string {
-		m = update(m, m.loadPanes()())
-		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:2], "\n")
+		m = update(m, panesMsg{limits: m.opts.Limits(oldLimits)})
+		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:maxMeters], "\n")
 	}
-	bar := strings.Repeat("\u2584", meterWidth)
+	bar := func(used, later int) string {
+		return strings.Repeat("\u2501", used) + strings.Repeat("\u2504", later) + strings.Repeat("\u2500", meterWidth-used-later)
+	}
 	out := top()
-	for _, want := range []string{
-		"5h    " + bar + "   58% left  resets " + soon.Format("Mon 3:04 PM")[len("Mon "):],
-		"week  " + bar + "   81% left  resets " + soon.AddDate(0, 0, 3).Format("Mon 3:04 PM"),
+	for i, want := range []string{
+		"PROJECTS",
+		"Weekly limit, resets " + resets.Format("Mon 3 PM") + "  ",
+		"All models  " + bar(4, 6) + "   20% -> ~50%",
+		"Fable       " + bar(7, 11) + "   35% -> ~87%",
 	} {
-		// Around midnight the first one is not today.
-		if !strings.Contains(out, want) && soon.Day() == time.Now().Day() {
-			t.Errorf("no %q in:\n%s", want, out)
+		if got := strings.Split(out, "\n")[i]; !strings.Contains(got, want) {
+			t.Errorf("no %q in line %d of:\n%s", want, i, out)
+		}
+	}
+	for i, end := range []string{"  4d 4h left", "~50%", "~87%"} {
+		if line := strings.Split(out, "\n")[i+1]; !strings.HasSuffix(line, end+metersMargin) || ansi.StringWidth(line) != 130 {
+			t.Errorf("line %d does not end at the margin with %q:\n%s", i+1, end, out)
 		}
 	}
 	if strings.Contains(out, "ago") {
-		t.Errorf("fresh limits have an age:\n%s", out)
+		t.Errorf("an age of fresh limits:\n%s", out)
 	}
 
 	limits.At = time.Now().Add(-25 * time.Minute)
-	if out := top(); !strings.Contains(out, "25m ago   5h") {
+	if out := top(); strings.Count(out, "25m ago   Weekly") != 1 {
 		t.Errorf("no age in:\n%s", out)
 	}
-	limits.FiveHour.Resets = time.Now().Add(-time.Second)
-	if out := top(); strings.Contains(out, "5h") || !strings.Contains(out, "25m ago   week") {
+	limits.Each[1].Resets = time.Now().Add(-time.Second)
+	if out := top(); strings.Contains(out, "Fable") {
 		t.Errorf("after the reset of one:\n%s", out)
 	}
+	limits.Each[1].Resets = resets
+	limits.Each = append([]claude.Limit{{Name: "5h", Used: 95, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour}}, limits.Each...)
+	if lines := strings.Split(top(), "\n"); !strings.Contains(lines[0], "5h  ") || !strings.Contains(lines[0], ", resets ") || !strings.Contains(lines[1], "Weekly") {
+		t.Errorf("the limit of 5 hours does not come first, with its own reset:\n%s", strings.Join(lines, "\n"))
+	}
+	limits.Each = append(limits.Each, limits.Each...)
+	for _, width := range []int{200, minWordsWidth, minWordsWidth - 1, minMetersWidth, minMetersWidth - 1} {
+		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		out := top()
+		for line := range strings.Lines(out) {
+			if ansi.StringWidth(strings.TrimSuffix(line, "\n")) > width {
+				t.Errorf("wider than %d:\n%s", width, out)
+			}
+		}
+		if got := strings.Contains(out, "%"); got != (width >= minMetersWidth) || !strings.Contains(out, "All 1") {
+			t.Errorf("at %d, meters %v:\n%s", width, got, out)
+		}
+	}
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: minRoomyHeight})
+	for _, tt := range []struct {
+		each []claude.Limit
+		want []string // on every line above the bar
+	}{
+		{limits.Each[1:3], []string{"", "PROJECTS|Weekly", "0 sessions", "All models", "All 1|Fable", ""}},
+		{limits.Each[:3], []string{"5h", "PROJECTS|Weekly", "0 sessions", "All models", "All 1|Fable", ""}},
+		{limits.Each[1:2], []string{"", "PROJECTS|Weekly", "0 sessions", "All models", "All 1", ""}},
+		{nil, []string{"", "PROJECTS", "0 sessions", "", "All 1", ""}},
+	} {
+		limits.Each = tt.each
+		top()
+		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		for i, want := range tt.want {
+			for part := range strings.SplitSeq(want, "|") {
+				if !strings.Contains(lines[i], part) || want == "" && strings.TrimSpace(lines[i]) != "" {
+					t.Errorf("roomy, line %d is %q, want %q", i, lines[i], want)
+				}
+			}
+		}
+		if !strings.Contains(lines[roomyLines], "\u2584") || !strings.Contains(lines[m.headerHeight()], "ACTIVE") {
+			t.Errorf("the bar or the headings are not where the header ends:\n%s", strings.Join(lines[:m.headerHeight()+1], "\n"))
+		}
+		clicked := update(m, tea.MouseClickMsg{X: m.chips()[0].x + 1, Y: m.chipRow(), Button: tea.MouseLeft})
+		if clicked.filter != m.chips()[0].filter {
+			t.Error("a click on a filter misses it")
+		}
+	}
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
 	limits = claude.Limits{}
-	if out := top(); strings.Contains(out, "left") || strings.Contains(out, "ago") {
+	if out := top(); strings.Contains(out, "%") || strings.Contains(out, "ago") || strings.Contains(out, "Weekly") {
 		t.Errorf("without limits:\n%s", out)
 	}
 }
 
-func TestLimitColors(t *testing.T) {
+func TestOutlook(t *testing.T) {
+	const day = 24 * time.Hour
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.Local) // a Friday
 	var m model
-	for left, want := range map[int]*hue{100: nil, 26: nil, 25: &yellow, 11: &yellow, 10: &red, 0: &red} {
-		spans := m.meter("5h", &claude.Limit{Left: left, Resets: time.Now().Add(time.Hour)})
-		words := spans[3].style.GetForeground()
-		if _, plain := words.(lipgloss.NoColor); plain != (want == nil) || want != nil && words != m.ink(*want) {
-			t.Errorf("%d%% left: color %v", left, words)
+	for name, tt := range map[string]struct {
+		used   int
+		passed time.Duration
+		words  string
+		color  hue
+	}{
+		"will last":         {20, 2 * day, " -> ~70%", green},
+		"will be close":     {25, 2 * day, " -> ~87%", yellow},
+		"will run out":      {60, 3 * day, " -> runs out Sun 12 PM", red},
+		"nearly used up":    {90, 6*day + 20*time.Hour, " -> ~92%", red},
+		"used up":           {100, 6 * day, " used up", red},
+		"too early to tell": {9, 12 * time.Hour, "", green},
+		"not used":          {0, 3 * day, "", green},
+	} {
+		l := claude.Limit{Used: tt.used, Resets: now.Add(7*day - tt.passed), Window: 7 * day}
+		got := ""
+		for _, s := range m.outlook(l, now) {
+			got += s.text
 		}
+		if got != tt.words {
+			t.Errorf("%s: %q, want %q", name, got, tt.words)
+		}
+		if got := verdict(l, now); got != tt.color {
+			t.Errorf("%s: color %v, want %v", name, got, tt.color)
+		}
+	}
+}
+
+func TestLimitsRefresh(t *testing.T) {
+	calls := 0
+	m := newModel(Options{RefreshLimits: func() error { calls++; return errors.New("signed out") }})
+	m.limits.At = time.Now()
+	if m.refreshLimits() != nil {
+		t.Error("new limits are refreshed")
+	}
+	m.limits.At = time.Now().Add(-refreshAfter)
+	cmd := m.refreshLimits()
+	if cmd == nil {
+		t.Fatal("old limits are not refreshed")
+	}
+	m.asked = time.Time{}
+	if m.refreshLimits() != nil {
+		t.Error("two refreshes run at once")
+	}
+	m.asked = time.Now()
+	if m = update(m, cmd()); calls != 1 || m.message != "" || m.refreshLimits() != nil {
+		t.Errorf("after one that failed: %d calls, message %q, or another follows at once", calls, m.message)
+	}
+	if m.asked = time.Now().Add(-refreshAfter); m.refreshLimits() == nil {
+		t.Error("no other try follows later")
 	}
 }
