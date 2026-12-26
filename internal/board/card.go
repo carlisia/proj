@@ -18,12 +18,13 @@ import (
 const (
 	answerButton = " Answer "
 	commitButton = " Commit "
+	failedButton = " Open "
 	cardEdge     = 1   // columns left of a card's text
 	folderMark   = "/" // ends the name of a folder on a card, which tells it from a title
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
-var buttons = map[string]string{"blocked": answerButton, commitReady: commitButton}
+var buttons = map[string]string{"blocked": answerButton, commitReady: commitButton, "error": failedButton}
 
 var spinner = []string{"|", "/", "-", "\\"}
 

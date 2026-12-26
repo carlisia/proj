@@ -3,6 +3,7 @@ package lock
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -25,6 +26,15 @@ func On(path string) (*os.File, error) {
 
 // Named waits for a lock that is known by a name.
 func Named(name string) (*os.File, error) {
+	f, err := named(name)
+	if err != nil {
+		return nil, err
+	}
+	return f, wait(f)
+}
+
+// named opens the file of a lock that is known by a name.
+func named(name string) (*os.File, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return nil, err
@@ -34,11 +44,24 @@ func Named(name string) (*os.File, error) {
 		return nil, err
 	}
 	file := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
-	f, err := os.OpenFile(filepath.Join(dir, file), os.O_CREATE|os.O_RDWR, 0o644)
+	return os.OpenFile(filepath.Join(dir, file), os.O_CREATE|os.O_RDWR, 0o644)
+}
+
+// Try takes the lock that is known by a name when no one has it, and returns nil when someone
+// does. Closing the result releases it, and so does the end of the process.
+func Try(name string) (*os.File, error) {
+	f, err := named(name)
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f)
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+	}
+	return f, nil
 }
 
 func wait(f *os.File) error {

@@ -137,11 +137,15 @@ var badges = map[string]struct {
 	"error":     {"x failed", red, 1},
 	"done":      {"+ finished", green, 0.42},
 	"idle":      {"o open", gray, 0.3},
-	"":          {"o open", gray, 0.3},
+	noReport:    {"? no report", gray, 0.3},
 }
 
-// badgeOf returns the badge of a state, which is that of an open session for one it does not
-// know.
+// noReport is the state of a session that Rex has no report of. What it does is not known:
+// it can be at work, or need the user.
+const noReport = ""
+
+// badgeOf returns the badge of a state. One that the board does not know has its own name
+// on the badge, as in "? paused", since it may be one that needs the user.
 func badgeOf(state string) struct {
 	text string
 	hue  hue
@@ -150,7 +154,9 @@ func badgeOf(state string) struct {
 	if badge, known := badges[state]; known {
 		return badge
 	}
-	return badges[""]
+	badge := badges[noReport]
+	badge.text = "? " + ansi.Truncate(strings.Join(strings.Fields(ansi.Strip(state)), " "), 16, "...")
+	return badge
 }
 
 func (m model) View() tea.View {

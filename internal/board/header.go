@@ -94,6 +94,16 @@ func (m model) header() string {
 				span{fmt.Sprintf(" %s %d", name, n), dim})
 		}
 	}
+	// What the rest do is not known: Rex has no report of them, or one that the board cannot read.
+	unknown := 0
+	for _, p := range m.everyone() {
+		if pane, isOpen := m.pane(p); isOpen && strings.HasPrefix(badgeOf(pane.State).text, "?") {
+			unknown++
+		}
+	}
+	if unknown > 0 {
+		left = append(left, span{"   ?", bold.Foreground(m.ink(gray))}, span{fmt.Sprintf(" unknown %d", unknown), dim})
+	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit.
 	count, name := summaryLines, 0
 	if m.roomy() {

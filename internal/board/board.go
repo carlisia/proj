@@ -94,9 +94,10 @@ func Run(opts Options) (*Choice, error) {
 type model struct {
 	opts          Options
 	width, height int
-	background    color.Color     // nil until the terminal reports it
-	reported      string          // the status that the terminal was last told, see statusReport
-	told          map[string]bool // what needed the user at the last look, see notify; nil before it
+	background    color.Color        // nil until the terminal reports it
+	reported      string             // the status that the terminal was last told, see statusReport
+	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
+	retries       map[string]attempt // the notices whose command failed, by their key in told
 
 	all    []project.Project
 	loose  []project.Project // stand-ins for sessions of no project, see looseSessions
@@ -293,6 +294,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case refreshedMsg:
 		m.refreshing = false
 	case notifiedMsg:
+		m.notified(msg)
 		if msg.err != nil {
 			m.report("", msg.err)
 		}
@@ -741,7 +743,7 @@ func (m *model) replace(card *project.Project, edited project.Project) {
 const commitReady = "commit"
 
 // waits reports whether a state means that the session can go no further without the user.
-func waits(state string) bool { return state == "blocked" || state == commitReady }
+func waits(state string) bool { return state == "blocked" || state == commitReady || state == "error" }
 
 // isOver reports whether a state means that Claude's turn has ended.
 func isOver(state string) bool { return state == "done" || state == "idle" || state == "" }

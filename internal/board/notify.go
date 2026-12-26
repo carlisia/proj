@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -10,12 +11,28 @@ import (
 // Notice tells that a session started to need the user.
 type Notice struct {
 	Name  string // of the project, or of the session when it belongs to none
-	State string // "needs you" or "commit ready"
+	State string // "needs you", "commit ready" or "failed"
 	Text  string // what Claude asks for, or the title of the commit; it can be empty
 	Count int    // how many sessions need the user now, this one included
 }
 
-type notifiedMsg struct{ err error }
+type notifiedMsg struct {
+	key string // of the notice, as in waiting
+	err error
+}
+
+// A notice whose command failed is given again while its session still needs the user: after
+// retryAfter, and then after twice as long each time, notifyTries times in all.
+var retryAfter = 10 * time.Second
+
+const notifyTries = 8
+
+// attempt is where a notice stands whose command failed.
+type attempt struct {
+	tries  int       // how often the command has failed
+	due    time.Time // when to run it again
+	flying bool      // whether it runs now
+}
 
 // waiting returns the sessions that need the user, each under a key of its session and its
 // state, so that one that goes from a question to a commit counts as new.
@@ -38,21 +55,49 @@ func (m model) waiting() map[string]Notice {
 }
 
 // notify returns a command that gives a notice for every session that started to need the
-// user since the last look. Those that already did when the board came up get none: the
-// user sees them on the board they just opened.
+// user since the last look, and again for every one whose command failed and is due. Those
+// that already did when the board came up get none: the user sees them on the board they
+// just opened.
 func (m *model) notify() tea.Cmd {
 	if m.opts.Notify == nil || m.panes == nil {
 		return nil
 	}
 	now, before := m.waiting(), m.told
 	m.told = map[string]bool{}
+	if m.retries == nil {
+		m.retries = map[string]attempt{}
+	}
+	for key := range m.retries {
+		if _, waits := now[key]; !waits {
+			delete(m.retries, key)
+		}
+	}
 	var cmds []tea.Cmd
 	for key, notice := range now {
 		m.told[key] = true
-		if before != nil && !before[key] {
+		again, failed := m.retries[key]
+		due := failed && !again.flying && again.tries < notifyTries && !time.Now().Before(again.due)
+		if before != nil && !before[key] || due {
+			again.flying = true
+			m.retries[key] = again
 			give := m.opts.Notify
-			cmds = append(cmds, func() tea.Msg { return notifiedMsg{give(notice)} })
+			cmds = append(cmds, func() tea.Msg { return notifiedMsg{key, give(notice)} })
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// notified takes the answer of a notice's command. One that failed is due again later.
+func (m *model) notified(msg notifiedMsg) {
+	again, known := m.retries[msg.key]
+	if !known {
+		return
+	}
+	if msg.err == nil {
+		delete(m.retries, msg.key)
+		return
+	}
+	again.tries++
+	again.flying, again.due = false, time.Now().Add(retryAfter<<(again.tries-1))
+	m.retries[msg.key] = again
 }

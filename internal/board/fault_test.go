@@ -4,7 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
@@ -73,5 +76,107 @@ func TestSlowLoadAfterMove(t *testing.T) {
 	m = update(press(m, "L"), slow)
 	if len(m.cards[waiting]) != 1 {
 		t.Errorf("cards = %v", m.cards)
+	}
+}
+
+// A session that failed can go no further without the user, as one that asks.
+func TestFailedSessionNeedsYou(t *testing.T) {
+	var got []Notice
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
+		Notify: func(n Notice) error { got = append(got, n); return nil },
+	})
+	m.all[0].Session = "s1"
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}})
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "error", Message: "API error"}}})
+	if cmd := m.notify(); cmd != nil {
+		cmd()
+	}
+	// Update gave the notice already, as a command that this test has not run.
+	if n := m.count(blocked); n != 1 {
+		t.Errorf("%d sessions need you, want the one that failed", n)
+	}
+	if !m.told["s1/error"] {
+		t.Errorf("no notice was due for it: %v", m.told)
+	}
+	if m = press(m, "n"); m.message == "nothing needs you" {
+		t.Error("n finds nothing that needs you")
+	}
+	if !strings.Contains(m.reported, "state=blocked") {
+		t.Errorf("the board reports %q", m.reported)
+	}
+	if !strings.Contains(m.render(), "Open") {
+		t.Error("the card has no button")
+	}
+}
+
+// A notice whose command failed is given again, and no more once it went through.
+func TestFailedNoticeIsGivenAgain(t *testing.T) {
+	was := retryAfter
+	retryAfter = 0
+	t.Cleanup(func() { retryAfter = was })
+	calls, down := 0, true
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+		Notify: func(Notice) error {
+			if calls++; down {
+				return errors.New("network is down")
+			}
+			return nil
+		},
+	})
+	m.all[0].Session = "s1"
+	// look gives the board the panes, and runs the notice it then asks for. The answer goes
+	// to handle, since Update would ask for the next notice and leave it for the program to run.
+	look := func(state string) {
+		m.panes = map[string]rex.Pane{"s1": {State: state}}
+		if cmd := m.notify(); cmd != nil {
+			m, _ = m.handle(cmd())
+		}
+	}
+	look("working")
+	look("blocked")
+	if calls != 1 || !m.failed {
+		t.Fatalf("%d calls, failed = %v; want one call and its error", calls, m.failed)
+	}
+	if look("blocked"); calls < 2 {
+		t.Fatalf("%d calls; the notice that failed was not given again", calls)
+	}
+	down = false
+	look("blocked")
+	sent := calls
+	if look("blocked"); calls != sent {
+		t.Errorf("%d calls after the notice went through, want %d", calls, sent)
+	}
+
+	// It gives up after notifyTries, and a session that needs nothing has none to give.
+	calls, down = 0, true
+	look("working")
+	for range notifyTries + 3 {
+		look("blocked")
+	}
+	if calls != notifyTries {
+		t.Errorf("%d calls for a command that keeps failing, want %d", calls, notifyTries)
+	}
+}
+
+// A session without a report, or with a state that the board does not know, may need the
+// user, so its card must not say that it is only open.
+func TestUnknownStateIsNotOpen(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+	})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}})
+	out := ansi.Strip(m.render())
+	for _, want := range []string{"? no report", "? paused for a ...", "? unknown 2"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is not on the board", want)
+		}
+	}
+	if n := strings.Count(out, "o open"); n != 1 {
+		t.Errorf("%d cards say that their session is only open, want the idle one", n)
 	}
 }

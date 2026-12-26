@@ -45,3 +45,21 @@ func TestClaim(t *testing.T) {
 		t.Error("a claim without a note cannot be released")
 	}
 }
+
+func TestTry(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	first, err := Try("x")
+	if err != nil || first == nil {
+		t.Fatalf("the first try: %v, %v", first, err)
+	}
+	if second, err := Try("x"); err != nil || second != nil {
+		t.Errorf("a try while it is held: %v, %v", second, err)
+	}
+	if other, err := Try("y"); err != nil || other == nil {
+		t.Errorf("another name: %v, %v", other, err)
+	}
+	first.Close()
+	if third, err := Try("x"); err != nil || third == nil {
+		t.Errorf("a try after it was released: %v, %v", third, err)
+	}
+}

@@ -2,6 +2,7 @@
 package rex
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,6 +98,10 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 // one that is not open.
 func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
 
+// lookLimit is how long the rex command may take to list the panes. Rex itself gives up on a
+// request after 10 seconds, so only a rex command that hangs comes this far.
+var lookLimit = 20 * time.Second
+
 func findPanes(script string) (map[string]Pane, error) {
 	var found struct {
 		Sessions int `json:"sessions"`
@@ -120,10 +125,16 @@ func findPanes(script string) (map[string]Pane, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("rex", "do", "--json", "--args", string(args), "-e", script)
+	ctx, cancel := context.WithTimeout(context.Background(), lookLimit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "rex", "do", "--json", "--args", string(args), "-e", script)
+	cmd.WaitDelay = time.Second
 	// Rex refuses to run a script for a pane that is gone, though this one looks at them all.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
 	out, err := output(cmd)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("rex do: no answer in %s", lookLimit)
+	}
 	if err != nil {
 		return nil, err
 	}
