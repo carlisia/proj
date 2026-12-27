@@ -49,9 +49,11 @@ func same(a, b Pane) bool { return reflect.DeepEqual(a, b) }
 
 // stub answers the script's calls in place of the server. Its session s1 has a pane with
 // Claude Code, an ended one, one that closed, and a shell; s2 closed after being listed.
-// Claude Code reports what it started in the background before it reports itself.
+// Claude Code reports what it started in the background before it reports itself. The tab of
+// s1 is up, and a command and an app are attached to it.
 const stub = `
 local failing = "%"
+local clients = {{info = {kind = "cli"}}, {info = {kind = "app"}}}
 rex.args.here = "shell"
 rex.call = function(method, a)
   local what = method .. " " .. (a and a.method or "")
@@ -59,6 +61,8 @@ rex.call = function(method, a)
   if method == "session.list" then return {sessions = {{session_id = "s1"}, {session_id = "s2"}}} end
   if a.session_id == "s2" then return nil, "session s2 not found (status=404 code=session_not_found)" end
   if method == "session.attach" then return {} end
+  if method == "session.view" then return {active_window_id = "w1"} end
+  if method == "session.list_clients" then return {clients = clients} end
   if method == "session.list_blocks" then
     local blocks = {}
     for i, id in ipairs({"closed", "claude", "shell", "ended"}) do
@@ -87,14 +91,18 @@ end
 
 func TestFindPanes(t *testing.T) {
 	startServer(t)
-	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Label: "A1 - claude"}
+	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
 	seen.Tasks = []string{"npm run dev", "watch the log", unnamed}
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	// Rex not telling who is attached costs no look: the tab then counts as not in front.
+	unwatched := seen
+	unwatched.Front = false
 	for failing, want := range map[string]*Pane{
 		"":                       &seen,
 		"program_status":         &want,
+		"session.list_clients":   &unwatched,
 		"session.list ":          nil,
 		"session.attach":         nil,
 		"session.list_blocks":    nil,
@@ -112,6 +120,28 @@ func TestFindPanes(t *testing.T) {
 				t.Errorf("got %+v, %v; want %+v", got, err, *want)
 			}
 		})
+	}
+}
+
+// A tab is in front when an app shows its session: not a command, not an agent, and not a
+// client that Rex has lost.
+func TestFrontTakesAnApp(t *testing.T) {
+	startServer(t)
+	const app = `{{info = {kind = "cli"}}, {info = {kind = "app"}}}`
+	for clients, want := range map[string]bool{
+		app: true,
+		`{{info = {kind = "cli"}}, {info = {kind = "other"}}}`:                          true,
+		`{{info = {kind = "cli"}}, {info = {}}}`:                                        true,
+		`{{info = {kind = "cli"}}, {info = {kind = "agent"}}}`:                          false,
+		`{{info = {kind = "cli"}}}`:                                                     false,
+		`{{info = {kind = "cli"}}, {info = {kind = "app"}, connection_state = "lost"}}`: false,
+		`nil`: false,
+	} {
+		script := strings.Replace(strings.Replace(stub, "%", "", 1), "local clients = "+app, "local clients = "+clients, 1)
+		got, err := findPanes(script + panesScript)
+		if err != nil || !got["id1"].Active || got["id1"].Front != want {
+			t.Errorf("with clients %s: front %v, active %v, %v; want front %v", clients, got["id1"].Front, got["id1"].Active, err, want)
+		}
 	}
 }
 

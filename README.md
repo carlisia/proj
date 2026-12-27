@@ -224,7 +224,7 @@ export PROJ_NOTIFY='curl -fsS -H "Title: $PROJ_NOTIFY_NAME" -d "$PROJ_NOTIFY_STA
   - `PROJ_NOTIFY_STATE` — `needs you`, `commit ready`, or `failed`
   - `PROJ_NOTIFY_TEXT` — prompt/approval request or proposed commit title
   - `PROJ_NOTIFY_COUNT` — total sessions currently needing attention
-- **Firing & deduplication:** Fires only on new transitions (not for sessions already waiting when the board starts). Requires at least one running board (shown or hidden); if multiple boards are running, only one fires the command.
+- **Firing & deduplication:** Fires only on new transitions (not for sessions already waiting when the board starts). A session whose tab is in front in a Rex app fires nothing, since you are looking at it; if you leave that tab while it still waits, it fires then. "In front" is what the Rex server reports as the active tab of a session with an app attached, which can differ from what is on your screen, and it stays true while you are away from the computer with that tab up. Requires at least one running board (shown or hidden); if multiple boards are running, only one fires the command.
 - **Timeouts & backoff:** Commands failing or running longer than 20 seconds show an error on the board and retry with exponential backoff (10s initially, doubling each attempt, up to 8 attempts in all) while the session still needs attention.
 - **ntfy privacy note:** Anyone who knows an ntfy topic name can read messages sent to it, so pick an unguessable topic string.
 

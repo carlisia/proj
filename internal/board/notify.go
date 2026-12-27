@@ -63,6 +63,12 @@ func (m *model) notify() tea.Cmd {
 		return nil
 	}
 	now, before := m.waiting(), m.told
+	// The user looks at a session whose tab is in front, so it is no news to them. It gets
+	// its notice when it leaves the front and still needs them, unless it had one before.
+	front := map[string]bool{}
+	for session, pane := range m.panes {
+		front[session+"/"+pane.State] = pane.Front
+	}
 	m.told = map[string]bool{}
 	if m.retries == nil {
 		m.retries = map[string]attempt{}
@@ -74,6 +80,9 @@ func (m *model) notify() tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for key, notice := range now {
+		if front[key] && !before[key] {
+			continue
+		}
 		m.told[key] = true
 		again, failed := m.retries[key]
 		due := failed && !again.flying && again.tries < notifyTries && !time.Now().Before(again.due)

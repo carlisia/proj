@@ -1078,6 +1078,62 @@ func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
 	}
 }
 
+// A session whose tab is in front gets no notice: the user looks at it. It gets one when it
+// leaves the front and still needs them.
+func TestNoNoticeForTheTabInFront(t *testing.T) {
+	var got []string
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
+		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
+		Notify: func(n Notice) error { got = append(got, fmt.Sprintf("%s %d", n.Name, n.Count)); return nil },
+	})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	// look gives the board the panes, and returns the notices that it then gives.
+	look := func(s1, s2 rex.Pane) []string {
+		m.panes = map[string]rex.Pane{"s1": s1, "s2": s2}
+		got = nil
+		if cmd := m.notify(); cmd != nil {
+			switch msg := cmd().(type) {
+			case tea.BatchMsg:
+				for _, c := range msg {
+					m = update(m, c())
+				}
+			default:
+				m = update(m, msg)
+			}
+		}
+		slices.Sort(got)
+		return got
+	}
+	works, asks := rex.Pane{State: "working"}, rex.Pane{State: "blocked"}
+	front := rex.Pane{State: "blocked", Active: true, Front: true}
+	// A tab that is up in a session that no app shows is not in front.
+	unwatched := rex.Pane{State: "blocked", Active: true}
+	for _, step := range []struct {
+		what   string
+		s1, s2 rex.Pane
+		want   []string
+	}{
+		{"the board comes up", works, works, nil},
+		{"it asks in front of the user", front, works, nil},
+		{"and still does", front, works, nil},
+		{"another one asks behind it", front, asks, []string{"P-002 b 2"}},
+		{"the user leaves the first", asks, asks, []string{"P-001 a 2"}},
+		{"and comes back", front, asks, nil},
+		{"and leaves again", asks, asks, nil},
+		{"both are answered", works, works, nil},
+		{"one asks where no app looks", unwatched, works, []string{"P-001 a 1"}},
+		{"it fails in front", rex.Pane{State: "error", Front: true}, works, nil},
+		{"and offers a commit there", rex.Pane{State: commitReady, Front: true}, works, nil},
+		{"which it then leaves", rex.Pane{State: commitReady}, works, []string{"P-001 a 1"}},
+	} {
+		if got := look(step.s1, step.s2); !slices.Equal(got, step.want) {
+			t.Errorf("%s: notices %v, want %v", step.what, got, step.want)
+		}
+	}
+}
+
 func TestHelpFits(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	for _, width := range []int{130, 92, 60, 30} {

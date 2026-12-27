@@ -36,6 +36,7 @@ type Pane struct {
 	Window  string // the tab that holds the pane
 	Here    bool   // whether that is the Rex session this process runs in
 	Active  bool   // whether its tab is the one that is up in its Rex session
+	Front   bool   // whether that tab is up in a Rex app that shows the session, see panesScript
 	Label   string
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
@@ -88,6 +89,15 @@ for _, s in ipairs(sessions) do
   local at, here, first = {session_id = s.session_id}, false, #panes + 1
   local list = ask("session.attach", at) and ask("session.list_blocks", at)
   local view = list and ask("session.view", at)
+  -- An app shows the session to someone. A command or an agent that is attached looks at
+  -- nothing, and neither does a client whose connection is lost. Rex tells the tab that is
+  -- up on the server, which an app can show another one than, so a tab in front is a guess.
+  local shown = false
+  local attached = list and rex.call("session.list_clients", at)
+  for _, c in ipairs(attached and attached.clients or {}) do
+    local kind = c.info and c.info.kind
+    shown = shown or (kind ~= "cli" and kind ~= "agent" and c.connection_state ~= "lost")
+  end
   for _, b in ipairs(list and list.blocks or {}) do
     here = here or b.block_id == rex.args.here
     if b.creator_name == "com.superlogical.terminal" then
@@ -99,6 +109,7 @@ for _, s in ipairs(sessions) do
         panes[#panes + 1] = {
           claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
           label = b.label, active = view ~= nil and b.window_id == view.active_window_id,
+          front = shown and view ~= nil and b.window_id == view.active_window_id,
           records = status.records, pid = pid,
         }
       end
@@ -148,6 +159,7 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			Label   string `json:"label"`
 			Here    bool   `json:"here"`
 			Active  bool   `json:"active"`
+			Front   bool   `json:"front"`
 			PID     int    `json:"pid"`
 			Records []struct {
 				ID      string    `json:"id"`
@@ -172,7 +184,7 @@ func readPanes(out []byte) (map[string]Pane, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Label: oneLine(f.Label)}
+		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Label: oneLine(f.Label)}
 		// The record without an ID is the session's own. One with an ID is of something that
 		// the session started, and has the session's app as well, so the app alone does not
 		// tell the two apart.
