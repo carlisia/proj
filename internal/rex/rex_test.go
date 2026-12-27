@@ -124,6 +124,19 @@ func TestFindPanes(t *testing.T) {
 	}
 }
 
+// Rex answers with an empty list for a session that has reported nothing. The script hands
+// that over as no records at all: an empty table of its own would read as {}, not as a list.
+func TestSessionWithoutAReport(t *testing.T) {
+	startServer(t)
+	asked := `if a.method == "program_status" then`
+	quiet := strings.Replace(stub, asked, asked+" return {records = {}} end\n  if false then", 1)
+	got, err := findPanes(strings.Replace(quiet, "%", "", 1) + panesScript)
+	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
+		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
+}
+
 // A tab is in front when an app shows its session: not a command, not an agent, and not a
 // client that Rex has lost.
 func TestFrontTakesAnApp(t *testing.T) {

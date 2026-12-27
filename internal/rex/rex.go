@@ -131,11 +131,13 @@ for _, s in ipairs(sessions) do
       if id then
         pane.method = "program_status"
         local status = rex.call("block.method", pane) or {}
+        -- An empty table would become {} instead of [], so a session with no report has none.
+        local records = status.records and #status.records > 0 and status.records or nil
         panes[#panes + 1] = {
           claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
           label = b.label, active = view ~= nil and b.window_id == view.active_window_id,
           front = shown and view ~= nil and b.window_id == view.active_window_id,
-          records = status.records, pid = pid,
+          records = records, pid = pid,
         }
       end
     end
