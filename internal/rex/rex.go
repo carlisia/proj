@@ -17,6 +17,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/lock"
 )
 
@@ -108,6 +109,16 @@ local function claude(pane)
   end
 end
 
+-- reporting tells whether Claude Code reports a status among a pane's records, and the ID of
+-- its process when Rex tells it. A report stays only while its program runs in the pane.
+local function reporting(records)
+  local found, pid = false, nil
+  for _, r in ipairs(records or {}) do
+    if r.effective_app == "claude-code" then found, pid = true, pid or (r.owner and r.owner.pid) end
+  end
+  return found, pid
+end
+
 local listed = ask("session.list")
 local sessions, panes = listed and listed.sessions or {}, {}
 for _, s in ipairs(sessions) do
@@ -128,16 +139,19 @@ for _, s in ipairs(sessions) do
     if b.creator_name == "com.superlogical.terminal" then
       local pane = {session_id = s.session_id, block_id = b.block_id, method = "program_resume_records"}
       local id, pid = claude(pane)
-      if id then
-        pane.method = "program_status"
-        local status = rex.call("block.method", pane) or {}
-        -- An empty table would become {} instead of [], so a session with no report has none.
-        local records = status.records and #status.records > 0 and status.records or nil
+      pane.method = "program_status"
+      -- With no session to resume, only its reports tell that a pane runs Claude Code, so the
+      -- look needs them. With one, they add a state, and a look goes without.
+      local status = (id and rex.call or ask)("block.method", pane) or {}
+      -- An empty table would become {} instead of [], so a session with no report has none.
+      local records = status.records and #status.records > 0 and status.records or nil
+      local reports, reporter = reporting(records)
+      if id or reports then
         panes[#panes + 1] = {
           claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
           label = b.label, active = view ~= nil and b.window_id == view.active_window_id,
           front = shown and view ~= nil and b.window_id == view.active_window_id,
-          records = records, pid = pid,
+          records = records, pid = pid or reporter,
         }
       end
     end
@@ -151,6 +165,10 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 // ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID. It
 // fails when it cannot look into every pane, because a session that is left out looks like
 // one that is not open.
+//
+// Rex names the session of a pane that it can resume. For a pane where Claude Code only
+// reports a status, Claude Code names the session of its process, and a pane that neither
+// names a session for is keyed by its own ID.
 func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
 
 func findPanes(script string) (map[string]Pane, error) {
@@ -235,7 +253,11 @@ func readPanes(out []byte) (map[string]Pane, error) {
 				}
 			}
 		}
-		panes[f.Claude] = pane
+		session := f.Claude
+		if session == "" {
+			session = cmp.Or(claude.SessionOf(f.PID), f.ID)
+		}
+		panes[session] = pane
 	}
 	return panes, nil
 }

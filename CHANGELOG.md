@@ -34,6 +34,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 - **The session's own state:** the board reads a session's state from the report of the session itself. It could take that of a background task, when Rex listed the task first.
 - **A session with no report:** the board keeps reading the sessions while Rex has no status report at all for one of them. Every look failed with an error in the footer, and the cards stayed as they were, until that session reported something.
+- **A session that Rex has no command to resume:** the board lists a session whose Claude Code reports a status to Rex while Rex holds no command to resume it, as can happen in the middle of a turn. Such a session was on no card, in no list and in no count, and `proj open` took it for one that is not open.
 
 ## v0.1.0 - 2026-12-26
 

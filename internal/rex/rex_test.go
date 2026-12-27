@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -57,7 +58,7 @@ local failing = "%"
 local clients = {{info = {kind = "cli"}}, {info = {kind = "app"}}}
 rex.args.here = "shell"
 rex.call = function(method, a)
-  local what = method .. " " .. (a and a.method or "")
+  local what = method .. " " .. (a and a.method or "") .. " " .. (a and a.block_id or "")
   if failing ~= "" and what:find(failing, 1, true) then return nil, "timed out (status=500 code=internal)" end
   if method == "session.list" then return {sessions = {{session_id = "s1"}, {session_id = "s2"}}} end
   if a.session_id == "s2" then return nil, "session s2 not found (status=404 code=session_not_found)" end
@@ -101,9 +102,12 @@ func TestFindPanes(t *testing.T) {
 	// Rex not telling who is attached costs no look: the tab then counts as not in front.
 	unwatched := seen
 	unwatched.Front = false
+	// Neither does Rex not telling what a pane with a session to resume reports. The reports
+	// of any other pane are what tells whether Claude Code runs there.
 	for failing, want := range map[string]*Pane{
 		"":                       &seen,
-		"program_status":         &want,
+		"program_status claude":  &want,
+		"program_status shell":   nil,
 		"session.list_clients":   &unwatched,
 		"session.list ":          nil,
 		"session.attach":         nil,
@@ -135,6 +139,62 @@ func TestSessionWithoutAReport(t *testing.T) {
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// A Claude Code that reports its status runs in its pane, whether or not Rex has a session to
+// resume there. Such a pane goes by the session that Claude Code keeps for its process, and by
+// its own ID when Claude Code keeps none or Rex does not tell the process.
+func TestSessionWithoutAResumeRecord(t *testing.T) {
+	startServer(t)
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	me := os.Getpid()
+	const resumed = `return {records = {{program = "claude", command = {"claude", "--resume", "id1"}}}}`
+	const own = `{effective_app = "claude-code", state = "blocked", kind = "permission", msg = "approve  it", `
+	script := strings.Replace(strings.Replace(stub, "%", "", 1), resumed, "return {records = {}}", 1)
+	if !strings.Contains(stub, resumed) || !strings.Contains(stub, own) {
+		t.Fatal("the stub has changed")
+	}
+	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want.State, want.Kind, want.Message = "blocked", "permission", "approve it"
+	want.Tasks = []Task{{Name: "npm run dev", State: "working"}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"}, {Name: "review the diff", State: "blocked", Note: "approve Bash"}}
+	want.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+
+	t.Run("no process", func(t *testing.T) {
+		got, err := findPanes(script + panesScript)
+		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["claude"], want) {
+			t.Errorf("got %+v, %v; want the pane under its own ID: %+v", got, err, want)
+		}
+	})
+
+	script = strings.Replace(script, own, own+fmt.Sprintf("owner = {pid = %d}, ", me), 1)
+	want.PID = me
+	t.Run("a process without a session", func(t *testing.T) {
+		got, err := findPanes(script + panesScript)
+		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["claude"], want) {
+			t.Errorf("got %+v, %v; want the pane under its own ID: %+v", got, err, want)
+		}
+	})
+
+	if err := os.Mkdir(filepath.Join(config, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := fmt.Appendf(nil, `{"pid":%d,"sessionId":"id1"}`, me)
+	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(me)+".json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("a process with a session", func(t *testing.T) {
+		got, err := findPanes(script + panesScript)
+		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
+			t.Errorf("got %+v, %v; want the pane under its session: %+v", got, err, want)
+		}
+	})
+
+	// What another program reports makes no session of its pane.
+	other := strings.ReplaceAll(script, `effective_app = "claude-code"`, `effective_app = "proj"`)
+	if got, err := findPanes(other + panesScript); err != nil || len(got) != 0 {
+		t.Errorf("with the reports of another program: got %+v, %v; want no panes", got, err)
 	}
 }
 
@@ -230,6 +290,61 @@ func TestClaudePanesOnAServer(t *testing.T) {
 	if got, err := ClaudePanes(); err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v; want no panes", got, err)
 	}
+}
+
+// Against a real server: a program that reports the status of Claude Code from the front of a
+// pane makes a session of the pane, though Rex has no session to resume there. Rex keeps the
+// report only while the program runs, so the pane is none once the program has ended.
+func TestClaudePanesByAReportOnAServer(t *testing.T) {
+	startServer(t)
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	if out, err := exec.Command("rex", "new", "one").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	// The report is an escape sequence of Rex's Program Status Protocol.
+	const reporter = `printf '\033]7501;state=working:app=claude-code\033\\'; exec sleep 600`
+	if out, err := exec.Command("rex", "run", "-s", "one", "--shell=none", "--", "/bin/sh", "-c", reporter).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	look := func(want int) map[string]Pane {
+		t.Helper()
+		var got map[string]Pane
+		var err error
+		for range 100 {
+			if got, err = ClaudePanes(); err != nil || len(got) == want {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err != nil || len(got) != want {
+			t.Fatalf("got %+v, %v; want %d panes", got, err, want)
+		}
+		return got
+	}
+	var pane Pane
+	for id, found := range look(1) {
+		if pane = found; id != pane.ID || pane.State != "working" || pane.PID <= 0 || pane.Session == "" {
+			t.Fatalf("got %+v under %q; want a working pane with a process, under its own ID", pane, id)
+		}
+	}
+
+	// Claude Code names the session of that process.
+	if err := os.Mkdir(filepath.Join(config, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := fmt.Appendf(nil, `{"pid":%d,"sessionId":"id1"}`, pane.PID)
+	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(pane.PID)+".json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := look(1); !reflect.DeepEqual(got["id1"], pane) {
+		t.Errorf("got %+v; want the same pane under its session: %+v", got, pane)
+	}
+
+	if err := syscall.Kill(pane.PID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	look(0)
 }
 
 // A tab goes away with a command that ended well, and stays with a shell after a failure.
