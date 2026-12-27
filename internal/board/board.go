@@ -305,8 +305,14 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.refreshed(&m.panesError, msg.err)
 		m.limits = msg.limits
 		if msg.err == nil {
+			var was rex.Pane
+			var wasOpen bool
+			if p := m.selected(); p != nil {
+				was, wasOpen = m.pane(*p)
+			}
 			m.raw, m.did = msg.panes, msg.did
 			m.look()
+			m.follow(was.State, wasOpen)
 		}
 		if m.loaded {
 			m.place(m.all)
@@ -520,6 +526,33 @@ func (m *model) look() {
 	panes := maps.Clone(m.raw)
 	m.set = m.seen.look(panes)
 	m.panes = panes
+}
+
+// follows are the filters that the view goes to with the selected card, the narrowest first.
+var follows = []filter{working, finished, blocked, open}
+
+// follow keeps the selected card in view when a look finds its session in another state than
+// it was in, or open when it was not, and the filter no longer lets the card through: the
+// filter becomes the narrowest one that does, and the card stays selected. With no such
+// filter, as for a session that closed, the filter stays. So it does while all cards show,
+// and during a search, which goes by its words.
+func (m *model) follow(was string, wasOpen bool) {
+	p := m.selected()
+	if p == nil || m.filter == everything || m.finding || m.query != "" {
+		return
+	}
+	pane, isOpen := m.pane(*p)
+	if isOpen == wasOpen && pane.State == was || m.passes(*p, m.filter) {
+		return
+	}
+	for _, f := range follows {
+		if m.passes(*p, f) {
+			// The card is not the one that the filter was entered on, so it stays selected
+			// on the way back to all cards.
+			m.filter, m.landed = f, ""
+			return
+		}
+	}
 }
 
 // clear clears what the selected card's session waits for: the card stays, and shows what

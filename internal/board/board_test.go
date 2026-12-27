@@ -754,32 +754,127 @@ func TestStartsOnNeedsYou(t *testing.T) {
 	}
 	gone := at("working")
 	gone.panes["s3"] = rex.Pane{State: "done"}
-	if m = update(update(m, gone), gone); m.filter != everything {
-		t.Errorf("with nothing left to wait for: filter %d", m.filter)
+	// The selected card's commit was made, so the view goes with it to where it is now.
+	if m = update(update(m, gone), gone); m.filter != open || m.selected().Name != "P-003 c" {
+		t.Errorf("with nothing left to wait for: filter %d, selected %s", m.filter, m.selected().Name)
 	}
 }
 
-func TestSelectedCardOutlastsItsFilter(t *testing.T) {
-	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
+// When the selected card's session changes state under a filter that then no longer lets it
+// through, the view goes to the filter that does, with the card still selected.
+func TestViewFollowsTheSelectedCard(t *testing.T) {
+	board := func() model {
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
+		for i := range m.all {
+			m.all[i].Session = "s" + m.all[i].Name[4:5]
+		}
+		return m
+	}
+	at := func(first, second string) panesMsg {
+		panes := map[string]rex.Pane{"s1": {State: first, Message: "ok?"}, "s2": {State: second}, "s3": {State: "blocked"}}
+		if first == "closed" {
+			delete(panes, "s1")
+		}
+		return panesMsg{panes: panes}
+	}
+	m := update(board(), at("working", "working"))
+	m.setFilter(working)
+	m = press(m, "j")
+	if m.selected().Name != "P-001 a" {
+		t.Fatalf("selected %s", m.selected().Name)
+	}
+	for _, step := range []struct {
+		what   string
+		state  string
+		filter filter
+		shows  string
+	}{
+		{"its turn is over", "done", finished, "a"},
+		{"nothing changed", "done", finished, "a"},
+		{"it asks", "blocked", blocked, "c a"},
+		{"it offers a commit, which the filter has too", commitReady, blocked, "c a"},
+		{"it fails, which the filter has too", "error", blocked, "c a"},
+		{"it works", "working", working, "b a"},
+		{"it rests, which only the open ones have", "idle", open, "c b a"},
+		{"Rex has no report of it", "", open, "c b a"},
+		{"it works again", "working", open, "c b a"},
+	} {
+		if m = update(m, at(step.state, "working")); m.filter != step.filter || m.selected().Name != "P-001 a" || order(m) != step.shows {
+			t.Errorf("%s: filter %d shows %q with %s selected, want filter %d and %q", step.what, m.filter, order(m), m.selected().Name, step.filter, step.shows)
+		}
+	}
+	// No filter has a card whose session closed, so the card stays where it is, selected.
+	m.setFilter(working)
+	m.picked = key(m.all[0])
+	if m = update(m, at("closed", "working")); m.filter != working || m.selected().Name != "P-001 a" || order(m) != "b a" {
+		t.Errorf("its session closed: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
+	}
+	// It leaves with the selection, as before.
+	m = press(m, "k")
+	if m = update(m, at("closed", "working")); m.filter != working || order(m) != "b" {
+		t.Errorf("after the selection left it: filter %d shows %q", m.filter, order(m))
+	}
+	// The way back to all cards keeps the card that the view followed.
+	m = update(board(), at("working", "working"))
+	m.setFilter(working)
+	m = press(m, "j")
+	m = update(m, at("done", "working"))
+	if m.setFilter(everything); m.selected().Name != "P-001 a" {
+		t.Errorf("back among all cards, %s is selected", m.selected().Name)
+	}
+
+	// A card that is not selected takes the view nowhere, and leaves its filter.
+	m = update(board(), at("working", "working"))
+	m.setFilter(working)
+	if m.selected().Name != "P-002 b" {
+		t.Fatalf("selected %s", m.selected().Name)
+	}
+	if m = update(m, at("done", "working")); m.filter != working || order(m) != "b" {
+		t.Errorf("another card changed: filter %d shows %q", m.filter, order(m))
+	}
+	// With all cards in view there is nothing to follow.
+	m = update(board(), at("working", "working"))
+	m.setFilter(everything)
+	m.picked = key(m.all[0])
+	if m = update(m, at("done", "working")); m.filter != everything || m.selected().Name != "P-001 a" {
+		t.Errorf("among all cards: filter %d, selected %s", m.filter, m.selected().Name)
+	}
+	// A search goes by its words, whatever the filter, and leaves the filter as it is.
+	m = update(board(), at("working", "working"))
+	m.setFilter(working)
+	m = typed(m, "/001")
+	if m = update(m, at("done", "working")); !m.finding || m.selected().Name != "P-001 a" || order(m) != "a" {
+		t.Errorf("in a search: finding %v, %q shown", m.finding, order(m))
+	}
+	// Leaving the search with that card goes to all cards, as it did.
+	if m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}); m.filter != everything || m.selected().Name != "P-001 a" {
+		t.Errorf("after the search: filter %d, selected %s", m.filter, m.selected().Name)
+	}
+}
+
+// A card that the user cleared stays in the filter they are in, and takes the view nowhere:
+// they cleared it to go on with the rest.
+func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	at := func(first, second string) panesMsg {
-		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: second}, "s3": {State: "blocked"}}}
-	}
-	m = update(m, at("working", "working"))
-	m.setFilter(working)
-	m = press(m, "j")
-	if m = update(m, at("done", "working")); m.filter != working || m.selected().Name != "P-001 a" {
+	panes := panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
+	m = update(m, panes)
+	m.picked = key(m.all[0])
+	if m.filter != blocked || m.selected().Name != "P-001 a" {
 		t.Fatalf("filter %d, selected %s", m.filter, m.selected().Name)
 	}
-	m = press(m, "k")
-	if m = update(m, at("done", "working")); order(m) != "b" {
-		t.Errorf("a card that is not selected stays: %q", order(m))
+	m = press(m, clearKey)
+	for _, what := range []string{"right after", "at the next look", "and the one after"} {
+		if m.filter != blocked || m.selected().Name != "P-001 a" || !m.set["s1"] || order(m) != "b a" {
+			t.Errorf("%s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
+		}
+		m = update(m, panes)
 	}
-	m.setFilter(blocked)
-	if order(m) != "c" {
-		t.Errorf("the selected card stays in another filter: %q", order(m))
+	// It leaves the filter with the selection, and n goes on with what does need you.
+	if m = update(press(m, "n"), panes); m.selected().Name != "P-002 b" || order(m) != "b" {
+		t.Errorf("after n: %s selected, %q shown", m.selected().Name, order(m))
 	}
 }
 
