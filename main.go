@@ -452,7 +452,7 @@ func boardCmd() *cobra.Command {
 	var notify string
 	cmd := &cobra.Command{
 		Use:   "board",
-		Short: "Show the projects as a kanban board",
+		Short: "Show the open sessions in a list, and the projects as a kanban board",
 		Args:  cobra.NoArgs,
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -522,7 +522,7 @@ func boardCmd() *cobra.Command {
 			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
 		},
 	}
-	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a project")
+	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a session or a project")
 	cmd.Flags().StringVar(&notify, "notify", os.Getenv("PROJ_NOTIFY"),
 		"shell command to run when a session starts to need you (default $PROJ_NOTIFY)")
 	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
