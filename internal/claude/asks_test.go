@@ -10,7 +10,7 @@ func TestGistAsks(t *testing.T) {
 	}{
 		"a closing question":               {"Built it.\n\nShall I open a PR?", "Shall I open a PR?"},
 		"a question before a closing line": {"The page is up.\n\nDo you want the blue one?\n\nI left the old one in place.", "Do you want the blue one?"},
-		"a question with a quip after it":  {"Do you want the blue one? _(Say yes.)_", "Do you want the blue one? _(Say yes.)_"},
+		"a question with a quip after it":  {"Do you want the blue one? _(Say yes.)_", "Do you want the blue one? (Say yes.)"},
 		"a question in a quoted line":      {"> Which name do you want?", "Which name do you want?"},
 		"a question that ends in a quote":  {"Shall I call it \"final\"?", "Shall I call it \"final\"?"},
 		"tell me which":                    {"Both builds pass.\n\nTell me which colour you want.", "Tell me which colour you want."},

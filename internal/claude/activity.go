@@ -33,8 +33,8 @@ type Activity struct {
 	Asks bool // whether that message is the last step, and asks something of the user
 
 	// Said is that message line by line, the first maxSaid of them. A line keeps its indent
-	// and the Markdown that tells what it is, such as the mark of a list or the bars of a
-	// table, and has nothing that a terminal would act on. An empty line is an empty string.
+	// and its Markdown, such as the mark of a list, the bars of a table and what Inline
+	// reads, and has nothing that a terminal would act on. An empty line is an empty string.
 	Said []string
 
 	// Commit is the commit that the message gives a command for, in a fenced block, when
@@ -324,7 +324,6 @@ func modelName(id string) string {
 var (
 	lineMarkup = regexp.MustCompile(`^(?:#+|>|[-*+]|\d+\.)\s+`)
 	link       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
-	emphasis   = strings.NewReplacer("**", "", "`", "")
 )
 
 // gist picks one line out of a message: the one that asks of the user, or else its first line.
@@ -403,8 +402,8 @@ func said(message string) []string {
 		case strings.HasPrefix(text, "```"):
 			fenced = !fenced
 		case !fenced:
-			// What only dresses words goes. In a fenced block it is the block's own text.
-			text = emphasis.Replace(link.ReplaceAllString(text, "$1"))
+			// Where a link leads goes. In a fenced block it is the block's own text.
+			text = link.ReplaceAllString(text, "$1")
 		}
 		if text == "" && (len(lines) == 0 || lines[len(lines)-1] == "") {
 			continue
@@ -427,7 +426,7 @@ func said(message string) []string {
 // plain is printable text without its Markdown.
 func plain(text string) string {
 	text = lineMarkup.ReplaceAllString(printable(text), "")
-	return emphasis.Replace(link.ReplaceAllString(text, "$1"))
+	return undressed(link.ReplaceAllString(text, "$1"))
 }
 
 // printable puts text on one line, without anything a terminal would act on.

@@ -85,7 +85,7 @@ func TestActivity(t *testing.T) {
 }
 
 // The whole of the latest message is there line by line, with the Markdown that tells what
-// a line is, and without the Markdown that only dresses words.
+// a line is or how it dresses its words, and without its links.
 func TestActivitySaid(t *testing.T) {
 	entry := func(text string) string {
 		quoted, err := json.Marshal(text)
@@ -98,11 +98,11 @@ func TestActivitySaid(t *testing.T) {
 	message := "\n\n## **Done.** See [the log](x)\n\n\n- one\n  - `two`\n\n" + fence + "go\n\tx := `y` // **z**\n" + fence + "\n" +
 		"| a | b |\r\n\u001b[31mred\u001b[0m\n \n\nWant the *rest*?\n\n"
 	want := []string{
-		"## Done. See the log", "", "- one", "  - two", "", fence + "go", "    x := `y` // **z**", fence,
+		"## **Done.** See the log", "", "- one", "  - `two`", "", fence + "go", "    x := `y` // **z**", fence,
 		"| a | b |", "red", "", "Want the *rest*?",
 	}
 	writeTranscript(t, strings.Join([]string{entry("An older one."), entry(message), bash}, "\n"))
-	if got := new(Reader).Activity("s1"); !slices.Equal(got.Said, want) || got.Text != "Want the *rest*?" {
+	if got := new(Reader).Activity("s1"); !slices.Equal(got.Said, want) || got.Text != "Want the rest?" {
 		t.Errorf("said %q, with the line %q; want %q", got.Said, got.Text, want)
 	}
 

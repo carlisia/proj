@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
@@ -81,37 +80,6 @@ func flow(items []string, width int) []string {
 			continue
 		}
 		lines = append(lines, item)
-	}
-	return lines
-}
-
-// saidLines lays a message out in a width. A heading is in bold. The lines of a fenced block
-// and of a table stay whole, cut off where they are too long, and other text is wrapped.
-func saidLines(said []string, width int) [][]span {
-	var lines [][]span
-	fenced := false
-	for _, text := range said {
-		trimmed := strings.TrimSpace(text)
-		style := normal
-		switch {
-		case strings.HasPrefix(trimmed, "```"):
-			fenced = !fenced
-			continue
-		case text == "":
-			lines = append(lines, nil)
-			continue
-		case fenced:
-			lines = append(lines, []span{{ansi.Truncate(text, width, "..."), dim}})
-			continue
-		case strings.HasPrefix(trimmed, "|"):
-			lines = append(lines, []span{{ansi.Truncate(text, width, "..."), normal}})
-			continue
-		case strings.HasPrefix(trimmed, "#"):
-			text, style = strings.TrimLeft(trimmed, "# "), bold
-		}
-		for _, line := range strings.Split(ansi.Wrap(text, width, ""), "\n") {
-			lines = append(lines, []span{{line, style}})
-		}
 	}
 	return lines
 }
@@ -324,7 +292,7 @@ func (m model) renderDetail(width, height int) []string {
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
-	if lines := saidLines(did.Said, text); room-2 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || did.Said[0] != asks) {
+	if lines := saidLines(did.Said, text); room-2 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
 		said = append(said, ruled, line([]span{{saidHeading, dim}}, nil))
 		if most := room - 2; len(lines) > most {
 			more := fmt.Sprintf("... %d more lines", len(lines)-most+1)
