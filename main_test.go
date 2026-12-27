@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/carlisia/proj/internal/lock"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/proj/internal/task"
 )
 
 const old = "11111111-1111-1111-1111-111111111111"
@@ -1085,5 +1087,144 @@ func TestRecordRefusesASessionThatIsAPath(t *testing.T) {
 	}
 	if now := w.load(w.p.Dir).Session; now != before {
 		t.Errorf("the session became %q", now)
+	}
+}
+
+// Process IDs that no system gives out, for a Claude Code that the tests do not run.
+const (
+	nobody  = 99999999
+	another = 99999998
+)
+
+// tasksOf gives a test a task store of its own, and the environment of a Claude Code session
+// in a Rex pane. An empty session is an environment that names none.
+func tasksOf(t *testing.T, session string) task.Store {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv(task.ParentEnv, "")
+	t.Setenv(task.IDEnv, "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", session)
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("CLAUDE_PID", "")
+	if session != "" {
+		t.Setenv("REX_BLOCK", "block:b1")
+		t.Setenv("CLAUDE_PID", strconv.Itoa(nobody))
+	}
+	store, err := task.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+// tasksOn says what the board is given: each pane's tasks as "session: name state note".
+func tasksOn(store task.Store, panes map[string]rex.Pane) string {
+	var all []string
+	for session, pane := range withTasks(store, panes) {
+		for _, on := range pane.Tasks {
+			all = append(all, strings.TrimSpace(session+": "+on.Name+" "+on.State+" "+on.Note))
+		}
+	}
+	slices.Sort(all)
+	return strings.Join(all, ", ")
+}
+
+// A session's card gets the workers that were reported for it, each with its state, after
+// what Claude Code itself runs. Workers of a session that is not open are on no card.
+func TestBoardGetsReportedTasks(t *testing.T) {
+	store := tasksOf(t, "")
+	mine := task.Parent{Session: "s1", Block: "b1", PID: nobody}
+	at := time.Now()
+	for i, reported := range []task.Task{
+		{ID: "fm/api", Title: "api tests", State: task.Working, Parent: mine},
+		{ID: "fm/docs", State: task.Blocked, Note: "approve Bash: git push", Parent: mine},
+		{ID: "fm/idle", State: task.Idle, Parent: mine},
+		{ID: "fm/over", State: task.Working, Parent: mine, PID: nobody},
+		{ID: "fm/late", State: task.Working, Parent: mine, Until: at.Add(-time.Minute)},
+		{ID: "closed", State: task.Working, Parent: task.Parent{Session: "s9", Block: "b9", PID: another}},
+	} {
+		reported.Since = at.Add(time.Duration(i) * time.Second)
+		if err := store.Put(reported); err != nil {
+			t.Fatal(err)
+		}
+	}
+	panes := map[string]rex.Pane{
+		"s1": {ID: "block:b1", PID: nobody, State: "done", Tasks: []rex.Task{{Name: "npm run dev", State: "working"}}},
+		"s2": {ID: "block:b2", PID: another, State: "done"},
+	}
+	got := withTasks(store, panes)
+	want := []rex.Task{
+		{Name: "npm run dev", State: "working"},
+		{Name: "api tests", State: "working"},
+		{Name: "fm/docs", State: "blocked", Note: "approve Bash: git push"},
+		{Name: "fm/idle", State: "idle"},
+	}
+	if !slices.Equal(got["s1"].Tasks, want) {
+		t.Errorf("the session's pane has %+v, want %+v", got["s1"].Tasks, want)
+	}
+	if len(got["s2"].Tasks) != 0 || len(got) != 2 {
+		t.Errorf("another session's pane has %+v, of %d panes", got["s2"].Tasks, len(got))
+	}
+	if got["s1"].Count("working") != 2 || got["s1"].Count("blocked") != 1 {
+		t.Errorf("%d at work and %d that wait", got["s1"].Count("working"), got["s1"].Count("blocked"))
+	}
+	// The worker of the closed session stays on record for when the session is back.
+	if on := tasksOn(store, map[string]rex.Pane{"s9": {ID: "block:b7", PID: nobody}}); on != "s9: closed working" {
+		t.Errorf("after its session was resumed: %s", on)
+	}
+	if on := tasksOn(store, nil); on != "" {
+		t.Errorf("with no pane: %s", on)
+	}
+}
+
+// A worker stays on its session's card when a clear gives the session another ID, and when
+// the session is closed and resumed in another pane, in whatever order.
+func TestBoardKeepsTasksThroughClearAndResume(t *testing.T) {
+	store := tasksOf(t, "")
+	put := func(id string, parent task.Parent) {
+		t.Helper()
+		if err := store.Put(task.Task{ID: id, State: task.Working, Parent: parent, Since: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pane := func(block string, pid int) rex.Pane { return rex.Pane{ID: "block:" + block, PID: pid, State: "done"} }
+	put("w", task.Parent{Session: "s1", Block: "b1", PID: nobody})
+	for _, step := range []struct {
+		name  string
+		panes map[string]rex.Pane
+		want  string
+	}{
+		{"reported", map[string]rex.Pane{"s1": pane("b1", nobody)}, "s1: w working"},
+		{"cleared: another session ID", map[string]rex.Pane{"s2": pane("b1", nobody)}, "s2: w working"},
+		{"closed", map[string]rex.Pane{"s8": pane("b8", 1)}, ""},
+		{"resumed in another pane, and a new session in the old one",
+			map[string]rex.Pane{"s2": pane("b2", another), "s9": pane("b1", 1)}, "s2: w working"},
+		{"cleared again", map[string]rex.Pane{"s3": pane("b2", another)}, "s3: w working"},
+		{"the session from before the clear is resumed beside it",
+			map[string]rex.Pane{"s3": pane("b2", another), "s2": pane("b5", 1)}, "s3: w working"},
+		{"resumed where Rex does not tell the process", map[string]rex.Pane{"s3": pane("b6", 0)}, "s3: w working"},
+	} {
+		if got := tasksOn(store, step.panes); got != step.want {
+			t.Fatalf("%s: %q, want %q", step.name, got, step.want)
+		}
+	}
+	tasks, err := store.List()
+	if err != nil || len(tasks) != 1 || tasks[0].Parent != (task.Parent{Session: "s3", Block: "b2", PID: another}) {
+		t.Errorf("on record at the end: %+v, %v", tasks, err)
+	}
+
+	// The process counts for more than the session ID: the Claude Code that reported the
+	// worker keeps it when the session it had before is open in another pane.
+	put("x", task.Parent{Session: "s1", Block: "b1", PID: nobody})
+	if got := tasksOn(store, map[string]rex.Pane{"s2": pane("b1", nobody), "s1": pane("b4", 1)}); got != "s2: x working" {
+		t.Errorf("with the old session open elsewhere: %s", got)
+	}
+	// A pane of another Claude Code that got the same process ID is not the parent.
+	me := os.Getpid()
+	put("y", task.Parent{Session: "gone", Block: "b3", PID: me, Born: "1.000000"})
+	if got := tasksOn(store, map[string]rex.Pane{"s7": pane("b3", me)}); got != "" {
+		t.Errorf("with a later process under the parent's ID: %s", got)
 	}
 }

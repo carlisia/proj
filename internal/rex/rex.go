@@ -38,6 +38,7 @@ type Pane struct {
 	Active  bool   // whether its tab is the one that is up in its Rex session
 	Front   bool   // whether that tab is up in a Rex app that shows the session, see panesScript
 	Label   string
+	PID     int // the Claude Code process, or zero when Rex does not tell
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
 	// when there is no report.
@@ -208,7 +209,7 @@ func readPanes(out []byte) (map[string]Pane, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Label: oneLine(f.Label)}
+		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Label: oneLine(f.Label), PID: f.PID}
 		// The record without an ID is the session's own. One with an ID is of something that
 		// the session started, and has the session's app as well, so the app alone does not
 		// tell the two apart.

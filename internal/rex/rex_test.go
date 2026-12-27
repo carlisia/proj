@@ -2,6 +2,7 @@ package rex
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -348,6 +349,13 @@ func TestReadPanes(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+
+	// A pane names the process of its Claude Code, when Rex tells it.
+	me := os.Getpid()
+	panes, err := readPanes(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","pid":%d},{"claude":"id2"}]}`, me))
+	if err != nil || panes["id1"].PID != me || panes["id2"].PID != 0 {
+		t.Errorf("the panes name the processes %d and %d, want %d and none: %v", panes["id1"].PID, panes["id2"].PID, me, err)
 	}
 }
 
