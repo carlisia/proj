@@ -36,6 +36,10 @@ const (
 	// minGistWidth is the least room on a row of one line for what its session does.
 	minGistWidth = 16
 
+	// minNameWidth is how much of a longer name a row shows before its folder and branch give
+	// way to the name. The count beside a session is in words where the whole name has room.
+	minNameWidth = 16
+
 	// tabGap is between the names of the views in the header.
 	tabGap = "   "
 )
@@ -274,11 +278,11 @@ func (m model) naming(p project.Project, pane rex.Pane) (tab, name, title string
 }
 
 // rowLines draws the row of a session in the list. Its first line has the mark of its state,
-// the position of its tab, its name, its folder and branch, and at the right how long it has
+// the position of its tab, its name, and at the right its folder and branch and how long it has
 // been in that state. A session that needs the user has a line of what it asks under that,
 // and a line of what its work is. An unread one has a line of what it said last. Any other
 // has one line, with what it does where there is room. The selected row is on a band.
-func (m model) rowLines(p project.Project, width, tabWidth int, picked bool) []string {
+func (m model) rowLines(p project.Project, width, tabWidth, ageWidth int, picked bool) []string {
 	pane, _ := m.pane(p)
 	did := m.did[p.Session]
 	badge := badgeOf(pane.State)
@@ -307,26 +311,47 @@ func (m model) rowLines(p project.Project, width, tabWidth int, picked bool) []s
 		indent += tabWidth + 2
 	}
 	left = append(left, span{name, named})
+	// The time ends every row, in a column that is as wide as the longest time of the list,
+	// so the folder and branch before it end at one column down the list.
 	end := []span{{" ", normal}}
-	if !pane.Since.IsZero() {
-		end = []span{{"   " + age(time.Since(pane.Since)) + " ", dim}}
+	if ageWidth > 0 {
+		since := ""
+		if !pane.Since.IsZero() {
+			since = age(time.Since(pane.Since))
+		}
+		end = []span{{fmt.Sprintf("   %*s ", ageWidth, since), dim}}
 	}
-	// What the session runs beside it is counted in words where the name has room with them.
-	count := m.beside(pane, true)
-	if spanWidth(left)+2+spanWidth(count)+spanWidth(end) > width {
-		count = m.beside(pane, false)
+	// What the session runs beside it is counted before its folder and branch, both set apart.
+	count := m.beside(pane, false)
+	apart := func(spans []span) int {
+		if len(spans) == 0 {
+			return 0
+		}
+		return 2 + spanWidth(spans)
 	}
-	right := slices.Concat([]span{{"  ", normal}}, count, end)
-	// The folder and branch are there whole, or not at all: the name comes first.
+	room, whole := width-indent-spanWidth(end), lipgloss.Width(name)
+	// The folder and branch are there whole, or not at all: a cut name comes first.
+	var chip []span
 	if where := m.location(p, title); where != "" {
-		chip := dim
+		style := dim
 		if ground := m.mix(m.ink(gray), chipShare); ground != nil {
-			chip = dim.Background(ground)
+			style = dim.Background(ground)
 		}
-		if named := []span{{"  ", normal}, {" " + where + " ", chip}}; spanWidth(left)+spanWidth(named)+spanWidth(right) <= width {
-			left = append(left, named...)
+		chip = []span{{" " + where + " ", style}}
+	}
+	if min(whole, minNameWidth)+apart(count)+apart(chip) > room {
+		chip = nil
+	}
+	if words := m.beside(pane, true); whole+apart(words)+apart(chip) <= room {
+		count = words
+	}
+	var right []span
+	for _, part := range [][]span{count, chip} {
+		if len(part) > 0 {
+			right = append(append(right, span{"  ", normal}), part...)
 		}
 	}
+	right = append(right, end...)
 	asks := cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
 	var under [][]span
 	switch {
@@ -416,12 +441,15 @@ type entry struct {
 // listing draws the rows of the list in a width, and returns the range of them that shows in
 // a height: from the top one, or as near to it as it takes to show the picked row, if any.
 func (m model) listing(width, height, picked int) (entries []entry, from, to int) {
-	tabWidth := 0
+	tabWidth, ageWidth := 0, 0
 	counts := make([]int, len(groups))
 	for i, p := range m.rows {
 		pane, _ := m.pane(p)
 		tab, _ := tabOf(pane.Label)
 		tabWidth = max(tabWidth, lipgloss.Width(tab))
+		if !pane.Since.IsZero() {
+			ageWidth = max(ageWidth, len(age(time.Since(pane.Since))))
+		}
 		counts[m.groupAt(i)]++
 	}
 	texts := make([]string, 0, len(m.rows))
@@ -435,7 +463,7 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 			lines = append(lines, " "+heading+dim.Render(fmt.Sprintf(" %d", counts[g])))
 		}
 		lead := len(lines)
-		lines = append(lines, m.rowLines(p, width, tabWidth, key(p) == m.chosen)...)
+		lines = append(lines, m.rowLines(p, width, tabWidth, ageWidth, key(p) == m.chosen)...)
 		entries = append(entries, entry{strings.Join(lines, "\n"), lead})
 		texts = append(texts, entries[i].text)
 	}

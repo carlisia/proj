@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/claude"
@@ -194,14 +196,14 @@ func TestListRows(t *testing.T) {
 
 	// What a session started is a count on its row's own line, and no names.
 	seeds := row("seed list")
-	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list  ") || strings.Contains(seeds[0], "seeds/") ||
-		!strings.HasSuffix(seeds[0], taskMark+"2 in the background, 1 waits") {
+	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list  ") ||
+		!strings.HasSuffix(seeds[0], "  "+taskMark+"2, 1 waits   seeds/ @ main") {
 		t.Errorf("the row of the seed list:\n%s", strings.Join(seeds, "\n"))
 	}
-	// The folder and branch are on the row with the count where the list has room for both.
+	// The count is in words where the list has room for them with the name and the folder.
 	wide := listText(update(m, tea.WindowSizeMsg{Width: 105, Height: 30}))
-	if !strings.Contains(wide, spinner[0]+" AA1  seed list   seeds/ @ main ") || !strings.Contains(wide, taskMark+"2 in the background, 1 waits") {
-		t.Errorf("the row of the seed list in a list with room for its folder:\n%s", wide)
+	if !strings.Contains(wide, spinner[0]+" AA1  seed list  ") || !strings.Contains(wide, "  "+taskMark+"2 in the background, 1 waits   seeds/ @ main\n") {
+		t.Errorf("the row of the seed list in a list with room for the words:\n%s", wide)
 	}
 	for _, name := range []string{"watch the tray", "npm run dev", "count the seeds", "approve Bash: ls", "sort the packets"} {
 		if strings.Contains(strings.Join(lines, "\n"), name) {
@@ -233,9 +235,76 @@ func TestListRows(t *testing.T) {
 	// The words give way to the name of the session in a list too narrow for both.
 	for _, p := range m.rows {
 		if p.Session == "s6" {
-			if got := ansi.Strip(m.rowLines(p, 40, 3, false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
+			if got := ansi.Strip(m.rowLines(p, 40, 3, 0, false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
 				t.Errorf("the row of the seed list in 40 columns: %q", got)
 			}
+		}
+	}
+}
+
+// The right of a row is in columns. The time since the state was reported ends the row, as
+// wide as the longest time of the list. The folder and branch end just left of it, on every
+// row at the same column, and the count of what runs beside the session comes before them.
+// The name has the rest: it is cut before the folder and branch are, down to minNameWidth,
+// and they go where it would keep less.
+func TestListRowColumns(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	now := time.Now()
+	for session, since := range map[string]time.Duration{"s5": 5 * time.Minute, "s2": 14 * time.Hour, "s6": 40 * time.Second} {
+		pane := look.panes[session]
+		pane.Since = now.Add(-since)
+		look.panes[session] = pane
+	}
+	look.panes["s3"] = rex.Pane{Label: "F1 - a long name of a session that runs on", State: "idle", Since: now.Add(-3 * 24 * time.Hour)}
+	look.did["s5"] = claude.Activity{About: "We filed the forms.", Dir: "/home/taxes", Branch: "2026"}
+	look.did["s3"] = claude.Activity{Dir: "/home/taxes", Branch: "2026"}
+	m = update(m, look)
+	rowOf := func(session string, width int) string {
+		t.Helper()
+		for _, p := range m.rows {
+			if p.Session == session {
+				lines := m.rowLines(p, width, 3, 3, false)
+				if got := lipgloss.Width(lines[0]); got != width {
+					t.Errorf("the row of %s is %d columns wide, want %d", session, got, width)
+				}
+				return ansi.Strip(lines[0])
+			}
+		}
+		t.Fatalf("no row of %s", session)
+		return ""
+	}
+	// The column of the time is three wide here, with three columns before it and one after.
+	const timeColumn = 7
+	for session, want := range map[string]struct{ start, chip, time string }{
+		"s5": {" o A1   tax forms  ", "   taxes/ @ 2026 ", "    5m "},
+		"s2": {" " + spinner[0] + " A2   P-002 Bread  " + doingMark + "Read recipe.md  ", "", "   14h "},
+		"s6": {" " + spinner[0] + " AA1  seed list  ", "  " + taskMark + "2, 1 waits   seeds/ @ main ", "   40s "},
+		"s9": {" ? E1   old notes  no report  ", "", "       "},
+	} {
+		got := rowOf(session, 60)
+		if !strings.HasPrefix(got, want.start) || !strings.HasSuffix(got, want.time) ||
+			!strings.HasSuffix(ansi.Truncate(got, 60-timeColumn, ""), want.chip) {
+			t.Errorf("the row of %s in 60 columns:\n%q\nwant it to start with %q, to end with %q, and to have %q before that", session, got, want.start, want.time, want.chip)
+		}
+	}
+
+	// A list has the column of the time as wide as its longest, and none without a time.
+	if out := listText(m); !strings.Contains(out, "   taxes/ @ 2026     5m\n") || !strings.Contains(out, "   seeds/ @ main    40s\n") {
+		t.Errorf("the times of the list are not in one column:\n%s", out)
+	}
+
+	// The name is 37 columns wide, after 8 columns of the row, and the folder and branch take
+	// 17 with what sets them apart. The name is cut for them while 16 columns of it show.
+	for width, want := range map[int]string{
+		69: " o F1   a long name of a session that runs on   taxes/ @ 2026     3d ",
+		68: " o F1   a long name of a session that run...   taxes/ @ 2026     3d ",
+		48: " o F1   a long name o...   taxes/ @ 2026     3d ",
+		47: " o F1   a long name of a session that...    3d ",
+		30: " o F1   a long name ...    3d ",
+	} {
+		if got := rowOf("s3", width); got != want {
+			t.Errorf("the row of a long name in %d columns:\n%q\nwant:\n%q", width, got, want)
 		}
 	}
 }

@@ -591,13 +591,23 @@ func TestCardNamesItsFolder(t *testing.T) {
 			t.Errorf("under %q, %q starts at %d, want %d:\n%s", name, folder, got, column, out)
 		}
 	}
-	// A row of the list has it after the name. The branch follows the folder. A session that
+	// A row of the list ends in it, at one column. The branch follows the folder. A session that
 	// left the folder where it started names none, and one whose title is its folder names
 	// the branch alone.
-	for _, want := range []string{"P-001 open   repo/\n", "Fix the login   web/ @ fix/login\n", "bench   lab/\n", "api   @ v2\n"} {
-		if !strings.Contains(rows, want) {
-			t.Errorf("the list lacks %q:\n%s", want, rows)
+	ends := map[int]bool{}
+	for name, want := range map[string]string{"P-001 open": "repo/", "Fix the login": "web/ @ fix/login", "bench": "lab/", "api": "@ v2"} {
+		found := false
+		for line := range strings.SplitSeq(rows, "\n") {
+			if strings.Contains(line, "  "+name+"  ") && strings.HasSuffix(line, "   "+want) {
+				found, ends[lipgloss.Width(line)] = true, true
+			}
 		}
+		if !found {
+			t.Errorf("the list lacks a row of %q that ends in %q:\n%s", name, want, rows)
+		}
+	}
+	if len(ends) != 1 {
+		t.Errorf("the folders of the rows end at the columns %v, want one column:\n%s", ends, rows)
 	}
 	for _, not := range []string{"home/", "api/", "API/", "elsewhere/", "@ moved", "@ own", "lab/ @"} {
 		if strings.Contains(out, not) || strings.Contains(rows, not) {
