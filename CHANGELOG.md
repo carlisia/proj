@@ -8,6 +8,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 - **Background tasks:** a card lists what its session still runs in the background, such as a dev server, on lines that start with `&`.
 - **Branch:** a session's card names the git branch beside its folder, as in `proj/ @ main`, and `/` finds a card by it.
+- **What a session is about:** the card of a session whose turn is over leads with the first sentence of Claude Code's recap of it, and shows the recap's next step as `Next: ...` until Claude says or does something more. `/` finds a card by either. A recap is only shown: it changes no card's state, filter or alert.
 - **What is asked:** the button on a `needs you` card reads `Approve`, `Sign in` or `Answer`, by what Claude Code waits for.
 
 ### Changed

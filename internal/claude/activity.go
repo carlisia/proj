@@ -42,6 +42,15 @@ type Activity struct {
 	// Branch is the git branch that Dir was on at that step. It is empty when Claude Code
 	// names none, as it does outside a repository.
 	Branch string
+
+	// About says what the session is about: the first sentence of the newest recap that
+	// Claude Code wrote of it. It is empty when the transcript holds no recap as far back
+	// as it is read.
+	About string
+
+	// Next is the next step that the recap names. It is empty when the recap names none,
+	// and when Claude has said or done something since: the step may be taken by then.
+	Next string
 }
 
 // Untitled is the title of a commit whose command names none.
@@ -136,12 +145,21 @@ func readActivity(path string, size int64) Activity {
 // parse reads the end of a transcript, and reports whether it goes back maxSteps, and to
 // History before the commit it offers.
 func parse(lines []byte) (activity Activity, reached bool) {
+	recapped := false // whether the newest recap is read
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
 		if i := bytes.LastIndexByte(lines, '\n'); i >= 0 {
 			lines, line = lines[:i], lines[i+1:]
 		} else {
 			lines, line = nil, lines
+		}
+		if !recapped && bytes.Contains(line, recapMark) {
+			about, next := readRecap(line)
+			recapped = about != "" || next != ""
+			if activity.About = about; len(activity.Steps) == 0 {
+				activity.Next = next
+			}
+			continue
 		}
 		if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
 			continue
@@ -201,6 +219,10 @@ func parse(lines []byte) (activity Activity, reached bool) {
 				}
 			}
 		}
+	}
+	if !recapped {
+		// A recap from before the steps: what it says is next may be done by now.
+		activity.About, _ = lastRecap(lines)
 	}
 	slices.Reverse(activity.Steps)
 	return activity, reached

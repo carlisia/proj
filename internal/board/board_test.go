@@ -1586,3 +1586,82 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 		}
 	}
 }
+
+// A recap is shown on the card of a session whose turn is over, and changes nothing else:
+// what it says is next never makes a session need the user.
+func TestRecapIsOnlyShown(t *testing.T) {
+	about, next, said := "Painting the boat for the regatta.", "Tell me which colour you want?", "The hull is dry."
+	recapped := claude.Activity{Text: said, About: about, Next: next}
+	stale := claude.Activity{Text: said, About: about}
+	for name, tt := range map[string]struct {
+		state      string
+		did        claude.Activity
+		want, lack []string
+	}{
+		"finished":                 {"done", recapped, []string{about, nextLabel + next}, []string{said}},
+		"idle":                     {"idle", recapped, []string{about, nextLabel + next}, []string{said}},
+		"no report":                {"", recapped, []string{about, nextLabel + next}, []string{said}},
+		"finished, said since":     {"done", stale, []string{about, said}, []string{nextLabel}},
+		"finished, only a step":    {"done", claude.Activity{Text: said, Next: next}, []string{nextLabel + next}, []string{said}},
+		"finished, without recaps": {"done", claude.Activity{Text: said}, []string{said}, []string{nextLabel}},
+		"at work":                  {"working", recapped, []string{said}, []string{about, nextLabel}},
+		"asks for an approval":     {"blocked", recapped, nil, []string{about, nextLabel}},
+		"failed":                   {"error", recapped, nil, []string{about, nextLabel}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			notices := 0
+			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+				Panes:    func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": {State: tt.state}}, nil },
+				Activity: func(string) claude.Activity { return tt.did },
+				Notify:   func(Notice) error { notices++; return nil },
+			})
+			m.all[0].Session = "s1"
+			m.place(m.all)
+			m = update(m, m.loadPanes()())
+			if got := m.panes["s1"].State; got != tt.state {
+				t.Errorf("state %q, want it left at %q", got, tt.state)
+			}
+			if isOver(tt.state) && (m.count(blocked) != 0 || notices != 0) {
+				t.Errorf("a recap made a session need the user: %d counted, %d notices", m.count(blocked), notices)
+			}
+			m.setFilter(everything)
+			card := ansi.Strip(m.render())
+			for _, want := range tt.want {
+				if !strings.Contains(card, want) {
+					t.Errorf("no %q on the card:\n%s", want, card)
+				}
+			}
+			for _, lack := range tt.lack {
+				if strings.Contains(card, lack) {
+					t.Errorf("%q on the card:\n%s", lack, card)
+				}
+			}
+		})
+	}
+}
+
+// A long recap takes two lines for what the session is about and two for the next step.
+func TestRecapIsCutOff(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("word ", 60))
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m.place(m.all)
+	m = update(m, panesMsg{
+		panes: map[string]rex.Pane{"s1": {State: "done"}},
+		did:   map[string]claude.Activity{"s1": {Text: "said", About: long, Next: long}},
+	})
+	m.setFilter(everything)
+	about, next := 0, 0
+	for _, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+		switch {
+		case !strings.Contains(line, "word"):
+		case next > 0 || strings.Contains(line, nextLabel):
+			next++
+		default:
+			about++
+		}
+	}
+	if about != maxAboutLines || next != maxNextLines {
+		t.Errorf("%d lines of what it is about and %d of the next step", about, next)
+	}
+}

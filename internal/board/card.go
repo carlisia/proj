@@ -25,6 +25,7 @@ const (
 	cardEdge      = 1    // columns left of a card's text
 	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ " // goes before the name of a branch on a card
+	nextLabel     = "Next: "
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
@@ -314,6 +315,28 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 			note = "in the background"
 		}
 		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {note, dim}})
+	case isOver(pane.State) && did.About+did.Next != "":
+		// What the session is about comes first, from its recap. Under it goes the next
+		// step that the recap names, or else what Claude said last, which is newer then.
+		if did.About != "" {
+			for _, text := range wrap(did.About, width, maxAboutLines) {
+				lines = append(lines, []span{{text, normal}})
+			}
+		}
+		under := did.Text
+		if did.Next != "" {
+			under = nextLabel + did.Next
+		}
+		for i, text := range wrap(under, width, maxNextLines) {
+			label, rest, cut := strings.Cut(text, " ")
+			switch {
+			case under == "":
+			case i == 0 && cut && did.Next != "":
+				lines = append(lines, []span{{label + " ", bold}, {rest, dim}})
+			default:
+				lines = append(lines, []span{{text, dim}})
+			}
+		}
 	case did.Text != "":
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, dim}})
