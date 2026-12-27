@@ -10,6 +10,8 @@ What changes for someone who uses `proj`. The section of a version is the text o
 - **Branch:** a session's card names the git branch beside its folder, as in `proj/ @ main`, and `/` finds a card by it.
 - **What a session is about:** the card of a session whose turn is over leads with the first sentence of Claude Code's recap of it, and shows the recap's next step as `Next: ...` until Claude says or does something more. `/` finds a card by either. A recap is only shown: it changes no card's state, filter or alert.
 - **Clear a `needs you`:** `c` sets the selected `needs you` card aside as `o idle`, whatever it waits for, so that it stops hiding the ones you want to deal with now. The card still shows what it asks and `enter` still opens it, but `n`, the filters, the count and the alerts skip it until its session says something new. `c` again takes it back.
+- **Tap the footer:** a click or tap on a key hint in the footer presses that key, so a phone can filter, step through what needs you, clear, open and quit without a keyboard.
+- **Filters on a short screen:** a terminal under 24 rows keeps the filters on one line at the top, where a tap reaches them. It had none.
 - **What is asked:** the button on a `needs you` card reads `Approve`, `Sign in` or `Answer`, by what Claude Code waits for.
 
 ### Changed

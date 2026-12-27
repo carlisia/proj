@@ -242,7 +242,11 @@ func (m model) footer(name string) string {
 		} else if len(slices.Concat(m.cards...)) == 0 {
 			found = "no match"
 		}
-		return m.floorLine() + "\n" + bold.Render("find: "+m.query) + "_   " + found + "\n\n" + dim.Render(findHelp)
+		var help []string
+		for _, h := range m.hints() {
+			help = append(help, h.press+" "+h.does)
+		}
+		return m.floorLine() + "\n" + bold.Render("find: "+m.query) + "_   " + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
 	}
 	style := normal
 	if m.failed {
@@ -265,7 +269,7 @@ func (m model) footer(name string) string {
 		lines = []string{line}
 	}
 	var help []string
-	for _, k := range m.shownKeys() {
+	for _, k := range m.hints() {
 		help = append(help, normal.Render(k.press)+" "+dim.Render(k.does))
 	}
 	// An empty line keeps the keys apart from what is above them.
@@ -303,6 +307,61 @@ func (m model) clears() string {
 	return ""
 }
 
+// hint is a key of the help line as it is on screen: from x, as wide as its own text. A
+// click on it does what the key does, and one on the gap beside it does nothing.
+type hint struct {
+	shortcut
+	x, width int
+}
+
+// taps has the key that a click on a hint presses. A hint that names several keys, such as
+// the ones that select, is not in it: a click cannot tell which of them is meant.
+var taps = map[string]tea.KeyPressMsg{
+	"enter":  {Code: tea.KeyEnter},
+	"esc":    {Code: tea.KeyEscape},
+	"tab":    {Code: tea.KeyTab},
+	"f":      {Code: 'f', Text: "f"},
+	"/":      {Code: '/', Text: "/"},
+	"n":      {Code: 'n', Text: "n"},
+	"q":      {Code: 'q', Text: "q"},
+	clearKey: {Code: rune(clearKey[0]), Text: clearKey},
+}
+
+// hints lays out the help line, which is the last line of the board.
+func (m model) hints() []hint {
+	keys, gap := m.shownKeys(), keyGap
+	if m.finding {
+		keys, gap = findKeys, findKeyGap
+	}
+	hints := make([]hint, 0, len(keys))
+	x := 0
+	for _, k := range keys {
+		width := lipgloss.Width(k.press + " " + k.does)
+		hints = append(hints, hint{k, x, width})
+		x += width + len(gap)
+	}
+	return hints
+}
+
+// tapped returns the key of the hint at a point, if a click there presses one. A hint that
+// a narrow terminal cuts off, or puts its mark of that over, takes no click.
+func (m model) tapped(x, y int) (tea.KeyPressMsg, bool) {
+	hints := m.hints()
+	if y != m.height-1 || len(hints) == 0 {
+		return tea.KeyPressMsg{}, false
+	}
+	room := m.width
+	if last := hints[len(hints)-1]; last.x+last.width > m.width {
+		room -= len(cutMark)
+	}
+	for _, h := range hints {
+		if key, taps := taps[h.press]; taps && x >= h.x && x < h.x+h.width && h.x+h.width <= room {
+			return key, true
+		}
+	}
+	return tea.KeyPressMsg{}, false
+}
+
 // shownKeys returns as many keys as the help line has room for.
 func (m model) shownKeys() []shortcut {
 	keys := keys
@@ -325,10 +384,13 @@ func (m model) shownKeys() []shortcut {
 	}
 }
 
+// cutMark ends a line of the footer that the terminal is too narrow for.
+const cutMark = "..."
+
 func (m model) clip(text string) string {
 	lines := strings.Split(text, "\n")
 	for i := range lines {
-		lines[i] = ansi.Truncate(lines[i], m.width, "...")
+		lines[i] = ansi.Truncate(lines[i], m.width, cutMark)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -412,7 +474,7 @@ func (m model) heading(c int) string {
 }
 
 // grouped reports whether the header names the two groups of columns: SESSIONS and PROJECTS.
-func (m model) grouped() bool { return m.headerHeight() > 0 && m.leftmost() == sessions }
+func (m model) grouped() bool { return m.headerHeight() > 0 && !m.short() && m.leftmost() == sessions }
 
 // laneHeading is the heading at the top of a column. That of the sessions is empty while the
 // header has it.

@@ -353,6 +353,14 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		m.started = true
 		if msg.Button == tea.MouseLeft {
+			// A click on a key of the help line presses that key.
+			if key, tapped := m.tapped(msg.X, msg.Y); tapped {
+				m.held.key = ""
+				if m.finding {
+					return m.find(key)
+				}
+				return m.press(key.String())
+			}
 			return m.click(msg.X, msg.Y)
 		}
 	case tea.MouseMotionMsg:

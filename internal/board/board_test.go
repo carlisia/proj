@@ -1163,9 +1163,201 @@ func TestLowTerminalNamesTheFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}})
-	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
+	m = update(m, tea.WindowSizeMsg{Width: 60, Height: minChipsHeight - 1})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "only Working 1") {
 		t.Errorf("the filter is not named:\n%s", out)
+	}
+}
+
+// A terminal too low for the header keeps the filters, on one line, where a click reaches them.
+func TestLowTerminalKeepsTheFilters(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+	})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}})
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if len(lines) != 20 {
+		t.Fatalf("rendered %d lines in 20", len(lines))
+	}
+	// Nothing is unread, so that filter has no chip. The board opened on what needs you.
+	if got := strings.TrimRight(lines[0], " "); got != " All 3   Open 3   Working 2   1 needs you" {
+		t.Errorf("the first line reads %q", got)
+	}
+	if !strings.Contains(lines[1], "SESSIONS") || !strings.Contains(lines[1], "ACTIVE") || strings.Contains(lines[19], "only") {
+		t.Errorf("under the filters come the headings, and the footer names no filter:\n%s", strings.Join(lines, "\n"))
+	}
+	tap := func(m model, text string) model {
+		t.Helper()
+		x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[0], text)
+		if x < 0 {
+			t.Fatalf("no %q among the filters", text)
+		}
+		return update(m, tea.MouseClickMsg{X: x + 1, Y: 0, Button: tea.MouseLeft})
+	}
+	if m = tap(m, "Working"); m.filter != working || len(slices.Concat(m.cards...)) != 2 {
+		t.Errorf("a click on Working: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
+	}
+	if m = tap(m, "needs you"); m.filter != blocked || len(slices.Concat(m.cards...)) != 1 {
+		t.Errorf("a click on needs you: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
+	}
+	// A card is where it is drawn, under the filters.
+	m = tap(m, "All")
+	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "P-002") })
+	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "P-002")
+	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
+		t.Errorf("a click on P-002 selects %s", m.selected().Name)
+	}
+	// On a phone there is no room for all of them: what needs you stays, with the filter that is on.
+	m = update(m, tea.WindowSizeMsg{Width: 30, Height: 20})
+	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3   1 needs you" {
+		t.Errorf("in 30 columns the first line reads %q", got)
+	}
+	if m = tap(m, "needs you"); m.filter != blocked {
+		t.Errorf("a click on needs you in 30 columns: filter %d", m.filter)
+	}
+	// With a little more room, the chips nearest to those come back first.
+	m = update(m, tea.WindowSizeMsg{Width: 36, Height: 20})
+	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3   Working 2   1 needs you" {
+		t.Errorf("in 36 columns the first line reads %q", got)
+	}
+}
+
+// A click on a key of the help line presses that key, and one beside it does nothing.
+func TestClickOnAHintPressesItsKey(t *testing.T) {
+	var opened []string
+	quits := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, quit := cmd().(tea.QuitMsg)
+		return quit
+	}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+		Open: func(p project.Project, fresh bool) (string, error) {
+			opened = append(opened, fmt.Sprintf("%s %v", p.Name, fresh))
+			return "", nil
+		},
+	})
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}})
+	m.setFilter(everything)
+	// at returns where a hint starts on the help line, and how wide it is.
+	at := func(m model, text string) (x, width int) {
+		t.Helper()
+		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		x = strings.Index(lines[len(lines)-1], text)
+		if x < 0 {
+			t.Fatalf("no %q in %q", text, lines[len(lines)-1])
+		}
+		return x, len(text)
+	}
+	tap := func(m model, text string) (model, tea.Cmd) {
+		t.Helper()
+		x, width := at(m, text)
+		// Both ends of the hint take the click.
+		first, _ := m.Update(tea.MouseClickMsg{X: x, Y: m.height - 1, Button: tea.MouseLeft})
+		next, cmd := m.Update(tea.MouseClickMsg{X: x + width - 1, Y: m.height - 1, Button: tea.MouseLeft})
+		if a, b := first.(model), next.(model); a.filter != b.filter || a.finding != b.finding || a.picked != b.picked || a.message != b.message {
+			t.Errorf("the two ends of %q do not do the same", text)
+		}
+		return next.(model), cmd
+	}
+	pick := func(m model, name string) model {
+		for _, p := range m.all {
+			if p.Name == name {
+				m.picked = key(p)
+			}
+		}
+		return m
+	}
+
+	if m, _ = tap(m, "n needs you"); m.filter != blocked || m.selected().Name != "P-001 a" {
+		t.Errorf("n: filter %d, selected %s", m.filter, m.selected().Name)
+	}
+	if m, _ = tap(m, "tab filter"); m.filter != everything {
+		t.Errorf("tab: filter %d", m.filter)
+	}
+	m = pick(m, "P-001 a")
+	if m, _ = tap(m, "c clear"); !m.set["s1"] {
+		t.Errorf("c: the card is not cleared, and the board says %q", m.message)
+	}
+	if m, _ = tap(m, "c needs you again"); m.set["s1"] {
+		t.Error("c on a cleared card: it is still cleared")
+	}
+	for hint, want := range map[string]string{"enter open": "P-001 a false", "f fresh": "P-001 a true"} {
+		opened = nil
+		next, cmd := tap(m, hint)
+		if cmd == nil {
+			t.Fatalf("%s does nothing", hint)
+		}
+		if m = update(next, cmd()); len(opened) != 1 || opened[0] != want {
+			t.Errorf("%s opened %v, want %s", hint, opened, want)
+		}
+	}
+	// The hints of several keys, and the gaps, take no click. Nor does the line above.
+	before := m
+	for _, text := range []string{"hjkl gG select", "HJKL move"} {
+		if next, cmd := tap(m, text); cmd != nil || next.picked != before.picked || next.column != before.column || next.filter != before.filter {
+			t.Errorf("a click on %q does something", text)
+		}
+	}
+	x, width := at(m, "tab filter")
+	quit, _ := at(m, "q quit")
+	for _, click := range []tea.MouseClickMsg{
+		{X: x + width, Y: m.height - 1, Button: tea.MouseLeft},
+		{X: quit - 1, Y: m.height - 1, Button: tea.MouseLeft},
+		{X: quit + len("q quit"), Y: m.height - 1, Button: tea.MouseLeft},
+		{X: quit, Y: m.height - 2, Button: tea.MouseLeft},
+		{X: quit, Y: m.height - 1, Button: tea.MouseRight},
+	} {
+		if next, cmd := m.Update(click); quits(cmd) || next.(model).filter != before.filter {
+			t.Errorf("a click at %d, %d beside the hints does something", click.X, click.Y)
+		}
+	}
+	// While the user names a project, the line has other keys.
+	if m, _ = tap(m, "/ find"); !m.finding {
+		t.Fatal("/ does not start a search")
+	}
+	if next, cmd := tap(m, "arrows select"); cmd != nil || !next.finding {
+		t.Error("a click on the arrows does something")
+	}
+	if m, _ = tap(m, "esc back to the board"); m.finding {
+		t.Error("esc does not end the search")
+	}
+	m, _ = tap(m, "/ find")
+	m = typed(m, "2")
+	opened = nil
+	next, cmd := tap(m, "enter open")
+	if cmd == nil {
+		t.Fatal("enter does nothing in a search")
+	}
+	if m = update(next, cmd()); len(opened) != 1 || opened[0] != "P-002 b false" {
+		t.Errorf("enter in a search opened %v", opened)
+	}
+	if _, cmd := tap(m, "q quit"); !quits(cmd) {
+		t.Error("q does not quit")
+	}
+	// A hint that a narrow terminal cuts off takes no click on what is left of it.
+	m = update(m, tea.WindowSizeMsg{Width: 16, Height: 30})
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if last := lines[len(lines)-1]; last != "enter open   ..." {
+		t.Fatalf("in 16 columns the keys read %q", last)
+	}
+	for x := len("enter open"); x < 16; x++ {
+		if next, cmd := m.Update(tea.MouseClickMsg{X: x, Y: m.height - 1, Button: tea.MouseLeft}); cmd != nil || next.(model).finding != m.finding {
+			t.Errorf("a click at %d, on a hint that is cut off, does something", x)
+		}
+	}
+	opened = nil
+	if _, cmd := m.Update(tea.MouseClickMsg{X: 0, Y: m.height - 1, Button: tea.MouseLeft}); cmd == nil {
+		t.Error("a click on the hint that is whole does nothing")
 	}
 }
 

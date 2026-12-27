@@ -94,14 +94,46 @@ type chip struct {
 	text   string
 }
 
+// chips lays out the buttons of the filters, from left to right.
+//
+// A short header has one line for them, and a narrow terminal not the width for all. A chip
+// that is not there has no text: first those that would let nothing through, and then, while
+// the line is too long, the ones before those of what is unread and of what needs the user.
+// The chip of all cards and that of the filter that is on are always there.
 func (m model) chips() []chip {
 	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d unread ", " %d needs you "}
+	var texts [filters]string
+	for f := range filters {
+		texts[f] = fmt.Sprintf(format[f], m.count(f))
+	}
+	if m.short() {
+		width := func() int {
+			n := -1
+			for _, text := range texts {
+				if text != "" {
+					n += lipgloss.Width(text) + 1
+				}
+			}
+			return n
+		}
+		for f := open; f < filters; f++ {
+			if m.count(f) == 0 && f != m.filter {
+				texts[f] = ""
+			}
+		}
+		for f := open; f < blocked && width() > m.width; f++ {
+			if f != m.filter {
+				texts[f] = ""
+			}
+		}
+	}
 	chips := make([]chip, filters)
 	x := 0
 	for f := range filters {
-		text := fmt.Sprintf(format[f], m.count(f))
-		chips[f] = chip{f, x, text}
-		x += lipgloss.Width(text) + 1
+		chips[f] = chip{f, x, texts[f]}
+		if texts[f] != "" {
+			x += lipgloss.Width(texts[f]) + 1
+		}
 	}
 	return chips
 }

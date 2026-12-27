@@ -11,7 +11,10 @@ import (
 	"github.com/carlisia/proj/internal/project"
 )
 
-const findHelp = "enter open  arrows select  esc back to the board"
+// findKeys is the help line while the user names a project.
+var findKeys = []shortcut{{"enter", "open", 0}, {"arrows", "select", 0}, {"esc", "back to the board", 0}}
+
+const findKeyGap = "  "
 
 // find takes a key while the user names a project.
 func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {

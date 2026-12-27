@@ -19,6 +19,7 @@ const (
 	barLines       = 2   // the bar, and a line under it
 	groupLines     = 2   // more, for the titles of the groups of columns and a line under them
 	minHeight      = 24  // of a terminal that has room for the header
+	minChipsHeight = 10  // of one that has room for the filters alone, on one line
 	minRoomyHeight = 36  // of one that has room to spread it out
 	minMetersWidth = 90  // of a terminal that has room for the limits of the plan
 	minWordsWidth  = 130 // of one that has room to say how long they last
@@ -45,6 +46,9 @@ const (
 )
 
 func (m model) headerHeight() int {
+	if m.short() {
+		return 1
+	}
 	if m.height < minHeight {
 		return 0
 	}
@@ -58,6 +62,10 @@ func (m model) headerHeight() int {
 	return lines
 }
 
+// short tells whether the header is the line of the filters alone, which a low terminal has
+// room for. The filters are then within reach without a keyboard.
+func (m model) short() bool { return m.height < minHeight && m.height >= minChipsHeight }
+
 // roomy tells whether the header is spread out, for the limits of the plan to be easy to read.
 func (m model) roomy() bool {
 	return m.opts.Limits != nil && m.height >= minRoomyHeight && m.width >= minMetersWidth
@@ -65,6 +73,9 @@ func (m model) roomy() bool {
 
 // chipRow is the line of the filters.
 func (m model) chipRow() int {
+	if m.short() {
+		return 0
+	}
 	if m.roomy() {
 		return 4
 	}
@@ -74,6 +85,9 @@ func (m model) chipRow() int {
 // header sums up the board: how many sessions are open, what is used of the plan, the filters,
 // and the share of each column.
 func (m model) header() string {
+	if m.short() {
+		return row(m.width, nil, m.filters(), nil)
+	}
 	open := m.count(open)
 	summary := fmt.Sprintf("%d sessions open", open)
 	if open == 1 {
@@ -337,6 +351,9 @@ func clock(t, now time.Time) string {
 func (m model) filters() []span {
 	var spans []span
 	for _, c := range m.chips() {
+		if c.text == "" {
+			continue
+		}
 		style := dim.Background(m.mix(m.ink(gray), 0.2))
 		calls := c.filter == blocked && m.count(blocked) > 0
 		switch {
