@@ -1,0 +1,412 @@
+package task
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// worker starts a process that runs until the test ends it.
+func worker(t *testing.T) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("sleep", "600")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd
+}
+
+// Process IDs that no system gives out, for a Claude Code that the tests do not run.
+const (
+	nobody  = 99999999
+	another = 99999998
+)
+
+func newStore(t *testing.T) Store {
+	t.Helper()
+	return Store{filepath.Join(t.TempDir(), "tasks")}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ids returns the IDs of the tasks that the store lists.
+func ids(t *testing.T, s Store) string {
+	t.Helper()
+	tasks, err := s.List()
+	must(t, err)
+	var all []string
+	for _, task := range tasks {
+		all = append(all, task.ID)
+	}
+	return strings.Join(all, " ")
+}
+
+func TestParentIsWrittenAndRead(t *testing.T) {
+	for text, want := range map[string]Parent{
+		"session:s1,block:b1,pid:7": {Session: "s1", Block: "b1", PID: 7, Born: bornOf(7)},
+		"session:s1":                {Session: "s1"},
+		"block:b1,pid:7":            {Block: "b1", PID: 7, Born: bornOf(7)},
+		" session:s1 , pid:7 ":      {Session: "s1", PID: 7, Born: bornOf(7)},
+	} {
+		got, err := ParseParent(text)
+		if err != nil || got != want {
+			t.Errorf("%q reads as %+v, %v", text, got, err)
+		}
+		if back, err := ParseParent(got.String()); err != nil || back != want {
+			t.Errorf("%q, written as %q, reads as %+v, %v", text, got, back, err)
+		}
+	}
+	for _, text := range []string{"", "s1", "block:b1", "pid:7", "session:s1,pid:x", "session:s1,pid:0", "session:s1,tab:2", "session:"} {
+		if got, err := ParseParent(text); err == nil {
+			t.Errorf("%q reads as %+v, want an error", text, got)
+		}
+	}
+}
+
+// The session to report to is the one that is named, before the one that the environment
+// names, before the Claude Code that runs the command.
+func TestParentHere(t *testing.T) {
+	set := func(named, session, block, pid string) {
+		t.Setenv(ParentEnv, named)
+		t.Setenv("CLAUDE_CODE_SESSION_ID", session)
+		t.Setenv("REX_BLOCK", block)
+		t.Setenv("CLAUDE_PID", pid)
+	}
+	set("session:env", "claude", "block:b1", itoa(nobody))
+	for flag, want := range map[string]Parent{
+		"session:flag": {Session: "flag"},
+		"":             {Session: "env"},
+	} {
+		if got, err := ParentHere(flag); err != nil || got != want {
+			t.Errorf("with --parent %q: %+v, %v", flag, got, err)
+		}
+	}
+	set("", "claude", "block:b1", itoa(nobody))
+	if got, err := ParentHere(""); err != nil || got != (Parent{Session: "claude", Block: "b1", PID: nobody}) {
+		t.Errorf("from Claude Code: %+v, %v", got, err)
+	}
+	// A shell in a Rex pane is no session, and neither is a pane whose Claude Code is unknown.
+	for _, env := range [][]string{{"", "block:b1", ""}, {"", "", "7"}, {"", "", ""}} {
+		set("", env[0], env[1], env[2])
+		if got, err := ParentHere(""); err == nil || !strings.Contains(err.Error(), ParentEnv) {
+			t.Errorf("with %q: %+v, %v, want an error that names %s", env, got, err, ParentEnv)
+		}
+	}
+	set("tab:2", "claude", "block:b1", itoa(nobody))
+	if got, err := ParentHere(""); err == nil || !strings.Contains(err.Error(), ParentEnv) {
+		t.Errorf("with a %s that cannot be read: %+v, %v", ParentEnv, got, err)
+	}
+	// The process of a parent is told from a later one with its ID by when it started.
+	set("", "claude", "block:b1", itoa(os.Getpid()))
+	here, err := ParentHere("")
+	if born, _ := process(os.Getpid()); err != nil || born == "" || here.Born != born {
+		t.Errorf("the parent %+v does not say when its process started (%q): %v", here, born, err)
+	}
+}
+
+// bornOf is when a process started, or "" for one that does not run.
+func bornOf(pid int) string {
+	born, _ := process(pid)
+	return born
+}
+
+func itoa(n int) string { return Parent{PID: n}.String()[len("pid:"):] }
+
+func TestParentIn(t *testing.T) {
+	me := os.Getpid()
+	born, _ := process(me)
+	for name, tt := range map[string]struct {
+		parent Parent
+		block  string
+		pid    int
+		want   bool
+	}{
+		"the pane and the process":     {Parent{Block: "b1", PID: nobody}, "block:b1", nobody, true},
+		"a pane named without a lead":  {Parent{Block: "b1", PID: nobody}, "b1", nobody, true},
+		"another pane":                 {Parent{Block: "b1", PID: nobody}, "block:b2", nobody, false},
+		"another process":              {Parent{Block: "b1", PID: nobody}, "block:b1", another, false},
+		"no process":                   {Parent{Block: "b1"}, "block:b1", 0, false},
+		"no pane":                      {Parent{Session: "s1", PID: nobody}, "", nobody, false},
+		"the process as it started":    {Parent{Block: "b1", PID: me, Born: born}, "block:b1", me, true},
+		"a later process with its ID":  {Parent{Block: "b1", PID: me, Born: "1.000000"}, "block:b1", me, false},
+		"a process that is gone since": {Parent{Block: "b1", PID: nobody, Born: born}, "block:b1", nobody, false},
+	} {
+		if got := tt.parent.In(tt.block, tt.pid); got != tt.want {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+// A task is over when its process is gone, when another process has that ID, or when its
+// time is up, with nobody saying so.
+func TestAlive(t *testing.T) {
+	now := time.Now()
+	running, err := Task{}.Bound(worker(t).Process.Pid)
+	must(t, err)
+	if running.Born == "" {
+		t.Error("a process does not tell when it started")
+	}
+	reused := running
+	reused.Born = "1.000000"
+	timed := running
+	timed.Until = now.Add(-time.Second)
+	for name, tt := range map[string]struct {
+		task Task
+		want bool
+	}{
+		"a process that runs":         {running, true},
+		"another process with its ID": {reused, false},
+		"a process and a time, past":  {timed, false},
+		"a process that never was":    {Task{PID: nobody}, false},
+		"no process and no time":      {Task{}, true},
+		"a time to come":              {Task{Until: now.Add(time.Minute)}, true},
+		"a time that has come":        {Task{Until: now}, false},
+	} {
+		if got := tt.task.Alive(now); got != tt.want {
+			t.Errorf("%s: alive %v, want %v", name, got, tt.want)
+		}
+	}
+
+	// Killed, with nobody to report it.
+	killed := worker(t)
+	task, err := Task{}.Bound(killed.Process.Pid)
+	must(t, err)
+	must(t, killed.Process.Kill())
+	// Until its parent asks how it ended, the process is still listed, and is over all the same.
+	for range 200 {
+		if !task.Alive(time.Now()) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if task.Alive(time.Now()) {
+		t.Error("a killed process that nobody has waited for counts as running")
+	}
+	_ = killed.Wait()
+	if task.Alive(time.Now()) {
+		t.Error("a process that is gone counts as running")
+	}
+	if _, err := (Task{}).Bound(killed.Process.Pid); err == nil {
+		t.Error("a task was bound to a process that is gone")
+	}
+	if _, err := (Task{}).Bound(0); err == nil {
+		t.Error("a task was bound to no process")
+	}
+}
+
+func TestStore(t *testing.T) {
+	s := newStore(t)
+	if got := ids(t, s); got != "" {
+		t.Fatalf("a store that was never written lists %q", got)
+	}
+	at := time.Now()
+	must(t, s.Put(Task{ID: "fm/b", State: Working, Since: at.Add(time.Second)}))
+	must(t, s.Put(Task{ID: "fm/a", State: Working, Since: at.Add(time.Second)}))
+	must(t, s.Put(Task{ID: "old", Title: "The old one", State: Idle, Since: at}))
+	must(t, s.Put(Task{ID: "over", State: Working, Until: at.Add(-time.Hour), Since: at}))
+	if got := ids(t, s); got != "old fm/a fm/b" {
+		t.Errorf("listed %q, want the ones that run, oldest first", got)
+	}
+	// A task with an ID takes the place of the one before it.
+	must(t, s.Put(Task{ID: "old", State: Blocked, Note: "approve it", Since: at}))
+	tasks, err := s.List()
+	must(t, err)
+	if got := tasks[0]; got.State != Blocked || got.Title != "" || got.Name() != "old" {
+		t.Errorf("the task that was put again is %+v", got)
+	}
+
+	got, err := s.Change("old", func(task *Task) { task.State, task.ID = Working, "another" })
+	if err != nil || got.State != Working || got.Note != "approve it" || got.ID != "old" {
+		t.Errorf("the changed task is %+v, %v", got, err)
+	}
+	for _, id := range []string{"none", "over"} {
+		if _, err := s.Change(id, func(*Task) { t.Errorf("%s was changed", id) }); !errors.Is(err, ErrNone) {
+			t.Errorf("a change to %s: %v", id, err)
+		}
+	}
+
+	must(t, s.Drop("old"))
+	must(t, s.Drop("old"))
+	must(t, s.Drop("never there"))
+	if got := ids(t, s); got != "fm/a fm/b" {
+		t.Errorf("listed %q after one was dropped", got)
+	}
+	for _, id := range []string{"", " x", "a  b", "a\tb", "a\x1b[31mb", strings.Repeat("x", maxID+1)} {
+		if err := s.Put(Task{ID: id}); err == nil {
+			t.Errorf("a task was put with the ID %q", id)
+		}
+	}
+	if info, err := os.Stat(s.dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("the store is open to others: %v, %v", info.Mode(), err)
+	}
+}
+
+// Changes to one task at the same time all count, and whoever reads meanwhile reads a whole
+// task.
+func TestChangesTakeTurns(t *testing.T) {
+	s := newStore(t)
+	must(t, s.Put(Task{ID: "x", State: Working}))
+	const writers, each = 8, 25
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	misses := make(chan int, 1)
+	go func() {
+		missed := 0
+		for {
+			select {
+			case <-stop:
+				misses <- missed
+				return
+			default:
+				if tasks, err := s.List(); err != nil || len(tasks) != 1 {
+					missed++
+				}
+			}
+		}
+	}()
+	for w := range writers {
+		wg.Go(func() {
+			for range each {
+				var err error
+				if w%2 == 0 {
+					_, err = s.Change("x", func(task *Task) { task.Note += "n" })
+				} else {
+					_, err = s.Change("x", func(task *Task) { task.Title += "t" })
+				}
+				if err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(stop)
+	if missed := <-misses; missed > 0 {
+		t.Errorf("%d reads found no whole task", missed)
+	}
+	tasks, err := s.List()
+	must(t, err)
+	if want := writers / 2 * each; len(tasks) != 1 || len(tasks[0].Note) != want || len(tasks[0].Title) != want {
+		t.Errorf("after %d changes to each, the note has %d and the title %d", want, len(tasks[0].Note), len(tasks[0].Title))
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.dir, ".put-*")); len(left) > 0 {
+		t.Errorf("files left from writing: %q", left)
+	}
+}
+
+// What a task says is shown on a board, so it is read as one line of plain text. A file
+// that is no task of the store is passed over.
+func TestReadMakesTextSafe(t *testing.T) {
+	s := newStore(t)
+	must(t, s.Put(Task{ID: "x", Title: "red \x1b[31malert\x1b[0m\nnow", Note: "a\tb  c\x07", State: Working}))
+	tasks, err := s.List()
+	must(t, err)
+	if got := tasks[0]; got.Title != "red alert now" || got.Note != "a b c" {
+		t.Errorf("read the title %q and the note %q", got.Title, got.Note)
+	}
+	for name, text := range map[string]string{
+		"junk.json":                "{",
+		"empty.json":               "",
+		"elsewhere.json":           `{"id":"x","state":"working"}`,
+		"other.json":               `{"id":"\u001b[2Jy","state":"working"}`,
+		"note.txt":                 `{"id":"z","state":"working"}`,
+		filepath.Base(s.path("q")): `{"id":"not q","state":"working"}`,
+	} {
+		must(t, os.WriteFile(filepath.Join(s.dir, name), []byte(text), 0o600))
+	}
+	if got := ids(t, s); got != "x" {
+		t.Errorf("listed %q, want x alone", got)
+	}
+}
+
+func TestSweep(t *testing.T) {
+	s := newStore(t)
+	must(t, s.Sweep())
+	must(t, s.Put(Task{ID: "runs", State: Working}))
+	must(t, s.Put(Task{ID: "over", State: Working, Until: time.Now().Add(-time.Minute)}))
+	must(t, s.Put(Task{ID: "dead", State: Working, PID: nobody}))
+	long := time.Now().Add(-2 * stale)
+	for _, name := range []string{".put-old", "junk-old.json", ".put-new", "junk-new.json"} {
+		file := filepath.Join(s.dir, name)
+		must(t, os.WriteFile(file, []byte("{"), 0o600))
+		if strings.Contains(name, "old") {
+			must(t, os.Chtimes(file, long, long))
+		}
+	}
+	must(t, s.Sweep())
+	entries, err := os.ReadDir(s.dir)
+	must(t, err)
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	want := []string{".put-new", filepath.Base(s.path("runs")), "junk-new.json"}
+	if strings.Join(left, " ") != strings.Join(want, " ") {
+		t.Errorf("left %q, want %q", left, want)
+	}
+}
+
+// A task stays with its Claude Code when that gets another session ID, and nobody's change
+// in between is undone.
+func TestRehomeAndFollow(t *testing.T) {
+	s := newStore(t)
+	first := Parent{Session: "s1", Block: "b1", PID: nobody}
+	must(t, s.Put(Task{ID: "mine", State: Working, Parent: first}))
+	must(t, s.Put(Task{ID: "other pane", State: Working, Parent: Parent{Session: "s1", Block: "b2", PID: nobody}}))
+	must(t, s.Put(Task{ID: "other process", State: Working, Parent: Parent{Session: "s1", Block: "b1", PID: another}}))
+	must(t, s.Put(Task{ID: "no pane", State: Working, Parent: Parent{Session: "s1"}}))
+	parents := func() string {
+		t.Helper()
+		tasks, err := s.List()
+		must(t, err)
+		var all []string
+		for _, task := range tasks {
+			all = append(all, task.ID+"="+task.Parent.Session)
+		}
+		return strings.Join(all, ", ")
+	}
+
+	// The conversation was cleared: the same Claude Code now runs the session s2.
+	must(t, s.Follow(Parent{Session: "s2", Block: "b1", PID: nobody}))
+	if got := parents(); got != "mine=s2, no pane=s1, other pane=s1, other process=s1" {
+		t.Errorf("after the clear: %s", got)
+	}
+	must(t, s.Follow(Parent{Block: "b1", PID: nobody}))
+	must(t, s.Follow(Parent{Session: "s3"}))
+	if got := parents(); got != "mine=s2, no pane=s1, other pane=s1, other process=s1" {
+		t.Errorf("after following a parent without a session, and one without a pane: %s", got)
+	}
+
+	// A parent that someone else changed meanwhile stays as they left it.
+	second := first.Moved("s2", "block:b1", nobody)
+	must(t, s.Rehome("mine", first, Parent{Session: "stale"}))
+	must(t, s.Rehome("gone", first, second))
+	if got := parents(); !strings.Contains(got, "mine=s2") {
+		t.Errorf("a parent was replaced by one that was read before it changed: %s", got)
+	}
+	// The session was resumed in another pane, by another process.
+	must(t, s.Rehome("mine", second, second.Moved("s2", "block:b9", another)))
+	tasks, err := s.List()
+	must(t, err)
+	if got := tasks[0].Parent; got != (Parent{Session: "s2", Block: "b9", PID: another}) {
+		t.Errorf("after the resume the parent is %+v", got)
+	}
+	// A pane that does not tell its process keeps what is known of the last one.
+	if got := second.Moved("s4", "block:b3", 0); got != (Parent{Session: "s4", Block: "b1", PID: nobody}) {
+		t.Errorf("moved to a pane without a process: %+v", got)
+	}
+}
