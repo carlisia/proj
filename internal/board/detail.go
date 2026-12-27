@@ -31,9 +31,6 @@ const (
 	// maxDetailText is how wide the text of the detail runs on a wide board.
 	maxDetailText = 100
 
-	// replyRoom is how many lines stay empty between what the detail says and its keys.
-	replyRoom = 3
-
 	maxDetailTasks = 6 // of what it runs in the background
 	minDetailSaid  = 3 // lines that the latest message takes at least, or it is left out
 
@@ -206,6 +203,10 @@ func (m model) detailKeys(p project.Project, pane rex.Pane) []span {
 	} else {
 		keys = []span{{"enter", normal}, {" open", dim}}
 	}
+	// A session of a project can start over from the checkpoint. One of no project cannot.
+	if !isLoose(p) {
+		keys = append(keys, span{keyGap + freshKey, normal}, span{" fresh", dim})
+	}
 	switch {
 	case m.set[p.Session]:
 		keys = append(keys, span{keyGap + clearKey, normal}, span{" needs you again", dim})
@@ -273,7 +274,7 @@ func (m model) taskDetail(pane rex.Pane) [][]span {
 // renderDetail draws the detail of the selected session in a width, as lines of a height.
 // From the top it has the session's name and state, where it is, what its work is, what it
 // runs in the background, and the end of its latest message, as far as there is room. At the
-// bottom it has what the session asks, and under some empty lines the keys that act on it.
+// bottom it has what the session asks, and on the last line of all the keys that act on it.
 func (m model) renderDetail(width, height int) []string {
 	p := m.selected()
 	if p == nil || height <= 0 {
@@ -338,7 +339,7 @@ func (m model) renderDetail(width, height int) []string {
 		work = append(work, line(task, nil))
 	}
 
-	// What it asks, and the keys, are at the bottom, with room between the two.
+	// What it asks, and the keys, are at the bottom, the keys on the last line.
 	var bottom []string
 	asks := ""
 	if waits(pane.State) || m.set[p.Session] {
@@ -357,10 +358,8 @@ func (m model) renderDetail(width, height int) []string {
 		bottom = nil
 	}
 	room := height - len(top) - len(bottom) - 1
-	// A detail too low for all of it gives up the room above its keys first, then what the
+	// A detail too low for all of it gives up its latest message first, then what the
 	// work is, and then the lines from the top that are left over.
-	free := min(replyRoom, max(0, room))
-	room -= free
 	if len(work) > 0 {
 		work = append(work[:min(len(work), max(0, room-1))], "")
 		if len(work) == 1 {
@@ -380,10 +379,9 @@ func (m model) renderDetail(width, height int) []string {
 	}
 
 	lines := append(append(top, work...), said...)
-	lines = lines[:min(len(lines), max(0, height-len(bottom)-free-1))]
-	for len(lines)+len(bottom)+free+1 < height {
+	lines = lines[:min(len(lines), max(0, height-len(bottom)-1))]
+	for len(lines)+len(bottom)+1 < height {
 		lines = append(lines, "")
 	}
-	lines = append(append(lines, bottom...), make([]string, free)...)
-	return append(lines, keys)[:height]
+	return append(append(lines, bottom...), keys)[:height]
 }

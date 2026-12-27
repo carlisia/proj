@@ -432,7 +432,7 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.show(m.other())
 	case "enter":
 		return m.open(false)
-	case "f":
+	case freshKey:
 		return m.open(true)
 	}
 	return m, nil
@@ -891,6 +891,9 @@ const cleared = "done"
 
 // clearKey is the key that clears what the selected card's session waits for.
 const clearKey = "c"
+
+// freshKey is the key that starts a new session of the selected project, from its checkpoint.
+const freshKey = "f"
 
 // clearable reports whether a state is a wait that the user can clear: for an answer or an
 // approval, but not a commit to make or a failure.

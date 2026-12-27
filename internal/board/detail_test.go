@@ -55,7 +55,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	if first := detail[0]; !strings.HasPrefix(first, " P-001 Garden shed  ") || !strings.HasSuffix(first, "! needs you") {
 		t.Errorf("the detail starts with %q", first)
 	}
-	if last := detail[len(detail)-1]; last != " "+answerButton+"  enter   "+clearKey+" clear" {
+	if last := detail[len(detail)-1]; last != " "+answerButton+"  enter   "+freshKey+" fresh   "+clearKey+" clear" {
 		t.Errorf("the detail ends with %q", last)
 	}
 	if lacks := inOrder(detail,
@@ -69,8 +69,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed-inside-an...\n") {
 		t.Errorf("the message in the detail:\n%s", text)
 	}
-	// Three lines stay empty above the keys.
-	if tail := detail[len(detail)-2-replyRoom:]; tail[0] != " Paint it green?" || strings.Join(tail[1:1+replyRoom], "") != "" {
+	// The keys are right under what it asks.
+	if tail := detail[len(detail)-3:]; !strings.HasPrefix(tail[0], " Asks "+floor) || tail[1] != " Paint it green?" {
 		t.Errorf("the detail ends with:\n%s", strings.Join(tail, "\n"))
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
@@ -82,8 +82,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	for tab, want := range map[string][]string{
 		"C1":  {" fence quote  ", "x failed", "tab C1", "Failed", "API Error: 529", failedButton + "  enter"},
 		"D1":  {" recipe book  ", "$ commit ready", "Commit ready", "feat: Add the index", commitButton + "  enter"},
-		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open"},
-		"A2":  {" P-002 Bread  ", "* working", doingMark + "Read recipe.md", saidHeading, "Kneading now.", " enter open"},
+		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open   f fresh"},
+		"A2":  {" P-002 Bread  ", "* working", doingMark + "Read recipe.md", saidHeading, "Kneading now.", " enter open   f fresh"},
 		"AA1": {
 			" seed list  ", "* working", "tab AA1   seeds/ @ main", taskMark + "2 in the background, 1 waits, 1 rests",
 			"   count the seeds  waits: approve Bash: ls", "   watch the tray", "   npm run dev", "   sort the packets  rests", " enter open",
@@ -104,6 +104,10 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		if lacks := inOrder(detail[1:], want[2:]...); lacks != "" {
 			t.Errorf("the detail of %s lacks %q in its place:\n%s", tab, lacks, strings.Join(detail, "\n"))
 		}
+		// Only a session of a project has the key that starts a fresh one.
+		if last := detail[len(detail)-1]; strings.Contains(last, freshKey+" fresh") != strings.HasPrefix(want[0], " P-") {
+			t.Errorf("the keys of %s are %q", tab, last)
+		}
 		if has := strings.Contains(strings.Join(detail, "\n"), "Asks"); has {
 			t.Errorf("the detail of %s has a question:\n%s", tab, strings.Join(detail, "\n"))
 		}
@@ -111,7 +115,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailText(press(m, clearKey))
-	if lacks := inOrder(cleared, "+ unread", clearedHeading, "Paint it green?", " enter open   "+clearKey+" needs you again"); lacks != "" {
+	if lacks := inOrder(cleared, "+ unread", clearedHeading, "Paint it green?", " enter open   "+freshKey+" fresh   "+clearKey+" needs you again"); lacks != "" {
 		t.Errorf("the detail of a cleared session lacks %q in its place:\n%s", lacks, strings.Join(cleared, "\n"))
 	}
 
@@ -210,10 +214,10 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 		t.Errorf("a board too narrow for the detail:\n%s", ansi.Strip(narrow.render()))
 	}
 
-	keys := " " + answerButton + "  enter   " + clearKey + " clear"
+	keys := " " + answerButton + "  enter   " + freshKey + " fresh   " + clearKey + " clear"
 	for height, want := range map[int]struct {
 		said, asks bool
-	}{30: {true, true}, 18: {false, true}, 12: {false, true}, 10: {false, true}, 8: {false, true}, 7: {false, false}, 6: {false, false}} {
+	}{30: {true, true}, 18: {true, true}, 14: {false, true}, 12: {false, true}, 10: {false, true}, 8: {false, true}, 7: {false, false}, 6: {false, false}} {
 		low := update(m, tea.WindowSizeMsg{Width: 130, Height: height})
 		detail := detailText(low)
 		text := strings.Join(detail, "\n")
@@ -238,13 +242,13 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailText(update(m, look))
-	if lacks := inOrder(detail, saidHeading, "... 29 earlier lines", "Line 30 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 29 of it.") {
+	if lacks := inOrder(detail, saidHeading, "... 26 earlier lines", "Line 27 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 26 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 229 earlier lines", "Line 30 of it.") != "" {
+	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 226 earlier lines", "Line 27 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 	// With no session in the list there is nothing to tell.
