@@ -171,12 +171,25 @@ func TestListRows(t *testing.T) {
 		"recipe book":       {"$ D1   recipe book", "feat: Add the index"},
 		"P-004 Kiln":        {"+ A10  P-004 Kiln", "The kiln is booked for Friday."},
 		"P-002 Bread":       {spinner[0] + " A2   P-002 Bread  " + doingMark + "Read recipe.md"},
-		"tax forms":         {"o A1   tax forms  We filed the forms."},
+		"tax forms":         {"o A1   tax forms"},
 		"old notes":         {"? E1   old notes  no report"},
 	} {
 		if got := row(name); !slices.Equal(got, want) {
 			t.Errorf("the row of %s:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
+	}
+
+	// A row of one line says neither what its session is about nor what it said last: the
+	// detail of the session does. That goes for a session at work that has taken no step too.
+	for _, said := range []string{"We filed the forms.", "Kneading now."} {
+		if strings.Contains(strings.Join(lines, "\n"), said) {
+			t.Errorf("the list says %q:\n%s", said, strings.Join(lines, "\n"))
+		}
+	}
+	thinking := listLook()
+	thinking.did["s2"] = claude.Activity{Text: "Kneading now.", About: "We bake bread."}
+	if out := listText(update(m, thinking)); !strings.Contains(out, spinner[0]+" A2   P-002 Bread\n") || strings.Contains(out, "Kneading") || strings.Contains(out, "We bake") {
+		t.Errorf("the row of a session at work with no step:\n%s", out)
 	}
 
 	// What a session started is a count on its row's own line, and no names.

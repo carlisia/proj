@@ -389,23 +389,21 @@ func (m model) beside(pane rex.Pane, words bool) []span {
 }
 
 // gist is what a row of one line says after its name: what its session does now while it
-// works, the name of a state that the board does not know, and else what the session is
-// about, or said last.
+// works, or the name of a state that the board does not know. It is empty for a session
+// with no step to tell.
 func (m model) gist(p project.Project, pane rex.Pane) string {
-	did := m.did[p.Session]
 	switch {
 	case pane.State == "working" && pane.Kind != background:
-		for _, step := range slices.Backward(did.Steps) {
+		for _, step := range slices.Backward(m.did[p.Session].Steps) {
 			if !step.Said {
 				return doingMark + cmp.Or(step.Note, step.Text)
 			}
 		}
-		return did.Text
 	case pane.State != "idle" && pane.State != "working":
 		_, state, _ := strings.Cut(badgeOf(pane.State).text, " ")
 		return state
 	}
-	return cmp.Or(did.About, did.Text)
+	return ""
 }
 
 // entry is a row of the list as it is drawn: the heading of its group first, when it is the
