@@ -137,7 +137,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | Red       | `x failed`       | Claude Code reported an error to Rex (grouped with `needs you`).                  |
 | Blue      | `* working`      | Running a turn, or something it started in the background.                        |
 | Green     | `+ unread`       | Ended a turn you haven't viewed yet.                                              |
-| Gray      | `o idle`         | Viewed since its last answer, or hasn't received a prompt yet.                    |
+| Gray      | `o idle`         | Viewed since its last answer, cleared with `c`, or hasn't received a prompt yet.  |
 | None      | `? no report`    | No state sent to Rex yet (unrecognized states show their name, e.g., `? paused`). |
 
 <details>
@@ -153,6 +153,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 - **Search (`/`):** Ignores the active filter. Every word you type must be in the card's number or title, or, for an open session, in what its card says: the tab's label, the working folder and branch, what Claude asks for or said last, its background tasks, and its recap.
 - **Unlinked `Sessions` cards:** Can be opened with `enter` or linked by having Claude run `proj record NUMBER` inside the session, but cannot be moved across columns or started `--fresh`.
 - **Clearing `+ unread` → `o idle`:** Transitions once you open the card from the board, make its proposed commit, or switch _into_ its Rex tab after viewing another tab. (If it finishes in an already-focused tab, it stays `unread` until you leave and return, in case you stepped away.) Seen state is shared across all board instances on the machine.
+- **Clearing `! needs you` with `c`:** Sets the selected card aside as `o idle`, whatever it waits for: an approval, a sign-in, a question from Claude Code, or a message that ends by asking you. The card keeps what it asks, with `cleared` where its button was, and `enter` still opens its tab; `n`, the `needs you` filter and count, the filter the board opens with, and alerts all leave it out. It lasts for that one wait: once the session says or reports anything new, the card needs you again if it still waits. `c` on a cleared card takes it back at once. The footer shows `c` only on a card it works on; `commit ready` and `failed` cards cannot be cleared. Clearings are shared across all board instances on the machine and outlast a restart.
 - **Clearing `$ commit ready`:** Displays the commit title and counts toward `needs you` filters, `n`, and alerts. Clears on the session's next turn, or once a matching commit is made in that repo—or any repo the session worked in during the prior 40 minutes (if the command gave no title, any later commit there clears it).
 - **Columns, Chrome, and Polling:** `Sessions` and `Projects` show counts above their columns, with a status-share bar (`Done` on the left to `Unsorted` on the right, excluding `Sessions`). Empty columns collapse; columns with open sessions widen; clickable `<` and `>` indicators appear when columns overflow. The footer shows the selected card and number tag in orange alongside key hints. The board polls the vault, Rex, and session transcripts every few seconds, and marks its own Rex tab as blocked (with count) while any session needs you, or idle otherwise.
 
@@ -171,6 +172,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | `f`                                  | Start a fresh session from checkpoint (`proj open --fresh`, projects only)                              |
 | `/`                                  | Search all cards by number, title, or an open session's text; `enter` opens, arrows move, `esc` selects |
 | `n`                                  | Filter to actionable cards (`needs you`, `commit ready`, `failed`) and cycle through them               |
+| `c`                                  | Clear the selected `needs you` card to `idle` until its session says something new; again undoes it     |
 | `tab` / `shift+tab`                  | Cycle non-empty filters: all, open, working, unread, or needing attention                               |
 | `q` / `esc`                          | Quit                                                                                                    |
 | Click / Drag / Wheel                 | Select/open cards, click a card's button or `more below`, pick top filters, drag cards, scroll          |

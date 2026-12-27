@@ -74,7 +74,7 @@ type Options struct {
 	// Once closes the board after Open succeeds.
 	Once bool
 
-	// SeenFile is where the board keeps which finished sessions the user has looked at, for
+	// SeenFile is where the board keeps what the user has looked at and what they cleared, for
 	// other boards and later ones. When it is empty, the board alone knows.
 	SeenFile string
 }
@@ -101,7 +101,7 @@ type model struct {
 	background    color.Color        // nil until the terminal reports it
 	reported      string             // the status that the terminal was last told, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
-	seen          *seen              // which finished sessions the user has looked at
+	seen          *seen              // what the user has looked at, and what they cleared
 	drawn         *drawn             // the board as View last returned it
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
@@ -110,6 +110,8 @@ type model struct {
 	filter filter
 	cards  [][]project.Project        // those the filter lets through, one slice per column
 	panes  map[string]rex.Pane        // by Claude Code session ID
+	raw    map[string]rex.Pane        // the same, as they were before seen changed their states
+	set    map[string]bool            // the sessions whose wait the user cleared, see clearKey
 	did    map[string]claude.Activity // the same
 	limits claude.Limits
 
@@ -303,8 +305,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.refreshed(&m.panesError, msg.err)
 		m.limits = msg.limits
 		if msg.err == nil {
-			m.seen.look(msg.panes)
-			m.panes, m.did = msg.panes, msg.did
+			m.raw, m.did = msg.panes, msg.did
+			m.look()
 		}
 		if m.loaded {
 			m.place(m.all)
@@ -402,6 +404,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.finding, m.query = true, ""
 	case "n":
 		m.nextBlocked()
+	case clearKey:
+		m.clear()
 	case "enter":
 		return m.open(false)
 	case "f":
@@ -501,6 +505,42 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 		m.reorder(-1, card)
 	}
 	return m, nil
+}
+
+// look takes in the panes as they were read, with what the user has seen and cleared.
+func (m *model) look() {
+	panes := maps.Clone(m.raw)
+	m.set = m.seen.look(panes)
+	m.panes = panes
+}
+
+// clear clears what the selected card's session waits for: the card stays, and shows what
+// is asked, but no longer counts as one that needs the user. On a card that was cleared, it
+// takes that back.
+func (m *model) clear() {
+	p := m.selected()
+	if p == nil {
+		return
+	}
+	pane, isOpen := m.pane(*p)
+	switch {
+	case isOpen && m.set[p.Session]:
+		m.seen.restore(p.Session)
+		// The user sees it on the board, so it is not news to give a notice of.
+		if m.told != nil {
+			m.told = maps.Clone(m.told)
+			m.told[p.Session+"/"+m.raw[p.Session].State] = true
+		}
+		m.report(p.Name+" needs you again", nil)
+	case isOpen && clearable(pane.State):
+		m.seen.clear(p.Session, pane)
+		m.report(p.Name+" cleared until it says something new; "+clearKey+" takes that back", nil)
+	default:
+		m.report("only a card that needs you can be cleared", nil)
+		return
+	}
+	m.look()
+	m.place(m.all)
 }
 
 // nextBlocked shows only the cards whose sessions wait for the user. Under that filter
@@ -781,6 +821,16 @@ const commitReady = "commit"
 // background is the kind of a session at work whose own turn is over: only what it started
 // in the background still runs.
 const background = "background"
+
+// cleared is the state that a session shows while the user has cleared what it waits for.
+const cleared = "idle"
+
+// clearKey is the key that clears what the selected card's session waits for.
+const clearKey = "c"
+
+// clearable reports whether a state is a wait that the user can clear: for an answer or an
+// approval, but not a commit to make or a failure.
+func clearable(state string) bool { return state == "blocked" }
 
 // waits reports whether a state means that the session can go no further without the user.
 func waits(state string) bool { return state == "blocked" || state == commitReady || state == "error" }

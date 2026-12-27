@@ -286,8 +286,30 @@ func (m model) help() string {
 	return strings.Join(shown, keyGap)
 }
 
+// clears says what clearKey does to the selected card: it clears one that needs the user,
+// and takes that back on one that was cleared. It is empty for any other card.
+func (m model) clears() string {
+	p := m.selected()
+	if p == nil {
+		return ""
+	}
+	pane, isOpen := m.pane(*p)
+	switch {
+	case isOpen && m.set[p.Session]:
+		return "needs you again"
+	case isOpen && clearable(pane.State):
+		return "clear"
+	}
+	return ""
+}
+
 // shownKeys returns as many keys as the help line has room for.
 func (m model) shownKeys() []shortcut {
+	keys := keys
+	if does := m.clears(); does != "" {
+		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == "n" }) + 1
+		keys = slices.Insert(slices.Clone(keys), at, shortcut{clearKey, does, 1})
+	}
 	for most := len(keys); ; most-- {
 		var shown []shortcut
 		width := 0

@@ -1,13 +1,18 @@
 package board
 
 import (
+	"encoding/base64"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/proj/internal/claude"
+	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
 
@@ -104,5 +109,204 @@ func TestSessionIsIdleOnceItsCommitIsMade(t *testing.T) {
 		if out := ansi.Strip(m.render()); !strings.Contains(out, step.want) {
 			t.Errorf("as %s, the card lacks %q:\n%s", step.state, step.want, out)
 		}
+	}
+}
+
+// clearBoard returns a board of two projects with a session each, and a function that
+// selects the card of one of them.
+func clearBoard(t *testing.T, opts Options) (model, func(m model, name string) model) {
+	t.Helper()
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, opts)
+	for i := range m.all {
+		m.all[i].Session = "s" + m.all[i].Name[4:5]
+	}
+	m.place(m.all)
+	return m, func(m model, name string) model {
+		for _, p := range m.all {
+			if p.Name == name {
+				m.picked = key(p)
+			}
+		}
+		if got := m.selected().Name; got != name {
+			t.Fatalf("selected %s, want %s", got, name)
+		}
+		return m
+	}
+}
+
+// A cleared card rests: it shows what it asks, but nothing counts it as one that needs the
+// user. It needs the user again once its session reports something new.
+func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "seen.json")
+	opts := Options{SeenFile: file, Panes: func() (map[string]rex.Pane, error) { return nil, nil }}
+	m, pick := clearBoard(t, opts)
+	at := time.Now().Add(-time.Hour)
+	asks := rex.Pane{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at}
+	other := rex.Pane{State: "blocked", Kind: "question", Message: "Which color?", Since: at}
+	look := func(m model, s1 rex.Pane) model {
+		return update(m, panesMsg{panes: map[string]rex.Pane{"s1": s1, "s2": other}})
+	}
+	m = pick(look(m, asks), "P-001 a")
+	if help := m.help(); !strings.Contains(help, clearKey+" clear") {
+		t.Errorf("on a card that needs you, the keys read %q", help)
+	}
+	m = press(m, clearKey)
+	rests := func(what string, m model) {
+		t.Helper()
+		out := ansi.Strip(m.render())
+		for _, want := range []string{"o idle", "approve Bash: ls", clearedNote, " 1 needs you "} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the board lacks %q:\n%s", what, want, out)
+			}
+		}
+		if strings.Contains(out, approveButton) {
+			t.Errorf("%s: the cleared card has a button:\n%s", what, out)
+		}
+		if _, waits := m.waiting()["s1/blocked"]; waits || m.count(blocked) != 1 {
+			t.Errorf("%s: %d need you, with notices for %v", what, m.count(blocked), m.waiting())
+		}
+		if !strings.Contains(m.statusReport(), base64.StdEncoding.EncodeToString([]byte("1 need you"))) {
+			t.Errorf("%s: the board reports %q", what, m.statusReport())
+		}
+	}
+	rests("cleared", m)
+	if help := m.help(); !strings.Contains(help, clearKey+" needs you again") {
+		t.Errorf("on a cleared card, the keys read %q", help)
+	}
+	// n goes to what needs you, and never to the cleared card.
+	for range 3 {
+		if m = press(m, "n"); m.selected().Name != "P-002 b" {
+			t.Errorf("n selects %s", m.selected().Name)
+		}
+	}
+	m.setFilter(everything)
+	m = look(m, asks)
+	rests("at the next look", m)
+
+	// Another board, and one that starts later, know of it. It opens on what does need you.
+	second, _ := clearBoard(t, opts)
+	second = look(second, asks)
+	if second.filter != blocked || len(slices.Concat(second.cards...)) != 1 {
+		t.Errorf("a second board starts with filter %d and %d cards", second.filter, len(slices.Concat(second.cards...)))
+	}
+	second.setFilter(everything)
+	rests("on a second board", second)
+
+	// Each of these is something new from the session, and ends the clearing.
+	for what, now := range map[string]rex.Pane{
+		"a later report":  {State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at.Add(time.Minute)},
+		"another message": {State: "blocked", Kind: "permission", Message: "approve Bash: rm", Since: at},
+		"another kind":    {State: "blocked", Kind: "question", Message: "approve Bash: ls", Since: at},
+	} {
+		next := pick(look(m, asks), "P-001 a")
+		if !next.set["s1"] {
+			next = press(next, clearKey)
+		}
+		rests("before "+what, next)
+		if next = look(next, now); next.count(blocked) != 2 || next.set["s1"] {
+			t.Errorf("after %s, %d need you", what, next.count(blocked))
+		}
+		if _, waits := next.waiting()["s1/blocked"]; !waits {
+			t.Errorf("after %s, no notice is due", what)
+		}
+		m = next
+	}
+	// A turn in between ends it too, even when the session then asks the same thing.
+	m = press(pick(look(m, asks), "P-001 a"), clearKey)
+	m = look(m, rex.Pane{State: "working", Since: at})
+	if m = look(m, asks); m.count(blocked) != 2 {
+		t.Errorf("after a turn, %d need you", m.count(blocked))
+	}
+}
+
+// The key takes a clearing back, and the board gives no notice for what the user just put
+// there. A notice that the board gives is in retries until its command has answered.
+func TestClearKeyTakesAClearingBack(t *testing.T) {
+	m, pick := clearBoard(t, Options{
+		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
+		Notify: func(Notice) error { return nil },
+	})
+	panes := panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}
+	m = pick(update(m, panes), "P-001 a")
+	for _, step := range []struct{ badge, said string }{
+		{"o idle", "cleared"},
+		{"! needs you", "needs you again"},
+		{"o idle", "cleared"},
+	} {
+		m = update(m, tea.KeyPressMsg{Code: 'c', Text: "c"})
+		if out := ansi.Strip(m.render()); !strings.Contains(out, step.badge) || !strings.Contains(m.message, step.said) {
+			t.Errorf("want %s and a line with %q, the board says %q:\n%s", step.badge, step.said, m.message, out)
+		}
+		if m = update(m, panes); len(m.retries) != 0 {
+			t.Errorf("as %s, the board gave a notice: %+v", step.badge, m.retries)
+		}
+	}
+	// A session that starts to need the user by itself does get one.
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}})
+	if _, gave := m.retries["s2/blocked"]; !gave {
+		t.Errorf("a session that needs you gave no notice: %+v", m.retries)
+	}
+}
+
+// Only a session that waits for an answer or an approval can be cleared.
+func TestOnlyAWaitForTheUserCanBeCleared(t *testing.T) {
+	for _, state := range []string{commitReady, "error", "working", "done", "idle", ""} {
+		m, pick := clearBoard(t, Options{})
+		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: state, Message: "fix: Say why"}}})
+		m = pick(m, "P-001 a")
+		if help := m.help(); strings.Contains(help, clearKey+" clear") {
+			t.Errorf("as %q, the keys read %q", state, help)
+		}
+		m = press(m, clearKey)
+		if got := m.panes["s1"].State; got != state || len(m.set) != 0 || !strings.Contains(m.message, "only a card that needs you") {
+			t.Errorf("as %q, the key leaves %q and says %q", state, got, m.message)
+		}
+	}
+	// A card without a session has nothing to clear either.
+	m, pick := clearBoard(t, Options{})
+	if m = press(pick(m, "P-002 b"), clearKey); !strings.Contains(m.message, "only a card that needs you") {
+		t.Errorf("without a session, the key says %q", m.message)
+	}
+}
+
+// A cleared card still opens its session, and a question that the board heard in plain
+// text can be cleared like one that Rex reports.
+func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
+	var opened []string
+	at := time.Now().Add(-time.Hour)
+	said := claude.Activity{Text: "Want the rest?", Asks: true}
+	opts := Options{
+		Panes: func() (map[string]rex.Pane, error) {
+			return map[string]rex.Pane{"s1": {State: "done", Since: at}}, nil
+		},
+		Activity: func(string) claude.Activity { return said },
+		Open:     func(p project.Project, _ bool) (string, error) { opened = append(opened, p.Name); return "", nil },
+	}
+	m, pick := clearBoard(t, opts)
+	m = pick(update(m, m.loadPanes()()), "P-001 a")
+	if m.count(blocked) != 1 {
+		t.Fatalf("%d need you", m.count(blocked))
+	}
+	m = press(m, clearKey)
+	m = update(m, m.loadPanes()())
+	if out := ansi.Strip(m.render()); m.count(blocked) != 0 || !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
+		t.Errorf("cleared, %d need you:\n%s", m.count(blocked), out)
+	}
+	next, cmd := m.press("enter")
+	if cmd == nil {
+		t.Fatal("enter on a cleared card does nothing")
+	}
+	m = update(next, cmd())
+	if len(opened) != 1 || opened[0] != "P-001 a" {
+		t.Errorf("enter opened %v", opened)
+	}
+	m = update(m, m.loadPanes()())
+	if !m.set["s1"] || m.count(blocked) != 0 {
+		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.set["s1"], m.count(blocked))
+	}
+	// What Claude says next is new.
+	said = claude.Activity{Text: "And the tests?", Asks: true}
+	if m = update(m, m.loadPanes()()); m.count(blocked) != 1 {
+		t.Errorf("after a new question, %d need you", m.count(blocked))
 	}
 }

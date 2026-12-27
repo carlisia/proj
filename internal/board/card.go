@@ -26,6 +26,7 @@ const (
 	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ " // goes before the name of a branch on a card
 	nextLabel     = "Next: "
+	clearedNote   = "cleared" // stands where the button is on a card that needs the user
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
@@ -288,6 +289,14 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 		lines = append(lines, m.taskLines(pane, width)...)
 		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
 		lines = append(lines, nil, []span{{buttonOf(pane), pressed}, {"  enter", dim}})
+	case m.set[p.Session]:
+		// What a cleared session asks stays on its card, for the user to answer later.
+		tint := m.ink(badgeOf(pane.State).hue)
+		for _, text := range wrap(cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text), width, maxAskLines) {
+			lines = append(lines, []span{{text, bold.Foreground(tint)}})
+		}
+		lines = append(lines, m.taskLines(pane, width)...)
+		lines = append(lines, nil, []span{{clearedNote, dim}, {"  enter", dim}})
 	case pane.State == "working":
 		// What Claude said last comes first, in words, and under it what it does now.
 		for _, text := range wrap(did.Text, width, maxSaidLines) {

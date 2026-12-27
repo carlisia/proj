@@ -1,9 +1,12 @@
 package board
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/carlisia/proj/internal/lock"
@@ -15,9 +18,22 @@ type finish struct {
 	Since time.Time `json:"since"`          // when it finished
 	Left  bool      `json:"left,omitempty"` // its tab was not the one that is up, at a look since
 	Seen  bool      `json:"seen,omitempty"` // the user has been to its tab since
+
+	// Cleared is the wait that the user cleared from the board, as waitOf names it. It is
+	// empty when there is none. The record then stands for that wait, and Since is when
+	// the session reported it.
+	Cleared string `json:"cleared,omitempty"`
 }
 
-// seen keeps which finished sessions the user has looked at, by Claude Code session. With a
+// waitOf names what a session waits for, so that a later wait of the same session has
+// another name: one with another state, kind or message, or reported at another time.
+func waitOf(pane rex.Pane) string {
+	said := []string{pane.State, pane.Kind, pane.Message, pane.Since.UTC().Format(time.RFC3339Nano)}
+	sum := sha256.Sum256([]byte(strings.Join(said, "\x00")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// seen keeps what the user has looked at, and what they cleared, by Claude Code session. With a
 // file, every board on this computer shares it, and it outlasts them.
 type seen struct {
 	file string
@@ -28,13 +44,28 @@ type seen struct {
 // into an idle one. A session is seen when its tab is the one that is up after it was not:
 // one that finishes in front of the user may do so while they are away. One that offered a
 // commit is seen as well, by the time that commit is made.
-func (s *seen) look(panes map[string]rex.Pane) {
+//
+// A session whose wait the user cleared gets the state cleared, for as long as it waits for
+// that same thing. Those sessions are returned.
+func (s *seen) look(panes map[string]rex.Pane) (set map[string]bool) {
 	if s == nil {
-		return
+		return nil
 	}
+	set = map[string]bool{}
 	s.change(func(all map[string]finish) (changed bool) {
 		for session, was := range all {
 			pane, open := panes[session]
+			if was.Cleared != "" {
+				if open && clearable(pane.State) && waitOf(pane) == was.Cleared {
+					pane.State = cleared
+					panes[session] = pane
+					set[session] = true
+					continue
+				}
+				delete(all, session)
+				changed = true
+				continue
+			}
 			if over := pane.State == "done" || pane.State == commitReady; !open || !over || !pane.Since.Equal(was.Since) {
 				delete(all, session)
 				changed = true
@@ -45,6 +76,9 @@ func (s *seen) look(panes map[string]rex.Pane) {
 				continue
 			}
 			was, known := all[session]
+			if was.Cleared != "" {
+				continue
+			}
 			now := finish{Since: pane.Since, Left: was.Left || !pane.Active, Seen: was.Seen || was.Left && pane.Active}
 			// Whoever makes the commit that a session offers has read the offer.
 			if pane.State == commitReady {
@@ -59,6 +93,32 @@ func (s *seen) look(panes map[string]rex.Pane) {
 			}
 		}
 		return changed
+	})
+	return set
+}
+
+// clear notes that the user cleared what a session waits for.
+func (s *seen) clear(session string, pane rex.Pane) {
+	if s == nil {
+		return
+	}
+	s.change(func(all map[string]finish) bool {
+		all[session] = finish{Since: pane.Since, Cleared: waitOf(pane)}
+		return true
+	})
+}
+
+// restore takes back that the user cleared what a session waits for.
+func (s *seen) restore(session string) {
+	if s == nil {
+		return
+	}
+	s.change(func(all map[string]finish) bool {
+		if all[session].Cleared == "" {
+			return false
+		}
+		delete(all, session)
+		return true
 	})
 }
 
