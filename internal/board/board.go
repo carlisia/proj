@@ -124,6 +124,12 @@ type model struct {
 	picked string   // key of the selected card, empty in an empty column
 	left   []string // key of the card that was selected last in each column
 
+	view   view              // the one that is up
+	came   string            // key of what was selected in that view when it came up
+	rows   []project.Project // the open sessions, in the order of the list, see listed
+	chosen string            // key of the selected row of the list, empty in an empty list
+	top    int               // topmost visible row of the list
+
 	// was holds the status of each card that was moved out of Unsorted, by its key, for when
 	// it is moved back.
 	was map[string]string
@@ -377,9 +383,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.started = true
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.scroll(msg.X, msg.Y, -1)
+			m.wheel(msg.X, msg.Y, -1)
 		case tea.MouseWheelDown:
-			m.scroll(msg.X, msg.Y, 1)
+			m.wheel(msg.X, msg.Y, 1)
 		}
 	}
 	return m, nil
@@ -387,6 +393,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 
 func (m model) press(key string) (model, tea.Cmd) {
 	m.report("", nil)
+	if m.view == sessionsView && m.listKey(key) {
+		return m, nil
+	}
 	switch key {
 	case "q", "esc", "ctrl+c":
 		return m, tea.Quit
@@ -420,6 +429,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.nextBlocked()
 	case clearKey:
 		m.clear()
+	case viewKey:
+		m.show(m.other())
 	case "enter":
 		return m.open(false)
 	case "f":
@@ -432,6 +443,17 @@ func (m model) press(key string) (model, tea.Cmd) {
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
 	m.held.key = ""
+	if y == m.tabRow() && !m.short() && m.headerHeight() > 0 {
+		for _, tab := range m.viewTabs() {
+			if x >= tab.x && x < tab.x+lipgloss.Width(tab.text) {
+				m.show(tab.view)
+				return m, nil
+			}
+		}
+	}
+	if m.view == sessionsView {
+		return m.clickList(x, y)
+	}
 	if m.headerHeight() > 0 && y == m.chipRow() {
 		for _, c := range m.chips() {
 			if x >= c.x && x < c.x+lipgloss.Width(c.text) {
@@ -477,7 +499,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 
 // drag notes that the pointer has left the held card, and says where a release would put it.
 func (m *model) drag(x, y int) {
-	if m.held.key == "" || m.held.key != m.picked {
+	if m.held.key == "" || m.held.key != m.picked || m.view != projectsView {
 		return
 	}
 	column, card, _ := m.at(x, y)
@@ -498,7 +520,7 @@ func (m *model) drag(x, y int) {
 func (m model) release(x, y int) (model, tea.Cmd) {
 	held := m.held
 	m.held.key = ""
-	if held.key == "" || held.key != m.picked {
+	if held.key == "" || held.key != m.current() {
 		return m, nil
 	}
 	if !held.moved {
@@ -538,7 +560,7 @@ var follows = []filter{working, finished, blocked, open}
 // and during a search, which goes by its words.
 func (m *model) follow(was string, wasOpen bool) {
 	p := m.selected()
-	if p == nil || m.filter == everything || m.finding || m.query != "" {
+	if p == nil || m.view != projectsView || m.filter == everything || m.finding || m.query != "" {
 		return
 	}
 	pane, isOpen := m.pane(*p)
@@ -586,14 +608,14 @@ func (m *model) clear() {
 		m.seen.clear(p.Session, pane)
 		m.report(p.Name+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
-		m.report("only a card that needs you can be cleared", nil)
+		m.report("only a "+m.thing()+" that needs you can be cleared", nil)
 		return
 	}
 	m.look()
 	// The view stays with the other cards of the filter while there are any, for the user to
 	// go on with them. A filter that the key emptied would give way to all cards: the view
 	// goes with the card instead.
-	if m.count(m.filter) == 0 {
+	if m.view == projectsView && m.count(m.filter) == 0 {
 		m.goWith(*p)
 	}
 	m.place(m.all)
@@ -687,13 +709,24 @@ var opening = []filter{blocked, finished, working, open}
 // place sorts the projects into columns, highest rank first, and keeps the selection on
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
-	if p := m.selected(); p != nil && !slices.ContainsFunc(projects, func(o project.Project) bool { return key(o) == m.picked }) {
-		if now, ok := p.Renamed(); ok {
-			m.picked = key(now)
+	// A project whose folder was renamed stays selected, in either view.
+	for _, selected := range []*string{&m.picked, &m.chosen} {
+		is := func(p project.Project) bool { return key(p) == *selected }
+		if i := slices.IndexFunc(m.all, is); i >= 0 && !slices.ContainsFunc(projects, is) {
+			if now, ok := m.all[i].Renamed(); ok {
+				*selected = key(now)
+			}
 		}
 	}
 	m.all = projects
 	m.loose = m.looseSessions()
+	// The selected row of the list stays so wherever its session now is in it. When the
+	// session has closed, the row that took its place is selected.
+	at := m.row()
+	m.rows = m.listed()
+	if !slices.ContainsFunc(m.rows, func(p project.Project) bool { return key(p) == m.chosen }) {
+		m.choose(at)
+	}
 	before := m.filter
 	if !m.started && m.panes != nil {
 		m.started = true
@@ -792,6 +825,12 @@ func (m model) index() int {
 }
 
 func (m model) selected() *project.Project {
+	if m.view == sessionsView {
+		if len(m.rows) == 0 {
+			return nil
+		}
+		return &m.rows[m.row()]
+	}
 	cards := m.cards[m.column]
 	if len(cards) == 0 {
 		return nil

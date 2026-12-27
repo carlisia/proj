@@ -451,7 +451,7 @@ func TestCommitReady(t *testing.T) {
 		}
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"$ commit ready", "$ commit ready 1", "! needs you 1", "fix: Say why", " 2 needs you ", commitButton} {
+	for _, want := range []string{"$ commit ready", "2 sessions open   ! needs you 2 ", "fix: Say why", " 2 needs you ", commitButton} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the board lacks %q:\n%s", want, out)
 		}

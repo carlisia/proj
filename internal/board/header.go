@@ -52,14 +52,35 @@ func (m model) headerHeight() int {
 	if m.height < minHeight {
 		return 0
 	}
-	lines := summaryLines + barLines
-	if m.roomy() {
-		lines = roomyLines + barLines
+	if m.view == sessionsView {
+		return m.summaryHeight()
 	}
+	lines := m.summaryHeight() + barLines
 	if m.leftmost() == sessions {
 		lines += groupLines
 	}
 	return lines
+}
+
+// summaryHeight is how many lines the header has above the bar of the shares. The list of
+// sessions has no filters, so its header is as high as the limits of the plan beside it, and
+// has its own two lines alone where those do not show.
+func (m model) summaryHeight() int {
+	switch {
+	case m.view == sessionsView && (m.opts.Limits == nil || m.width < minMetersWidth):
+		return 2
+	case m.roomy():
+		return roomyLines
+	}
+	return summaryLines
+}
+
+// tabRow is the line of the names of the views. A roomy header has an empty line above it.
+func (m model) tabRow() int {
+	if m.summaryHeight() == roomyLines {
+		return 1
+	}
+	return 0
 }
 
 // short tells whether the header is the line of the filters alone, which a low terminal has
@@ -82,58 +103,34 @@ func (m model) chipRow() int {
 	return 3
 }
 
-// header sums up the board: how many sessions are open, what is used of the plan, the filters,
-// and the share of each column.
+// header sums up the board: its views, how many sessions are open, what is used of the plan, and
+// the projects' filters and shares.
 func (m model) header() string {
 	if m.short() {
+		if m.view == sessionsView {
+			return row(m.width, nil, m.counts(), nil)
+		}
 		return row(m.width, nil, m.filters(), nil)
 	}
-	open := m.count(open)
-	summary := fmt.Sprintf("%d sessions open", open)
-	if open == 1 {
-		summary = "1 session open"
-	}
-	left := []span{{summary, bold}}
-	for _, state := range []string{"working", "blocked", commitReady, "error", "done", "idle"} {
-		n := 0
-		for _, p := range m.everyone() {
-			if pane, isOpen := m.pane(p); isOpen && pane.State == state {
-				n++
-			}
-		}
-		if n > 0 {
-			mark, name, _ := strings.Cut(badges[state].text, " ")
-			left = append(left,
-				span{"   " + mark, bold.Foreground(m.ink(badges[state].hue))},
-				span{fmt.Sprintf(" %s %d", name, n), dim})
-		}
-	}
-	// What the rest do is not known: Rex has no report of them, or one that the board cannot read.
-	unknown := 0
-	for _, p := range m.everyone() {
-		if pane, isOpen := m.pane(p); isOpen && strings.HasPrefix(badgeOf(pane.State).text, "?") {
-			unknown++
-		}
-	}
-	if unknown > 0 {
-		left = append(left, span{"   ?", bold.Foreground(m.ink(gray))}, span{fmt.Sprintf(" unknown %d", unknown), dim})
-	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit.
-	count, name := summaryLines, 0
-	if m.roomy() {
-		count, name = roomyLines, 1
-	}
+	count, name := m.summaryHeight(), m.tabRow()
 	starts, ends := make([][]span, count), make([][]span, count)
-	starts[name], starts[name+1], starts[m.chipRow()] = []span{{"PROJECTS", dim}}, left, m.filters()
+	starts[name], starts[name+1] = m.title(), m.counts()
+	if m.view == projectsView {
+		starts[m.chipRow()] = m.filters()
+	}
 	meters := m.meters()
 	for i, meter := range meters {
-		if meter != nil {
-			ends[(count-len(meters))/2+i] = append(meter, span{metersMargin, normal})
+		if at := (count-len(meters))/2 + i; meter != nil && at >= 0 && at < count {
+			ends[at] = append(meter, span{metersMargin, normal})
 		}
 	}
 	var lines []string
 	for i := range count {
 		lines = append(lines, row(m.width, nil, starts[i], ends[i]))
+	}
+	if m.view == sessionsView {
+		return strings.Join(lines, "\n")
 	}
 	lines = append(lines, m.shares())
 	if m.grouped() {
@@ -142,6 +139,28 @@ func (m model) header() string {
 		lines = append(lines, "")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// title names the views on the first line of the header, the one that is up in bold. A board
+// that does not look at sessions has the projects alone.
+func (m model) title() []span {
+	tabs := m.viewTabs()
+	if len(tabs) == 0 {
+		return []span{{"PROJECTS", dim}}
+	}
+	var spans []span
+	for i, tab := range tabs {
+		if i > 0 {
+			spans = append(spans, span{tabGap, normal})
+		}
+		name, count, _ := strings.Cut(tab.text, " ")
+		style := dim
+		if tab.view == m.view {
+			style = bold.Underline(true)
+		}
+		spans = append(spans, span{name, style}, span{" " + count, dim})
+	}
+	return spans
 }
 
 // groupTitle names the two groups of columns on one line, above the headings of the columns:

@@ -79,6 +79,7 @@ rex.call = function(method, a)
       {id = "task/2", effective_app = "claude-code", state = "done", title = "go test", updated_at = "2026-12-24T11:00:00Z"},
       {id = "task/3", effective_app = "claude-code", state = "working", msg = "watch the log"},
       {id = "task/4", effective_app = "claude-code", state = "working"},
+      {id = "task/5", effective_app = "claude-code", state = "blocked", kind = "permission", title = "review the  diff", msg = "approve  Bash"},
       {effective_app = "proj", state = "idle"},
       {effective_app = "claude-code", state = "blocked", kind = "permission", msg = "approve  it", updated_at = "2026-12-24T10:00:00Z"},
     }}
@@ -95,7 +96,7 @@ func TestFindPanes(t *testing.T) {
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
-	seen.Tasks = []Task{{Name: "npm run dev", State: "working"}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"}}
+	seen.Tasks = []Task{{Name: "npm run dev", State: "working"}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"}, {Name: "review the diff", State: "blocked", Note: "approve Bash"}}
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	// Rex not telling who is attached costs no look: the tab then counts as not in front.
 	unwatched := seen
@@ -352,6 +353,8 @@ func TestReadPanes(t *testing.T) {
 		"a task after the session":   {own("idle", "") + "," + task("a", "working", "serve"), Pane{State: "idle", Tasks: []Task{{Name: "serve", State: "working"}}}},
 		"a task that ended":          {own("done", "") + "," + task("a", "done", "serve") + "," + task("b", "error", "x"), Pane{State: "done"}},
 		"a task without the session": {task("a", "working", "serve"), Pane{Tasks: []Task{{Name: "serve", State: "working"}}}},
+		"a task that waits":          {own("working", "") + "," + task("a", "blocked", "review"), Pane{State: "working", Tasks: []Task{{Name: "review", State: "blocked"}}}},
+		"a task that waits unnamed":  {`{"id":"a","effective_app":"claude-code","state":"blocked","msg":"approve Bash"},` + own("idle", ""), Pane{State: "idle", Tasks: []Task{{Name: unnamed, State: "blocked", Note: "approve Bash"}}}},
 		"a question":                 {own("blocked", `,"kind":"question","msg":"Which one?"`), Pane{State: "blocked", Kind: "question", Message: "Which one?"}},
 		"a kind left on a report":    {own("working", `,"kind":"permission"`), Pane{State: "working"}},
 		"another program's report":   {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), Pane{State: "working"}},

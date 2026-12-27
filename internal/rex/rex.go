@@ -220,8 +220,12 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			switch {
 			case r.App != "claude-code":
 			case r.ID != "":
-				if r.State == "working" {
+				switch r.State {
+				case "working":
 					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State})
+				case "blocked":
+					// The message of a task that waits is what it waits for, and so not its name.
+					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message)})
 				}
 			case !own:
 				own = true

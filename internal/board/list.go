@@ -1,0 +1,594 @@
+package board
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/carlisia/proj/internal/project"
+	"github.com/carlisia/proj/internal/rex"
+)
+
+// view is one of the two views of the board.
+type view int
+
+const (
+	projectsView view = iota // the projects, in columns by their status
+	sessionsView             // the open sessions, in one list
+)
+
+// viewKey is the key that goes from one view to the other.
+const viewKey = "p"
+
+const (
+	// bandShare is how much gray the ground of the selected row has.
+	bandShare = 0.22
+
+	// chipShare is the same for the ground of a row's folder and branch.
+	chipShare = 0.36
+
+	// minGistWidth is the least room on a row of one line for what its session does.
+	minGistWidth = 16
+
+	// tabGap is between the names of the views in the header.
+	tabGap = "   "
+)
+
+// group is a part of the list of sessions: those in one kind of state.
+type group struct {
+	title string // of its heading in the list
+	name  string // in the counts of the header
+	mark  string
+	hue   hue
+	has   func(state string) bool
+}
+
+// groups are the parts of the list, from the top. A session is in the first one that has its
+// state, so the last one takes a session that has no report, or a state that the board does
+// not know.
+var groups = []group{
+	{"NEEDS YOU", "needs you", "!", yellow, waits},
+	{"UNREAD", "unread", "+", green, func(state string) bool { return state == "done" }},
+	{"WORKING", "working", "*", cyan, func(state string) bool { return state == "working" }},
+	{"IDLE", "idle", "o", gray, func(state string) bool { return state == "idle" }},
+	{"UNKNOWN", "unknown", "?", gray, func(string) bool { return true }},
+}
+
+// groupOf returns the group of a session in a state, as an index into groups.
+func groupOf(state string) int {
+	return slices.IndexFunc(groups, func(g group) bool { return g.has(state) })
+}
+
+// tabOf splits a pane's label into the position that a Rex configuration put before it, such
+// as "A2", and the name after it. The position is empty for a label that has none.
+func tabOf(label string) (tab, name string) {
+	if parts := labelPattern.FindStringSubmatch(label); parts != nil {
+		return parts[1], parts[2]
+	}
+	return "", label
+}
+
+// byTab orders two positions as the tab bar has them: "B1" before "AA1", and "A2" before
+// "A10". A session without a position comes after those that have one.
+func byTab(a, b string) int {
+	if (a == "") != (b == "") {
+		if a == "" {
+			return 1
+		}
+		return -1
+	}
+	letters := func(tab string) string { return strings.TrimRight(tab, "0123456789") }
+	number := func(tab string) int {
+		n, _ := strconv.Atoi(tab[len(letters(tab)):])
+		return n
+	}
+	return cmp.Or(cmp.Compare(len(letters(a)), len(letters(b))), cmp.Compare(letters(a), letters(b)), cmp.Compare(number(a), number(b)))
+}
+
+// listed returns the open sessions in the order of the list: group by group, and within a
+// group in the order of their tabs. During a search in the list it has only those that the
+// query names.
+func (m model) listed() []project.Project {
+	var rows []project.Project
+	for _, p := range m.everyone() {
+		if _, isOpen := m.pane(p); isOpen && (m.view != sessionsView || m.found(p)) {
+			rows = append(rows, p)
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b project.Project) int {
+		x, _ := m.pane(a)
+		y, _ := m.pane(b)
+		at, _ := tabOf(x.Label)
+		bt, _ := tabOf(y.Label)
+		return cmp.Or(cmp.Compare(groupOf(x.State), groupOf(y.State)), byTab(at, bt),
+			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Session, b.Session))
+	})
+	return rows
+}
+
+// current returns the key of what is selected in the view that is up.
+func (m model) current() string {
+	if m.view == sessionsView {
+		return m.chosen
+	}
+	return m.picked
+}
+
+// row returns the place of the selected session in the list. It is 0 in an empty list.
+func (m model) row() int {
+	return max(0, slices.IndexFunc(m.rows, func(p project.Project) bool { return key(p) == m.chosen }))
+}
+
+// choose selects a row of the list, or the nearest one there is.
+func (m *model) choose(i int) {
+	if len(m.rows) == 0 {
+		m.chosen = ""
+		return
+	}
+	m.chosen = key(m.rows[min(max(i, 0), len(m.rows)-1)])
+}
+
+// show puts the other view up. What the user selected in the one that was up is selected in
+// the other too, where that one has it: the row of a project's session, or the card of a
+// session's project, which a filter that hides it gives way to. A view that the user selected
+// nothing in leaves the other as it was, so going there and back changes nothing.
+func (m *model) show(v view) {
+	if m.opts.Panes == nil || v == m.view {
+		return
+	}
+	was := m.current()
+	is := func(p project.Project) bool { return key(p) == was }
+	moved := was != m.came
+	m.view, m.held.key = v, ""
+	switch {
+	case !moved:
+	case v == sessionsView:
+		if slices.ContainsFunc(m.rows, is) {
+			m.chosen = was
+		}
+	default:
+		if i := slices.IndexFunc(m.everyone(), is); i >= 0 {
+			m.goWith(m.everyone()[i])
+			m.place(m.all)
+		}
+		for c, cards := range m.cards {
+			if slices.ContainsFunc(cards, is) {
+				m.column, m.picked = c, was
+			}
+		}
+	}
+	m.came = m.current()
+}
+
+// thing is what the user selects in the view that is up, for what the board tells about it.
+func (m model) thing() string {
+	if m.view == sessionsView {
+		return "session"
+	}
+	return "card"
+}
+
+// other returns the view that is not up.
+func (m model) other() view {
+	if m.view == sessionsView {
+		return projectsView
+	}
+	return sessionsView
+}
+
+// listKey does what a key means in the list of sessions alone, and reports whether it took
+// the key. A key that means the same in both views is left to press.
+func (m *model) listKey(key string) bool {
+	switch key {
+	case "k", "up":
+		m.choose(m.row() - 1)
+	case "j", "down":
+		m.choose(m.row() + 1)
+	case "g", "home":
+		m.choose(0)
+	case "G", "shift+g", "end":
+		m.choose(len(m.rows) - 1)
+	case "tab":
+		m.nextGroup(1)
+	case "shift+tab":
+		m.nextGroup(-1)
+	case "n":
+		m.nextWaiting()
+	case "h", "left", "l", "right":
+	case "H", "shift+h", "shift+left", "L", "shift+l", "shift+right",
+		"K", "shift+k", "shift+up", "J", "shift+j", "shift+down":
+		m.report("only projects move, on their own view; "+viewKey+" shows it", nil)
+	default:
+		return false
+	}
+	return true
+}
+
+// nextGroup selects the first session of the next group that has any, down the list (1) or up
+// it (-1), and goes on from the last group to the first.
+func (m *model) nextGroup(by int) {
+	var starts []int // the first row of each group that has rows
+	at := 0
+	for i := range m.rows {
+		if i == 0 || m.groupAt(i) != m.groupAt(i-1) {
+			starts = append(starts, i)
+		}
+		if i <= m.row() {
+			at = len(starts) - 1
+		}
+	}
+	if len(starts) > 0 {
+		m.choose(starts[(at+by+len(starts))%len(starts)])
+	}
+}
+
+// groupAt returns the group of a row of the list.
+func (m model) groupAt(row int) int {
+	pane, _ := m.pane(m.rows[row])
+	return groupOf(pane.State)
+}
+
+// nextWaiting selects the next session that waits for the user: down the list from the
+// selected one, and on from the top. The list stays as it is.
+func (m *model) nextWaiting() {
+	for i := range m.rows {
+		at := (m.row() + 1 + i) % len(m.rows)
+		if m.passes(m.rows[at], blocked) {
+			m.choose(at)
+			return
+		}
+	}
+	m.report("nothing needs you", nil)
+}
+
+// listWidth is how wide the list of sessions is.
+func (m model) listWidth() int { return m.width }
+
+// rowLines draws the row of a session in the list. Its first line has the mark of its state,
+// the position of its tab, its name, its folder and branch, and at the right how long it has
+// been in that state. A session that needs the user has a line of what it asks under that,
+// and a line of what its work is. An unread one has a line of what it said last. Any other
+// has one line, with what it does where there is room. The selected row is on a band.
+func (m model) rowLines(p project.Project, width, tabWidth int, picked bool) []string {
+	pane, _ := m.pane(p)
+	did := m.did[p.Session]
+	badge := badgeOf(pane.State)
+	on := over(nil)
+	if picked {
+		on = invert
+		if ground := m.mix(m.ink(gray), bandShare); ground != nil {
+			on = over(ground)
+		}
+	}
+
+	tab, name := tabOf(pane.Label)
+	title := name
+	if !isLoose(p) {
+		name, title = p.Name, p.Name
+		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
+			title = parts[2]
+		}
+	}
+	name = cmp.Or(name, p.Name)
+	sign, _, _ := strings.Cut(badge.text, " ")
+	if pane.State == "working" && pane.Kind != background {
+		sign = spinner[m.frame%len(spinner)]
+	}
+	// The name of a session that calls for a look stands out: one that waits, or is unread.
+	named := normal
+	if waits(pane.State) || pane.State == "done" {
+		named = bold
+	}
+	left := []span{{" ", normal}, {sign + " ", bold.Foreground(m.ink(badge.hue))}}
+	indent := 3
+	if tabWidth > 0 {
+		left = append(left, span{fmt.Sprintf("%-*s  ", tabWidth, tab), dim})
+		indent += tabWidth + 2
+	}
+	left = append(left, span{name, named})
+	if where := m.location(p, title); where != "" {
+		chip := dim
+		if ground := m.mix(m.ink(gray), chipShare); ground != nil {
+			chip = dim.Background(ground)
+		}
+		left = append(left, span{"  ", normal}, span{" " + where + " ", chip})
+	}
+	right := append([]span{{"  ", normal}}, m.beside(pane)...)
+	if !pane.Since.IsZero() {
+		right = append(right, span{"   " + age(time.Since(pane.Since)), dim})
+	}
+	right = append(right, span{" ", normal})
+	asks := cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
+	var under [][]span
+	switch {
+	case waits(pane.State):
+		if asks != "" {
+			under = append(under, []span{{asks, normal}})
+		}
+		if about := cmp.Or(did.About, did.Text); about != "" && about != asks {
+			under = append(under, []span{{about, dim}})
+		}
+	case m.set[p.Session]:
+		// What a cleared session asks stays on its row, for the user to answer later.
+		under = append(under, []span{{clearedNote + ": ", dim}, {asks, normal}})
+	case pane.State == "done":
+		if said := cmp.Or(did.Text, did.About); said != "" {
+			under = append(under, []span{{said, dim}})
+		}
+	default:
+		if gist := m.gist(p, pane); gist != "" && width-spanWidth(left)-spanWidth(right) >= minGistWidth {
+			left = append(left, span{"  " + gist, dim})
+		}
+	}
+	lines := []string{paint(width, on, left, right)}
+	for _, spans := range under {
+		start := append([]span{{strings.Repeat(" ", indent), normal}}, spans...)
+		lines = append(lines, paint(width, on, start, []span{{" ", normal}}))
+	}
+	return lines
+}
+
+// beside counts what a session started and that runs apart from its own turn: the tasks at
+// work, as in "3 in the background", and those that wait on a prompt, as in "1 waits". A row
+// has the counts on its own line and no names. A task that rests counts for neither, and the
+// result is nil for a session that has none at work and none that waits.
+func (m model) beside(pane rex.Pane) []span {
+	working, waiting := pane.Count("working"), pane.Count("blocked")
+	if working+waiting == 0 {
+		return nil
+	}
+	spans := []span{{taskMark, normal.Foreground(m.ink(cyan))}}
+	if working > 0 {
+		spans = append(spans, span{fmt.Sprintf("%d in the background", working), dim})
+	}
+	if working > 0 && waiting > 0 {
+		spans = append(spans, span{", ", dim})
+	}
+	switch waiting {
+	case 0:
+	case 1:
+		spans = append(spans, span{"1 waits", bold.Foreground(m.ink(yellow))})
+	default:
+		spans = append(spans, span{fmt.Sprintf("%d wait", waiting), bold.Foreground(m.ink(yellow))})
+	}
+	return spans
+}
+
+// gist is what a row of one line says after its name: what its session does now while it
+// works, the name of a state that the board does not know, and else what the session is
+// about, or said last.
+func (m model) gist(p project.Project, pane rex.Pane) string {
+	did := m.did[p.Session]
+	switch {
+	case pane.State == "working" && pane.Kind != background:
+		for _, step := range slices.Backward(did.Steps) {
+			if !step.Said {
+				return doingMark + cmp.Or(step.Note, step.Text)
+			}
+		}
+		return did.Text
+	case pane.State != "idle" && pane.State != "working":
+		_, state, _ := strings.Cut(badgeOf(pane.State).text, " ")
+		return state
+	}
+	return cmp.Or(did.About, did.Text)
+}
+
+// entry is a row of the list as it is drawn: the heading of its group first, when it is the
+// first row of that group, and then its own lines.
+type entry struct {
+	text string
+	lead int // how many of its lines come before the row's own
+}
+
+// listing draws the rows of the list in a width, and returns the range of them that shows in
+// a height: from the top one, or as near to it as it takes to show the picked row, if any.
+func (m model) listing(width, height, picked int) (entries []entry, from, to int) {
+	tabWidth := 0
+	counts := make([]int, len(groups))
+	for i, p := range m.rows {
+		pane, _ := m.pane(p)
+		tab, _ := tabOf(pane.Label)
+		tabWidth = max(tabWidth, lipgloss.Width(tab))
+		counts[m.groupAt(i)]++
+	}
+	texts := make([]string, 0, len(m.rows))
+	for i, p := range m.rows {
+		var lines []string
+		if g := m.groupAt(i); i == 0 || g != m.groupAt(i-1) {
+			if i > 0 {
+				lines = append(lines, "")
+			}
+			heading := bold.Foreground(m.ink(groups[g].hue)).Render(groups[g].title)
+			lines = append(lines, " "+heading+dim.Render(fmt.Sprintf(" %d", counts[g])))
+		}
+		lead := len(lines)
+		lines = append(lines, m.rowLines(p, width, tabWidth, key(p) == m.chosen)...)
+		entries = append(entries, entry{strings.Join(lines, "\n"), lead})
+		texts = append(texts, entries[i].text)
+	}
+	// A line above the rows counts those that have no room there. So does one below them,
+	// which the rows have for themselves when the last of them shows.
+	if from, to = window(texts, m.top, picked, height-1); to < len(texts) {
+		from, to = window(texts, m.top, picked, height-2)
+	}
+	return entries, from, to
+}
+
+// onScreen returns the list as it is on screen, with the selected row in view.
+func (m model) onScreen() (entries []entry, from, to int) {
+	picked := -1
+	if len(m.rows) > 0 {
+		picked = m.row()
+	}
+	return m.listing(m.listWidth(), m.bodyHeight(), picked)
+}
+
+// foldLine counts the rows of a range that the list has no room for, and says how many of
+// them need the user, as in "7 more below, 2 need you". It is empty for an empty range.
+func (m model) foldLine(from, to int, where string) string {
+	if from >= to {
+		return ""
+	}
+	waiting := 0
+	for _, p := range m.rows[from:to] {
+		if m.passes(p, blocked) {
+			waiting++
+		}
+	}
+	line := dim.Render(fmt.Sprintf("  %d more %s", to-from, where))
+	calls := bold.Foreground(m.ink(yellow))
+	switch waiting {
+	case 0:
+	case 1:
+		line += dim.Render(", ") + calls.Render("1 needs you")
+	default:
+		line += dim.Render(", ") + calls.Render(fmt.Sprintf("%d need you", waiting))
+	}
+	return line
+}
+
+// renderList draws the list of sessions as high as the board has room for: a line that
+// counts the rows above, the rows, and a line that counts those below.
+func (m model) renderList() string {
+	height := m.bodyHeight()
+	var lines []string
+	switch {
+	case m.panes == nil:
+		lines = []string{"", dim.Render("  looking at the sessions...")}
+	case len(m.rows) == 0 && m.query == "":
+		lines = []string{"", dim.Render("  no session is open; " + viewKey + " shows the projects")}
+	default:
+		entries, from, to := m.onScreen()
+		lines = append(lines, m.foldLine(0, from, "above"))
+		for _, e := range entries[from:to] {
+			lines = append(lines, strings.Split(e.text, "\n")...)
+		}
+		lines = append(lines, m.foldLine(to, len(entries), "below"))
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines[:max(0, height)], "\n")
+}
+
+// rowAt returns the row of the list at a point of the screen, or -1. For a point on a line
+// that counts hidden rows it returns how far to scroll for them instead: up to a screenful,
+// negative for those above.
+func (m model) rowAt(x, y int) (row, scroll int) {
+	y -= m.headerHeight()
+	if !m.loaded || y < 0 || y >= m.bodyHeight() || x >= m.listWidth() || len(m.rows) == 0 {
+		return -1, 0
+	}
+	entries, from, to := m.onScreen()
+	if y == 0 {
+		return -1, -min(from, max(1, to-from-1))
+	}
+	bottom := 1 // below the line that counts the rows above
+	for i := from; i < to; i++ {
+		top := bottom + entries[i].lead
+		bottom += lipgloss.Height(entries[i].text)
+		if y >= top && y < bottom {
+			return i, 0
+		}
+	}
+	if y == bottom && to < len(entries) {
+		return -1, max(1, to-from-1)
+	}
+	return -1, 0
+}
+
+// clickList selects the row under the pointer. A row selected before opens on the release.
+func (m model) clickList(x, y int) (model, tea.Cmd) {
+	row, by := m.rowAt(x, y)
+	if by != 0 {
+		m.scrollList(by)
+		return m, nil
+	}
+	if row < 0 {
+		return m, nil
+	}
+	opens := m.chosen == key(m.rows[row])
+	m.choose(row)
+	m.held.key, m.held.opens, m.held.moved = m.chosen, opens, false
+	return m, nil
+}
+
+// scrollList moves the rows of the list. The selection stays, unless its row leaves the
+// screen: then the nearest one that shows is selected.
+func (m *model) scrollList(by int) {
+	if len(m.rows) == 0 {
+		return
+	}
+	m.top = min(max(0, m.top+by), len(m.rows)-1)
+	_, from, to := m.listing(m.listWidth(), m.bodyHeight(), -1)
+	m.choose(min(max(m.row(), from), to-1))
+}
+
+// wheel scrolls what is under the pointer: the list of sessions, or a column of projects.
+func (m *model) wheel(x, y, by int) {
+	if m.view == projectsView {
+		m.scroll(x, y, by)
+		return
+	}
+	if y -= m.headerHeight(); y >= 0 && y < m.bodyHeight() && x < m.listWidth() {
+		m.scrollList(by)
+	}
+}
+
+// viewTab is the name of a view in the header. A click on it puts that view up.
+type viewTab struct {
+	view view
+	x    int
+	text string
+}
+
+// viewTabs lays out the names of the two views, each with how many it has. There are none on
+// a board that does not look at sessions, which has the projects alone.
+func (m model) viewTabs() []viewTab {
+	if m.opts.Panes == nil {
+		return nil
+	}
+	tabs := []viewTab{
+		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.count(open))},
+		{view: projectsView, text: fmt.Sprintf("PROJECTS %d", len(m.all))},
+	}
+	x := 0
+	for i := range tabs {
+		tabs[i].x = x
+		x += lipgloss.Width(tabs[i].text) + len(tabGap)
+	}
+	return tabs
+}
+
+// counts sums up the open sessions: how many there are, and how many each group of the list
+// has. A group without sessions is left out.
+func (m model) counts() []span {
+	each := make([]int, len(groups))
+	open := 0
+	for _, p := range m.everyone() {
+		if pane, isOpen := m.pane(p); isOpen {
+			each[groupOf(pane.State)]++
+			open++
+		}
+	}
+	summary := fmt.Sprintf("%d sessions open", open)
+	if open == 1 {
+		summary = "1 session open"
+	}
+	spans := []span{{summary, bold}}
+	for g, group := range groups {
+		if each[g] > 0 {
+			spans = append(spans,
+				span{"   " + group.mark, bold.Foreground(m.ink(group.hue))},
+				span{fmt.Sprintf(" %s %d", group.name, each[g]), dim})
+		}
+	}
+	return spans
+}

@@ -48,10 +48,16 @@ func gap(c int) int {
 	return columnGap
 }
 
-// keys is the help line. What has the highest rank goes first where there is no room.
+// keys is the projects' help line. The highest rank goes first where there is no room.
 var keys = []shortcut{
 	{"hjkl gG", "select", 4}, {"HJKL", "move", 5}, {"enter", "open", 0}, {"f", "fresh", 6},
-	{"/", "find", 2}, {"n", "needs you", 1}, {"tab", "filter", 3}, {"q", "quit", 0},
+	{"/", "find", 2}, {"n", "needs you", 1}, {"tab", "filter", 3}, {viewKey, "sessions", 2}, {"q", "quit", 0},
+}
+
+// listKeys is the help line of the list of sessions.
+var listKeys = []shortcut{
+	{"jk gG", "select", 4}, {"enter", "open", 0}, {"f", "fresh", 6}, {"/", "find", 2},
+	{"n", "needs you", 1}, {"tab", "group", 3}, {viewKey, "projects", 2}, {"q", "quit", 0},
 }
 
 type shortcut struct {
@@ -179,16 +185,19 @@ func (m model) render() string {
 		return m.clip(m.footer("loading..."))
 	}
 
-	var views []string
-	for _, l := range m.lanes() {
-		views = append(views, m.renderLane(l))
-	}
 	header := ""
 	if m.headerHeight() > 0 {
 		header = m.header() + "\n"
 	}
-	body := lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).
-		Render(lipgloss.JoinHorizontal(lipgloss.Top, views...))
+	body := m.renderList()
+	if m.view == projectsView {
+		var views []string
+		for _, l := range m.lanes() {
+			views = append(views, m.renderLane(l))
+		}
+		body = lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).
+			Render(lipgloss.JoinHorizontal(lipgloss.Top, views...))
+	}
 	name := ""
 	if p := m.selected(); p != nil {
 		name = p.Name
@@ -201,7 +210,7 @@ func (m model) render() string {
 // floorLine closes the columns off from the footer, across the whole width.
 func (m model) floorLine() string {
 	line := []rune(strings.Repeat(floor, m.width))
-	if lanes := m.lanes(); m.loaded && len(lanes) > 1 && lanes[0].column == sessions {
+	if lanes := m.lanes(); m.loaded && m.view == projectsView && len(lanes) > 1 && lanes[0].column == sessions {
 		if at := lanes[1].x - columnGap; at < len(line) {
 			line[at] = []rune(floorJoint)[0]
 		}
@@ -238,8 +247,8 @@ func (m model) footer(name string) string {
 	if m.finding {
 		found := name
 		if strings.TrimSpace(m.query) == "" {
-			found = "a number, or words from a title"
-		} else if len(slices.Concat(m.cards...)) == 0 {
+			found = findPrompts[m.view]
+		} else if m.selected() == nil {
 			found = "no match"
 		}
 		var help []string
@@ -259,7 +268,7 @@ func (m model) footer(name string) string {
 		}
 	} else {
 		note := ""
-		if m.headerHeight() == 0 && m.filter != everything {
+		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   only%s (tab)", strings.TrimRight(m.chips()[m.filter].text, " "))
 		}
 		line := name + dim.Render(note)
@@ -325,6 +334,7 @@ var taps = map[string]tea.KeyPressMsg{
 	"n":      {Code: 'n', Text: "n"},
 	"q":      {Code: 'q', Text: "q"},
 	clearKey: {Code: rune(clearKey[0]), Text: clearKey},
+	viewKey:  {Code: rune(viewKey[0]), Text: viewKey},
 }
 
 // hints lays out the help line, which is the last line of the board.
@@ -365,6 +375,13 @@ func (m model) tapped(x, y int) (tea.KeyPressMsg, bool) {
 // shownKeys returns as many keys as the help line has room for.
 func (m model) shownKeys() []shortcut {
 	keys := keys
+	switch {
+	case m.view == sessionsView:
+		keys = listKeys
+	case m.opts.Panes == nil:
+		// A board that does not look at sessions has no list of them to go to.
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == viewKey })
+	}
 	if does := m.clears(); does != "" {
 		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == "n" }) + 1
 		keys = slices.Insert(slices.Clone(keys), at, shortcut{clearKey, does, 1})
@@ -609,9 +626,13 @@ func (m *model) scroll(x, y, by int) {
 	}
 }
 
-// settle keeps every column scrolled to where it is shown.
+// settle keeps each view scrolled to where it is shown.
 func (m *model) settle() {
 	if !m.loaded || m.width == 0 {
+		return
+	}
+	if m.view == sessionsView {
+		_, m.top, _ = m.onScreen()
 		return
 	}
 	first := make([]int, len(columns))

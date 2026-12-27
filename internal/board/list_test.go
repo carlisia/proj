@@ -1,0 +1,570 @@
+package board
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/proj/internal/claude"
+	"github.com/carlisia/proj/internal/project"
+	"github.com/carlisia/proj/internal/rex"
+)
+
+// listLook is what Rex and Claude Code tell of eight open sessions: three of projects, and
+// five of none. Three need the user, one is unread, two work, one is idle, and one has
+// reported nothing.
+func listLook() panesMsg {
+	return panesMsg{
+		panes: map[string]rex.Pane{
+			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
+			"s2": {Label: "A2 - P-002 Bread", State: "working"},
+			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
+			"s5": {Label: "A1 - tax forms", State: "idle"},
+			"s6": {
+				Label: "AA1 - seed list", State: "working",
+				Tasks: append(atWork("watch the tray", "npm run dev"),
+					rex.Task{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					rex.Task{Name: "sort the packets", State: "idle"}),
+			},
+			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
+			"s8": {Label: "D1 - recipe book", State: commitReady, Message: "feat: Add the index"},
+			"s9": {Label: "E1 - old notes"},
+		},
+		did: map[string]claude.Activity{
+			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit."},
+			"s2": {Text: "Kneading now.", Steps: []claude.Step{{Text: "Read recipe.md"}}},
+			"s4": {Text: "The kiln is booked for Friday."},
+			"s5": {About: "We filed the forms."},
+			"s6": {Dir: "/code/seeds", Branch: "main"},
+		},
+	}
+}
+
+// listBoard returns a board of four projects and the sessions of listLook, with the list of
+// sessions up, and the names of what was opened from it since.
+func listBoard(t *testing.T) (model, *[]string) {
+	t.Helper()
+	opened := new([]string)
+	m, _ := newBoard(t, map[string]string{
+		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
+	}, Options{
+		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
+		Panes:    func() (map[string]rex.Pane, error) { return nil, nil },
+		Open: func(p project.Project, fresh bool) (string, error) {
+			if fresh {
+				p.Name += ", fresh"
+			}
+			*opened = append(*opened, p.Name)
+			return "", nil
+		},
+	})
+	for i, p := range m.all {
+		if p.Name != "P-003 Bike" {
+			m.all[i].Session = "s" + p.Name[4:5]
+		}
+	}
+	m = update(m, listLook())
+	return press(m, viewKey, "g"), opened
+}
+
+// tabs returns the rows of the list from the top, each as the position of its tab.
+func tabs(m model) string {
+	var tabs []string
+	for _, p := range m.rows {
+		pane, _ := m.pane(p)
+		tab, _ := tabOf(pane.Label)
+		tabs = append(tabs, tab)
+	}
+	return strings.Join(tabs, " ")
+}
+
+// chosenTab returns the position of the tab of the selected row.
+func chosenTab(m model) string {
+	p := m.selected()
+	if p == nil {
+		return ""
+	}
+	pane, _ := m.pane(*p)
+	tab, _ := tabOf(pane.Label)
+	return tab
+}
+
+// The list has every open session, of a project or of none, group by group, and within a
+// group in the order of the tabs. The header counts each group once.
+func TestListHasEveryOpenSessionInGroups(t *testing.T) {
+	m, _ := listBoard(t)
+	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
+		t.Errorf("rows %s, want %s", got, want)
+	}
+	out := ansi.Strip(m.render())
+	counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"
+	at := 0
+	for _, want := range []string{
+		"SESSIONS 8   PROJECTS 4", counts,
+		"NEEDS YOU 3", "P-001 Garden shed", "fence quote", "recipe book", "UNREAD 1", "P-004 Kiln",
+		"WORKING 2", "P-002 Bread", "seed list", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
+	} {
+		i := strings.Index(out[at:], want)
+		if i < 0 {
+			t.Fatalf("the list lacks %q after the rest:\n%s", want, out)
+		}
+		at += i + len(want)
+	}
+	if strings.Contains(out, "P-003 Bike") {
+		t.Errorf("a project without an open session is in the list:\n%s", out)
+	}
+
+	// The projects have the same line, and their filter counts the same sessions.
+	board := ansi.Strip(press(m, viewKey).render())
+	for _, want := range []string{counts, " 3 needs you "} {
+		if !strings.Contains(board, want) {
+			t.Errorf("the projects lack %q:\n%s", want, board)
+		}
+	}
+}
+
+// A row is as high as its state calls for: three lines for one to answer, two for one to
+// read, and one for any other.
+func TestListRows(t *testing.T) {
+	m, _ := listBoard(t)
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	// row returns the line that starts a session's row, and those under it up to the next row.
+	row := func(name string) []string {
+		t.Helper()
+		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
+		if at < 0 {
+			t.Fatalf("no row of %s", name)
+		}
+		row := []string{strings.TrimSpace(lines[at])}
+		for _, line := range lines[at+1:] {
+			if !strings.HasPrefix(line, "       ") || strings.TrimSpace(line) == "" {
+				break
+			}
+			row = append(row, strings.TrimSpace(line))
+		}
+		return row
+	}
+	for name, want := range map[string][]string{
+		"P-001 Garden shed": {"! B1   P-001 Garden shed", "Paint it green?", "We're building the shed from the kit."},
+		"fence quote":       {"x C1   fence quote", "API Error: 529"},
+		"recipe book":       {"$ D1   recipe book", "feat: Add the index"},
+		"P-004 Kiln":        {"+ A10  P-004 Kiln", "The kiln is booked for Friday."},
+		"P-002 Bread":       {spinner[0] + " A2   P-002 Bread  " + doingMark + "Read recipe.md"},
+		"tax forms":         {"o A1   tax forms  We filed the forms."},
+		"old notes":         {"? E1   old notes  no report"},
+	} {
+		if got := row(name); !slices.Equal(got, want) {
+			t.Errorf("the row of %s:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+
+	// What a session started is a count on its row's own line, and no names.
+	seeds := row("seed list")
+	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list   seeds/ @ main ") ||
+		!strings.HasSuffix(seeds[0], taskMark+"2 in the background, 1 waits") {
+		t.Errorf("the row of the seed list:\n%s", strings.Join(seeds, "\n"))
+	}
+	for _, name := range []string{"watch the tray", "npm run dev", "count the seeds", "approve Bash: ls", "sort the packets"} {
+		if strings.Contains(strings.Join(lines, "\n"), name) {
+			t.Errorf("the list names %q", name)
+		}
+	}
+	// The counts go by the state of each task: one that rests is in neither.
+	waiting, resting := rex.Task{Name: "w", State: "blocked"}, rex.Task{Name: "r", State: "idle"}
+	for tasks, want := range map[*rex.Pane]string{
+		{}:                             "",
+		{Tasks: atWork("a")}:           taskMark + "1 in the background",
+		{Tasks: atWork("a", "b", "c")}: taskMark + "3 in the background",
+		{Tasks: append(atWork("a", "b"), waiting, resting)}: taskMark + "2 in the background, 1 waits",
+		{Tasks: []rex.Task{waiting, waiting}}:               taskMark + "2 wait",
+		{Tasks: []rex.Task{resting, waiting}}:               taskMark + "1 waits",
+		{Tasks: []rex.Task{resting}}:                        "",
+	} {
+		var got string
+		for _, s := range m.beside(*tasks) {
+			got += s.text
+		}
+		if got != want {
+			t.Errorf("%+v reads %q, want %q", *tasks, got, want)
+		}
+	}
+}
+
+// A task that waits on a prompt of its own is on the row of its session whatever the session
+// does itself, and leaves the session in its group: it is not the session that asks.
+func TestListTellsOfATaskThatWaits(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	for session, tasks := range map[string][]rex.Task{
+		"s4": {{Name: "glaze", State: "blocked", Note: "approve Bash: kiln on"}},                               // unread
+		"s5": {{Name: "sort the receipts", State: "blocked"}, {Name: "scan", State: "blocked"}},                // idle
+		"s9": {{Name: "ocr", State: "idle"}},                                                                   // no report
+		"s1": {{Name: "measure", State: "blocked", Note: "approve Bash: tape"}, {Name: "x", State: "working"}}, // needs you
+	} {
+		pane := look.panes[session]
+		pane.Tasks = tasks
+		look.panes[session] = pane
+	}
+	m = update(m, look)
+	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
+		t.Errorf("rows %s, want %s: a task that waits moved its session", got, want)
+	}
+	out := ansi.Strip(m.render())
+	if counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; !strings.Contains(out, counts) {
+		t.Errorf("the header lacks %q:\n%s", counts, out)
+	}
+	lines := strings.Split(out, "\n")
+	for name, want := range map[string]string{
+		"P-004 Kiln":        taskMark + "1 waits",
+		"tax forms":         taskMark + "2 wait",
+		"P-001 Garden shed": taskMark + "1 in the background, 1 waits",
+		"old notes":         "",
+	} {
+		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
+		if at < 0 {
+			t.Fatalf("no row of %s:\n%s", name, out)
+		}
+		line := strings.TrimSpace(lines[at])
+		if _, count, _ := strings.Cut(line, taskMark); want == "" && strings.Contains(line, taskMark) || want != "" && !strings.HasPrefix(taskMark+count, want) {
+			t.Errorf("the row of %s is %q, want %q on it", name, line, want)
+		}
+	}
+	for _, name := range []string{"glaze", "kiln on", "sort the receipts", "ocr", "measure"} {
+		if strings.Contains(out, name) {
+			t.Errorf("the list names %q:\n%s", name, out)
+		}
+	}
+}
+
+func TestListKeys(t *testing.T) {
+	m, opened := listBoard(t)
+	filter := m.filter
+	for _, tt := range []struct{ keys, want string }{
+		{"g", "B1"}, {"j", "C1"}, {"down", "D1"}, {"k", "C1"}, {"G", "E1"}, {"j", "E1"}, {"up", "A1"}, {"g k", "B1"},
+		// tab goes to the next group, and on from the last one to the first.
+		{"tab", "A10"}, {"tab", "A2"}, {"j tab", "A1"}, {"tab", "E1"}, {"tab", "B1"}, {"shift+tab", "E1"}, {"shift+tab", "A1"},
+		// n goes to the next session that needs the user, and on from the last one to the first.
+		{"n", "B1"}, {"n", "C1"}, {"n", "D1"}, {"n", "B1"},
+		// The keys of the columns do nothing here.
+		{"l", "B1"}, {"h", "B1"}, {"right", "B1"},
+	} {
+		m = press(m, strings.Fields(tt.keys)...)
+		if got := chosenTab(m); got != tt.want {
+			t.Errorf("after %s the selected row is %s, want %s", tt.keys, got, tt.want)
+		}
+	}
+	if m.filter != filter || m.view != sessionsView {
+		t.Errorf("the keys of the list left filter %d and view %d", m.filter, m.view)
+	}
+	for _, key := range []string{"H", "L", "J", "K", "shift+left"} {
+		before := tabs(m)
+		if m = press(m, key); !strings.Contains(m.message, "only projects move") || tabs(m) != before || chosenTab(m) != "B1" {
+			t.Errorf("%s: the board says %q, with rows %s", key, m.message, tabs(m))
+		}
+	}
+
+	for _, want := range []string{"P-001 Garden shed", "C1 - fence quote"} {
+		next, cmd := m.press("enter")
+		if cmd == nil {
+			t.Fatalf("enter does nothing on %s", want)
+		}
+		m = press(update(next, cmd()), "j")
+		if got := (*opened)[len(*opened)-1]; got != want {
+			t.Errorf("enter opened %s, want %s", got, want)
+		}
+	}
+	// f starts the session of a project anew, from its row as from its card.
+	fresh, cmd := press(m, "g").press("f")
+	if cmd == nil {
+		t.Fatal("f does nothing on the session of a project")
+	}
+	if m = update(fresh, cmd()); (*opened)[len(*opened)-1] != "P-001 Garden shed, fresh" {
+		t.Errorf("f opened %s, want P-001 Garden shed, fresh", (*opened)[len(*opened)-1])
+	}
+	m = press(m, "G", "f")
+	if !strings.Contains(m.message, "only a project can start fresh") {
+		t.Errorf("f on a session of no project: the board says %q", m.message)
+	}
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "n needs you   tab group   p projects   q quit") {
+		t.Errorf("the help line of the list:\n%s", out)
+	}
+}
+
+// A session that changes state goes to its group, and stays the selected one there. So does
+// one that the user clears. A session that closes leaves the selection where it was.
+func TestListSelectionFollowsItsSession(t *testing.T) {
+	m, _ := listBoard(t)
+	m = press(m, "j") // the fence quote
+	look := listLook()
+	failed := look.panes["s7"]
+	failed.State, failed.Message = "working", ""
+	look.panes["s7"] = failed
+	if m = update(m, look); chosenTab(m) != "C1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
+		t.Errorf("after its session went back to work: selected %s of %s", chosenTab(m), tabs(m))
+	}
+
+	m = press(m, "g", clearKey)
+	if chosenTab(m) != "B1" || tabs(m) != "D1 A10 B1 A2 C1 AA1 A1 E1" {
+		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
+	}
+	out := ansi.Strip(m.render())
+	for _, want := range []string{"! needs you 1   + unread 2", "+ B1   P-001 Garden shed", clearedNote + ": Paint it green?", clearKey + " needs you again"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
+		}
+	}
+	if m = press(m, clearKey); chosenTab(m) != "B1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
+		t.Errorf("after taking that back: selected %s of %s", chosenTab(m), tabs(m))
+	}
+	if m = press(m, "G", clearKey); !strings.Contains(m.message, "only a session that needs you can be cleared") {
+		t.Errorf("c on a session that has no report: the board says %q", m.message)
+	}
+
+	m = press(m, "g", "j") // the recipe book
+	delete(look.panes, "s8")
+	if m = update(m, look); chosenTab(m) != "A10" || tabs(m) != "B1 A10 A2 C1 AA1 A1 E1" {
+		t.Errorf("after its session closed: selected %s of %s", chosenTab(m), tabs(m))
+	}
+	m = press(m, "G")
+	delete(look.panes, "s9")
+	if m = update(m, look); chosenTab(m) != "A1" {
+		t.Errorf("after the last session closed: selected %s", chosenTab(m))
+	}
+	if m = update(m, panesMsg{panes: map[string]rex.Pane{}}); m.selected() != nil ||
+		!strings.Contains(ansi.Strip(m.render()), "no session is open; "+viewKey+" shows the projects") {
+		t.Errorf("with no session open the list reads:\n%s", ansi.Strip(m.render()))
+	}
+	if next, cmd := m.press("enter"); cmd != nil || next.message != "" {
+		t.Errorf("enter on an empty list does something, and the board says %q", next.message)
+	}
+}
+
+// A list too long for the screen scrolls with the selection. A line above the rows and one
+// below count those that do not show, and how many of them need the user.
+func TestListScrolls(t *testing.T) {
+	m, _ := listBoard(t)
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 16})
+	// fold returns the lines above and below the rows.
+	fold := func(m model) (above, below string) {
+		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		body := lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
+		for i := len(body) - 1; i > 0; i-- {
+			if strings.Contains(body[i], " more below") {
+				below = strings.TrimSpace(body[i])
+			}
+		}
+		return strings.TrimSpace(body[0]), below
+	}
+	_, from, to := m.onScreen()
+	if from != 0 || to >= len(m.rows) || to < 3 {
+		t.Fatalf("rows %d to %d of %d show", from, to, len(m.rows))
+	}
+	if above, below := fold(m); above != "" || below != fmt.Sprintf("%d more below", len(m.rows)-to) {
+		t.Errorf("at the top the list has %q above and %q below", above, below)
+	}
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if got, want := strings.TrimRight(lines[0], " "), "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; got != want {
+		t.Errorf("the one line of a short header is %q, want %q", got, want)
+	}
+
+	m = press(m, "G")
+	_, from, to = m.onScreen()
+	if to != len(m.rows) || from < 3 || chosenTab(m) != "E1" {
+		t.Fatalf("at the end rows %d to %d of %d show, selected %s", from, to, len(m.rows), chosenTab(m))
+	}
+	if above, below := fold(m); above != fmt.Sprintf("%d more above, 3 need you", from) || below != "" {
+		t.Errorf("at the end the list has %q above and %q below", above, below)
+	}
+	// One of the three is above still.
+	m.top = 1
+	_, from, _ = m.listing(m.listWidth(), m.bodyHeight(), -1)
+	if got := ansi.Strip(m.foldLine(0, from, "above")); from != 1 || got != "  1 more above, 1 needs you" {
+		t.Errorf("with %d rows above, the line reads %q", from, got)
+	}
+
+	// The wheel moves the rows, and the selection only when its row leaves the screen.
+	m = press(m, "g")
+	wheel := tea.MouseWheelMsg{X: 5, Y: m.headerHeight() + 2, Button: tea.MouseWheelDown}
+	if m = update(m, wheel); m.top != 1 || chosenTab(m) != "C1" {
+		t.Errorf("the wheel left the top row at %d and %s selected", m.top, chosenTab(m))
+	}
+	wheel.Button = tea.MouseWheelUp
+	if m = update(m, wheel); m.top != 0 || chosenTab(m) != "C1" {
+		t.Errorf("the wheel back left the top row at %d and %s selected", m.top, chosenTab(m))
+	}
+	// A click on the line that counts the rows below shows them.
+	_, _, to = m.onScreen()
+	entries, _, _ := m.onScreen()
+	y := m.headerHeight() + 1
+	for _, e := range entries[:to] {
+		y += strings.Count(e.text, "\n") + 1
+	}
+	if m = update(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}); m.top == 0 {
+		t.Errorf("a click on %q does not scroll", strings.Split(ansi.Strip(m.render()), "\n")[y])
+	}
+}
+
+// A click selects a row, wherever on its lines it lands, and a second one opens it.
+func TestListClicks(t *testing.T) {
+	m, opened := listBoard(t)
+	at := func(m model, text string) (x, y int) {
+		t.Helper()
+		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+			if x := strings.Index(line, text); x >= 0 {
+				return x, y
+			}
+		}
+		t.Fatalf("no %q on the board", text)
+		return 0, 0
+	}
+	click := func(m model, x, y int) (model, tea.Cmd) {
+		press := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+		next, cmd := update(m, press).Update(tea.MouseReleaseMsg(press))
+		return next.(model), cmd
+	}
+	x, y := at(m, "API Error: 529")
+	m, cmd := click(m, x, y)
+	if chosenTab(m) != "C1" || cmd != nil {
+		t.Fatalf("a click on what the fence quote says selected %s", chosenTab(m))
+	}
+	if m, cmd = click(m, x, y-1); cmd == nil {
+		t.Fatal("a second click on the fence quote does not open it")
+	}
+	if m = update(m, cmd()); !slices.Equal(*opened, []string{"C1 - fence quote"}) {
+		t.Errorf("the click opened %v", *opened)
+	}
+	// A heading is no row, and a drag moves nothing.
+	x, y = at(m, "WORKING 2")
+	if m, cmd = click(m, x, y); chosenTab(m) != "C1" || cmd != nil {
+		t.Errorf("a click on a heading selected %s", chosenTab(m))
+	}
+	x, y = at(m, "tax forms")
+	m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	m = update(m, tea.MouseMotionMsg{X: x + 40, Y: y - 6, Button: tea.MouseLeft})
+	if m = update(m, tea.MouseReleaseMsg{X: x + 40, Y: y - 6, Button: tea.MouseLeft}); chosenTab(m) != "A1" || tabs(m) != "B1 C1 D1 A10 A2 AA1 A1 E1" {
+		t.Errorf("a drag left %s selected of %s", chosenTab(m), tabs(m))
+	}
+
+	// The names of the views in the header take a click, and so does the key on the help line.
+	x, y = at(m, "PROJECTS 4")
+	if m, _ = click(m, x+2, y); m.view != projectsView {
+		t.Fatal("a click on PROJECTS does not show the projects")
+	}
+	// The filter of the projects gave way to one that shows the card of the session.
+	if m.selected() == nil || m.selected().Name != "A1 - tax forms" || m.filter != open {
+		t.Fatalf("the projects come up on %+v under filter %d", m.selected(), m.filter)
+	}
+	x, y = at(m, "SESSIONS 8")
+	if m, _ = click(m, x, y); m.view != sessionsView || chosenTab(m) != "A1" {
+		t.Fatalf("a click on SESSIONS left view %d and %s selected", m.view, chosenTab(m))
+	}
+	x, y = at(m, viewKey+" projects")
+	if m, _ = click(m, x, y); m.view != projectsView {
+		t.Error("a click on the key of the help line does not show the projects")
+	}
+	x, y = at(m, viewKey+" sessions")
+	if m, _ = click(m, x, y); m.view != sessionsView {
+		t.Error("a click on the key of the help line does not show the sessions")
+	}
+}
+
+// What is selected in one view is selected in the other, where that one has it too.
+func TestViewsShareTheSelection(t *testing.T) {
+	m, _ := listBoard(t)
+	m = press(m, "G", "k", "k", "k") // P-002 Bread
+	if m.selected().Name != "P-002 Bread" {
+		t.Fatalf("selected %s", m.selected().Name)
+	}
+	m = press(m, viewKey)
+	if m.view != projectsView || m.selected() == nil || m.selected().Name != "P-002 Bread" {
+		t.Fatalf("the projects come up on %+v", m.selected())
+	}
+	m.setFilter(everything)
+	m.place(m.all)
+	for m.selected().Name != "P-003 Bike" {
+		before := key(*m.selected())
+		if m = press(m, "h"); key(*m.selected()) == before {
+			t.Fatal("no way to the card of the project without a session")
+		}
+	}
+	// The list has no row of a project without a session, and stays on the row that it had.
+	if m = press(m, viewKey); m.view != sessionsView || m.selected().Name != "P-002 Bread" {
+		t.Errorf("the list comes back on %s", m.selected().Name)
+	}
+	// The card that was selected is so still.
+	if m = press(m, "g", viewKey); m.selected().Name != "P-001 Garden shed" {
+		t.Errorf("the projects come back on %s", m.selected().Name)
+	}
+
+	// A board that does not look at sessions has no list of them.
+	alone, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	if alone = press(alone, viewKey); alone.view != projectsView || strings.Contains(alone.help(), viewKey+" sessions") {
+		t.Errorf("without sessions to look at: view %d, keys %q", alone.view, alone.help())
+	}
+	if out := ansi.Strip(alone.render()); strings.Contains(out, "SESSIONS") || !strings.Contains(out, "PROJECTS") {
+		t.Errorf("without sessions to look at the board reads:\n%s", out)
+	}
+}
+
+// A search in the list goes through the sessions: their tabs, names, folders and words.
+func TestFindInList(t *testing.T) {
+	m, opened := listBoard(t)
+	m = press(m, "j")
+	m = update(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+	if out := ansi.Strip(m.render()); !m.finding || !strings.Contains(out, findPrompts[sessionsView]) {
+		t.Fatalf("/ in the list:\n%s", out)
+	}
+	for query, want := range map[string]string{
+		"quote": "C1", "green": "B1", "seeds main": "AA1", "tray": "AA1", "approve": "AA1", "e1": "E1", "p-004": "A10", "4": "A10",
+		"the": "B1 D1 A10 AA1 A1", "kiln bread": "", "bike": "",
+	} {
+		found := typed(m, query)
+		if got := tabs(found); got != want {
+			t.Errorf("%q finds %s, want %s", query, got, want)
+		}
+		if want == "" && !strings.Contains(ansi.Strip(found.render()), "no match") {
+			t.Errorf("%q: the board does not say that nothing matches", query)
+		}
+	}
+	m = typed(m, "re")
+	if got := tabs(m); got != "B1 D1 A2" || chosenTab(m) != "B1" {
+		t.Fatalf("re finds %s, with %s selected", got, chosenTab(m))
+	}
+	m = update(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	if chosenTab(m) != "D1" {
+		t.Errorf("the arrow selects %s", chosenTab(m))
+	}
+	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter does not open what was found")
+	}
+	if m = update(next.(model), cmd()); m.finding || !slices.Equal(*opened, []string{"D1 - recipe book"}) || len(m.rows) != 8 || chosenTab(m) != "D1" {
+		t.Errorf("after enter: opened %v, %d rows, %s selected", *opened, len(m.rows), chosenTab(m))
+	}
+
+	// esc ends a search, and the row that it found stays selected.
+	m = typed(update(m, tea.KeyPressMsg{Code: '/', Text: "/"}), "tax")
+	if m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}); m.finding || len(m.rows) != 8 || chosenTab(m) != "A1" || m.view != sessionsView {
+		t.Errorf("after esc: %d rows, %s selected, view %d", len(m.rows), chosenTab(m), m.view)
+	}
+}
+
+// The spinner of the rows turns in place, as the one of the cards does.
+func TestSpinnerTurnsOnTheList(t *testing.T) {
+	m, _ := listBoard(t)
+	m.drawn.changed()
+	for turn := range 9 {
+		if got, want := m.View().Content, m.render(); got != want {
+			t.Fatalf("turn %d: the list that is shown is not the list as it is", turn)
+		}
+		if turn >= 2 && (!m.drawn.known || len(m.drawn.spots) != 2) {
+			t.Errorf("turn %d: the spinner is at %v, known %v, and 2 sessions work", turn, m.drawn.spots, m.drawn.known)
+		}
+		m = update(m, spinMsg{})
+	}
+}
