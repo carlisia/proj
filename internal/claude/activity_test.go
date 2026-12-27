@@ -84,6 +84,38 @@ func TestActivity(t *testing.T) {
 	}
 }
 
+// The whole of the latest message is there line by line, with the Markdown that tells what
+// a line is, and without the Markdown that only dresses words.
+func TestActivitySaid(t *testing.T) {
+	entry := func(text string) string {
+		quoted, err := json.Marshal(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return `{"type":"assistant","message":{"content":[{"type":"text","text":` + string(quoted) + `}]}}`
+	}
+	fence := "```"
+	message := "\n\n## **Done.** See [the log](x)\n\n\n- one\n  - `two`\n\n" + fence + "go\n\tx := `y` // **z**\n" + fence + "\n" +
+		"| a | b |\r\n\u001b[31mred\u001b[0m\n \n\nWant the *rest*?\n\n"
+	want := []string{
+		"## Done. See the log", "", "- one", "  - two", "", fence + "go", "    x := `y` // **z**", fence,
+		"| a | b |", "red", "", "Want the *rest*?",
+	}
+	writeTranscript(t, strings.Join([]string{entry("An older one."), entry(message), bash}, "\n"))
+	if got := new(Reader).Activity("s1"); !slices.Equal(got.Said, want) || got.Text != "Want the *rest*?" {
+		t.Errorf("said %q, with the line %q; want %q", got.Said, got.Text, want)
+	}
+
+	writeTranscript(t, entry(strings.Repeat("a line\n", maxSaid+50)))
+	if got := new(Reader).Activity("s1").Said; len(got) != maxSaid || got[maxSaid-1] != "a line" {
+		t.Errorf("a long message has %d lines, want %d", len(got), maxSaid)
+	}
+	writeTranscript(t, bash)
+	if got := new(Reader).Activity("s1").Said; got != nil {
+		t.Errorf("without a message: %q", got)
+	}
+}
+
 func TestModelName(t *testing.T) {
 	for id, want := range map[string]string{
 		"claude-opus-5-6": "Opus 5.6", "claude-haiku-4-5-20251001": "Haiku 4.5",

@@ -1,0 +1,268 @@
+package board
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/proj/internal/rex"
+)
+
+// detailText returns the detail of the selected session as text: what is past the rule on
+// each line of the board's body. It is nil on a board that has the list alone.
+func detailText(m model) []string {
+	if m.detailWidth() == 0 {
+		return nil
+	}
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	var detail []string
+	for _, line := range lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()] {
+		_, text, _ := strings.Cut(line, rule)
+		detail = append(detail, strings.TrimRight(text, " "))
+	}
+	return detail
+}
+
+// inOrder reports the first of some texts that the lines lack, or have before the one that
+// is to come before it.
+func inOrder(lines []string, texts ...string) string {
+	at := 0
+	for _, text := range texts {
+		i := slices.IndexFunc(lines[at:], func(line string) bool { return strings.Contains(line, text) })
+		if i < 0 {
+			return text
+		}
+		at += i + 1
+	}
+	return ""
+}
+
+// The detail tells of the selected session what a row has no room for.
+func TestDetailOfTheSelectedSession(t *testing.T) {
+	m, _ := listBoard(t)
+	detail := detailText(m)
+	if len(detail) != m.bodyHeight() || m.listWidth()+m.detailWidth() != m.width {
+		t.Fatalf("the detail has %d lines beside a body of %d, in %d and %d of %d columns",
+			len(detail), m.bodyHeight(), m.detailWidth(), m.listWidth(), m.width)
+	}
+	if first := detail[0]; !strings.HasPrefix(first, " P-001 Garden shed  ") || !strings.HasSuffix(first, "! needs you") {
+		t.Errorf("the detail starts with %q", first)
+	}
+	if last := detail[len(detail)-1]; last != " "+answerButton+"  enter   "+clearKey+" clear" {
+		t.Errorf("the detail ends with %q", last)
+	}
+	if lacks := inOrder(detail,
+		"tab B1", "We're building the shed from the kit.", saidHeading, " The shed", "The kit has two paints:",
+		"| paint | coats |", "| green | 2 |", " paint --color green", "Paint it green?", "Asks", "Paint it green?",
+	); lacks != "" {
+		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
+	}
+	text := strings.Join(detail, "\n")
+	// A fenced block has its lines whole, cut off, and neither its fence nor a heading's mark.
+	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed-inside-and-...\n") {
+		t.Errorf("the message in the detail:\n%s", text)
+	}
+	// Three lines stay empty above the keys.
+	if tail := detail[len(detail)-2-replyRoom:]; tail[0] != " Paint it green?" || strings.Join(tail[1:1+replyRoom], "") != "" {
+		t.Errorf("the detail ends with:\n%s", strings.Join(tail, "\n"))
+	}
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if floor := []rune(lines[m.headerHeight()+m.bodyHeight()]); string(floor[m.listWidth()]) != floorJoint {
+		t.Errorf("the line under the body has %q where the rule ends", string(floor[m.listWidth()]))
+	}
+
+	// Each has the name and the state of its session on the first line, and then these.
+	for tab, want := range map[string][]string{
+		"C1":  {" fence quote  ", "x failed", "tab C1", "Failed", "API Error: 529", failedButton + "  enter"},
+		"D1":  {" recipe book  ", "$ commit ready", "Commit ready", "feat: Add the index", commitButton + "  enter"},
+		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open"},
+		"A2":  {" P-002 Bread  ", "* working", doingMark + "Read recipe.md", saidHeading, "Kneading now.", " enter open"},
+		"AA1": {
+			" seed list  ", "* working", "tab AA1   seeds/ @ main", taskMark + "2 in the background, 1 waits, 1 rests",
+			"   count the seeds  waits: approve Bash: ls", "   watch the tray", "   npm run dev", "   sort the packets  rests", " enter open",
+		},
+		"A1": {" tax forms  ", "o idle", "We filed the forms.", " enter open"},
+		"E1": {" old notes  ", "? no report", "tab E1", " enter open"},
+	} {
+		on := m
+		for chosenTab(on) != tab {
+			on = press(on, "j")
+		}
+		detail := detailText(on)
+		if !strings.HasPrefix(detail[0], want[0]) || !strings.HasSuffix(detail[0], want[1]) {
+			t.Errorf("the detail of %s starts with %q", tab, detail[0])
+		}
+		if lacks := inOrder(detail[1:], want[2:]...); lacks != "" {
+			t.Errorf("the detail of %s lacks %q in its place:\n%s", tab, lacks, strings.Join(detail, "\n"))
+		}
+		if has := strings.Contains(strings.Join(detail, "\n"), "Asks"); has {
+			t.Errorf("the detail of %s has a question:\n%s", tab, strings.Join(detail, "\n"))
+		}
+	}
+
+	// A cleared session keeps what it asked, and has the key that takes the clearing back.
+	cleared := detailText(press(m, clearKey))
+	if lacks := inOrder(cleared, "+ unread", clearedHeading, "Paint it green?", " enter open   "+clearKey+" needs you again"); lacks != "" {
+		t.Errorf("the detail of a cleared session lacks %q in its place:\n%s", lacks, strings.Join(cleared, "\n"))
+	}
+
+	// How long the session has been in its state is in words.
+	look := listLook()
+	waiting := look.panes["s1"]
+	waiting.Since = time.Now().Add(-9*time.Minute - 5*time.Second)
+	look.panes["s1"] = waiting
+	if first := detailText(update(m, look))[0]; !strings.HasSuffix(first, "! needs you for 9 minutes") {
+		t.Errorf("the detail starts with %q", first)
+	}
+	for d, want := range map[time.Duration]string{
+		0: "0 seconds", time.Second: "1 second", 59 * time.Second: "59 seconds", time.Minute: "1 minute", 90 * time.Minute: "1 hour",
+		47 * time.Hour: "1 day", 49 * time.Hour: "2 days",
+	} {
+		if got := lasting(d); got != want {
+			t.Errorf("%v reads %q, want %q", d, got, want)
+		}
+	}
+}
+
+// The detail names what a session started, also for a session that is quiet itself: first
+// what waits and for what, then what works, and last what rests, which no count of a row has.
+func TestDetailNamesTheTasksOfASession(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	show := func(tasks ...rex.Task) []string {
+		t.Helper()
+		pane := look.panes["s5"]
+		pane.Tasks = tasks
+		look.panes["s5"] = pane
+		on := update(m, look)
+		for range on.rows {
+			if chosenTab(on) != "A1" {
+				on = press(on, "j")
+			}
+		}
+		if row := strings.Split(listText(on), "\n")[on.headerHeight():]; chosenTab(on) != "A1" || !slices.ContainsFunc(row, func(line string) bool {
+			return strings.Contains(line, "tax forms") && strings.Contains(line, taskMark) == (pane.Count("working")+pane.Count("blocked") > 0)
+		}) {
+			t.Fatalf("the row of the session:\n%s", listText(on))
+		}
+		return detailText(on)
+	}
+	resting := rex.Task{Name: "scan", State: "idle", Note: "between two batches"}
+	detail := show(resting, rex.Task{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv"},
+		rex.Task{Name: "bind", State: "working", Note: "page 3 of 9"}, rex.Task{Name: "file them", State: "blocked"})
+	if lacks := inOrder(detail, "o idle", taskMark+"1 in the background, 2 wait, 1 rests", "   sort the receipts  waits: approve Bash: mv",
+		"   file them  waits", "   bind: page 3 of 9", "   scan  rests: between two batches", " enter open"); lacks != "" {
+		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
+	}
+	for want, tasks := range map[string][]rex.Task{
+		taskMark + "1 waits":          {{Name: "a", State: "blocked"}},
+		taskMark + "1 rests":          {resting},
+		taskMark + "2 rest":           {resting, {Name: "b", State: "idle"}},
+		taskMark + "1 waits, 2 rest":  {resting, {Name: "a", State: "blocked"}, {Name: "b", State: "idle"}},
+		taskMark + "2 in the backgro": atWork("a", "b"),
+	} {
+		if detail := show(tasks...); !slices.ContainsFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+want) }) {
+			t.Errorf("no line that starts with %q in the detail:\n%s", want, strings.Join(detail, "\n"))
+		}
+	}
+	if detail := strings.Join(show(), "\n"); strings.Contains(detail, taskMark) {
+		t.Errorf("a session that started nothing has a line for it:\n%s", detail)
+	}
+	// Past the lines there are for them, the last one counts the rest.
+	var many []rex.Task
+	for i := range maxDetailTasks + 2 {
+		many = append(many, rex.Task{Name: "task " + string(rune('a'+i)), State: "working"})
+	}
+	if lacks := inOrder(show(many...), "   task a", "   task e", "   3 more"); lacks != "" {
+		t.Errorf("the detail of many tasks lacks %q", lacks)
+	}
+}
+
+// The detail is there when it has 50 columns beside the list, and the list has the board to
+// itself when it does not. A detail too low for all of it keeps the question and the keys.
+func TestDetailTakesTheRoomThereIs(t *testing.T) {
+	m, _ := listBoard(t)
+	for width, want := range map[int]int{80: 0, 105: 0, 106: 50, 130: 72, 169: 93, 300: 216} {
+		sized := update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		if got := sized.detailWidth(); got != want || sized.listWidth() != width-want {
+			t.Errorf("at %d columns the detail has %d and the list %d, want %d", width, got, sized.listWidth(), want)
+		}
+		for _, line := range strings.Split(ansi.Strip(sized.render()), "\n") {
+			if got := len([]rune(line)); got > width {
+				t.Errorf("at %d columns a line is %d wide: %q", width, got, line)
+			}
+		}
+		if text := ansi.Strip(sized.render()); strings.Contains(text, rule) != (want > 0) || strings.Contains(text, floorJoint) != (want > 0) {
+			t.Errorf("at %d columns the board has a rule, or lacks one:\n%s", width, text)
+		}
+	}
+	if narrow := update(m, tea.WindowSizeMsg{Width: 105, Height: 30}); detailText(narrow) != nil ||
+		!strings.Contains(listText(narrow), "We're building the shed from the kit.") {
+		t.Errorf("a board too narrow for the detail:\n%s", ansi.Strip(narrow.render()))
+	}
+
+	keys := " " + answerButton + "  enter   " + clearKey + " clear"
+	for height, want := range map[int]struct {
+		said, asks bool
+	}{30: {true, true}, 18: {false, true}, 12: {false, true}, 10: {false, false}, 6: {false, false}} {
+		low := update(m, tea.WindowSizeMsg{Width: 130, Height: height})
+		detail := detailText(low)
+		text := strings.Join(detail, "\n")
+		if len(detail) != low.bodyHeight() || detail[len(detail)-1] != keys {
+			t.Errorf("at %d rows the detail has %d lines for a body of %d, and ends with %q", height, len(detail), low.bodyHeight(), detail[len(detail)-1])
+		}
+		if strings.Contains(text, saidHeading) != want.said || strings.Contains(text, " Asks") != want.asks {
+			t.Errorf("at %d rows the detail reads:\n%s", height, text)
+		}
+	}
+	if gone := update(m, tea.WindowSizeMsg{Width: 130, Height: 4}); strings.Contains(ansi.Strip(gone.render()), answerButton) {
+		t.Errorf("a board with no room for its body has a detail:\n%s", ansi.Strip(gone.render()))
+	}
+
+	// A message longer than its room says how much of it is left out.
+	look := listLook()
+	long := look.did["s1"]
+	long.Said = slices.Repeat([]string{"One more line of it."}, 40)
+	look.did["s1"] = long
+	detail := detailText(update(m, look))
+	if lacks := inOrder(detail, saidHeading, "One more line of it.", "... 31 more lines", "Asks"); lacks != "" {
+		t.Errorf("the detail of a long message lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
+	}
+	// With no session in the list there is nothing to tell.
+	if empty := update(m, panesMsg{}); empty.detailWidth() != 0 || strings.Contains(ansi.Strip(empty.render()), rule) {
+		t.Errorf("an empty list has a detail:\n%s", ansi.Strip(empty.render()))
+	}
+}
+
+// A click on the button of the detail opens the session, as enter does.
+func TestDetailButtonOpensTheSession(t *testing.T) {
+	m, opened := listBoard(t)
+	x, y, width := m.detailButton()
+	if text := strings.Split(ansi.Strip(m.render()), "\n")[y]; width != len(answerButton) || string([]rune(text)[x:x+width]) != answerButton {
+		t.Fatalf("the button is said to be at %d, %d on %q", x, y, text)
+	}
+	for _, miss := range [][2]int{{x - 1, y}, {x + width, y}, {x, y - 1}, {x + 20, y - 8}} {
+		next, cmd := m.Update(tea.MouseClickMsg{X: miss[0], Y: miss[1], Button: tea.MouseLeft})
+		if cmd != nil || chosenTab(next.(model)) != "B1" {
+			t.Errorf("a click at %v beside the button does something", miss)
+		}
+	}
+	for _, hit := range []int{x, x + width - 1} {
+		next, cmd := m.Update(tea.MouseClickMsg{X: hit, Y: y, Button: tea.MouseLeft})
+		if cmd == nil {
+			t.Fatalf("a click at %d on the button does nothing", hit)
+		}
+		m = update(next.(model), cmd())
+	}
+	if !slices.Equal(*opened, []string{"P-001 Garden shed", "P-001 Garden shed"}) {
+		t.Errorf("the clicks opened %v", *opened)
+	}
+	// A session that does not wait has no button.
+	if _, _, width := press(m, "G").detailButton(); width != 0 {
+		t.Error("the detail of a session with no report has a button")
+	}
+}

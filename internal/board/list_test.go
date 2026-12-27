@@ -36,9 +36,13 @@ func listLook() panesMsg {
 			"s9": {Label: "E1 - old notes"},
 		},
 		did: map[string]claude.Activity{
-			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit."},
-			"s2": {Text: "Kneading now.", Steps: []claude.Step{{Text: "Read recipe.md"}}},
-			"s4": {Text: "The kiln is booked for Friday."},
+			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit.", Said: []string{
+				"## The shed", "", "The kit has two paints:", "", "| paint | coats |", "| green | 2 |", "",
+				"```", "paint --color green --coats 2 --surface the-whole-shed-inside-and-out-and-then-the-door", "```", "",
+				"Paint it green?",
+			}},
+			"s2": {Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
+			"s4": {Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
 			"s5": {About: "We filed the forms."},
 			"s6": {Dir: "/code/seeds", Branch: "main"},
 		},
@@ -72,6 +76,16 @@ func listBoard(t *testing.T) (model, *[]string) {
 	return press(m, viewKey, "g"), opened
 }
 
+// listText returns the board as text, with the lines of its body cut off where the list ends:
+// without the detail of the selected session.
+func listText(m model) string {
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	for i := m.headerHeight(); i < min(len(lines), m.headerHeight()+m.bodyHeight()); i++ {
+		lines[i] = strings.TrimRight(ansi.Truncate(lines[i], m.listWidth(), ""), " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
 // tabs returns the rows of the list from the top, each as the position of its tab.
 func tabs(m model) string {
 	var tabs []string
@@ -101,7 +115,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s", got, want)
 	}
-	out := ansi.Strip(m.render())
+	out := listText(m)
 	counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"
 	at := 0
 	for _, want := range []string{
@@ -132,7 +146,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 // read, and one for any other.
 func TestListRows(t *testing.T) {
 	m, _ := listBoard(t)
-	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	lines := strings.Split(listText(m), "\n")
 	// row returns the line that starts a session's row, and those under it up to the next row.
 	row := func(name string) []string {
 		t.Helper()
@@ -165,9 +179,14 @@ func TestListRows(t *testing.T) {
 
 	// What a session started is a count on its row's own line, and no names.
 	seeds := row("seed list")
-	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list   seeds/ @ main ") ||
+	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list  ") || strings.Contains(seeds[0], "seeds/") ||
 		!strings.HasSuffix(seeds[0], taskMark+"2 in the background, 1 waits") {
 		t.Errorf("the row of the seed list:\n%s", strings.Join(seeds, "\n"))
+	}
+	// The folder and branch are on the row with the count where the list has room for both.
+	wide := listText(update(m, tea.WindowSizeMsg{Width: 105, Height: 30}))
+	if !strings.Contains(wide, spinner[0]+" AA1  seed list   seeds/ @ main ") || !strings.Contains(wide, taskMark+"2 in the background, 1 waits") {
+		t.Errorf("the row of the seed list in a list with room for its folder:\n%s", wide)
 	}
 	for _, name := range []string{"watch the tray", "npm run dev", "count the seeds", "approve Bash: ls", "sort the packets"} {
 		if strings.Contains(strings.Join(lines, "\n"), name) {
@@ -185,12 +204,23 @@ func TestListRows(t *testing.T) {
 		{Tasks: []rex.Task{resting, waiting}}:               taskMark + "1 waits",
 		{Tasks: []rex.Task{resting}}:                        "",
 	} {
-		var got string
-		for _, s := range m.beside(*tasks) {
+		var got, short string
+		for _, s := range m.beside(*tasks, true) {
 			got += s.text
 		}
-		if got != want {
-			t.Errorf("%+v reads %q, want %q", *tasks, got, want)
+		for _, s := range m.beside(*tasks, false) {
+			short += s.text
+		}
+		if got != want || short != strings.Replace(want, " in the background", "", 1) {
+			t.Errorf("%+v reads %q and in short %q, want %q", *tasks, got, short, want)
+		}
+	}
+	// The words give way to the name of the session in a list too narrow for both.
+	for _, p := range m.rows {
+		if p.Session == "s6" {
+			if got := ansi.Strip(m.rowLines(p, 40, 3, false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
+				t.Errorf("the row of the seed list in 40 columns: %q", got)
+			}
 		}
 	}
 }
@@ -214,10 +244,10 @@ func TestListTellsOfATaskThatWaits(t *testing.T) {
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s: a task that waits moved its session", got, want)
 	}
-	out := ansi.Strip(m.render())
-	if counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; !strings.Contains(out, counts) {
-		t.Errorf("the header lacks %q:\n%s", counts, out)
+	if counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; !strings.Contains(ansi.Strip(m.render()), counts) {
+		t.Errorf("the header lacks %q:\n%s", counts, ansi.Strip(m.render()))
 	}
+	out := listText(m)
 	lines := strings.Split(out, "\n")
 	for name, want := range map[string]string{
 		"P-004 Kiln":        taskMark + "1 waits",
@@ -414,7 +444,7 @@ func TestListClicks(t *testing.T) {
 	m, opened := listBoard(t)
 	at := func(m model, text string) (x, y int) {
 		t.Helper()
-		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+		for y, line := range strings.Split(listText(m), "\n") {
 			if x := strings.Index(line, text); x >= 0 {
 				return x, y
 			}

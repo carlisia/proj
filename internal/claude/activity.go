@@ -22,6 +22,7 @@ const History = 40 * time.Minute
 const (
 	maxSteps = 8
 	maxTail  = 1 << 23
+	maxSaid  = 200 // lines of the latest message
 )
 
 // Activity is what Claude did last in a session.
@@ -30,6 +31,11 @@ type Activity struct {
 	// first line.
 	Text string
 	Asks bool // whether that message is the last step, and asks something of the user
+
+	// Said is that message line by line, the first maxSaid of them. A line keeps its indent
+	// and the Markdown that tells what it is, such as the mark of a list or the bars of a
+	// table, and has nothing that a terminal would act on. An empty line is an empty string.
+	Said []string
 
 	// Commit is the commit that the message gives a command for, in a fenced block, when
 	// that message is the last step. It is zero when the message has no such command.
@@ -193,7 +199,7 @@ func parse(lines []byte) (activity Activity, reached bool) {
 				activity.Steps = append(activity.Steps, step)
 			}
 			if c.Type == "text" && activity.Text == "" {
-				activity.Text = step.Text
+				activity.Text, activity.Said = step.Text, said(c.Text)
 				if len(activity.Steps) == 1 {
 					_, activity.Asks = gist(c.Text)
 					if title := commitTitle(c.Text); title != "" {
@@ -384,6 +390,38 @@ func commitTitle(message string) string {
 		}
 	}
 	return title
+}
+
+// said returns a message line by line, for Activity.Said. Empty lines are left out where they
+// come first, last, or after another.
+func said(message string) []string {
+	var lines []string
+	fenced := false
+	for line := range strings.Lines(message) {
+		text := printable(line)
+		switch {
+		case strings.HasPrefix(text, "```"):
+			fenced = !fenced
+		case !fenced:
+			// What only dresses words goes. In a fenced block it is the block's own text.
+			text = emphasis.Replace(link.ReplaceAllString(text, "$1"))
+		}
+		if text == "" && (len(lines) == 0 || lines[len(lines)-1] == "") {
+			continue
+		}
+		if text != "" {
+			indent := strings.TrimRight(line, "\r\n")
+			indent = indent[:len(indent)-len(strings.TrimLeft(indent, " \t"))]
+			text = strings.ReplaceAll(indent, "\t", "    ") + text
+		}
+		if lines = append(lines, text); len(lines) == maxSaid {
+			break
+		}
+	}
+	if n := len(lines); n > 0 && lines[n-1] == "" {
+		lines = lines[:n-1]
+	}
+	return lines
 }
 
 // plain is printable text without its Markdown.

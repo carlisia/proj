@@ -189,7 +189,7 @@ func (m model) render() string {
 	if m.headerHeight() > 0 {
 		header = m.header() + "\n"
 	}
-	body := m.renderList()
+	body := m.renderSessions()
 	if m.view == projectsView {
 		var views []string
 		for _, l := range m.lanes() {
@@ -210,10 +210,14 @@ func (m model) render() string {
 // floorLine closes the columns off from the footer, across the whole width.
 func (m model) floorLine() string {
 	line := []rune(strings.Repeat(floor, m.width))
-	if lanes := m.lanes(); m.loaded && m.view == projectsView && len(lanes) > 1 && lanes[0].column == sessions {
-		if at := lanes[1].x - columnGap; at < len(line) {
-			line[at] = []rune(floorJoint)[0]
-		}
+	joint := -1
+	if lanes := m.lanes(); m.view == projectsView && len(lanes) > 1 && lanes[0].column == sessions {
+		joint = lanes[1].x - columnGap
+	} else if m.view == sessionsView && m.detailWidth() > 0 {
+		joint = m.listWidth()
+	}
+	if m.loaded && joint >= 0 && joint < len(line) {
+		line[joint] = []rune(floorJoint)[0]
 	}
 	return dim.Render(string(line))
 }

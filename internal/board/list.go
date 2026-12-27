@@ -248,7 +248,21 @@ func (m *model) nextWaiting() {
 }
 
 // listWidth is how wide the list of sessions is.
-func (m model) listWidth() int { return m.width }
+func (m model) listWidth() int { return m.width - m.detailWidth() }
+
+// naming returns what a session goes by in the list: the position of its tab, when it has
+// one, its name, and the title that a folder of the same name has no need to repeat.
+func (m model) naming(p project.Project, pane rex.Pane) (tab, name, title string) {
+	tab, name = tabOf(pane.Label)
+	title = name
+	if !isLoose(p) {
+		name, title = p.Name, p.Name
+		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
+			title = parts[2]
+		}
+	}
+	return tab, cmp.Or(name, p.Name), title
+}
 
 // rowLines draws the row of a session in the list. Its first line has the mark of its state,
 // the position of its tab, its name, its folder and branch, and at the right how long it has
@@ -267,15 +281,7 @@ func (m model) rowLines(p project.Project, width, tabWidth int, picked bool) []s
 		}
 	}
 
-	tab, name := tabOf(pane.Label)
-	title := name
-	if !isLoose(p) {
-		name, title = p.Name, p.Name
-		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
-			title = parts[2]
-		}
-	}
-	name = cmp.Or(name, p.Name)
+	tab, name, title := m.naming(p, pane)
 	sign, _, _ := strings.Cut(badge.text, " ")
 	if pane.State == "working" && pane.Kind != background {
 		sign = spinner[m.frame%len(spinner)]
@@ -292,18 +298,26 @@ func (m model) rowLines(p project.Project, width, tabWidth int, picked bool) []s
 		indent += tabWidth + 2
 	}
 	left = append(left, span{name, named})
+	end := []span{{" ", normal}}
+	if !pane.Since.IsZero() {
+		end = []span{{"   " + age(time.Since(pane.Since)) + " ", dim}}
+	}
+	// What the session runs beside it is counted in words where the name has room with them.
+	count := m.beside(pane, true)
+	if spanWidth(left)+2+spanWidth(count)+spanWidth(end) > width {
+		count = m.beside(pane, false)
+	}
+	right := slices.Concat([]span{{"  ", normal}}, count, end)
+	// The folder and branch are there whole, or not at all: the name comes first.
 	if where := m.location(p, title); where != "" {
 		chip := dim
 		if ground := m.mix(m.ink(gray), chipShare); ground != nil {
 			chip = dim.Background(ground)
 		}
-		left = append(left, span{"  ", normal}, span{" " + where + " ", chip})
+		if named := []span{{"  ", normal}, {" " + where + " ", chip}}; spanWidth(left)+spanWidth(named)+spanWidth(right) <= width {
+			left = append(left, named...)
+		}
 	}
-	right := append([]span{{"  ", normal}}, m.beside(pane)...)
-	if !pane.Since.IsZero() {
-		right = append(right, span{"   " + age(time.Since(pane.Since)), dim})
-	}
-	right = append(right, span{" ", normal})
 	asks := cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
 	var under [][]span
 	switch {
@@ -338,14 +352,19 @@ func (m model) rowLines(p project.Project, width, tabWidth int, picked bool) []s
 // work, as in "3 in the background", and those that wait on a prompt, as in "1 waits". A row
 // has the counts on its own line and no names. A task that rests counts for neither, and the
 // result is nil for a session that has none at work and none that waits.
-func (m model) beside(pane rex.Pane) []span {
+func (m model) beside(pane rex.Pane, words bool) []span {
 	working, waiting := pane.Count("working"), pane.Count("blocked")
 	if working+waiting == 0 {
 		return nil
 	}
 	spans := []span{{taskMark, normal.Foreground(m.ink(cyan))}}
 	if working > 0 {
-		spans = append(spans, span{fmt.Sprintf("%d in the background", working), dim})
+		// Without the words, the tasks at work are a number alone, as in "& 3, 1 waits".
+		count := strconv.Itoa(working)
+		if words {
+			count += " in the background"
+		}
+		spans = append(spans, span{count, dim})
 	}
 	if working > 0 && waiting > 0 {
 		spans = append(spans, span{", ", dim})
@@ -454,6 +473,22 @@ func (m model) foldLine(from, to int, where string) string {
 	return line
 }
 
+// renderSessions draws the view of the sessions: their list, and past a rule the detail of
+// the selected one, on a board wide enough for it.
+func (m model) renderSessions() string {
+	list := m.renderList()
+	width := m.detailWidth()
+	if width == 0 {
+		return list
+	}
+	lines := strings.Split(list, "\n")
+	detail := m.renderDetail(width-ruleWidth, m.bodyHeight())
+	for i := range min(len(lines), len(detail)) {
+		lines[i] += strings.Repeat(" ", max(0, m.listWidth()-lipgloss.Width(lines[i]))) + dim.Render(rule) + detail[i]
+	}
+	return strings.Join(lines, "\n")
+}
+
 // renderList draws the list of sessions as high as the board has room for: a line that
 // counts the rows above, the rows, and a line that counts those below.
 func (m model) renderList() string {
@@ -506,6 +541,10 @@ func (m model) rowAt(x, y int) (row, scroll int) {
 
 // clickList selects the row under the pointer. A row selected before opens on the release.
 func (m model) clickList(x, y int) (model, tea.Cmd) {
+	// A click on the button of the detail opens the selected session.
+	if next, cmd, took := m.clickDetail(x, y); took {
+		return next, cmd
+	}
 	row, by := m.rowAt(x, y)
 	if by != 0 {
 		m.scrollList(by)
