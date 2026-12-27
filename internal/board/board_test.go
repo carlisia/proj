@@ -852,8 +852,9 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 	}
 }
 
-// A card that the user cleared stays in the filter they are in, and takes the view nowhere:
-// they cleared it to go on with the rest.
+// A card that the user cleared stays in the filter they are in while it has other cards, and
+// takes the view nowhere: they cleared it to go on with the rest. Clearing the last one takes
+// the view to where the card is now, and not to all cards.
 func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
 	for i := range m.all {
@@ -875,6 +876,24 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	// It leaves the filter with the selection, and n goes on with what does need you.
 	if m = update(press(m, "n"), panes); m.selected().Name != "P-002 b" || order(m) != "b" {
 		t.Errorf("after n: %s selected, %q shown", m.selected().Name, order(m))
+	}
+	// The last one that needs you: the view goes with it to what is unread.
+	m = press(m, clearKey)
+	for _, what := range []string{"right after", "at the next look"} {
+		if m.filter != finished || m.selected().Name != "P-002 b" || order(m) != "b a" || m.count(blocked) != 0 {
+			t.Errorf("the last one cleared, %s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
+		}
+		m = update(m, panes)
+	}
+	// Taking one back there leaves the view with the other unread card.
+	if m = press(m, clearKey); m.filter != finished || m.selected().Name != "P-002 b" || m.count(blocked) != 1 {
+		t.Errorf("one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(blocked))
+	}
+	// Taking back the last unread one takes the view along, to what needs you.
+	m.setFilter(finished)
+	m = press(m, clearKey)
+	if m.filter != blocked || m.selected().Name != "P-001 a" || m.count(blocked) != 2 {
+		t.Errorf("the last one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(blocked))
 	}
 }
 

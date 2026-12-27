@@ -545,8 +545,17 @@ func (m *model) follow(was string, wasOpen bool) {
 	if isOpen == wasOpen && pane.State == was || m.passes(*p, m.filter) {
 		return
 	}
+	m.goWith(*p)
+}
+
+// goWith puts the narrowest filter on that lets a card through, when the one in view does
+// not. With no such filter, and while all cards show or a search is on, the filter stays.
+func (m *model) goWith(p project.Project) {
+	if m.filter == everything || m.finding || m.query != "" || m.passes(p, m.filter) {
+		return
+	}
 	for _, f := range follows {
-		if m.passes(*p, f) {
+		if m.passes(p, f) {
 			// The card is not the one that the filter was entered on, so it stays selected
 			// on the way back to all cards.
 			m.filter, m.landed = f, ""
@@ -581,6 +590,12 @@ func (m *model) clear() {
 		return
 	}
 	m.look()
+	// The view stays with the other cards of the filter while there are any, for the user to
+	// go on with them. A filter that the key emptied would give way to all cards: the view
+	// goes with the card instead.
+	if m.count(m.filter) == 0 {
+		m.goWith(*p)
+	}
 	m.place(m.all)
 }
 
@@ -864,7 +879,7 @@ const commitReady = "commit"
 const background = "background"
 
 // cleared is the state that a session shows while the user has cleared what it waits for.
-const cleared = "idle"
+const cleared = "done"
 
 // clearKey is the key that clears what the selected card's session waits for.
 const clearKey = "c"

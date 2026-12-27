@@ -46,7 +46,8 @@ type seen struct {
 // commit is seen as well, by the time that commit is made.
 //
 // A session whose wait the user cleared gets the state cleared, for as long as it waits for
-// that same thing. Those sessions are returned.
+// that same thing. Those sessions are returned. One is seen like a finished one, from when
+// it was cleared: not while its tab has been the one that is up ever since.
 func (s *seen) look(panes map[string]rex.Pane) (set map[string]bool) {
 	if s == nil {
 		return nil
@@ -76,10 +77,7 @@ func (s *seen) look(panes map[string]rex.Pane) (set map[string]bool) {
 				continue
 			}
 			was, known := all[session]
-			if was.Cleared != "" {
-				continue
-			}
-			now := finish{Since: pane.Since, Left: was.Left || !pane.Active, Seen: was.Seen || was.Left && pane.Active}
+			now := finish{Since: pane.Since, Left: was.Left || !pane.Active, Seen: was.Seen || was.Left && pane.Active, Cleared: was.Cleared}
 			// Whoever makes the commit that a session offers has read the offer.
 			if pane.State == commitReady {
 				now.Seen = true

@@ -154,7 +154,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	rests := func(what string, m model) {
 		t.Helper()
 		out := ansi.Strip(m.render())
-		for _, want := range []string{"o idle", "approve Bash: ls", clearedNote, " 1 needs you "} {
+		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, " 1 needs you ", " 1 unread "} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: the board lacks %q:\n%s", what, want, out)
 			}
@@ -229,9 +229,9 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 	panes := panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}
 	m = pick(update(m, panes), "P-001 a")
 	for _, step := range []struct{ badge, said string }{
-		{"o idle", "cleared"},
+		{"+ unread", "cleared"},
 		{"! needs you", "needs you again"},
-		{"o idle", "cleared"},
+		{"+ unread", "cleared"},
 	} {
 		m = update(m, tea.KeyPressMsg{Code: 'c', Text: "c"})
 		if out := ansi.Strip(m.render()); !strings.Contains(out, step.badge) || !strings.Contains(m.message, step.said) {
@@ -289,7 +289,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 	m = press(m, clearKey)
 	m = update(m, m.loadPanes()())
-	if out := ansi.Strip(m.render()); m.count(blocked) != 0 || !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
+	if out := ansi.Strip(m.render()); m.count(blocked) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
 		t.Errorf("cleared, %d need you:\n%s", m.count(blocked), out)
 	}
 	next, cmd := m.press("enter")
@@ -304,9 +304,64 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	if !m.set["s1"] || m.count(blocked) != 0 {
 		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.set["s1"], m.count(blocked))
 	}
+	// Opening it from the board is a way to see it, as for any unread card.
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
+		t.Errorf("after it was opened, the card is not idle with what it asks:\n%s", out)
+	}
 	// What Claude says next is new.
 	said = claude.Activity{Text: "And the tests?", Asks: true}
 	if m = update(m, m.loadPanes()()); m.count(blocked) != 1 {
 		t.Errorf("after a new question, %d need you", m.count(blocked))
+	}
+}
+
+// A cleared card is unread, and is seen like any unread one, counted from the clearing: it
+// stays unread while its tab has been up ever since, and rests once the user has left that
+// tab and come back.
+func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "seen.json")
+	opts := Options{SeenFile: file, Panes: func() (map[string]rex.Pane, error) { return nil, nil }}
+	m, pick := clearBoard(t, opts)
+	at := time.Now().Add(-time.Hour)
+	look := func(m model, active bool) model {
+		return update(m, panesMsg{panes: map[string]rex.Pane{
+			"s1": {State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at, Active: active},
+		}})
+	}
+	badge := func(m model) string {
+		out := ansi.Strip(m.render())
+		for _, badge := range []string{"+ unread", "o idle", "! needs you"} {
+			if strings.Contains(out, badge+" ") {
+				return badge
+			}
+		}
+		return "no badge"
+	}
+	// The user was in its tab before, and left, and is there again when they clear it.
+	m = look(look(look(m, true), false), true)
+	m.setFilter(everything)
+	m = press(pick(m, "P-001 a"), clearKey)
+	for _, step := range []struct {
+		what   string
+		active bool
+		want   string
+	}{
+		{"right after, with its tab up", true, "+ unread"},
+		{"its tab is still up", true, "+ unread"},
+		{"the user went elsewhere", false, "+ unread"},
+		{"and came to its tab", true, "o idle"},
+		{"and left again", false, "o idle"},
+	} {
+		if m = look(m, step.active); badge(m) != step.want || !m.set["s1"] || m.count(blocked) != 0 {
+			t.Errorf("%s: %s, want %s; cleared %v, %d need you", step.what, badge(m), step.want, m.set["s1"], m.count(blocked))
+		}
+		if out := ansi.Strip(m.render()); !strings.Contains(out, "approve Bash: ls") || !strings.Contains(out, clearedNote) {
+			t.Errorf("%s: the card lacks what it asks:\n%s", step.what, out)
+		}
+	}
+	// A board that starts later knows both that it was cleared and that it was seen.
+	later, _ := clearBoard(t, opts)
+	if later = look(later, false); badge(later) != "o idle" || !later.set["s1"] {
+		t.Errorf("a board that starts later: %s, cleared %v", badge(later), later.set["s1"])
 	}
 }
