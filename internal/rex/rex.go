@@ -2,6 +2,7 @@
 package rex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -41,12 +42,23 @@ type Pane struct {
 	// when there is no report.
 	State string
 
+	// Kind says what a blocked session waits for, when Claude Code tells: "permission",
+	// "question" or "auth".
+	Kind string
+
 	// Message goes with the state. For a blocked session it is what Claude Code asks for,
 	// such as "approve Bash: go test".
 	Message string
 
 	Since time.Time // when the state was reported
+
+	// Tasks names what the session has running in the background, such as a server that it
+	// started. They can outlast its turn.
+	Tasks []string
 }
+
+// unnamed is the name of a background task that reports none.
+const unnamed = "background task"
 
 // panesScript collects the panes that run Claude Code. A session or pane that closed after it
 // was listed has nothing to report, and any other failure ends the script with an error. One
@@ -138,8 +150,11 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			Active  bool   `json:"active"`
 			PID     int    `json:"pid"`
 			Records []struct {
+				ID      string    `json:"id"`
 				State   string    `json:"state"`
+				Kind    string    `json:"kind"`
 				Message string    `json:"msg"`
+				Title   string    `json:"title"`
 				App     string    `json:"effective_app"`
 				Updated time.Time `json:"updated_at"`
 			} `json:"records"`
@@ -158,10 +173,23 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			continue
 		}
 		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Label: oneLine(f.Label)}
+		// The record without an ID is the session's own. One with an ID is of something that
+		// the session started, and has the session's app as well, so the app alone does not
+		// tell the two apart.
+		own := false
 		for _, r := range f.Records {
-			if r.App == "claude-code" {
+			switch {
+			case r.App != "claude-code":
+			case r.ID != "":
+				if r.State == "working" {
+					pane.Tasks = append(pane.Tasks, cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed))
+				}
+			case !own:
+				own = true
 				pane.State, pane.Since, pane.Message = r.State, r.Updated, oneLine(r.Message)
-				break
+				if r.State == "blocked" {
+					pane.Kind = r.Kind
+				}
 			}
 		}
 		panes[f.Claude] = pane

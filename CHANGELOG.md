@@ -4,9 +4,19 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ## Unreleased
 
+### Added
+
+- **Background tasks:** a card lists what its session still runs in the background, such as a dev server, on lines that start with `&`.
+- **What is asked:** the button on a `needs you` card reads `Approve`, `Sign in` or `Answer`, by what Claude Code waits for.
+
 ### Changed
 
+- **Working in the background:** a session whose turn is over stays `* working`, and says `in the background`, while something it started still runs. It showed as finished.
 - **Needs you:** a session counts as waiting for you when the last lines of Claude's message ask for something, with or without a question mark: "Tell me which one you want.", "Say the word and I'll build it.", "Still waiting on you: the photo." A question a line or two before the end counts as well. A question mark in code, in brackets, in slanted text or in a one-word sentence does not.
+
+### Fixed
+
+- **The session's own state:** the board reads a session's state from the report of the session itself. It could take that of a background task, when Rex listed the task first.
 
 ## v0.1.0 - 2026-12-26
 

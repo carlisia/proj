@@ -135,7 +135,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | Yellow    | `! needs you`    | Waiting for command/tool approval, or its last message ends by asking you.        |
 | Purple    | `$ commit ready` | Last message contains a `git commit` code block and asks you nothing.             |
 | Red       | `x failed`       | Claude Code reported an error to Rex (grouped with `needs you`).                  |
-| Blue      | `* working`      | Actively running a turn.                                                          |
+| Blue      | `* working`      | Running a turn, or something it started in the background.                        |
 | Green     | `+ finished`     | Ended a turn you haven't viewed yet.                                              |
 | Gray      | `o idle`         | Viewed since its last answer, or hasn't received a prompt yet.                    |
 | None      | `? no report`    | No state sent to Rex yet (unrecognized states show their name, e.g., `? paused`). |
@@ -148,6 +148,8 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
   2. **Working folder:** On the bar, under the name, with a trailing `/` (e.g., `proj/`) from where the session started or ran its latest step; omitted if unknown or already matching the project's own folder.
   3. **Status line:** State badge alongside the model name (in red).
   4. **Activity preview:** What Claude is asking for or a line from its last message, plus the last two steps (description or raw command) while `* working`.
+  5. **Background tasks:** What the session reports as still running in the background (a dev server, a long test run), each on a line that starts with `&`; past two, the second line counts the rest. A session whose turn is over while one still runs stays `* working` and says `in the background`, unless it needs you or has a commit ready.
+  6. **Button:** On a `needs you` card it says what is asked, when Claude Code tells Rex: `Approve` for a command or tool, `Sign in`, and `Answer` for anything else. `Commit` and `Open` mark `commit ready` and `failed`. Each one opens the session's tab, like `enter`.
 - **Unlinked `Sessions` cards:** Can be opened with `enter` or linked by having Claude run `proj record NUMBER` inside the session, but cannot be moved across columns or started `--fresh`.
 - **Clearing `+ finished` → `o idle`:** Transitions once you open the card from the board, make its proposed commit, or switch _into_ its Rex tab after viewing another tab. (If it finishes in an already-focused tab, it stays `finished` until you leave and return, in case you stepped away.) Seen state is shared across all board instances on the machine.
 - **Clearing `$ commit ready`:** Displays the commit title and counts toward `needs you` filters, `n`, and alerts. Clears on the session's next turn, or once a matching commit is made in that repo—or any repo the session worked in during the prior 40 minutes (if the command gave no title, any later commit there clears it).
@@ -170,7 +172,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | `n`                                  | Filter to actionable cards (`needs you`, `commit ready`, `failed`) and cycle through them               |
 | `tab` / `shift+tab`                  | Cycle non-empty filters: all, open, working, unread (`finished`), or needing attention                  |
 | `q` / `esc`                          | Quit                                                                                                    |
-| Click / Drag / Wheel                 | Select/open cards, click `Answer`/`Commit`/`Open` or `more below`, pick top filters, drag cards, scroll |
+| Click / Drag / Wheel                 | Select/open cards, click a card's button or `more below`, pick top filters, drag cards, scroll          |
 
 ### Rex keybinding and auto-resume
 

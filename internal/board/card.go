@@ -16,15 +16,29 @@ import (
 )
 
 const (
-	answerButton = " Answer "
-	commitButton = " Commit "
-	failedButton = " Open "
-	cardEdge     = 1   // columns left of a card's text
-	folderMark   = "/" // ends the name of a folder on a card, which tells it from a title
+	answerButton  = " Answer "
+	approveButton = " Approve "
+	signInButton  = " Sign in "
+	commitButton  = " Commit "
+	failedButton  = " Open "
+	taskMark      = "& " // goes before what a session runs in the background
+	cardEdge      = 1    // columns left of a card's text
+	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
 var buttons = map[string]string{"blocked": answerButton, commitReady: commitButton, "error": failedButton}
+
+// asked has the button of a card whose session is blocked, by what it waits for.
+var asked = map[string]string{"permission": approveButton, "auth": signInButton}
+
+// buttonOf returns the button of a pane's card, or nothing for a session that does not wait.
+func buttonOf(pane rex.Pane) string {
+	if label, known := asked[pane.Kind]; known && pane.State == "blocked" {
+		return label
+	}
+	return buttons[pane.State]
+}
 
 var spinner = []string{"|", "/", "-", "\\"}
 
@@ -252,15 +266,17 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 		for _, text := range wrap(cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		button := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
-		lines = append(lines, nil, []span{{buttons[pane.State], button}, {"  enter", dim}})
+		lines = append(lines, m.taskLines(pane, width)...)
+		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
+		lines = append(lines, nil, []span{{buttonOf(pane), pressed}, {"  enter", dim}})
 	case pane.State == "working":
 		// What Claude said last comes first, in words, and under it what it does now.
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
 		var doing [][]span
-		for i := len(did.Steps) - 1; i >= 0 && len(doing) < maxDoingLines; i-- {
+		// The steps of a turn that is over are not what the session does now.
+		for i := len(did.Steps) - 1; i >= 0 && len(doing) < maxDoingLines && pane.Kind != background; i-- {
 			step := did.Steps[i]
 			if step.Said {
 				continue
@@ -274,12 +290,31 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 			doing = append([][]span{{{mark, normal.Foreground(m.ink(cyan))}, {text, dim}}}, doing...)
 		}
 		lines = append(lines, doing...)
-		frame := spinner[m.frame%len(spinner)]
-		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {"at work", dim}})
+		lines = append(lines, m.taskLines(pane, width)...)
+		frame, note := spinner[m.frame%len(spinner)], "at work"
+		if pane.Kind == background {
+			note = "in the background"
+		}
+		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {note, dim}})
 	case did.Text != "":
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, dim}})
 		}
+	}
+	return lines
+}
+
+// taskLines names what a session runs in the background, one to a line, and counts those
+// that it has no line for.
+func (m model) taskLines(pane rex.Pane, width int) [][]span {
+	var lines [][]span
+	mark := span{taskMark, normal.Foreground(m.ink(cyan))}
+	for i, task := range pane.Tasks {
+		if rest := len(pane.Tasks) - i; i == maxTaskLines-1 && rest > 1 {
+			lines = append(lines, []span{mark, {fmt.Sprintf("%d more in the background", rest), dim}})
+			break
+		}
+		lines = append(lines, []span{mark, {ansi.Truncate(task, max(1, width-lipgloss.Width(taskMark)), "..."), dim}})
 	}
 	return lines
 }

@@ -1409,3 +1409,118 @@ func TestLimitsRefresh(t *testing.T) {
 		t.Error("no other try follows later")
 	}
 }
+
+// A session whose turn is over is at work while something that it started still runs, unless
+// it waits for the user.
+func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
+	tasks := []string{"npm run dev", "go test ./...", "watch the log"}
+	said := claude.Activity{Text: "The server is up.", Steps: []claude.Step{{Text: "Edit old.go"}, {Said: true, Text: "The server is up."}}}
+	asks, commits := said, said
+	asks.Asks = true
+	commits.Commit = claude.Commit{Title: "fix: Say why"}
+	for name, tt := range map[string]struct {
+		state string
+		did   claude.Activity
+		want  string
+	}{
+		"finished":               {"done", said, "working"},
+		"idle":                   {"idle", said, "working"},
+		"no report":              {"", said, "working"},
+		"at work":                {"working", said, "working"},
+		"failed":                 {"error", said, "error"},
+		"asks for an approval":   {"blocked", said, "blocked"},
+		"asks in plain text":     {"done", asks, "blocked"},
+		"has a commit to make":   {"done", commits, commitReady},
+		"finished, with no task": {"done", said, "done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pane := rex.Pane{State: tt.state, Tasks: tasks}
+			if name == "finished, with no task" {
+				pane.Tasks = nil
+			}
+			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+				Panes:    func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": pane}, nil },
+				Activity: func(string) claude.Activity { return tt.did },
+			})
+			m.all[0].Session = "s1"
+			m.place(m.all)
+			m = update(m, m.loadPanes()())
+			if got := m.panes["s1"].State; got != tt.want {
+				t.Fatalf("state %q, want %q", got, tt.want)
+			}
+			card := ansi.Strip(m.render())
+			if pane.Tasks == nil {
+				if strings.Contains(card, taskMark) {
+					t.Errorf("a task on a card that has none:\n%s", card)
+				}
+				return
+			}
+			// Two lines at most: the first task, and a count of the rest.
+			for _, want := range []string{taskMark + "npm run dev", taskMark + "2 more in the background"} {
+				if !strings.Contains(card, want) {
+					t.Errorf("no %q on the card:\n%s", want, card)
+				}
+			}
+			if strings.Contains(card, "go test ./...") {
+				t.Errorf("a third line of tasks:\n%s", card)
+			}
+			if tt.want != "working" {
+				return
+			}
+			// The steps of a turn that is over are not what the session does now.
+			note, step := spinner[0]+" in the background", true
+			if tt.state == "working" {
+				note, step = spinner[0]+" at work", false
+			}
+			if !strings.Contains(card, note) || strings.Contains(card, "Edit old.go") == step {
+				t.Errorf("want %q, and the turn's last step left out: %v\n%s", note, step, card)
+			}
+		})
+	}
+
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m.place(m.all)
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working", Tasks: tasks[:2]}}})
+	card := ansi.Strip(m.render())
+	if !strings.Contains(card, taskMark+"npm run dev") || !strings.Contains(card, taskMark+"go test ./...") {
+		t.Errorf("two tasks have a line each:\n%s", card)
+	}
+	if m.count(working) != 1 || m.count(finished) != 0 {
+		t.Errorf("working %d, finished %d", m.count(working), m.count(finished))
+	}
+}
+
+// The button says what a blocked session waits for, and opens the session all the same.
+func TestButtonNamesWhatIsAsked(t *testing.T) {
+	for kind, want := range map[string]string{
+		"permission": approveButton, "question": answerButton, "auth": signInButton, "": answerButton, "other": answerButton,
+	} {
+		opened := false
+		m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
+			Open: func(project.Project, bool) (string, error) { opened = true; return "", nil },
+		})
+		for i := range m.all {
+			m.all[i].Session = m.all[i].Name
+		}
+		m = update(m, panesMsg{panes: map[string]rex.Pane{"P-001 a": {State: "blocked", Kind: kind, Message: "approve Bash: ls"}}})
+		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
+			if x := strings.Index(line, want); x >= 0 {
+				click := tea.MouseClickMsg{X: x + lipgloss.Width(want) - 1, Y: y, Button: tea.MouseLeft}
+				if _, cmd := update(m, click).Update(tea.MouseReleaseMsg(click)); cmd != nil {
+					cmd()
+				}
+			}
+		}
+		if !opened {
+			t.Errorf("kind %q: no %q button that opens the session", kind, want)
+		}
+	}
+	// A kind names the button of a blocked session only.
+	if got := buttonOf(rex.Pane{State: "error", Kind: "permission"}); got != failedButton {
+		t.Errorf("a failed session has the button %q", got)
+	}
+	if got := buttonOf(rex.Pane{State: "working", Kind: background}); got != "" {
+		t.Errorf("a session at work has the button %q", got)
+	}
+}

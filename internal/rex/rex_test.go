@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,8 +45,11 @@ func startServer(t *testing.T) {
 	t.Fatal("the Rex server did not start")
 }
 
+func same(a, b Pane) bool { return reflect.DeepEqual(a, b) }
+
 // stub answers the script's calls in place of the server. Its session s1 has a pane with
 // Claude Code, an ended one, one that closed, and a shell; s2 closed after being listed.
+// Claude Code reports what it started in the background before it reports itself.
 const stub = `
 local failing = "%"
 rex.args.here = "shell"
@@ -65,7 +69,14 @@ rex.call = function(method, a)
   if a.block_id == "closed" then return nil, "no such block (status=404 code=not_found)" end
   if a.block_id == "shell" then return {records = {}} end
   if a.method == "program_status" then
-    return {records = {{effective_app = "claude-code", state = "blocked", msg = "approve  it", updated_at = "2026-12-24T10:00:00Z"}}}
+    return {records = {
+      {id = "task/1", effective_app = "claude-code", state = "working", title = "npm run  dev", updated_at = "2026-12-24T11:00:00Z"},
+      {id = "task/2", effective_app = "claude-code", state = "done", title = "go test", updated_at = "2026-12-24T11:00:00Z"},
+      {id = "task/3", effective_app = "claude-code", state = "working", msg = "watch the log"},
+      {id = "task/4", effective_app = "claude-code", state = "working"},
+      {effective_app = "proj", state = "idle"},
+      {effective_app = "claude-code", state = "blocked", kind = "permission", msg = "approve  it", updated_at = "2026-12-24T10:00:00Z"},
+    }}
   end
   if a.block_id == "ended" then
     return {records = {{program = "claude", command = {"claude", "--resume", "id2"}, owner = {pid = 99999999}}}}
@@ -78,7 +89,8 @@ func TestFindPanes(t *testing.T) {
 	startServer(t)
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Label: "A1 - claude"}
 	seen := want
-	seen.State, seen.Message = "blocked", "approve it"
+	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
+	seen.Tasks = []string{"npm run dev", "watch the log", unnamed}
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	for failing, want := range map[string]*Pane{
 		"":                       &seen,
@@ -96,7 +108,7 @@ func TestFindPanes(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || len(got) != 1 || got["id1"] != *want {
+			if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], *want) {
 				t.Errorf("got %+v, %v; want %+v", got, err, *want)
 			}
 		})
@@ -116,7 +128,7 @@ func TestWatcher(t *testing.T) {
 	var first *os.Process
 	for look := range 4 {
 		got, err := w.ClaudePanes()
-		if err != nil || !maps.Equal(got, want) {
+		if err != nil || !maps.EqualFunc(got, want, same) {
 			t.Fatalf("look %d: got %+v, %v; want %+v", look, got, err, want)
 		}
 		if w.cmd == nil || first != nil && w.cmd.Process != first {
@@ -128,10 +140,10 @@ func TestWatcher(t *testing.T) {
 	// The command is ended from outside, as when the server restarts.
 	_ = first.Kill()
 	time.Sleep(100 * time.Millisecond)
-	if got, err := w.ClaudePanes(); err != nil || !maps.Equal(got, want) {
+	if got, err := w.ClaudePanes(); err != nil || !maps.EqualFunc(got, want, same) {
 		t.Errorf("after the command ended: got %+v, %v", got, err)
 	}
-	if got, err := w.ClaudePanes(); err != nil || !maps.Equal(got, want) || w.cmd == nil || w.cmd.Process == first {
+	if got, err := w.ClaudePanes(); err != nil || !maps.EqualFunc(got, want, same) || w.cmd == nil || w.cmd.Process == first {
 		t.Errorf("the look after that: got %+v, %v, and no other command", got, err)
 	}
 
@@ -267,5 +279,44 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Errorf("rex %s that hangs: no end in 5 seconds", name)
 		}
+	}
+}
+
+// The session's own record is the one without an ID, wherever it stands, and its kind counts
+// only while it is blocked.
+func TestReadPanes(t *testing.T) {
+	read := func(records string) Pane {
+		t.Helper()
+		panes, err := readPanes([]byte(`{"sessions":1,"panes":[{"claude":"id1","records":[` + records + `]}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return panes["id1"]
+	}
+	own := func(state, more string) string {
+		return `{"effective_app":"claude-code","state":"` + state + `"` + more + `}`
+	}
+	task := func(id, state, title string) string {
+		return `{"id":"` + id + `","effective_app":"claude-code","state":"` + state + `","title":"` + title + `"}`
+	}
+	for name, tt := range map[string]struct {
+		records string
+		want    Pane
+	}{
+		"only the session":           {own("done", ""), Pane{State: "done"}},
+		"a task before the session":  {task("a", "working", "serve") + "," + own("done", ""), Pane{State: "done", Tasks: []string{"serve"}}},
+		"a task after the session":   {own("idle", "") + "," + task("a", "working", "serve"), Pane{State: "idle", Tasks: []string{"serve"}}},
+		"a task that ended":          {own("done", "") + "," + task("a", "done", "serve") + "," + task("b", "error", "x"), Pane{State: "done"}},
+		"a task without the session": {task("a", "working", "serve"), Pane{Tasks: []string{"serve"}}},
+		"a question":                 {own("blocked", `,"kind":"question","msg":"Which one?"`), Pane{State: "blocked", Kind: "question", Message: "Which one?"}},
+		"a kind left on a report":    {own("working", `,"kind":"permission"`), Pane{State: "working"}},
+		"another program's report":   {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), Pane{State: "working"}},
+		"no report":                  {"", Pane{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := read(tt.records); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

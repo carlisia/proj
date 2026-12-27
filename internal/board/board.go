@@ -223,11 +223,19 @@ func (m model) loadPanes() tea.Cmd {
 				switch {
 				case !isOver(pane.State):
 				case did[session].Asks:
-					pane.State, pane.Message = "blocked", did[session].Text
+					pane.State, pane.Kind, pane.Message = "blocked", "question", did[session].Text
 				case did[session].Commit.Title == "":
 				case committed == nil || !committed(did[session].Commit):
 					pane.State, pane.Message = commitReady, did[session].Commit.Title
 				}
+				panes[session] = pane
+			}
+		}
+		// A session whose turn is over is still at work while something that it started
+		// runs. What it waits for from the user counts for more, and is settled above.
+		for session, pane := range panes {
+			if isOver(pane.State) && len(pane.Tasks) > 0 {
+				pane.State, pane.Kind = "working", background
 				panes[session] = pane
 			}
 		}
@@ -769,6 +777,10 @@ func (m *model) replace(card *project.Project, edited project.Project) {
 // commitReady is the state of a session whose turn ended with a command that commits its
 // work, for the user to run. Rex has no such state: the board tells it from the transcript.
 const commitReady = "commit"
+
+// background is the kind of a session at work whose own turn is over: only what it started
+// in the background still runs.
+const background = "background"
 
 // waits reports whether a state means that the session can go no further without the user.
 func waits(state string) bool { return state == "blocked" || state == commitReady || state == "error" }

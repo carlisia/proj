@@ -20,6 +20,7 @@ const (
 	maxAskLines    = 5
 	maxSaidLines   = 3
 	maxDoingLines  = 2 // of what a session at work does now
+	maxTaskLines   = 2 // of what a session runs in the background
 
 	// doingMark goes before a thing that a session at work does.
 	doingMark = "\u203a "
@@ -468,7 +469,7 @@ func (m model) at(x, y int) (column, card int, button bool) {
 			if y < bottom {
 				// The last line of a card is the gap to the next one.
 				pane, _ := m.pane(m.cards[l.column][i])
-				label := buttons[pane.State]
+				label := buttonOf(pane)
 				button = y == bottom-2 && label != "" && x-l.x < cardEdge+lipgloss.Width(label)
 				return l.column, i, button
 			}
