@@ -4,6 +4,10 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ## Unreleased
 
+### Changed
+
+- **Needs you:** a session counts as waiting for you when the last lines of Claude's message ask for something, with or without a question mark: "Tell me which one you want.", "Say the word and I'll build it.", "Still waiting on you: the photo." A question a line or two before the end counts as well. A question mark in code, in brackets, in slanted text or in a one-word sentence does not.
+
 ## v0.1.0 - 2026-12-26
 
 The first release: your project folders and your open Claude Code sessions on one kanban board in the terminal. Runs on macOS and Linux. Live sessions, alerts and plan usage need the [Rex](https://www.superlogical.com/rex) terminal; the rest works in any.

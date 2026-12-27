@@ -26,10 +26,10 @@ const (
 
 // Activity is what Claude did last in a session.
 type Activity struct {
-	// Text is a line from Claude's latest message: the question it ends with, or else its
+	// Text is a line from Claude's latest message: what it asks of the user, or else its
 	// first line.
 	Text string
-	Asks bool // whether that message is the last step, and ends with a question
+	Asks bool // whether that message is the last step, and asks something of the user
 
 	// Commit is the commit that the message gives a command for, in a fenced block, when
 	// that message is the last step. It is zero when the message has no such command.
@@ -283,9 +283,9 @@ var (
 	emphasis   = strings.NewReplacer("**", "", "`", "")
 )
 
-// gist picks one line out of a message: the question it ends with, or else its first line.
+// gist picks one line out of a message: the one that asks of the user, or else its first line.
 func gist(message string) (line string, asks bool) {
-	var lines []string
+	var lines, read []string
 	fenced := false
 	for line := range strings.Lines(message) {
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
@@ -293,16 +293,20 @@ func gist(message string) (line string, asks bool) {
 			continue
 		}
 		if text := plain(line); text != "" && !fenced {
-			lines = append(lines, text)
+			lines, read = append(lines, text), append(read, heard(line))
 		}
 	}
 	if len(lines) == 0 {
 		return "", false
 	}
-	if end := lines[len(lines)-1]; strings.HasSuffix(end, "?") {
-		return end, true
+	at, leads := request(read)
+	switch {
+	case at < 0:
+		return lines[0], false
+	case leads && at+1 < len(lines):
+		return lines[at] + " " + lines[at+1], true
 	}
-	return lines[0], false
+	return lines[at], true
 }
 
 var (

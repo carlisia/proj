@@ -132,8 +132,8 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | Bar color | Badge            | Meaning                                                                           |
 | --------- | ---------------- | --------------------------------------------------------------------------------- |
 | None      |                  | No open session (`no session`, `session saved`, or `checkpoint only`).            |
-| Yellow    | `! needs you`    | Waiting for command/tool approval, or its last message ended with a question.     |
-| Purple    | `$ commit ready` | Last message contains a `git commit` code block and no closing question.          |
+| Yellow    | `! needs you`    | Waiting for command/tool approval, or its last message ends by asking you.        |
+| Purple    | `$ commit ready` | Last message contains a `git commit` code block and asks you nothing.             |
 | Red       | `x failed`       | Claude Code reported an error to Rex (grouped with `needs you`).                  |
 | Blue      | `* working`      | Actively running a turn.                                                          |
 | Green     | `+ finished`     | Ended a turn you haven't viewed yet.                                              |
