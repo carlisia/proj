@@ -467,12 +467,22 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 		entries = append(entries, entry{strings.Join(lines, "\n"), lead})
 		texts = append(texts, entries[i].text)
 	}
-	// A line above the rows counts those that have no room there. So does one below them,
-	// which the rows have for themselves when the last of them shows.
-	if from, to = window(texts, m.top, picked, height-1); to < len(texts) {
-		from, to = window(texts, m.top, picked, height-2)
+	// A line above the rows counts those that have no room there. So does one below them.
+	// The rows have either line for themselves when it has none to count.
+	for folds := 0; ; {
+		from, to = window(texts, m.top, picked, height-folds)
+		hidden := 0
+		if from > 0 {
+			hidden++
+		}
+		if to < len(texts) {
+			hidden++
+		}
+		if hidden <= folds {
+			return entries, from, to
+		}
+		folds = hidden
 	}
-	return entries, from, to
 }
 
 // onScreen returns the list as it is on screen, with the selected row in view.
@@ -536,7 +546,9 @@ func (m model) renderList() string {
 		lines = []string{"", dim.Render("  no session is open; " + viewKey + " shows the projects")}
 	default:
 		entries, from, to := m.onScreen()
-		lines = append(lines, m.foldLine(0, from, "above"))
+		if from > 0 {
+			lines = append(lines, m.foldLine(0, from, "above"))
+		}
 		for _, e := range entries[from:to] {
 			lines = append(lines, strings.Split(e.text, "\n")...)
 		}
@@ -557,10 +569,13 @@ func (m model) rowAt(x, y int) (row, scroll int) {
 		return -1, 0
 	}
 	entries, from, to := m.onScreen()
-	if y == 0 {
-		return -1, -min(from, max(1, to-from-1))
+	bottom := 0
+	if from > 0 {
+		if y == 0 {
+			return -1, -min(from, max(1, to-from-1))
+		}
+		bottom = 1 // below the line that counts the rows above
 	}
-	bottom := 1 // below the line that counts the rows above
 	for i := from; i < to; i++ {
 		top := bottom + entries[i].lead
 		bottom += lipgloss.Height(entries[i].text)

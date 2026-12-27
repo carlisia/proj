@@ -51,23 +51,38 @@ func (m model) headerHeight() int {
 		return 0
 	}
 	if m.view == sessionsView {
-		return m.summaryHeight()
+		return m.listHeader()
 	}
 	return m.summaryHeight() + barLines
 }
 
 // summaryHeight is how many lines the header has above the bar of the shares. The list of
-// sessions has no filters, so its header is as high as the limits of the plan beside it, and
-// has its own two lines alone where those do not show.
+// sessions has no filters and no bar, so its header has only as many of them as listHeader
+// tells, from the first to the last that says something.
 func (m model) summaryHeight() int {
-	switch {
-	case m.view == sessionsView && (m.opts.Limits == nil || m.width < minMetersWidth):
-		return 2
-	case m.roomy():
+	if m.roomy() {
 		return roomyLines
 	}
 	return summaryLines
 }
+
+// listHeader is how many lines the header has over the list of sessions: as far as the last
+// one that says something, be it the counts or a limit of the plan. The list and the detail
+// beside it start on the line after that.
+func (m model) listHeader() int {
+	count, last := m.summaryHeight(), m.tabRow()+1
+	meters := m.meters()
+	for i, meter := range meters {
+		if at := limitRow(count, len(meters), i); meter != nil && at < count {
+			last = max(last, at)
+		}
+	}
+	return last + 1
+}
+
+// limitRow is the line of the header for a line of the limits, which stand in the middle of
+// the lines that the header has.
+func limitRow(count, limits, i int) int { return (count-limits)/2 + i }
 
 // tabRow is the line of the names of the views. A roomy header has an empty line above it.
 func (m model) tabRow() int {
@@ -115,7 +130,7 @@ func (m model) header() string {
 	}
 	meters := m.meters()
 	for i, meter := range meters {
-		if at := (count-len(meters))/2 + i; meter != nil && at >= 0 && at < count {
+		if at := limitRow(count, len(meters), i); meter != nil && at >= 0 && at < count {
 			ends[at] = append(meter, span{metersMargin, normal})
 		}
 	}
@@ -124,7 +139,7 @@ func (m model) header() string {
 		lines = append(lines, row(m.width, nil, starts[i], ends[i]))
 	}
 	if m.view == sessionsView {
-		return strings.Join(lines, "\n")
+		return strings.Join(lines[:m.listHeader()], "\n")
 	}
 	return strings.Join(append(lines, m.shares(), ""), "\n")
 }

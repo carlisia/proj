@@ -463,8 +463,8 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 func TestListScrolls(t *testing.T) {
 	m, _ := listBoard(t)
 	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 16})
-	// fold returns the lines above and below the rows.
-	fold := func(m model) (above, below string) {
+	// fold returns those lines, and the first of the list.
+	fold := func(m model) (above, below, first string) {
 		lines := strings.Split(ansi.Strip(m.render()), "\n")
 		body := lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
 		for i := len(body) - 1; i > 0; i-- {
@@ -472,14 +472,18 @@ func TestListScrolls(t *testing.T) {
 				below = strings.TrimSpace(body[i])
 			}
 		}
-		return strings.TrimSpace(body[0]), below
+		if first = strings.TrimSpace(body[0]); strings.Contains(first, " more above") {
+			above = first
+		}
+		return above, below, first
 	}
 	_, from, to := m.onScreen()
 	if from != 0 || to >= len(m.rows) || to < 3 {
 		t.Fatalf("rows %d to %d of %d show", from, to, len(m.rows))
 	}
-	if above, below := fold(m); above != "" || below != fmt.Sprintf("%d more below", len(m.rows)-to) {
-		t.Errorf("at the top the list has %q above and %q below", above, below)
+	// With no row above, the list starts with the heading of its first group.
+	if above, below, first := fold(m); above != "" || below != fmt.Sprintf("%d more below", len(m.rows)-to) || first != "NEEDS YOU 3" {
+		t.Errorf("at the top the list has %q above and %q below, and starts with %q", above, below, first)
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if got, want := strings.TrimRight(lines[0], " "), "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; got != want {
@@ -491,8 +495,8 @@ func TestListScrolls(t *testing.T) {
 	if to != len(m.rows) || from < 3 || chosenTab(m) != "E1" {
 		t.Fatalf("at the end rows %d to %d of %d show, selected %s", from, to, len(m.rows), chosenTab(m))
 	}
-	if above, below := fold(m); above != fmt.Sprintf("%d more above, 3 need you", from) || below != "" {
-		t.Errorf("at the end the list has %q above and %q below", above, below)
+	if above, below, first := fold(m); above != fmt.Sprintf("%d more above, 3 need you", from) || below != "" || first != above {
+		t.Errorf("at the end the list has %q above and %q below, and starts with %q", above, below, first)
 	}
 	// One of the three is above still.
 	m.top = 1
@@ -512,14 +516,81 @@ func TestListScrolls(t *testing.T) {
 		t.Errorf("the wheel back left the top row at %d and %s selected", m.top, chosenTab(m))
 	}
 	// A click on the line that counts the rows below shows them.
-	_, _, to = m.onScreen()
-	entries, _, _ := m.onScreen()
-	y := m.headerHeight() + 1
+	entries, from, to := m.onScreen()
+	if from != 0 {
+		t.Fatalf("rows from %d show, want from the first", from)
+	}
+	y := m.headerHeight()
 	for _, e := range entries[:to] {
 		y += strings.Count(e.text, "\n") + 1
 	}
 	if m = update(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}); m.top == 0 {
 		t.Errorf("a click on %q does not scroll", strings.Split(ansi.Strip(m.render()), "\n")[y])
+	}
+}
+
+// The list and the detail of the selected session start on one line of the screen: the one
+// under the last line of the header that says something, be it the counts or a limit of the
+// plan. The list starts there with the heading of its first group, or with the line that
+// counts the rows above.
+func TestListAndDetailStartOnOneLine(t *testing.T) {
+	const day = 24 * time.Hour
+	resets := time.Now().Add(4 * day)
+	week := []claude.Limit{
+		{Name: "All models", Used: 20, Resets: resets, Window: 7 * day},
+		{Name: "Fable", Used: 35, Resets: resets, Window: 7 * day},
+	}
+	hours := claude.Limit{Name: "5h", Used: 5, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour}
+	for _, tt := range []struct {
+		name          string
+		width, height int
+		plan          bool // whether the board reads the limits of the plan
+		limits        []claude.Limit
+		header        int    // how many lines the header has
+		last          string // what its last line says
+	}{
+		{"roomy, the limits of the week", 169, 46, true, week, 5, "Fable"},
+		{"roomy, a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 5, "Fable"},
+		{"roomy, one limit", 169, 46, true, week[:1], 4, "All models"},
+		{"roomy, no limit read", 169, 46, true, nil, 3, "8 sessions open"},
+		{"the limits of the week", 169, 30, true, week, 4, "Fable"},
+		{"a limit before them", 169, 30, true, append([]claude.Limit{hours}, week...), 4, "Fable"},
+		{"no limit read", 169, 30, true, nil, 2, "8 sessions open"},
+		{"no limits", 169, 46, false, nil, 2, "8 sessions open"},
+		{"as narrow as the detail gets", 106, 46, true, week, 5, "Fable"},
+		{"a low terminal", 169, 20, true, week, 1, "8 sessions open"},
+		{"a lower one", 169, 9, true, week, 0, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, _ := listBoard(t)
+			if tt.plan {
+				m.opts.Limits = func(time.Duration) claude.Limits { return claude.Limits{} }
+			}
+			look := listLook()
+			look.limits = claude.Limits{At: time.Now(), Each: tt.limits}
+			m = update(update(m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height}), look)
+			check := func(m model, first string) {
+				t.Helper()
+				lines := strings.Split(ansi.Strip(m.render()), "\n")
+				top := m.headerHeight()
+				if top != tt.header || top > 0 && !strings.Contains(lines[top-1], tt.last) {
+					t.Fatalf("the header has %d lines, want %d, the last with %q:\n%s", top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
+				}
+				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))
+				detail := ansi.Cut(lines[top], m.listWidth(), tt.width)
+				pane, _ := m.pane(*m.selected())
+				_, name, _ := m.naming(*m.selected(), pane)
+				if !strings.Contains(list, first) || !strings.Contains(detail, " "+name+" ") {
+					t.Errorf("the line under the header has %q in the list and %q in the detail, want %q and %q:\n%s",
+						list, detail, first, name, strings.Join(lines[:top+2], "\n"))
+				}
+			}
+			check(m, "NEEDS YOU 3")
+			// A list too high for its room starts with the count of the rows above.
+			if m = press(m, "G"); tt.height < 24 {
+				check(m, " more above, 3 need you")
+			}
+		})
 	}
 }
 
