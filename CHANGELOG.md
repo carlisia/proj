@@ -11,6 +11,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ### Changed
 
+- **Search:** `/` also finds a card by what it says of its open session: the tab's label, the working folder, what Claude asks for or said last, and its background tasks. It looked only at the project's number and title.
 - **Working in the background:** a session whose turn is over stays `* working`, and says `in the background`, while something it started still runs. It showed as finished.
 - **Needs you:** a session counts as waiting for you when the last lines of Claude's message ask for something, with or without a question mark: "Tell me which one you want.", "Say the word and I'll build it.", "Still waiting on you: the photo." A question a line or two before the end counts as well. A question mark in code, in brackets, in slanted text or in a one-word sentence does not.
 

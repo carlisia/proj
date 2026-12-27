@@ -1524,3 +1524,56 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 		t.Errorf("a session at work has the button %q", got)
 	}
 }
+
+// A query also finds a card by what the card tells of its open session.
+func TestFindSearchesOpenSessions(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{
+		"P-001 Website": "active", "P-002 Bread": "active", "P-003 Garden": "backlog", "P-004 Closed": "backlog",
+	}, Options{})
+	for i, p := range m.all {
+		m.all[i].Session = "s" + p.Name[4:5]
+		if p.Name == "P-003 Garden" {
+			m.all[i].Cwd = "/work/Greenhouse"
+		}
+	}
+	m = update(m, panesMsg{
+		panes: map[string]rex.Pane{
+			"s1":    {State: "done", Label: "K1 - Newsletter form"},
+			"s2":    {State: "blocked", Message: "approve Bash: go test ./oven"},
+			"s3":    {State: "working", Tasks: []string{"npm run dev"}},
+			"loose": {State: "done", Label: "scratch"},
+		},
+		did: map[string]claude.Activity{
+			"s1":    {Text: "The subscribe page is live."},
+			"s3":    {Text: "Planting the tomatoes."},
+			"s4":    {Text: "Nobody sees this: the session is not open."},
+			"loose": {Text: "Counted the spoons.", Dir: "/work/Kitchen"},
+		},
+	})
+	for query, want := range map[string]string{
+		"newsletter":      "P-001 Website", // the label of its tab
+		"SUBSCRIBE page":  "P-001 Website", // what it said last
+		"website live":    "P-001 Website", // a word of the name and one of the text
+		"oven":            "P-002 Bread",   // what it asks for
+		"greenhouse":      "P-003 Garden",  // its folder
+		"npm":             "P-003 Garden",  // what it runs in the background
+		"spoons":          "scratch",       // a session without a project
+		"kitchen":         "scratch",
+		"3":               "P-003 Garden", // a number still goes to its project
+		"bread":           "P-002 Bread",
+		"nobody":          "",
+		"website oven":    "",
+		"newsletter oven": "",
+	} {
+		on := typed(m, "/"+query)
+		found := slices.Concat(on.cards...)
+		switch {
+		case want == "" && len(found) > 0:
+			t.Errorf("%q finds %s", query, found[0].Name)
+		case want != "" && (on.selected() == nil || on.selected().Name != want):
+			t.Errorf("%q selects %v, want %s", query, on.selected(), want)
+		case want != "" && query != "3" && len(found) != 1:
+			t.Errorf("%q finds %d cards", query, len(found))
+		}
+	}
+}

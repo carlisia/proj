@@ -150,6 +150,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
   4. **Activity preview:** What Claude is asking for or a line from its last message, plus the last two steps (description or raw command) while `* working`.
   5. **Background tasks:** What the session reports as still running in the background (a dev server, a long test run), each on a line that starts with `&`; past two, the second line counts the rest. A session whose turn is over while one still runs stays `* working` and says `in the background`, unless it needs you or has a commit ready.
   6. **Button:** On a `needs you` card it says what is asked, when Claude Code tells Rex: `Approve` for a command or tool, `Sign in`, and `Answer` for anything else. `Commit` and `Open` mark `commit ready` and `failed`. Each one opens the session's tab, like `enter`.
+- **Search (`/`):** Ignores the active filter. Every word you type must be in the card's number or title, or, for an open session, in what its card says: the tab's label, the working folder, what Claude asks for or said last, and its background tasks.
 - **Unlinked `Sessions` cards:** Can be opened with `enter` or linked by having Claude run `proj record NUMBER` inside the session, but cannot be moved across columns or started `--fresh`.
 - **Clearing `+ finished` → `o idle`:** Transitions once you open the card from the board, make its proposed commit, or switch _into_ its Rex tab after viewing another tab. (If it finishes in an already-focused tab, it stays `finished` until you leave and return, in case you stepped away.) Seen state is shared across all board instances on the machine.
 - **Clearing `$ commit ready`:** Displays the commit title and counts toward `needs you` filters, `n`, and alerts. Clears on the session's next turn, or once a matching commit is made in that repo—or any repo the session worked in during the prior 40 minutes (if the command gave no title, any later commit there clears it).
@@ -168,7 +169,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | `J` `K` / `shift+down` `shift+up`    | Reorder project within column (writes `rank` immediately)                                               |
 | `enter`                              | Open or switch to session (`proj open`)                                                                 |
 | `f`                                  | Start a fresh session from checkpoint (`proj open --fresh`, projects only)                              |
-| `/`                                  | Search all cards (ignoring filter) by number or title words; `enter` opens, arrows move, `esc` selects  |
+| `/`                                  | Search all cards by number, title, or an open session's text; `enter` opens, arrows move, `esc` selects |
 | `n`                                  | Filter to actionable cards (`needs you`, `commit ready`, `failed`) and cycle through them               |
 | `tab` / `shift+tab`                  | Cycle non-empty filters: all, open, working, unread (`finished`), or needing attention                  |
 | `q` / `esc`                          | Quit                                                                                                    |
