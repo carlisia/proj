@@ -536,10 +536,12 @@ func TestCardNamesItsFolder(t *testing.T) {
 		"s3": {State: "done", Label: "api"},
 	}
 	did := map[string]claude.Activity{
-		"s1": {Dir: "/work/elsewhere"},
-		"s2": {Dir: "/work/web"},
-		"s3": {Dir: "/work/API"},
+		"s1": {Dir: "/work/elsewhere", Branch: "moved"},
+		"s2": {Dir: "/work/web", Branch: "fix/login"},
+		"s3": {Dir: "/work/API", Branch: "v2"},
+		"s5": {Dir: "/work/lab"},
 	}
+	panes["s5"], panes["s6"] = rex.Pane{State: "idle", Label: "bench"}, rex.Pane{State: "idle"}
 	m, root := newBoard(t, map[string]string{"P-001 open": "active", "P-002 closed": "active", "P-003 home": "active"}, Options{
 		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
 	})
@@ -551,15 +553,21 @@ func TestCardNamesItsFolder(t *testing.T) {
 		case "P-002 closed":
 			m.all[i].Cwd = "/work/tool"
 		case "P-003 home":
-			m.all[i].Cwd = filepath.Join(root, "P-003 home")
+			m.all[i].Session, m.all[i].Cwd = "s6", filepath.Join(root, "P-003 home")
 		}
 	}
+	did["s6"] = claude.Activity{Dir: filepath.Join(root, "P-003 home"), Branch: "own"}
 	m = update(m, panesMsg{panes: panes, did: did})
 	m.setFilter(everything)
 	out := ansi.Strip(m.render())
 	lines := strings.Split(out, "\n")
 	// The folder has the line under the name, and starts under it.
-	for name, folder := range map[string]string{"P-001  open": "repo/", "P-002 closed": "tool/", "A2  Fix the login": "web/"} {
+	// The branch follows the folder. A session that left the folder where it started names
+	// none, and one whose title is its folder names the branch alone.
+	for name, folder := range map[string]string{
+		"P-001  open": "repo/ ", "P-002 closed": "tool/ ", "A2  Fix the login": "web/ @ fix/login ",
+		"bench": "lab/ ", "api": "@ v2 ",
+	} {
 		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) })
 		if at < 0 || at+1 >= len(lines) {
 			t.Errorf("the board lacks %q:\n%s", name, out)
@@ -577,7 +585,7 @@ func TestCardNamesItsFolder(t *testing.T) {
 			t.Errorf("under %q, %q starts at %d, want %d:\n%s", name, folder, got, column, out)
 		}
 	}
-	for _, not := range []string{"home/", "api/", "API/", "elsewhere/"} {
+	for _, not := range []string{"home/", "api/", "API/", "elsewhere/", "@ moved", "@ own", "lab/ @"} {
 		if strings.Contains(out, not) {
 			t.Errorf("the board has %q:\n%s", not, out)
 		}
@@ -1545,7 +1553,7 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 		},
 		did: map[string]claude.Activity{
 			"s1":    {Text: "The subscribe page is live."},
-			"s3":    {Text: "Planting the tomatoes."},
+			"s3":    {Text: "Planting the tomatoes.", Dir: "/work/Greenhouse", Branch: "raised-beds"},
 			"s4":    {Text: "Nobody sees this: the session is not open."},
 			"loose": {Text: "Counted the spoons.", Dir: "/work/Kitchen"},
 		},
@@ -1556,6 +1564,7 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 		"website live":    "P-001 Website", // a word of the name and one of the text
 		"oven":            "P-002 Bread",   // what it asks for
 		"greenhouse":      "P-003 Garden",  // its folder
+		"raised-beds":     "P-003 Garden",  // its branch
 		"npm":             "P-003 Garden",  // what it runs in the background
 		"spoons":          "scratch",       // a session without a project
 		"kitchen":         "scratch",

@@ -38,6 +38,10 @@ type Activity struct {
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
 	Dir   string // where the session was at its latest step, empty when unknown
+
+	// Branch is the git branch that Dir was on at that step. It is empty when Claude Code
+	// names none, as it does outside a repository.
+	Branch string
 }
 
 // Untitled is the title of a commit whose command names none.
@@ -145,6 +149,7 @@ func parse(lines []byte) (activity Activity, reached bool) {
 		var entry struct {
 			Type      string    `json:"type"`
 			Cwd       string    `json:"cwd"`
+			Branch    string    `json:"gitBranch"`
 			Sidechain bool      `json:"isSidechain"`
 			Timestamp time.Time `json:"timestamp"`
 			Message   struct {
@@ -158,7 +163,9 @@ func parse(lines []byte) (activity Activity, reached bool) {
 		if activity.Model == "" {
 			activity.Model = modelName(entry.Message.Model)
 		}
-		activity.Dir = cmp.Or(activity.Dir, entry.Cwd)
+		if activity.Dir == "" && entry.Cwd != "" {
+			activity.Dir, activity.Branch = entry.Cwd, branchName(entry.Branch)
+		}
 		for _, c := range slices.Backward(entry.Message.Content) {
 			step := c.step()
 			if step.Text == "" {
@@ -260,6 +267,15 @@ func (c content) dirs(cwd string) []string {
 		add(filepath.Dir(c.Input.FilePath))
 	}
 	return dirs
+}
+
+// branchName is the name of a branch as Claude Code records it, or nothing for "HEAD", which
+// it records where there is no branch to name.
+func branchName(recorded string) string {
+	if recorded == "HEAD" {
+		return ""
+	}
+	return printable(recorded)
 }
 
 var modelID = regexp.MustCompile(`^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)`)

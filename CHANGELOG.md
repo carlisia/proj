@@ -7,6 +7,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 ### Added
 
 - **Background tasks:** a card lists what its session still runs in the background, such as a dev server, on lines that start with `&`.
+- **Branch:** a session's card names the git branch beside its folder, as in `proj/ @ main`, and `/` finds a card by it.
 - **What is asked:** the button on a `needs you` card reads `Approve`, `Sign in` or `Answer`, by what Claude Code waits for.
 
 ### Changed

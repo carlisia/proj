@@ -89,8 +89,8 @@ func (m model) shows(p project.Project) bool {
 	})
 }
 
-// says is what a card tells of its open session besides the project's name: the label of
-// its tab, its folder, what it asks for or said last, and what it runs in the background.
+// says is what a card tells of its open session besides the project's name: the label of its
+// tab, its folder and branch, what it asks for or said last, and what it runs in the background.
 // It is empty for a card without an open session. A word of a query that is in it names
 // the card, as one in the project's name or number does.
 func (m model) says(p project.Project) string {
@@ -98,6 +98,6 @@ func (m model) says(p project.Project) string {
 	if !isOpen {
 		return ""
 	}
-	said := []string{pane.Label, m.folder(p), pane.Message, m.did[p.Session].Text}
+	said := []string{pane.Label, m.location(p, ""), pane.Message, m.did[p.Session].Text}
 	return strings.Join(append(said, pane.Tasks...), "\n")
 }

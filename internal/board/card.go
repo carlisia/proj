@@ -24,6 +24,7 @@ const (
 	taskMark      = "& " // goes before what a session runs in the background
 	cardEdge      = 1    // columns left of a card's text
 	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
+	branchMark    = "@ " // goes before the name of a branch on a card
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
@@ -135,10 +136,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	if parts := pattern.FindStringSubmatch(p.Name); parts != nil {
 		number, title = parts[1], parts[2]
 	}
-	folder := m.folder(p)
-	if strings.EqualFold(folder, title) {
-		folder = ""
-	}
+	folder := m.location(p, title)
 	inner := max(1, width-2*cardEdge)
 	var lines []string
 	// plain is the name of a card without a bar.
@@ -147,7 +145,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 			lines = append(lines, line(span{text, bold}))
 		}
 		if folder != "" {
-			lines = append(lines, line(span{folder + folderMark, dim}))
+			lines = append(lines, line(span{folder, dim}))
 		}
 	}
 	pane, isOpen := m.pane(p)
@@ -210,6 +208,26 @@ func (m model) folder(p project.Project) string {
 	return ""
 }
 
+// location is the line under a card's name: the folder that its session works in, unless the
+// title names that folder already, and the branch that the folder is on, as in "proj/ @ main".
+// A session that has left the folder where it started tells no branch: the one it tells is
+// that of where it is now. The line is empty when the card has no folder to name.
+func (m model) location(p project.Project, title string) string {
+	folder := m.folder(p)
+	if folder == "" {
+		return ""
+	}
+	var parts []string
+	if !strings.EqualFold(folder, title) {
+		parts = append(parts, folder+folderMark)
+	}
+	did := m.did[p.Session]
+	if did.Branch != "" && (p.Cwd == "" || filepath.Clean(p.Cwd) == filepath.Clean(did.Dir)) {
+		parts = append(parts, branchMark+did.Branch)
+	}
+	return strings.Join(parts, " ")
+}
+
 // titleBar is the top of a card whose session is open: its name, on a bar of the color of
 // what Claude Code is doing, and for how long. A folder, when there is one, has a line of
 // its own on the bar, under the name.
@@ -250,7 +268,7 @@ func (m model) titleBar(pane rex.Pane, number, name, folder string, width int) [
 		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {text, title}}, nil))
 	}
 	if folder != "" {
-		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {folder + folderMark, note}}, nil))
+		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {folder, note}}, nil))
 	}
 	return lines
 }
