@@ -72,8 +72,10 @@ func listBoard(t *testing.T) (model, *[]string) {
 			m.all[i].Session = "s" + p.Name[4:5]
 		}
 	}
-	m = update(m, listLook())
-	return press(m, viewKey, "g"), opened
+	if m = update(m, listLook()); m.view != sessionsView || chosenTab(m) != "B1" {
+		t.Fatalf("the board comes up on view %d with %s selected", m.view, chosenTab(m))
+	}
+	return m, opened
 }
 
 // listText returns the board as text, with the lines of its body cut off where the list ends:
@@ -485,8 +487,8 @@ func TestListClicks(t *testing.T) {
 	if m, _ = click(m, x+2, y); m.view != projectsView {
 		t.Fatal("a click on PROJECTS does not show the projects")
 	}
-	// The filter of the projects gave way to one that shows the card of the session.
-	if m.selected() == nil || m.selected().Name != "A1 - tax forms" || m.filter != open {
+	// The projects come up with the card of the session selected, among all their cards.
+	if m.selected() == nil || m.selected().Name != "A1 - tax forms" || m.filter != everything {
 		t.Fatalf("the projects come up on %+v under filter %d", m.selected(), m.filter)
 	}
 	x, y = at(m, "SESSIONS 8")
@@ -514,8 +516,6 @@ func TestViewsShareTheSelection(t *testing.T) {
 	if m.view != projectsView || m.selected() == nil || m.selected().Name != "P-002 Bread" {
 		t.Fatalf("the projects come up on %+v", m.selected())
 	}
-	m.setFilter(everything)
-	m.place(m.all)
 	for m.selected().Name != "P-003 Bike" {
 		before := key(*m.selected())
 		if m = press(m, "h"); key(*m.selected()) == before {
@@ -529,6 +529,27 @@ func TestViewsShareTheSelection(t *testing.T) {
 	// The card that was selected is so still.
 	if m = press(m, "g", viewKey); m.selected().Name != "P-001 Garden shed" {
 		t.Errorf("the projects come back on %s", m.selected().Name)
+	}
+
+	// A filter of the projects that hides the card of the session gives way to one that has it.
+	if m.setFilter(working); m.selected().Name == "P-001 Garden shed" {
+		t.Fatal("a session that needs you is among those at work")
+	}
+	m = press(m, viewKey, "g")
+	if m = press(m, viewKey); m.filter != blocked || m.selected().Name != "P-001 Garden shed" {
+		t.Errorf("the projects come up on %s under filter %d", m.selected().Name, m.filter)
+	}
+	// The filter goes with its card while the list is up too, so the card is there on the way back.
+	m = press(m, viewKey)
+	look := listLook()
+	answered := look.panes["s1"]
+	answered.State = "working"
+	look.panes["s1"] = answered
+	if m = update(m, look); m.view != sessionsView || chosenTab(m) != "B1" || m.filter != working {
+		t.Errorf("after an answer the list has %s selected, and the projects filter %d", chosenTab(m), m.filter)
+	}
+	if m = press(m, viewKey); m.filter != working || m.selected().Name != "P-001 Garden shed" {
+		t.Errorf("the projects come back on %s under filter %d", m.selected().Name, m.filter)
 	}
 
 	// A board that does not look at sessions has no list of them.

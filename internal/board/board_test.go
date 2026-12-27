@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +53,13 @@ func press(m model, keys ...string) model {
 		m, _ = m.press(k)
 		m.settle()
 	}
+	return m
+}
+
+// onProjects returns a board with its projects up, whichever view it came up on.
+func onProjects(m model) model {
+	m.show(projectsView)
+	m.settle()
 	return m
 }
 
@@ -203,7 +211,7 @@ func TestSaid(t *testing.T) {
 	})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	m = update(m, m.loadPanes()())
+	m = onProjects(update(m, m.loadPanes()()))
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "Which color?") || strings.Contains(out, "All done.") {
 		t.Errorf("blocked:\n%s", out)
 	}
@@ -315,10 +323,9 @@ func TestFilter(t *testing.T) {
 	}
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s3": {State: "idle"}}})
 	shown := func() int { return len(slices.Concat(m.cards...)) }
-	if m.filter != blocked || shown() != 1 {
+	if m.filter != everything || shown() != 3 {
 		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())
 	}
-	m.setFilter(everything)
 
 	m = press(m, "tab")
 	if m.filter != open || shown() != 2 {
@@ -444,7 +451,7 @@ func TestCommitReady(t *testing.T) {
 	if n := m.count(blocked); n != 2 {
 		t.Errorf("%d cards need the user, want 2", n)
 	}
-	m = press(m, "g")
+	m = press(onProjects(m), "n", "l")
 	for _, want := range []string{"P-001 a", "P-002 b"} {
 		if m = press(m, "n"); m.selected().Name != want {
 			t.Errorf("n selects %s, want %s", m.selected().Name, want)
@@ -481,8 +488,7 @@ func TestLooseSessions(t *testing.T) {
 		Open:  func(p project.Project, _ bool) (string, error) { opened = p; return "", nil },
 	})
 	m.all[0].Session = "s1"
-	m = update(m, panesMsg{panes: panes})
-	m.setFilter(everything)
+	m = onProjects(update(m, panesMsg{panes: panes}))
 	if got := len(m.cards[sessions]); got != 2 {
 		t.Fatalf("%d sessions, want the 2 that belong to no project", got)
 	}
@@ -557,8 +563,7 @@ func TestCardNamesItsFolder(t *testing.T) {
 		}
 	}
 	did["s6"] = claude.Activity{Dir: filepath.Join(root, "P-003 home"), Branch: "own"}
-	m = update(m, panesMsg{panes: panes, did: did})
-	m.setFilter(everything)
+	m = onProjects(update(m, panesMsg{panes: panes, did: did}))
 	out := ansi.Strip(m.render())
 	lines := strings.Split(out, "\n")
 	// The folder has the line under the name, and starts under it.
@@ -616,8 +621,7 @@ func TestRuleSetsSessionsApart(t *testing.T) {
 		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
 	})
 	m.all[0].Session = "s1"
-	m = update(m, panesMsg{panes: panes})
-	m.setFilter(everything)
+	m = onProjects(update(m, panesMsg{panes: panes}))
 	lanes := m.lanes()
 	if lanes[0].column != sessions || len(lanes) < 2 {
 		t.Fatalf("the lanes are %+v", lanes)
@@ -701,43 +705,9 @@ func TestPickedCardKeepsColors(t *testing.T) {
 	}
 }
 
-func TestStartsOnWorking(t *testing.T) {
-	statuses := map[string]string{"P-001 a": "backlog", "P-002 b": "active"}
-	busy := panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}}
-	idle := panesMsg{panes: map[string]rex.Pane{"s1": {State: "idle"}}}
-	board := func() model {
-		m, _ := newBoard(t, statuses, Options{})
-		for i := range m.all {
-			m.all[i].Session = "s" + m.all[i].Name[4:5]
-		}
-		return m
-	}
-
-	m := update(board(), busy)
-	if m.filter != working || m.selected() == nil || m.selected().Name != "P-001 a" {
-		t.Errorf("panes last: filter %d, selected %+v", m.filter, m.selected())
-	}
-	if m = update(press(m, "shift+tab", "shift+tab"), busy); m.filter != everything {
-		t.Errorf("the next look at the sessions changes the filter to %d", m.filter)
-	}
-
-	loaded := board().all
-	m = update(newModel(Options{}), tea.WindowSizeMsg{Width: 130, Height: 30})
-	m = update(update(m, busy), projectsMsg{projects: loaded})
-	if m.filter != working || m.selected() == nil || m.selected().Name != "P-001 a" {
-		t.Errorf("projects last: filter %d, selected %+v", m.filter, m.selected())
-	}
-
-	if m = update(update(board(), idle), busy); m.filter != open {
-		t.Errorf("work that begins later changes the filter to %d", m.filter)
-	}
-	m = update(board(), tea.KeyPressMsg{Code: 'j', Text: "j"})
-	if m = update(m, busy); m.filter != everything {
-		t.Errorf("the filter changes to %d after a key press", m.filter)
-	}
-}
-
-func TestStartsOnNeedsYou(t *testing.T) {
+// The filter of what needs the user keeps a card whose session was answered out, and goes with
+// the selected card when that one needs the user no more.
+func TestNeedsYouFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
@@ -745,7 +715,8 @@ func TestStartsOnNeedsYou(t *testing.T) {
 	at := func(first string) panesMsg {
 		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: commitReady}}}
 	}
-	if m = update(m, at("blocked")); m.filter != blocked || order(m) != "c a" {
+	m = update(m, at("blocked"))
+	if m.setFilter(blocked); m.filter != blocked || order(m) != "c a" {
 		t.Fatalf("filter %d shows %q", m.filter, order(m))
 	}
 	m = press(m, "g")
@@ -760,23 +731,22 @@ func TestStartsOnNeedsYou(t *testing.T) {
 	}
 }
 
-// A board opens on the first of these that has sessions: those that need the user, the unread
-// ones, those at work, the open ones. With no session open it shows all cards. So does the
-// board that floats, which closes when it opens a card and starts anew at the next call.
-func TestStartsOnOpen(t *testing.T) {
+// A board opens on the list of its sessions, on the first of them: one that needs the user,
+// or an unread one, one at work, one at rest. With none open it opens on the projects. So
+// does a board that floats, which closes when it opens one and is a new one at the next call.
+func TestOpensOnTheSessions(t *testing.T) {
 	since := time.Now().Add(-time.Hour)
-	// Five open sessions: the first in a given state, whose tab is up or not, and four at rest.
-	at := func(first string, up bool) panesMsg {
-		panes := map[string]rex.Pane{"s1": {State: first, Since: since, Active: up}}
-		for _, session := range []string{"s2", "s3", "s4", "s5"} {
-			panes[session] = rex.Pane{State: "idle"}
+	opts := func(file string, once bool) Options {
+		return Options{
+			SeenFile: file, Once: once,
+			Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+			Open:  func(project.Project, bool) (string, error) { return "", nil },
 		}
-		return panesMsg{panes: panes}
 	}
 	board := func(file string, once bool) model {
 		m, _ := newBoard(t, map[string]string{
 			"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "backlog", "P-005 e": "backlog", "P-006 f": "done",
-		}, Options{SeenFile: file, Once: once, Open: func(project.Project, bool) (string, error) { return "", nil }})
+		}, opts(file, once))
 		for i := range m.all {
 			if n := m.all[i].Name[4:5]; n != "6" {
 				m.all[i].Session = "s" + n
@@ -784,55 +754,100 @@ func TestStartsOnOpen(t *testing.T) {
 		}
 		return m
 	}
+	// Five open sessions at rest, but for those in the states given.
+	at := func(states map[string]rex.Pane) panesMsg {
+		panes := map[string]rex.Pane{}
+		for _, session := range []string{"s1", "s2", "s3", "s4", "s5"} {
+			panes[session] = rex.Pane{State: "idle"}
+		}
+		maps.Copy(panes, states)
+		return panesMsg{panes: panes}
+	}
 	shown := func(m model) int { return len(slices.Concat(m.cards...)) }
-	// enter opens the selected card, and tells whether the board closes.
+	// enter opens what is selected, and tells whether the board closes.
 	enter := func(m model) (model, bool) {
 		m, cmd := m.press("enter")
 		next, quit := m.Update(cmd())
 		return next.(model), quit != nil
 	}
+	// up reports whether a board has the list of the sessions up with a session selected, and
+	// all cards in its projects.
+	up := func(m model, selected string) bool {
+		return m.view == sessionsView && m.selected() != nil && m.selected().Name == selected && m.filter == everything && shown(m) == 6
+	}
 
 	for _, step := range []struct {
 		what   string
 		states map[string]string // of the sessions that are not at rest
-		want   filter
-		shows  int
+		want   string
 	}{
-		{"one of each", map[string]string{"s1": "blocked", "s2": "done", "s3": "working"}, blocked, 1},
-		{"none needs you", map[string]string{"s2": "done", "s3": "working"}, finished, 1},
-		{"none is unread", map[string]string{"s3": "working"}, working, 1},
-		{"all are at rest", nil, open, 5},
+		{"one of each", map[string]string{"s4": "blocked", "s3": "done", "s2": "working"}, "P-004 d"},
+		{"one to commit", map[string]string{"s4": commitReady, "s3": "done", "s2": "working"}, "P-004 d"},
+		{"one that failed", map[string]string{"s4": "error", "s3": "done", "s2": "working"}, "P-004 d"},
+		{"none needs you", map[string]string{"s3": "done", "s2": "working"}, "P-003 c"},
+		{"none is unread", map[string]string{"s2": "working"}, "P-002 b"},
+		{"all are at rest", nil, "P-001 a"},
 	} {
-		look := at("idle", false)
+		states := map[string]rex.Pane{}
 		for session, state := range step.states {
-			look.panes[session] = rex.Pane{State: state, Since: since}
+			states[session] = rex.Pane{State: state, Since: since}
 		}
-		if m := update(board("", false), look); m.filter != step.want || shown(m) != step.shows {
-			t.Errorf("%s: opens with filter %d, which shows %d", step.what, m.filter, shown(m))
+		look := at(states)
+		if m := update(board("", false), look); !up(m, step.want) {
+			t.Errorf("%s: opens on view %d with %+v selected, and %d cards under filter %d", step.what, m.view, m.selected(), shown(m), m.filter)
 		}
-	}
-	if m := update(board("", false), panesMsg{panes: map[string]rex.Pane{}}); m.filter != everything || shown(m) != 6 {
-		t.Errorf("no session open: opens with filter %d, which shows %d", m.filter, shown(m))
+		// The projects may come after the sessions.
+		m := update(newModel(opts("", false)), tea.WindowSizeMsg{Width: 130, Height: 30})
+		if m = update(update(m, look), projectsMsg{projects: board("", false).all}); !up(m, step.want) {
+			t.Errorf("%s, projects last: opens on view %d with %+v selected", step.what, m.view, m.selected())
+		}
 	}
 
-	// The board that floats opens on the unread card, and closes when it opens it. The next
-	// one is a new board, which finds that card at rest with the other four.
+	// Without a session there is no list to come up on, and one that opens later leaves the
+	// view where it is. So does a look that comes after the user pressed a key.
+	busy := at(map[string]rex.Pane{"s2": {State: "blocked", Since: since}})
+	m := update(board("", false), panesMsg{panes: map[string]rex.Pane{}})
+	if m.view != projectsView || m.filter != everything || shown(m) != 6 {
+		t.Errorf("no session open: opens on view %d with %d cards under filter %d", m.view, shown(m), m.filter)
+	}
+	if m = update(m, busy); m.view != projectsView || m.filter != everything {
+		t.Errorf("a session that opens later puts view %d up, under filter %d", m.view, m.filter)
+	}
+	if m = update(update(board("", false), tea.KeyPressMsg{Code: 'j', Text: "j"}), busy); m.view != projectsView {
+		t.Errorf("after a key press the first look puts view %d up", m.view)
+	}
+	m = press(update(board("", false), busy), viewKey)
+	if m = update(m, busy); m.view != projectsView || m.selected().Name != "P-002 b" {
+		t.Errorf("the next look puts view %d up, with %s selected", m.view, m.selected().Name)
+	}
+	// A board that cannot look at the sessions has its projects alone.
+	bare, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	bare.all[0].Session = "s1"
+	if bare = update(bare, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}}}); bare.view != projectsView || bare.filter != everything {
+		t.Errorf("a board without a look at the sessions opens on view %d, under filter %d", bare.view, bare.filter)
+	}
+
+	// The board that floats opens on the unread session, and closes when it opens it. The next
+	// one is a new board, which finds that session at rest with the other four.
+	unread := func(tabUp bool) panesMsg {
+		return at(map[string]rex.Pane{"s3": {State: "done", Since: since, Active: tabUp}})
+	}
 	file := filepath.Join(t.TempDir(), "seen.json")
-	m := update(board(file, true), at("done", false))
-	if m.filter != finished || order(m) != "a" {
-		t.Fatalf("one unread: filter %d shows %q", m.filter, order(m))
+	m = update(board(file, true), unread(false))
+	if out := ansi.Strip(m.render()); !up(m, "P-003 c") || !strings.Contains(out, "+ unread 1") {
+		t.Fatalf("one unread: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	if _, closed := enter(m); !closed {
-		t.Fatal("Once: the board stays after it opened the card")
+		t.Fatal("Once: the board stays after it opened the session")
 	}
-	m = update(board(file, true), at("done", true))
-	if out := ansi.Strip(m.render()); m.filter != open || shown(m) != 5 || strings.Contains(out, "+ unread") {
-		t.Errorf("a new board after the card was opened: filter %d, which shows %d:\n%s", m.filter, shown(m), out)
+	m = update(board(file, true), unread(true))
+	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || strings.Contains(out, "+ unread") || !strings.Contains(out, "o idle 5") {
+		t.Errorf("a new board after the session was opened: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
-	// A board that stays goes with the card to the open ones by itself.
-	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), at("done", false)))
-	if m = update(m, at("done", true)); closed || m.filter != open || m.selected().Name != "P-001 a" {
-		t.Errorf("a board that stays: closed %v, filter %d, %s selected", closed, m.filter, m.selected().Name)
+	// A board that stays keeps the session selected, among those at rest.
+	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), unread(false)))
+	if m = update(m, unread(true)); closed || !up(m, "P-003 c") || strings.Contains(ansi.Strip(m.render()), "+ unread") {
+		t.Errorf("a board that stays: closed %v, view %d, %+v selected:\n%s", closed, m.view, m.selected(), ansi.Strip(m.render()))
 	}
 }
 
@@ -938,6 +953,7 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	}
 	panes := panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
 	m = update(m, panes)
+	m.setFilter(blocked)
 	m.picked = key(m.all[0])
 	if m.filter != blocked || m.selected().Name != "P-001 a" {
 		t.Fatalf("filter %d, selected %s", m.filter, m.selected().Name)
@@ -988,7 +1004,9 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 			}
 			return panesMsg{panes: panes}
 		}
-		return update(m, at(states)), at
+		m = update(m, at(states))
+		m.setFilter(blocked)
+		return m, at
 	}
 	pick := func(m model, name string) model {
 		for _, p := range m.all {
@@ -1001,7 +1019,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		}
 		return m
 	}
-	// One session in each state, and the board opens on the one that needs you. Each step
+	// One session in each state, under the filter of the one that needs you. Each step
 	// closes the session of the selected card, which no filter then has, so nothing follows.
 	m, at := board(map[string]string{"s1": "blocked", "s2": "done", "s3": "working", "s4": "idle"})
 	if m.filter != blocked || m.selected().Name != "P-001 a" {
@@ -1055,9 +1073,6 @@ func TestNextBlockedBehindAFilter(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s2": {State: "working"}}})
-	if m.filter != blocked {
-		t.Fatalf("starts with filter %d", m.filter)
-	}
 	m.setFilter(working)
 	if m = press(m, "n"); m.selected().Name != "P-001 a" {
 		t.Errorf("selected %s, message %q", m.selected().Name, m.message)
@@ -1079,8 +1094,8 @@ func TestFind(t *testing.T) {
 	}, Options{Open: func(p project.Project, _ bool) (string, error) { opened = p.Name; return "", nil }})
 	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-021 Bread" })].Session = "s"
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s": {State: "working"}}})
-	if len(slices.Concat(m.cards...)) != 1 {
-		t.Fatal("does not start with the session at work")
+	if m.setFilter(working); len(slices.Concat(m.cards...)) != 1 {
+		t.Fatal("the session at work is not alone under its filter")
 	}
 	for query, want := range map[string]string{
 		"2": "P-002 Two gardens", "12": "P-012 Rust 2 notes", "GARDEN": "P-002 Two gardens",
@@ -1118,7 +1133,7 @@ func TestColumnsStayUnderThePointer(t *testing.T) {
 		statuses[fmt.Sprintf("P-%03d a project", i+1)] = []string{"", "backlog", "active", "waiting", "done"}[i%5]
 	}
 	m, _ := newBoard(t, statuses, Options{Panes: func() (map[string]rex.Pane, error) { return nil, nil }})
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"loose": {Label: "notes"}}})
+	m = onProjects(update(m, panesMsg{panes: map[string]rex.Pane{"loose": {Label: "notes"}}}))
 	for _, width := range []int{60, 92, 110} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
 		for start := range columns {
@@ -1430,6 +1445,7 @@ func TestLowTerminalNamesTheFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}})
+	m.setFilter(working)
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: minChipsHeight - 1})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "only Working 1") {
 		t.Errorf("the filter is not named:\n%s", out)
@@ -1445,12 +1461,13 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}})
+	m = onProjects(update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}}))
+	m.setFilter(blocked)
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if len(lines) != 20 {
 		t.Fatalf("rendered %d lines in 20", len(lines))
 	}
-	// Nothing is unread, so that filter has no chip. The board opened on what needs you.
+	// Nothing is unread, so that filter has no chip. The one of what needs you is on.
 	if got := strings.TrimRight(lines[0], " "); got != " All 3   Open 3   Working 2   1 needs you" {
 		t.Errorf("the first line reads %q", got)
 	}
@@ -1513,8 +1530,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}})
-	m.setFilter(everything)
+	m = onProjects(update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}))
 	// at returns where a hint starts on the help line, and how wide it is.
 	at := func(m model, text string) (x, width int) {
 		t.Helper()
@@ -1976,7 +1992,7 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 			})
 			m.all[0].Session = "s1"
 			m.place(m.all)
-			m = update(m, m.loadPanes()())
+			m = onProjects(update(m, m.loadPanes()()))
 			if got := m.panes["s1"].State; got != tt.want {
 				t.Fatalf("state %q, want %q", got, tt.want)
 			}
@@ -2035,7 +2051,7 @@ func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
 		})
 		m.all[0].Session = "s1"
 		m.place(m.all)
-		m = update(m, m.loadPanes()())
+		m = onProjects(update(m, m.loadPanes()()))
 		return m, ansi.Strip(m.render())
 	}
 
@@ -2201,8 +2217,7 @@ func TestRecapIsOnlyShown(t *testing.T) {
 			if isOver(tt.state) && (m.count(blocked) != 0 || notices != 0) {
 				t.Errorf("a recap made a session need the user: %d counted, %d notices", m.count(blocked), notices)
 			}
-			m.setFilter(everything)
-			card := ansi.Strip(m.render())
+			card := ansi.Strip(onProjects(m).render())
 			for _, want := range tt.want {
 				if !strings.Contains(card, want) {
 					t.Errorf("no %q on the card:\n%s", want, card)

@@ -3,7 +3,6 @@ package board
 import (
 	"encoding/base64"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +145,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	look := func(m model, s1 rex.Pane) model {
 		return update(m, panesMsg{panes: map[string]rex.Pane{"s1": s1, "s2": other}})
 	}
-	m = pick(look(m, asks), "P-001 a")
+	m = pick(onProjects(look(m, asks)), "P-001 a")
 	if help := m.help(); !strings.Contains(help, clearKey+" clear") {
 		t.Errorf("on a card that needs you, the keys read %q", help)
 	}
@@ -186,10 +185,10 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	// Another board, and one that starts later, know of it. It opens on what does need you.
 	second, _ := clearBoard(t, opts)
 	second = look(second, asks)
-	if second.filter != blocked || len(slices.Concat(second.cards...)) != 1 {
-		t.Errorf("a second board starts with filter %d and %d cards", second.filter, len(slices.Concat(second.cards...)))
+	if second.view != sessionsView || second.selected().Name != "P-002 b" {
+		t.Errorf("a second board starts on view %d with %s selected", second.view, second.selected().Name)
 	}
-	second.setFilter(everything)
+	second = onProjects(second)
 	rests("on a second board", second)
 
 	// Each of these is something new from the session, and ends the clearing.

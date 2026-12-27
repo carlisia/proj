@@ -150,9 +150,9 @@ type model struct {
 	finding bool
 	query   string
 
-	// started tells that the filter to start with is settled, by the first look at the
-	// sessions or by the user. It is the first filter of opening that has sessions, or all
-	// cards when none has.
+	// started tells that the view to start with is settled, by the first look at the
+	// sessions or by the user. It is the list of the sessions when any of them is open, or
+	// else the projects.
 	started bool
 
 	// edits counts changes to cards. A load that began before the latest one is out of date.
@@ -313,7 +313,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if msg.err == nil {
 			var was rex.Pane
 			var wasOpen bool
-			if p := m.selected(); p != nil {
+			if p := m.card(); p != nil {
 				was, wasOpen = m.pane(*p)
 			}
 			m.raw, m.did = msg.panes, msg.did
@@ -559,8 +559,8 @@ var follows = []filter{working, finished, blocked, open}
 // filter, as for a session that closed, the filter stays. So it does while all cards show,
 // and during a search, which goes by its words.
 func (m *model) follow(was string, wasOpen bool) {
-	p := m.selected()
-	if p == nil || m.view != projectsView || m.filter == everything || m.finding || m.query != "" {
+	p := m.card()
+	if p == nil || m.filter == everything || m.finding || m.query != "" {
 		return
 	}
 	pane, isOpen := m.pane(*p)
@@ -702,10 +702,6 @@ func (m *model) refreshed(last *string, err error) {
 	*last = ""
 }
 
-// opening are the filters that the board can open with, in the order they are tried: the
-// first that lets something through. With none, as with no session open, all cards show.
-var opening = []filter{blocked, finished, working, open}
-
 // place sorts the projects into columns, highest rank first, and keeps the selection on
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
@@ -730,8 +726,11 @@ func (m *model) place(projects []project.Project) {
 	before := m.filter
 	if !m.started && m.panes != nil {
 		m.started = true
-		if i := slices.IndexFunc(opening, func(f filter) bool { return m.count(f) > 0 }); i >= 0 {
-			m.filter = opening[i]
+		// The board comes up on the sessions when any of them is open, with the first row of
+		// their list selected: a session that needs the user, when one does.
+		if m.opts.Panes != nil && len(m.rows) > 0 {
+			m.view = sessionsView
+			m.choose(0)
 		}
 	}
 	// A filter that lets nothing through gives way to the nearest one before it that does,
@@ -824,6 +823,8 @@ func (m model) index() int {
 	return max(0, slices.IndexFunc(m.cards[m.column], func(p project.Project) bool { return key(p) == m.picked }))
 }
 
+// selected returns what is selected in the view that is up: a card of the projects, or the
+// session of a row of the list, which is a card too. It is nil when that view has nothing.
 func (m model) selected() *project.Project {
 	if m.view == sessionsView {
 		if len(m.rows) == 0 {
@@ -831,6 +832,11 @@ func (m model) selected() *project.Project {
 		}
 		return &m.rows[m.row()]
 	}
+	return m.card()
+}
+
+// card returns the selected card of the projects, whichever view is up.
+func (m model) card() *project.Project {
 	cards := m.cards[m.column]
 	if len(cards) == 0 {
 		return nil

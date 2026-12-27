@@ -171,7 +171,7 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}})
+	m = onProjects(update(m, panesMsg{panes: map[string]rex.Pane{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
 	out := ansi.Strip(m.render())
 	for _, want := range []string{"? no report", "? paused for a ...", "? unknown 2"} {
 		if !strings.Contains(out, want) {

@@ -89,8 +89,10 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		"E1": {" old notes  ", "? no report", "tab E1", " enter open"},
 	} {
 		on := m
-		for chosenTab(on) != tab {
-			on = press(on, "j")
+		for range on.rows {
+			if chosenTab(on) != tab {
+				on = press(on, "j")
+			}
 		}
 		detail := detailText(on)
 		if !strings.HasPrefix(detail[0], want[0]) || !strings.HasSuffix(detail[0], want[1]) {
