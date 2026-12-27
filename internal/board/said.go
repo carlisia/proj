@@ -2,6 +2,7 @@ package board
 
 import (
 	"image/color"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -22,7 +23,15 @@ const (
 
 	// codeMark is on either side of a code span where the board has no band to draw.
 	codeMark = "`"
+
+	// minHangingText is how wide the text of a line stays beside what it has before it. A
+	// line with less room than that wraps from the edge.
+	minHangingText = 16
 )
+
+// lineLead matches what a line of a message has before its text: its indent, and the mark
+// of a list item where it is one, be it a bullet or a number.
+var lineLead = regexp.MustCompile(`^\s*(?:(?:[-*+]|\d+[.)])\s+)?`)
 
 // saidLines lays a message out in a width. A heading is in bold. The lines of a fenced block
 // and of a table stay whole, cut off where they are too long, and other text is wrapped.
@@ -32,6 +41,9 @@ const (
 // Code is as bright as the text around it, and a band sets it apart: behind a code span,
 // and behind a fenced block as wide as the text goes. While the terminal's background is
 // unknown there is no band: a fenced block is indented, and a code span keeps its marks.
+//
+// A line that takes more than one row goes on under its own text: past its indent, and
+// past the mark of a list item.
 func (m model) saidLines(said []string, width int) [][]span {
 	band := m.mix(m.ink(gray), codeShare)
 	var lines [][]span
@@ -54,7 +66,18 @@ func (m model) saidLines(said []string, width int) [][]span {
 		case strings.HasPrefix(trimmed, "#"):
 			lines = append(lines, wrapSpans(dressed(strings.TrimLeft(trimmed, "# "), bold, band), width)...)
 		default:
-			lines = append(lines, wrapSpans(dressed(text, normal, band), width)...)
+			lead := lineLead.FindString(text)
+			hang := lipgloss.Width(lead)
+			if hang == 0 || width-hang < minHangingText {
+				lines = append(lines, wrapSpans(dressed(text, normal, band), width)...)
+				continue
+			}
+			for i, part := range wrapSpans(dressed(text[len(lead):], normal, band), width-hang) {
+				if i > 0 {
+					lead = strings.Repeat(" ", hang)
+				}
+				lines = append(lines, append([]span{{lead, normal}}, part...))
+			}
 		}
 	}
 	return lines

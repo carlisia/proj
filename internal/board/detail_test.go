@@ -586,3 +586,60 @@ func TestSaidCode(t *testing.T) {
 		t.Errorf("on an unknown background:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A line of a message that takes more than one row goes on under its text: past the mark
+// of a list item, and past its indent.
+func TestSaidHangingIndent(t *testing.T) {
+	said := []string{
+		"A paragraph that is long enough to wrap starts each of its rows at the edge.",
+		"- A bullet whose text is long enough to wrap goes on under its text.",
+		"* So does one with an *asterisk for a mark*, slanted text and all.",
+		"  - A nested one goes on under its own text, further in.",
+		"    More of the nested item, on a line of its own in the message.",
+		"1. A numbered item goes on past its number and the dot.",
+		"12) And a longer number takes its item further in still.",
+		"- [ ] A task goes on under its box, which is part of its text.",
+		"-not a list item, since nothing parts the dash from the text of it.",
+	}
+	var got []string
+	for _, line := range (model{}).saidLines(said, 40) {
+		got = append(got, marked(line))
+	}
+	want := []string{
+		"A paragraph that is long enough to wrap",
+		"starts each of its rows at the edge.",
+		"- A bullet whose text is long enough to",
+		"  wrap goes on under its text.",
+		"* So does one with an /asterisk for a/",
+		"  /mark/, slanted text and all.",
+		"  - A nested one goes on under its own",
+		"    text, further in.",
+		"    More of the nested item, on a line",
+		"    of its own in the message.",
+		"1. A numbered item goes on past its",
+		"   number and the dot.",
+		"12) And a longer number takes its item",
+		"    further in still.",
+		"- [ ] A task goes on under its box,",
+		"  which is part of its text.",
+		"-not a list item, since nothing parts",
+		"the dash from the text of it.",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, line := range got {
+		if w := ansi.StringWidth(strings.NewReplacer("/", "").Replace(line)); w > 40 {
+			t.Errorf("%q is %d wide", line, w)
+		}
+	}
+	// A line with too little room beside its indent wraps from the edge.
+	deep := strings.Repeat(" ", 26) + "- far in, with a text that is long"
+	got = nil
+	for _, line := range (model{}).saidLines([]string{deep}, 40) {
+		got = append(got, marked(line))
+	}
+	if want := strings.Split(ansi.Wrap(deep, 40, ""), "\n"); !slices.Equal(got, want) || len(got) < 2 {
+		t.Errorf("a line far in: got %q, want %q", got, want)
+	}
+}
