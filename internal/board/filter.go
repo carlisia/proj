@@ -12,6 +12,8 @@ import (
 // filter picks projects by what Claude Code does in them.
 type filter int
 
+// The filters, in the order of their chips from left to right. One that lets nothing through
+// gives way to the nearest one before it that does.
 const (
 	everything filter = iota
 	open

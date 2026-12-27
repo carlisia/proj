@@ -700,8 +700,10 @@ func (m *model) place(projects []project.Project) {
 			m.filter = working
 		}
 	}
-	if m.count(m.filter) == 0 {
-		m.filter = everything
+	// A filter that lets nothing through gives way to the nearest one before it that does,
+	// in the order of the chips. All cards come first, so the way ends there.
+	for m.filter > everything && m.count(m.filter) == 0 {
+		m.filter--
 	}
 	// The selected card stays when its session changes, so that no other one takes its place
 	// right before a key opens it. It leaves with the selection.

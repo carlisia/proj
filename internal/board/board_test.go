@@ -897,6 +897,88 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	}
 }
 
+// A filter that lets nothing through gives way to the nearest one on its left that has cards,
+// and to all cards at the end. The view that follows the selected card comes first.
+func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
+	board := func(states map[string]string) (model, func(states map[string]string) panesMsg) {
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active"}, Options{})
+		for i := range m.all {
+			m.all[i].Session = "s" + m.all[i].Name[4:5]
+		}
+		at := func(states map[string]string) panesMsg {
+			panes := map[string]rex.Pane{}
+			for session, state := range states {
+				panes[session] = rex.Pane{State: state, Message: "ok?"}
+			}
+			return panesMsg{panes: panes}
+		}
+		return update(m, at(states)), at
+	}
+	pick := func(m model, name string) model {
+		for _, p := range m.all {
+			if p.Name == name {
+				m.picked = key(p)
+			}
+		}
+		if m.selected().Name != name {
+			t.Fatalf("selected %s, want %s", m.selected().Name, name)
+		}
+		return m
+	}
+	// One session in each state, and the board opens on the one that needs you. Each step
+	// closes the session of the selected card, which no filter then has, so nothing follows.
+	m, at := board(map[string]string{"s1": "blocked", "s2": "done", "s3": "working", "s4": "idle"})
+	if m.filter != blocked || m.selected().Name != "P-001 a" {
+		t.Fatalf("starts with filter %d, %s selected", m.filter, m.selected().Name)
+	}
+	for _, step := range []struct {
+		what     string
+		states   map[string]string
+		filter   filter
+		selected string
+	}{
+		{"needs you empties", map[string]string{"s2": "done", "s3": "working", "s4": "idle"}, finished, "P-002 b"},
+		{"unread empties", map[string]string{"s3": "working", "s4": "idle"}, working, "P-003 c"},
+		{"working empties", map[string]string{"s4": "idle"}, open, "P-004 d"},
+		{"open empties", map[string]string{}, everything, "P-004 d"},
+	} {
+		if m = update(m, at(step.states)); m.filter != step.filter || m.selected().Name != step.selected {
+			t.Errorf("%s: filter %d with %s selected, want filter %d with %s", step.what, m.filter, m.selected().Name, step.filter, step.selected)
+		}
+	}
+	// It passes over a filter that has nothing either.
+	m, at = board(map[string]string{"s1": "blocked", "s4": "idle"})
+	if m = update(m, at(map[string]string{"s4": "idle"})); m.filter != open || m.selected().Name != "P-004 d" {
+		t.Errorf("with nothing unread or at work: filter %d with %s selected", m.filter, m.selected().Name)
+	}
+	// The selected card stays selected when the filter on the left has it: here one that
+	// was cleared, and is unread, when the last other one that needs you is answered.
+	m, at = board(map[string]string{"s1": "blocked", "s2": "blocked", "s3": "done"})
+	m = press(pick(m, "P-001 a"), clearKey)
+	if m.filter != blocked || m.selected().Name != "P-001 a" {
+		t.Fatalf("cleared with another left: filter %d, %s selected", m.filter, m.selected().Name)
+	}
+	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != finished || m.selected().Name != "P-001 a" || order(m) != "c a" {
+		t.Errorf("the other one was answered: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
+	}
+	// Following the selected card comes first: it goes to where the card is, past what is unread.
+	m, at = board(map[string]string{"s1": "blocked", "s2": "done", "s3": "working"})
+	if m = update(m, at(map[string]string{"s1": "working", "s2": "done", "s3": "working"})); m.filter != working || m.selected().Name != "P-001 a" {
+		t.Errorf("the selected card was answered: filter %d with %s selected", m.filter, m.selected().Name)
+	}
+	// A filter that the user picks while it has nothing gives way the same.
+	m, _ = board(map[string]string{"s1": "blocked", "s3": "working"})
+	if m.setFilter(finished); m.filter != working {
+		t.Errorf("picking what is unread, with nothing unread: filter %d", m.filter)
+	}
+	// The filter that the board opens with is not this rule: with nothing that needs you or
+	// works, it opens on all cards, and not on the open ones.
+	m, _ = board(map[string]string{"s2": "done", "s4": "idle"})
+	if m.filter != everything {
+		t.Errorf("the board opens with filter %d", m.filter)
+	}
+}
+
 func TestNextBlockedBehindAFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{})
 	for i := range m.all {
