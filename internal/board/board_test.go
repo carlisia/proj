@@ -728,7 +728,7 @@ func TestStartsOnWorking(t *testing.T) {
 		t.Errorf("projects last: filter %d, selected %+v", m.filter, m.selected())
 	}
 
-	if m = update(update(board(), idle), busy); m.filter != everything {
+	if m = update(update(board(), idle), busy); m.filter != open {
 		t.Errorf("work that begins later changes the filter to %d", m.filter)
 	}
 	m = update(board(), tea.KeyPressMsg{Code: 'j', Text: "j"})
@@ -757,6 +757,82 @@ func TestStartsOnNeedsYou(t *testing.T) {
 	// The selected card's commit was made, so the view goes with it to where it is now.
 	if m = update(update(m, gone), gone); m.filter != open || m.selected().Name != "P-003 c" {
 		t.Errorf("with nothing left to wait for: filter %d, selected %s", m.filter, m.selected().Name)
+	}
+}
+
+// A board opens on the first of these that has sessions: those that need the user, the unread
+// ones, those at work, the open ones. With no session open it shows all cards. So does the
+// board that floats, which closes when it opens a card and starts anew at the next call.
+func TestStartsOnOpen(t *testing.T) {
+	since := time.Now().Add(-time.Hour)
+	// Five open sessions: the first in a given state, whose tab is up or not, and four at rest.
+	at := func(first string, up bool) panesMsg {
+		panes := map[string]rex.Pane{"s1": {State: first, Since: since, Active: up}}
+		for _, session := range []string{"s2", "s3", "s4", "s5"} {
+			panes[session] = rex.Pane{State: "idle"}
+		}
+		return panesMsg{panes: panes}
+	}
+	board := func(file string, once bool) model {
+		m, _ := newBoard(t, map[string]string{
+			"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "backlog", "P-005 e": "backlog", "P-006 f": "done",
+		}, Options{SeenFile: file, Once: once, Open: func(project.Project, bool) (string, error) { return "", nil }})
+		for i := range m.all {
+			if n := m.all[i].Name[4:5]; n != "6" {
+				m.all[i].Session = "s" + n
+			}
+		}
+		return m
+	}
+	shown := func(m model) int { return len(slices.Concat(m.cards...)) }
+	// enter opens the selected card, and tells whether the board closes.
+	enter := func(m model) (model, bool) {
+		m, cmd := m.press("enter")
+		next, quit := m.Update(cmd())
+		return next.(model), quit != nil
+	}
+
+	for _, step := range []struct {
+		what   string
+		states map[string]string // of the sessions that are not at rest
+		want   filter
+		shows  int
+	}{
+		{"one of each", map[string]string{"s1": "blocked", "s2": "done", "s3": "working"}, blocked, 1},
+		{"none needs you", map[string]string{"s2": "done", "s3": "working"}, finished, 1},
+		{"none is unread", map[string]string{"s3": "working"}, working, 1},
+		{"all are at rest", nil, open, 5},
+	} {
+		look := at("idle", false)
+		for session, state := range step.states {
+			look.panes[session] = rex.Pane{State: state, Since: since}
+		}
+		if m := update(board("", false), look); m.filter != step.want || shown(m) != step.shows {
+			t.Errorf("%s: opens with filter %d, which shows %d", step.what, m.filter, shown(m))
+		}
+	}
+	if m := update(board("", false), panesMsg{panes: map[string]rex.Pane{}}); m.filter != everything || shown(m) != 6 {
+		t.Errorf("no session open: opens with filter %d, which shows %d", m.filter, shown(m))
+	}
+
+	// The board that floats opens on the unread card, and closes when it opens it. The next
+	// one is a new board, which finds that card at rest with the other four.
+	file := filepath.Join(t.TempDir(), "seen.json")
+	m := update(board(file, true), at("done", false))
+	if m.filter != finished || order(m) != "a" {
+		t.Fatalf("one unread: filter %d shows %q", m.filter, order(m))
+	}
+	if _, closed := enter(m); !closed {
+		t.Fatal("Once: the board stays after it opened the card")
+	}
+	m = update(board(file, true), at("done", true))
+	if out := ansi.Strip(m.render()); m.filter != open || shown(m) != 5 || strings.Contains(out, "+ unread") {
+		t.Errorf("a new board after the card was opened: filter %d, which shows %d:\n%s", m.filter, shown(m), out)
+	}
+	// A board that stays goes with the card to the open ones by itself.
+	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), at("done", false)))
+	if m = update(m, at("done", true)); closed || m.filter != open || m.selected().Name != "P-001 a" {
+		t.Errorf("a board that stays: closed %v, filter %d, %s selected", closed, m.filter, m.selected().Name)
 	}
 }
 
@@ -971,12 +1047,6 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	if m.setFilter(finished); m.filter != working {
 		t.Errorf("picking what is unread, with nothing unread: filter %d", m.filter)
 	}
-	// The filter that the board opens with is not this rule: with nothing that needs you or
-	// works, it opens on all cards, and not on the open ones.
-	m, _ = board(map[string]string{"s2": "done", "s4": "idle"})
-	if m.filter != everything {
-		t.Errorf("the board opens with filter %d", m.filter)
-	}
 }
 
 func TestNextBlockedBehindAFilter(t *testing.T) {
@@ -1109,6 +1179,7 @@ func TestColumnsKeepTheirPlace(t *testing.T) {
 			t.Fatalf("%s: selected %s, want %s", step.key, m.selected().Name, step.want)
 		}
 	}
+	m.started = true // by the keys above, on a board that runs
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s4": {}}})
 	if m = press(m, "tab"); m.selected().Name != "P-004 d" {
 		t.Fatalf("the filter shows %s", m.selected().Name)

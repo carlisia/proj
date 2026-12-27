@@ -145,8 +145,8 @@ type model struct {
 	query   string
 
 	// started tells that the filter to start with is settled, by the first look at the
-	// sessions or by the user. It is the sessions that wait for the user, or else those at
-	// work, when there are any.
+	// sessions or by the user. It is the first filter of opening that has sessions, or all
+	// cards when none has.
 	started bool
 
 	// edits counts changes to cards. A load that began before the latest one is out of date.
@@ -680,6 +680,10 @@ func (m *model) refreshed(last *string, err error) {
 	*last = ""
 }
 
+// opening are the filters that the board can open with, in the order they are tried: the
+// first that lets something through. With none, as with no session open, all cards show.
+var opening = []filter{blocked, finished, working, open}
+
 // place sorts the projects into columns, highest rank first, and keeps the selection on
 // the same project, following it when its status changed.
 func (m *model) place(projects []project.Project) {
@@ -693,11 +697,8 @@ func (m *model) place(projects []project.Project) {
 	before := m.filter
 	if !m.started && m.panes != nil {
 		m.started = true
-		switch {
-		case m.count(blocked) > 0:
-			m.filter = blocked
-		case m.count(working) > 0:
-			m.filter = working
+		if i := slices.IndexFunc(opening, func(f filter) bool { return m.count(f) > 0 }); i >= 0 {
+			m.filter = opening[i]
 		}
 	}
 	// A filter that lets nothing through gives way to the nearest one before it that does,
