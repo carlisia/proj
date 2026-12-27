@@ -53,9 +53,33 @@ type Pane struct {
 
 	Since time.Time // when the state was reported
 
-	// Tasks names what the session has running in the background, such as a server that it
+	// Tasks is what the session has running apart from its own turn, such as a server that it
 	// started. They can outlast its turn.
-	Tasks []string
+	Tasks []Task
+}
+
+// Task is something that a session started and that runs apart from the session's own turn.
+type Task struct {
+	Name string
+
+	// State is "working" for a task that runs, "blocked" for one that waits for an answer,
+	// and "idle" for one that rests between two turns of its own.
+	State string
+
+	// Note goes with the state. For a blocked task it is what the task waits for, when it
+	// tells.
+	Note string
+}
+
+// Count returns how many of the session's tasks are in a state.
+func (p Pane) Count(state string) int {
+	n := 0
+	for _, task := range p.Tasks {
+		if task.State == state {
+			n++
+		}
+	}
+	return n
 }
 
 // unnamed is the name of a background task that reports none.
@@ -194,7 +218,7 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			case r.App != "claude-code":
 			case r.ID != "":
 				if r.State == "working" {
-					pane.Tasks = append(pane.Tasks, cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed))
+					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State})
 				}
 			case !own:
 				own = true

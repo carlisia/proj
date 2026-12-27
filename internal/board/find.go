@@ -104,5 +104,8 @@ func (m model) says(p project.Project) string {
 	}
 	did := m.did[p.Session]
 	said := []string{pane.Label, m.location(p, ""), pane.Message, did.Text, did.About, did.Next}
-	return strings.Join(append(said, pane.Tasks...), "\n")
+	for _, task := range pane.Tasks {
+		said = append(said, task.Name)
+	}
+	return strings.Join(said, "\n")
 }

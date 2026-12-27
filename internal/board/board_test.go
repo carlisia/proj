@@ -1933,10 +1933,19 @@ func TestLimitsRefresh(t *testing.T) {
 	}
 }
 
+// atWork returns background tasks that run, by name.
+func atWork(names ...string) []rex.Task {
+	var tasks []rex.Task
+	for _, name := range names {
+		tasks = append(tasks, rex.Task{Name: name, State: "working"})
+	}
+	return tasks
+}
+
 // A session whose turn is over is at work while something that it started still runs, unless
 // it waits for the user.
 func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
-	tasks := []string{"npm run dev", "go test ./...", "watch the log"}
+	tasks := atWork("npm run dev", "go test ./...", "watch the log")
 	said := claude.Activity{Text: "The server is up.", Steps: []claude.Step{{Text: "Edit old.go"}, {Said: true, Text: "The server is up."}}}
 	asks, commits := said, said
 	asks.Asks = true
@@ -2014,6 +2023,59 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 	}
 }
 
+// A background task that waits is named before the ones at work and says what it waits for.
+// One that rests has no line. Neither keeps a session at work, and neither makes it wait.
+func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
+	waiting := rex.Task{Name: "beta", State: "blocked", Note: "approve push"}
+	resting := rex.Task{Name: "gamma", State: "idle"}
+	show := func(pane rex.Pane) (model, string) {
+		t.Helper()
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+			Panes: func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": pane}, nil },
+		})
+		m.all[0].Session = "s1"
+		m.place(m.all)
+		m = update(m, m.loadPanes()())
+		return m, ansi.Strip(m.render())
+	}
+
+	m, card := show(rex.Pane{State: "done", Tasks: []rex.Task{waiting, resting}})
+	if got := m.panes["s1"].State; got != "done" {
+		t.Errorf("a session whose tasks wait or rest has the state %q, want done:\n%s", got, card)
+	}
+	if m.count(working) != 0 || m.count(blocked) != 0 {
+		t.Errorf("working %d, needs you %d, want neither", m.count(working), m.count(blocked))
+	}
+
+	tasks := append(atWork("alpha", "delta"), resting, waiting)
+	m, card = show(rex.Pane{State: "done", Tasks: tasks})
+	if got := m.panes["s1"]; got.State != "working" || got.Kind != background {
+		t.Errorf("a session with tasks at work has the state %q of the kind %q", got.State, got.Kind)
+	}
+	for _, want := range []string{taskMark + "beta" + waitsNote + ": approve push", taskMark + "2 more in the background"} {
+		if !strings.Contains(card, want) {
+			t.Errorf("no %q on the card:\n%s", want, card)
+		}
+	}
+	if strings.Contains(card, "gamma") {
+		t.Errorf("a task that rests has a line:\n%s", card)
+	}
+
+	waiting.Note = ""
+	_, card = show(rex.Pane{State: "working", Tasks: []rex.Task{resting, waiting}})
+	if !strings.Contains(card, taskMark+"beta"+waitsNote+"\n") && !strings.Contains(card, taskMark+"beta"+waitsNote+" ") {
+		t.Errorf("no task that waits on the card:\n%s", card)
+	}
+	if strings.Contains(card, "in the background") {
+		t.Errorf("a count of tasks where one has a line:\n%s", card)
+	}
+
+	// A query finds a card by any of its tasks.
+	if said := m.says(m.all[0]); !strings.Contains(said, "gamma") || !strings.Contains(said, "beta") {
+		t.Errorf("the card says %q, without its tasks that wait or rest", said)
+	}
+}
+
 // The button says what a blocked session waits for, and opens the session all the same.
 func TestButtonNamesWhatIsAsked(t *testing.T) {
 	for kind, want := range map[string]string{
@@ -2063,7 +2125,7 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 		panes: map[string]rex.Pane{
 			"s1":    {State: "done", Label: "K1 - Newsletter form"},
 			"s2":    {State: "blocked", Message: "approve Bash: go test ./oven"},
-			"s3":    {State: "working", Tasks: []string{"npm run dev"}},
+			"s3":    {State: "working", Tasks: atWork("npm run dev")},
 			"loose": {State: "done", Label: "scratch"},
 		},
 		did: map[string]claude.Activity{

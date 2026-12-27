@@ -94,7 +94,7 @@ func TestFindPanes(t *testing.T) {
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
-	seen.Tasks = []string{"npm run dev", "watch the log", unnamed}
+	seen.Tasks = []Task{{Name: "npm run dev", State: "working"}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"}}
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	// Rex not telling who is attached costs no look: the tab then counts as not in front.
 	unwatched := seen
@@ -334,10 +334,10 @@ func TestReadPanes(t *testing.T) {
 		want    Pane
 	}{
 		"only the session":           {own("done", ""), Pane{State: "done"}},
-		"a task before the session":  {task("a", "working", "serve") + "," + own("done", ""), Pane{State: "done", Tasks: []string{"serve"}}},
-		"a task after the session":   {own("idle", "") + "," + task("a", "working", "serve"), Pane{State: "idle", Tasks: []string{"serve"}}},
+		"a task before the session":  {task("a", "working", "serve") + "," + own("done", ""), Pane{State: "done", Tasks: []Task{{Name: "serve", State: "working"}}}},
+		"a task after the session":   {own("idle", "") + "," + task("a", "working", "serve"), Pane{State: "idle", Tasks: []Task{{Name: "serve", State: "working"}}}},
 		"a task that ended":          {own("done", "") + "," + task("a", "done", "serve") + "," + task("b", "error", "x"), Pane{State: "done"}},
-		"a task without the session": {task("a", "working", "serve"), Pane{Tasks: []string{"serve"}}},
+		"a task without the session": {task("a", "working", "serve"), Pane{Tasks: []Task{{Name: "serve", State: "working"}}}},
 		"a question":                 {own("blocked", `,"kind":"question","msg":"Which one?"`), Pane{State: "blocked", Kind: "question", Message: "Which one?"}},
 		"a kind left on a report":    {own("working", `,"kind":"permission"`), Pane{State: "working"}},
 		"another program's report":   {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), Pane{State: "working"}},
@@ -348,5 +348,14 @@ func TestReadPanes(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCount(t *testing.T) {
+	pane := Pane{Tasks: []Task{{Name: "a", State: "working"}, {Name: "b", State: "blocked"}, {Name: "c", State: "working"}}}
+	for state, want := range map[string]int{"working": 2, "blocked": 1, "idle": 0} {
+		if got := pane.Count(state); got != want {
+			t.Errorf("%d tasks are %s, want %d", got, state, want)
+		}
 	}
 }

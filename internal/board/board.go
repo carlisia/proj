@@ -236,7 +236,7 @@ func (m model) loadPanes() tea.Cmd {
 		// A session whose turn is over is still at work while something that it started
 		// runs. What it waits for from the user counts for more, and is settled above.
 		for session, pane := range panes {
-			if isOver(pane.State) && len(pane.Tasks) > 0 {
+			if isOver(pane.State) && pane.Count("working") > 0 {
 				pane.State, pane.Kind = "working", background
 				panes[session] = pane
 			}

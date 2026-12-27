@@ -27,6 +27,7 @@ const (
 	branchMark    = "@ " // goes before the name of a branch on a card
 	nextLabel     = "Next: "
 	clearedNote   = "cleared" // stands where the button is on a card that needs the user
+	waitsNote     = " waits"  // goes after the name of a background task that waits
 )
 
 // buttons has the button of a card, by the state of its session. A press opens the session.
@@ -355,16 +356,32 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 }
 
 // taskLines names what a session runs in the background, one to a line, and counts those
-// that it has no line for.
+// that it has no line for. A task that waits comes first and says so, and one that rests
+// has no line.
 func (m model) taskLines(pane rex.Pane, width int) [][]span {
+	var names []string
+	for _, task := range pane.Tasks {
+		switch {
+		case task.State != "blocked":
+		case task.Note == "":
+			names = append(names, task.Name+waitsNote)
+		default:
+			names = append(names, task.Name+waitsNote+": "+task.Note)
+		}
+	}
+	for _, task := range pane.Tasks {
+		if task.State == "working" {
+			names = append(names, task.Name)
+		}
+	}
 	var lines [][]span
 	mark := span{taskMark, normal.Foreground(m.ink(cyan))}
-	for i, task := range pane.Tasks {
-		if rest := len(pane.Tasks) - i; i == maxTaskLines-1 && rest > 1 {
+	for i, name := range names {
+		if rest := len(names) - i; i == maxTaskLines-1 && rest > 1 {
 			lines = append(lines, []span{mark, {fmt.Sprintf("%d more in the background", rest), dim}})
 			break
 		}
-		lines = append(lines, []span{mark, {ansi.Truncate(task, max(1, width-lipgloss.Width(taskMark)), "..."), dim}})
+		lines = append(lines, []span{mark, {ansi.Truncate(name, max(1, width-lipgloss.Width(taskMark)), "..."), dim}})
 	}
 	return lines
 }
