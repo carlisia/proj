@@ -13,6 +13,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 - **Tap the footer:** a click or tap on a key hint in the footer presses that key, so a phone can filter, step through what needs you, clear, open and quit without a keyboard.
 - **Filters on a short screen:** a terminal under 24 rows keeps the filters on one line at the top, where a tap reaches them. It had none.
 - **What is asked:** the button on a `needs you` card reads `Approve`, `Sign in` or `Answer`, by what Claude Code waits for.
+- **Workers outside Claude Code:** `proj task` reports a worker that something other than Claude Code started, such as a script, tmux or an orchestrator of agents. The card of the session it works for lists it like a background task and reads `* working` while a worker is in a turn; such a session showed as `unread` while its workers ran. `proj task run -- COMMAND` covers one command from start to end, and `start`, `set` and `done` report by hand. A worker that waits is listed as `& name waits`, and one that is killed leaves the card within seconds.
 
 ### Changed
 

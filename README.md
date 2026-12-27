@@ -87,6 +87,7 @@ For Tab completion, `proj completion --help` lists the supported shells, and `pr
 | `proj record [PROJECT]`       | Links the current Claude Code session to the project (`--session none` unlinks it).                                          |
 | `proj record PATH`            | Links the current session and sets `checkpoint` to `PATH` (must have `README.md`; sets only checkpoint outside Claude Code). |
 | `proj board`                  | Opens the kanban board (`--once` closes after opening a card; `--float` / `-f` toggles an overlay in Rex).                   |
+| `proj task`                   | Reports a worker that Claude Code did not start, for its session's card ([Workers](#workers-outside-claude-code)).           |
 
 <details>
 <summary>Project matching, quoting, and Rex tab lifecycle</summary>
@@ -95,6 +96,46 @@ For Tab completion, `proj completion --help` lists the supported shells, and `pr
 - **`proj new` details:** Quotes around `TITLE` are only needed for characters the shell interprets (such as `&`). Concurrent `proj new` calls safely receive distinct numbers.
 - **Duplicate-open guard:** Running `proj open` while a project's Rex tab is still starting switches to that tab so a session never runs twice. If Rex hasn't reported the tab ID yet, re-opening is blocked for 15 seconds.
 - **Exit behavior:** Rex tabs close automatically when Claude Code exits cleanly. On error, a shell stays open with the failure output above it.
+
+</details>
+
+## Workers outside Claude Code
+
+Claude Code reports its own subagents and background shells to Rex, and the board lists them on the session's card. A worker that something else starts, such as a script, tmux, or an orchestrator that runs a fleet of agents, is unknown to Claude Code: the session that started it ends its turn, and its card reads `unread` while the worker runs on. `proj task` puts such a worker on record. The card of the session it works for then counts it as it counts what Claude Code runs in the background, and reads `* working` while a worker is in a turn. Workers get no cards of their own.
+
+| Command                                                           | Description                                                                                                    |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `proj task run [--id ID] [--title TEXT] -- COMMAND...`            | Runs the command as a worker, on record from its start to its end. Exits as the command does.                  |
+| `proj task start ID [--title TEXT] [--state STATE] [--note TEXT]` | Reports a worker, or reports it again in place of what was on record. `--pid PID` or `--ttl DURATION` ends it. |
+| `proj task set ID [--state STATE] [--note TEXT] [--title TEXT]`   | Changes what a worker is reported to do.                                                                       |
+| `proj task done ID`                                               | Reports a worker as over. One that is not on record is no error.                                               |
+| `proj task parent`                                                | Prints the session that a worker started here reports to, for `--parent`.                                      |
+| `proj task list`                                                  | Lists the workers that still run, whatever session they report to.                                             |
+
+```sh
+proj task run --title 'api tests' -- ./run-worker.sh
+tmux new-window "proj task run --parent '$(proj task parent)' -- ./run-worker.sh"
+```
+
+| Who starts the worker                              | What it does                                                                                                            |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Claude Code itself: a subagent, a background shell | Nothing. Claude Code reports these to Rex.                                                                              |
+| A command in Claude Code's Bash tool, or a hook    | Puts `proj task run --title ... --` in front of the worker's command.                                                   |
+| The same, into tmux                                | Also passes `--parent "$(proj task parent)"`: a tmux window has the tmux server's environment.                          |
+| A launcher with a start and a stop of its own      | `proj task start ID` when it starts the worker, with `--pid` if it knows one, and `proj task done ID` when it stops it. |
+| A worker that is itself a coding agent             | In its turn hooks: `proj task set "$PROJ_TASK_ID" --state working`, and `--state idle` when the turn ends.              |
+| A worker that starts workers                       | Nothing more: they report to the same session through `PROJ_TASK_PARENT`.                                               |
+
+<details>
+<summary>IDs, states, how a task ends, and which session it reports to</summary>
+
+- **ID:** Names one task on this computer, and you choose it. Use `/` to nest, with the launcher's name first, as in `fm/api-tests`. `set` and `done` take only the ID, so they work from any shell. `run` without `--id` makes one up, and gives its command the ID in `$PROJ_TASK_ID`.
+- **State:** `working` (in a turn), `blocked` (waits for an answer) or `idle` (rests between two turns). Only `working` keeps the session's card at `* working`. A `blocked` worker is listed first, as `& name waits: note`, on a card that lists tasks, and never turns the card to `needs you`: its prompt is answered somewhere else. An `idle` worker has no line. `--note` is one line on what the worker does or waits for; a new state without `--note` drops the note.
+- **How a task ends:** With `proj task done`, or when the process given as `--pid` is gone, however it ended, or when `--ttl` has run out, for a worker with no process on this computer, such as one on another host. `start` again with `--ttl` renews it. A task with neither lasts until `done`. The board checks at every look, so a worker that was killed leaves its card within seconds. A process is known by its ID and the time it started, so a later process that got the same ID keeps no task alive.
+- **Which session:** A task reports to `--parent`, or else to `$PROJ_TASK_PARENT`, or else to the Claude Code session that runs the command, which Claude Code names in `CLAUDE_CODE_SESSION_ID`, `REX_BLOCK` and `CLAUDE_PID` for its Bash tool and its hooks. `proj task parent` prints it as `session:<ID>,block:<pane>,pid:<process>`. `start` fails where none of these names a session. `run` still runs its command there, with a note that it is not reported.
+- **Clear, close and resume:** `/clear` gives a session another ID while its pane and its process stay, and closing and resuming a session keeps the ID and changes the other two. A task is found by either, and its record then takes what the session has now, so it is found again after the next change. The board does this at each look, and so does every `start` and `run` from the session. A worker is lost from its card only when its session is cleared and then closed with no board up and no report in between. It is still on `proj task list`, and reporting it again brings it back.
+- **A closed session:** Its workers stay on record and are on no card. `proj task list` has them, and they are back on the card once the session is resumed.
+- **Records:** One file for each task in `proj/tasks` under your cache folder (`~/Library/Caches` on macOS), readable by you alone. The board reads them every few seconds. Rex is not told, so what the Rex app itself shows for a tab does not change.
 
 </details>
 
@@ -148,7 +189,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
   2. **Working folder:** On the bar, under the name, with a trailing `/` (e.g., `proj/`) from where the session started or ran its latest step; omitted if unknown or already matching the project's own folder. The git branch follows it, as in `proj/ @ main`, when Claude Code recorded one at the session's latest step; it is left out where Claude Code recorded none, as it does outside a repository, and once the session has moved out of the folder it started in.
   3. **Status line:** State badge alongside the model name (in red).
   4. **Activity preview:** What Claude is asking for or a line from its last message, plus the last two steps (description or raw command) while `* working`. Once the turn is over (`unread`, `idle`, `no report`) and Claude Code has written a recap of the session, the card leads with the recap's first sentence, which says what the session is about, and puts the recap's next step under it as `Next: ...`. If Claude has said or done something since that recap, its last message stands there instead. Recaps are a Claude Code setting; without them the card shows the last message, and a recap never changes a card's state, the filters or the alerts.
-  5. **Background tasks:** What the session reports as still running in the background (a dev server, a long test run), each on a line that starts with `&`; past two, the second line counts the rest. A session whose turn is over while one still runs stays `* working` and says `in the background`, unless it needs you or has a commit ready.
+  5. **Background tasks:** What the session reports as still running in the background (a dev server, a long test run), and after it the [workers reported with `proj task`](#workers-outside-claude-code), each on a line that starts with `&`; past two, the second line counts the rest. A worker that waits comes first, as `& name waits: what for`, and one that rests between turns has no line. A session whose turn is over while a task is at work stays `* working` and says `in the background`, unless it needs you or has a commit ready. A card whose session is `unread` or `idle` lists no tasks, so a worker that waits while none is at work is not on it.
   6. **Button:** On a `needs you` card it says what is asked, when Claude Code tells Rex: `Approve` for a command or tool, `Sign in`, and `Answer` for anything else. `Commit` and `Open` mark `commit ready` and `failed`. Each one opens the session's tab, like `enter`.
 - **Search (`/`):** Ignores the active filter. Every word you type must be in the card's number or title, or, for an open session, in what its card says: the tab's label, the working folder and branch, what Claude asks for or said last, its background tasks, and its recap.
 - **Unlinked `Sessions` cards:** Can be opened with `enter` or linked by having Claude run `proj record NUMBER` inside the session, but cannot be moved across columns or started `--fresh`.

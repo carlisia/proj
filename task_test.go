@@ -1,0 +1,431 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/proj/internal/task"
+)
+
+// projTask runs "proj task" and returns what it prints.
+func projTask(args ...string) (string, error) {
+	cmd := taskCmd()
+	var out strings.Builder
+	cmd.SetArgs(args)
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SilenceUsage = true
+	err := cmd.Execute()
+	return out.String(), err
+}
+
+// listed returns the tasks on record as "ID state note", in the order of the list.
+func listed(t *testing.T, store task.Store) string {
+	t.Helper()
+	tasks, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, task := range tasks {
+		all = append(all, strings.TrimSpace(task.ID+" "+task.State+" "+task.Note))
+	}
+	return strings.Join(all, ", ")
+}
+
+// recorded returns the files of the tasks on record, over or not.
+func recorded(t *testing.T) []string {
+	t.Helper()
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(cache, "proj", "tasks", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// sleeper starts a process for a task to be bound to.
+func sleeper(t *testing.T) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("sleep", "600")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd
+}
+
+// A launcher reports its worker by hand: its start, what it does, and its end.
+func TestTaskIsReportedStepByStep(t *testing.T) {
+	store := tasksOf(t, "s1")
+	worker := sleeper(t)
+	must := func(args ...string) string {
+		t.Helper()
+		out, err := projTask(args...)
+		if err != nil {
+			t.Fatalf("proj task %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return out
+	}
+	if out := must("list"); out != "" {
+		t.Errorf("an empty list prints %q", out)
+	}
+	must("start", "fm/api", "--title", "api tests", "--pid", strconv.Itoa(worker.Process.Pid))
+	must("start", "fm/docs", "--state", "idle", "--note", "between turns")
+	if got := listed(t, store); got != "fm/api working, fm/docs idle between turns" {
+		t.Fatalf("on record: %s", got)
+	}
+	tasks, _ := store.List()
+	if got := tasks[0]; got.Parent.Session != "s1" || got.Parent.Block != "b1" || got.Parent.PID != nobody || got.PID != worker.Process.Pid || got.Born == "" {
+		t.Errorf("the record is %+v", got)
+	}
+
+	must("set", "fm/api", "--state", "blocked", "--note", "approve Bash: git push")
+	if got := listed(t, store); !strings.HasPrefix(got, "fm/api blocked approve Bash: git push,") {
+		t.Errorf("after it was set to wait: %s", got)
+	}
+	// A note goes with its state, and a title stays.
+	must("set", "fm/api", "--state", "blocked")
+	must("set", "fm/api", "--title", "the api tests")
+	if got := listed(t, store); !strings.HasPrefix(got, "fm/api blocked approve Bash: git push,") {
+		t.Errorf("after it was set to the state it had: %s", got)
+	}
+	must("set", "fm/api", "--state", "working")
+	if got := listed(t, store); !strings.HasPrefix(got, "fm/api working,") {
+		t.Errorf("after it was set to work: %s", got)
+	}
+	must("set", "fm/api", "--note", "")
+	out := must("list")
+	for _, want := range []string{"ID", "fm/api", "working", "the api tests", "with process " + strconv.Itoa(worker.Process.Pid), "session:s1,block:b1,pid:" + strconv.Itoa(nobody), "fm/docs", "when done"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list has no %q:\n%s", want, out)
+		}
+	}
+
+	// Reported again, a task is a new one under its ID.
+	must("start", "fm/api", "--ttl", "1h")
+	if tasks, _ := store.List(); len(tasks) != 2 || tasks[1].ID != "fm/api" || tasks[1].Title != "" || tasks[1].PID != 0 || tasks[1].Until.IsZero() {
+		t.Errorf("after it was reported again: %+v", tasks)
+	}
+	must("done", "fm/api")
+	must("done", "fm/api")
+	must("done", "fm/docs")
+	if got := listed(t, store); got != "" {
+		t.Errorf("after they were done: %s", got)
+	}
+}
+
+// A task ends with its process, and with its time, though nobody reports it.
+func TestTaskEndsUnreported(t *testing.T) {
+	store := tasksOf(t, "s1")
+	worker := sleeper(t)
+	if out, err := projTask("start", "w", "--pid", strconv.Itoa(worker.Process.Pid)); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := projTask("start", "remote", "--ttl", "300ms"); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := listed(t, store); got != "w working, remote working" {
+		t.Fatalf("on record: %s", got)
+	}
+	if err := worker.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if listed(t, store) == "" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := listed(t, store); got != "" {
+		t.Errorf("still on record after the process was killed and the time ran out: %s", got)
+	}
+	if out, err := projTask("set", "w", "--state", "idle"); err == nil || !strings.Contains(err.Error(), `no task "w" runs`) {
+		t.Errorf("a task that is over was set: %v\n%s", err, out)
+	}
+	// The next report clears away what is over.
+	if out, err := projTask("start", "next"); err != nil {
+		t.Fatal(err, out)
+	}
+	if files := recorded(t); len(files) != 1 {
+		t.Errorf("%d files on record, want the one of the task that runs", len(files))
+	}
+}
+
+func TestTaskNeedsASessionOnlyToStart(t *testing.T) {
+	store := tasksOf(t, "")
+	for _, args := range [][]string{{"start", "x"}, {"parent"}} {
+		if out, err := projTask(args...); err == nil || !strings.Contains(err.Error(), "no session to report to") || !strings.Contains(err.Error(), task.ParentEnv) {
+			t.Errorf("proj task %s without a session: %v\n%s", args[0], err, out)
+		}
+	}
+	if got := listed(t, store); got != "" {
+		t.Fatalf("on record: %s", got)
+	}
+	// Whoever changes or ends a task names only the task.
+	if out, err := projTask("start", "x", "--parent", "session:s9"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := projTask("set", "x", "--state", "idle"); err != nil || listed(t, store) != "x idle" {
+		t.Errorf("set without a session: %v\n%s", err, out)
+	}
+	if out, err := projTask("done", "x"); err != nil || listed(t, store) != "" {
+		t.Errorf("done without a session: %v\n%s", err, out)
+	}
+}
+
+// The session is the one that is named, before the one in the environment, before the
+// Claude Code that runs the command.
+func TestTaskParent(t *testing.T) {
+	store := tasksOf(t, "s1")
+	claude := "session:s1,block:b1,pid:" + strconv.Itoa(nobody)
+	if out, err := projTask("parent"); err != nil || out != claude+"\n" {
+		t.Errorf("from Claude Code: %q, %v", out, err)
+	}
+	t.Setenv(task.ParentEnv, "session:s2")
+	if out, err := projTask("parent"); err != nil || out != "session:s2\n" {
+		t.Errorf("from %s: %q, %v", task.ParentEnv, out, err)
+	}
+	for _, args := range [][]string{{"start", "a"}, {"start", "b", "--parent", claude}} {
+		if out, err := projTask(args...); err != nil {
+			t.Fatal(err, out)
+		}
+	}
+	tasks, _ := store.List()
+	if len(tasks) != 2 || tasks[0].Parent.Session != "s2" || tasks[1].Parent.String() != claude {
+		t.Errorf("on record: %+v", tasks)
+	}
+}
+
+func TestTaskRefusesWhatItCannotRecord(t *testing.T) {
+	store := tasksOf(t, "s1")
+	gone := sleeper(t)
+	_ = gone.Process.Kill()
+	_ = gone.Wait()
+	if out, err := projTask("start", "ok"); err != nil {
+		t.Fatal(err, out)
+	}
+	for name, tt := range map[string]struct {
+		args []string
+		want string
+	}{
+		"a state that is none":       {[]string{"start", "x", "--state", "busy"}, "--state takes working, blocked or idle"},
+		"a process that is gone":     {[]string{"start", "x", "--pid", strconv.Itoa(gone.Process.Pid)}, "does not run"},
+		"no process":                 {[]string{"start", "x", "--pid", "0"}, "does not run"},
+		"a process and a time":       {[]string{"start", "x", "--pid", "1", "--ttl", "1m"}, "[pid ttl]"},
+		"a time that is past":        {[]string{"start", "x", "--ttl", "-1m"}, "--ttl takes a time to come"},
+		"an ID of nothing":           {[]string{"start", ""}, "needs an ID"},
+		"an ID with a line break":    {[]string{"start", "a\nb"}, "cannot be the ID"},
+		"a parent that names none":   {[]string{"start", "x", "--parent", "tab:2"}, "names neither"},
+		"no ID":                      {[]string{"start"}, "accepts 1 arg"},
+		"a change of nothing":        {[]string{"set", "ok"}, "nothing to change"},
+		"a change to no state":       {[]string{"set", "ok", "--state", "done"}, "--state takes working, blocked or idle"},
+		"a change to an unknown one": {[]string{"set", "none", "--state", "idle"}, `no task "none" runs`},
+		"a run of nothing":           {[]string{"run"}, "requires at least 1 arg"},
+		"a run for no parent":        {[]string{"run", "--parent", "tab:2", "--", "true"}, "names neither"},
+		"a run under no ID":          {[]string{"run", "--id", " ", "--", "true"}, "cannot be the ID"},
+	} {
+		if out, err := projTask(tt.args...); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v, want an error with %q\n%s", name, err, tt.want, out)
+		}
+	}
+	if got := listed(t, store); got != "ok working" {
+		t.Errorf("on record: %s", got)
+	}
+}
+
+// running starts "proj task run" with a command that tells its environment and its process
+// ID and then waits to be let go. It returns that, and a function that waits for the end and
+// returns the exit code and what was printed.
+func running(t *testing.T, script string, flags ...string) (told []string, end func() (int, string)) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("TOLD", filepath.Join(dir, "told"))
+	t.Setenv("GO", filepath.Join(dir, "go"))
+	code := 0
+	was := exit
+	exit = func(c int) { code = c }
+	t.Cleanup(func() { exit = was })
+	var out string
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		out, err = projTask(append(append([]string{"run"}, flags...), "--", "sh", "-c",
+			`echo "$$ $`+task.IDEnv+` $`+task.ParentEnv+`" >"$TOLD.new" && mv "$TOLD.new" "$TOLD"; `+script)...)
+	}()
+	for range 500 {
+		if data, readErr := os.ReadFile(filepath.Join(dir, "told")); readErr == nil {
+			told = strings.Fields(string(data))
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return told, func() (int, string) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("proj task run did not end")
+		}
+		if err != nil {
+			t.Fatalf("proj task run: %v\n%s", err, out)
+		}
+		return code, out
+	}
+}
+
+// waitFor is a script that ends with an exit code once the test lets it go.
+const waitFor = `while [ ! -e "$GO" ]; do sleep 0.02; done; exit 3`
+
+func TestTaskRun(t *testing.T) {
+	store := tasksOf(t, "s1")
+	told, end := running(t, waitFor, "--title", "api tests", "--id", "fm/api")
+	parent := "session:s1,block:b1,pid:" + strconv.Itoa(nobody)
+	if len(told) != 3 || told[1] != "fm/api" || told[2] != parent {
+		t.Fatalf("the command was told %q", told)
+	}
+	// On record while it runs, under the command's own process.
+	var tasks []task.Task
+	for range 200 {
+		if tasks, _ = store.List(); len(tasks) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(tasks) != 1 || tasks[0].ID != "fm/api" || tasks[0].Title != "api tests" || tasks[0].State != task.Working ||
+		strconv.Itoa(tasks[0].PID) != told[0] || tasks[0].Parent.String() != parent {
+		t.Fatalf("on record while it runs: %+v", tasks)
+	}
+	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := end(); code != 3 || out != "" {
+		t.Errorf("ended with %d and %q, want the command's 3", code, out)
+	}
+	if got := listed(t, store); got != "" {
+		t.Errorf("on record after it ended: %s", got)
+	}
+	// Its file is gone as well, and waits for no later report to clear it away.
+	if files := recorded(t); len(files) != 0 {
+		t.Errorf("files left after it ended: %q", files)
+	}
+
+	// What the command reports of itself and of what it starts needs no session named.
+	t.Setenv(task.ParentEnv, told[2])
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	told, end = running(t, "exit 0")
+	if code, out := end(); code != 0 || out != "" || len(told) != 3 || !strings.HasPrefix(told[1], "run-") || told[2] != parent {
+		t.Errorf("a run by the name of the command: told %q, ended with %d and %q", told, code, out)
+	}
+}
+
+// A command with no session to report to runs all the same.
+func TestTaskRunWithoutASession(t *testing.T) {
+	store := tasksOf(t, "")
+	told, end := running(t, waitFor)
+	if len(told) != 2 || !strings.HasPrefix(told[1], "run-") {
+		t.Errorf("the command was told %q, want its process and an ID alone", told)
+	}
+	if got := listed(t, store); got != "" {
+		t.Errorf("on record: %s", got)
+	}
+	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := end(); code != 3 || !strings.Contains(out, "sh is not reported: no session to report to") {
+		t.Errorf("ended with %d and %q", code, out)
+	}
+	if out, err := projTask("run", "--", "/no/such/command"); err == nil {
+		t.Errorf("a command that is not there: %q", out)
+	}
+}
+
+// Whoever ends proj ends the worker, and a worker that is killed ends its task.
+func TestTaskRunEndsWithItsCommand(t *testing.T) {
+	store := tasksOf(t, "s1")
+	told, end := running(t, "exec sleep 600")
+	if len(told) != 3 {
+		t.Fatalf("the command was told %q", told)
+	}
+	pid, _ := strconv.Atoi(told[0])
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := end(); code != 128+int(syscall.SIGKILL) {
+		t.Errorf("a killed command ends proj with %d", code)
+	}
+	if got := listed(t, store); got != "" {
+		t.Errorf("on record after the command was killed: %s", got)
+	}
+
+	told, end = running(t, "exec sleep 600")
+	if len(told) != 3 {
+		t.Fatalf("the command was told %q", told)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := end(); code != 128+int(syscall.SIGTERM) {
+		t.Errorf("after proj was told to end, the command ended it with %d", code)
+	}
+	pid, _ = strconv.Atoi(told[0])
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the command still runs: %v", err)
+	}
+}
+
+// A report from a Claude Code whose conversation was cleared takes the workers that it
+// reported before along to the session ID that it has now. They are then found when the
+// session is closed and resumed in another pane, though no board looked in between.
+func TestTaskReportTakesOlderTasksAlong(t *testing.T) {
+	store := tasksOf(t, "s1")
+	if out, err := projTask("start", "before"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := projTask("start", "elsewhere", "--parent", "session:s1,block:b5,pid:"+strconv.Itoa(another)); err != nil {
+		t.Fatal(err, out)
+	}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s2")
+	told, end := running(t, waitFor, "--title", "after")
+	if len(told) != 3 {
+		t.Fatalf("the command was told %q", told)
+	}
+	resumed := map[string]rex.Pane{"s2": {ID: "block:b2", PID: another}}
+	if got := tasksOn(store, resumed); got != "s2: after working, s2: before working" {
+		t.Errorf("on the resumed session's pane: %s", got)
+	}
+	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	end()
+}
+
+func TestTaskCompletesIDs(t *testing.T) {
+	tasksOf(t, "s1")
+	for _, id := range []string{"fm/a", "fm/b"} {
+		if out, err := projTask("start", id); err != nil {
+			t.Fatal(err, out)
+		}
+	}
+	if offers, _ := completeTask(nil, nil, ""); strings.Join(offers, " ") != "fm/a fm/b" {
+		t.Errorf("offers %q", offers)
+	}
+	if offers, _ := completeTask(nil, []string{"fm/a"}, ""); len(offers) != 0 {
+		t.Errorf("offers %q after the ID", offers)
+	}
+}
