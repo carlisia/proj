@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,9 +107,29 @@ func TestActivitySaid(t *testing.T) {
 		t.Errorf("said %q, with the line %q; want %q", got.Said, got.Text, want)
 	}
 
-	writeTranscript(t, entry(strings.Repeat("a line\n", maxSaid+50)))
-	if got := new(Reader).Activity("s1").Said; len(got) != maxSaid || got[maxSaid-1] != "a line" {
-		t.Errorf("a long message has %d lines, want %d", len(got), maxSaid)
+	// Of a long message the end is there, with how many lines come before it.
+	var long strings.Builder
+	for i := range maxSaid + 50 {
+		fmt.Fprintf(&long, "line %d\n", i+1)
+	}
+	writeTranscript(t, entry(long.String()))
+	if got := new(Reader).Activity("s1"); len(got.Said) != maxSaid || got.Said[0] != "line 51" || got.Said[maxSaid-1] != fmt.Sprintf("line %d", maxSaid+50) || got.Earlier != 50 {
+		t.Errorf("a long message has %d lines after %d, from %q", len(got.Said), got.Earlier, got.Said[0])
+	}
+	// A fenced block that the cut falls in is opened again, and an empty line is not first.
+	cut := strings.Repeat("early\n", 9) + fence + "sh\n" + strings.Repeat("code\n", 20) + fence + "\n" + strings.Repeat("late\n", maxSaid-11)
+	writeTranscript(t, entry(cut))
+	if got := new(Reader).Activity("s1"); len(got.Said) != maxSaid+1 || !slices.Equal(got.Said[:3], []string{fence, "code", "code"}) || got.Said[11] != fence || got.Earlier != 20 {
+		t.Errorf("a block that the cut falls in starts %q after %d lines, with %d lines", got.Said[:3], got.Earlier, len(got.Said))
+	}
+	writeTranscript(t, entry("early\n\n"+strings.Repeat("late\n", maxSaid)))
+	if got := new(Reader).Activity("s1"); len(got.Said) != maxSaid || got.Said[0] != "late" || got.Earlier != 2 {
+		t.Errorf("after an empty line the end starts with %q after %d lines, with %d lines", got.Said[0], got.Earlier, len(got.Said))
+	}
+	short := new(Reader)
+	writeTranscript(t, entry("one\ntwo"))
+	if got := short.Activity("s1"); len(got.Said) != 2 || got.Earlier != 0 {
+		t.Errorf("a short message has %d lines after %d", len(got.Said), got.Earlier)
 	}
 	writeTranscript(t, bash)
 	if got := new(Reader).Activity("s1").Said; got != nil {

@@ -32,10 +32,14 @@ type Activity struct {
 	Text string
 	Asks bool // whether that message is the last step, and asks something of the user
 
-	// Said is that message line by line, the first maxSaid of them. A line keeps its indent
+	// Said is that message line by line, the last maxSaid of them. A line keeps its indent
 	// and its Markdown, such as the mark of a list, the bars of a table and what Inline
 	// reads, and has nothing that a terminal would act on. An empty line is an empty string.
 	Said []string
+
+	// Earlier is how many lines of the message come before those of Said. A fenced block
+	// that starts among them is opened again by a line that Said has first.
+	Earlier int
 
 	// Commit is the commit that the message gives a command for, in a fenced block, when
 	// that message is the last step. It is zero when the message has no such command.
@@ -199,7 +203,8 @@ func parse(lines []byte) (activity Activity, reached bool) {
 				activity.Steps = append(activity.Steps, step)
 			}
 			if c.Type == "text" && activity.Text == "" {
-				activity.Text, activity.Said = step.Text, said(c.Text)
+				activity.Text = step.Text
+				activity.Said, activity.Earlier = said(c.Text)
 				if len(activity.Steps) == 1 {
 					_, activity.Asks = gist(c.Text)
 					if title := commitTitle(c.Text); title != "" {
@@ -393,8 +398,9 @@ func commitTitle(message string) string {
 
 // said returns a message line by line, for Activity.Said. Empty lines are left out where they
 // come first, last, or after another.
-func said(message string) []string {
-	var lines []string
+//
+// Of a message longer than maxSaid lines it returns the last ones, and how many come earlier.
+func said(message string) (lines []string, earlier int) {
 	fenced := false
 	for line := range strings.Lines(message) {
 		text := printable(line)
@@ -413,14 +419,27 @@ func said(message string) []string {
 			indent = indent[:len(indent)-len(strings.TrimLeft(indent, " \t"))]
 			text = strings.ReplaceAll(indent, "\t", "    ") + text
 		}
-		if lines = append(lines, text); len(lines) == maxSaid {
-			break
-		}
+		lines = append(lines, text)
 	}
 	if n := len(lines); n > 0 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	return lines
+	if earlier = len(lines) - maxSaid; earlier <= 0 {
+		return lines, 0
+	}
+	if lines[earlier] == "" {
+		earlier++
+	}
+	fenced = false
+	for _, line := range lines[:earlier] {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fenced = !fenced
+		}
+	}
+	if lines = lines[earlier:]; fenced {
+		lines = slices.Insert(lines, 0, "```")
+	}
+	return lines, earlier
 }
 
 // plain is printable text without its Markdown.

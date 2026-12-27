@@ -84,6 +84,25 @@ func flow(items []string, width int) []string {
 	return lines
 }
 
+// lastLines returns the end of a message that is laid out in lines, as much of it as fits
+// in a height. Where lines are left out, the first line says how many come earlier, which
+// counts those that the message has before the ones laid out.
+func lastLines(lines [][]span, earlier, height int) [][]span {
+	if len(lines) <= height && earlier == 0 {
+		return lines
+	}
+	from := max(0, len(lines)-height+1)
+	// An empty line under the count would only take the place of a line of text.
+	for from < len(lines) && len(lines[from]) == 0 {
+		from++
+	}
+	count := "1 earlier line"
+	if n := earlier + from; n != 1 {
+		count = fmt.Sprintf("%d earlier lines", n)
+	}
+	return append([][]span{{{"... " + count, dim}}}, lines[from:]...)
+}
+
 // detailButton returns where the button of the detail is on screen: the first cell of it,
 // and how wide it is. The width is 0 when the detail has no button, as for a session that
 // does not wait.
@@ -294,11 +313,7 @@ func (m model) renderDetail(width, height int) []string {
 	var said []string
 	if lines := saidLines(did.Said, text); room-2 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
 		said = append(said, ruled, line([]span{{saidHeading, dim}}, nil))
-		if most := room - 2; len(lines) > most {
-			more := fmt.Sprintf("... %d more lines", len(lines)-most+1)
-			lines = append(lines[:most-1], []span{{more, dim}})
-		}
-		for _, spans := range lines {
+		for _, spans := range lastLines(lines, did.Earlier, room-2) {
 			said = append(said, line(spans, nil))
 		}
 	}

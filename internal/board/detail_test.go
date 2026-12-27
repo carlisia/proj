@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -225,14 +226,23 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 		t.Errorf("a board with no room for its body has a detail:\n%s", ansi.Strip(gone.render()))
 	}
 
-	// A message longer than its room says how much of it is left out.
+	// A message longer than its room shows its end, under a count.
 	look := listLook()
 	long := look.did["s1"]
-	long.Said = slices.Repeat([]string{"One more line of it."}, 40)
+	long.Said = nil
+	for i := range 40 {
+		long.Said = append(long.Said, fmt.Sprintf("Line %d of it.", i+1))
+	}
 	look.did["s1"] = long
 	detail := detailText(update(m, look))
-	if lacks := inOrder(detail, saidHeading, "One more line of it.", "... 31 more lines", "Asks"); lacks != "" {
-		t.Errorf("the detail of a long message lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
+	if lacks := inOrder(detail, saidHeading, "... 31 earlier lines", "Line 32 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 31 of it.") {
+		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
+	}
+	// The count has the lines that the message is not read back to.
+	long.Earlier = 200
+	look.did["s1"] = long
+	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 231 earlier lines", "Line 32 of it.") != "" {
+		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 	// With no session in the list there is nothing to tell.
 	if empty := update(m, panesMsg{}); empty.detailWidth() != 0 || strings.Contains(ansi.Strip(empty.render()), rule) {
@@ -357,5 +367,43 @@ func TestSaidEmphasis(t *testing.T) {
 	look.did["s1"] = did
 	if detail := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(detail, saidHeading) {
 		t.Errorf("a message that is the question alone is said twice:\n%s", detail)
+	}
+}
+
+// The end of a message shows, under a line that counts what comes before it.
+func TestLastLines(t *testing.T) {
+	lines := func(texts ...string) [][]span {
+		var lines [][]span
+		for _, text := range texts {
+			if text == "" {
+				lines = append(lines, nil)
+				continue
+			}
+			lines = append(lines, []span{{text, normal}})
+		}
+		return lines
+	}
+	for name, tt := range map[string]struct {
+		lines   [][]span
+		earlier int
+		height  int
+		want    []string
+	}{
+		"all of it fits":             {lines("a", "b", "c"), 0, 3, []string{"a", "b", "c"}},
+		"one line too many":          {lines("a", "b", "c", "d"), 0, 3, []string{"~... 2 earlier lines~", "c", "d"}},
+		"far too many":               {lines("a", "b", "c", "d", "e", "f"), 0, 3, []string{"~... 4 earlier lines~", "e", "f"}},
+		"an empty line at the cut":   {lines("a", "b", "", "d", "e"), 0, 4, []string{"~... 3 earlier lines~", "d", "e"}},
+		"lines that are not read":    {lines("a", "b", "c"), 7, 3, []string{"~... 8 earlier lines~", "b", "c"}},
+		"one line that is not read":  {lines("a", "b"), 1, 3, []string{"~... 1 earlier line~", "a", "b"}},
+		"room for the count alone":   {lines("a", "b"), 0, 1, []string{"~... 2 earlier lines~"}},
+		"nothing but the lines read": {nil, 0, 3, nil},
+	} {
+		var got []string
+		for _, line := range lastLines(tt.lines, tt.earlier, tt.height) {
+			got = append(got, marked(line))
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: got %q, want %q", name, got, tt.want)
+		}
 	}
 }
