@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/rex"
 )
 
@@ -211,14 +212,15 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	keys := " " + answerButton + "  enter   " + clearKey + " clear"
 	for height, want := range map[int]struct {
 		said, asks bool
-	}{30: {true, true}, 18: {false, true}, 12: {false, true}, 10: {false, false}, 6: {false, false}} {
+	}{30: {true, true}, 18: {false, true}, 12: {false, true}, 10: {false, true}, 8: {false, true}, 7: {false, false}, 6: {false, false}} {
 		low := update(m, tea.WindowSizeMsg{Width: 130, Height: height})
 		detail := detailText(low)
 		text := strings.Join(detail, "\n")
 		if len(detail) != low.bodyHeight() || detail[len(detail)-1] != keys {
 			t.Errorf("at %d rows the detail has %d lines for a body of %d, and ends with %q", height, len(detail), low.bodyHeight(), detail[len(detail)-1])
 		}
-		if strings.Contains(text, saidHeading) != want.said || strings.Contains(text, " Asks") != want.asks {
+		// What it asks is under its heading, or neither is there.
+		if strings.Contains(text, saidHeading) != want.said || strings.Contains(text, " Asks") != want.asks || strings.Contains(text, "Paint it green?") != want.asks {
 			t.Errorf("at %d rows the detail reads:\n%s", height, text)
 		}
 	}
@@ -235,13 +237,13 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailText(update(m, look))
-	if lacks := inOrder(detail, saidHeading, "... 31 earlier lines", "Line 32 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 31 of it.") {
+	if lacks := inOrder(detail, saidHeading, "... 29 earlier lines", "Line 30 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 29 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 231 earlier lines", "Line 32 of it.") != "" {
+	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 229 earlier lines", "Line 30 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 	// With no session in the list there is nothing to tell.
@@ -405,5 +407,117 @@ func TestLastLines(t *testing.T) {
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: got %q, want %q", name, got, tt.want)
 		}
+	}
+}
+
+// What a recap tells of a session is under three labels of one style, each with its text
+// wrapped beside it and none cut off.
+func TestDetailLabels(t *testing.T) {
+	plan := "Quit the editor, then run the plan that is saved under the notes of the first issue."
+	got := labelled([][2]string{{goalLabel, "Craft the first issue."}, {stepLabel, plan}, {waitLabel, "Your answers."}}, 40)
+	var lines []string
+	for _, line := range got {
+		lines = append(lines, marked(line))
+	}
+	want := []string{
+		"*Goal        *Craft the first issue.",
+		"*Next        *Quit the editor, then run",
+		"*            *the plan that is saved under",
+		"*            *the notes of the first",
+		"*            *issue.",
+		"*Waiting on  *Your answers.",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	// The column is as wide as the labels that have a text.
+	short := labelled([][2]string{{goalLabel, "Craft it."}, {stepLabel, ""}, {waitLabel, ""}}, 40)
+	if len(short) != 1 || marked(short[0]) != "*Goal  *Craft it." {
+		t.Errorf("with a goal alone: %d lines, %v", len(short), short)
+	}
+	if none := labelled([][2]string{{goalLabel, ""}, {stepLabel, ""}}, 40); none != nil {
+		t.Errorf("with no text: %v", none)
+	}
+	for about, want := range map[string]string{
+		"Goal: craft the first issue.":      "Craft the first issue.",
+		"goal:  Craft it.":                  "Craft it.",
+		"We're building the shed.":          "We're building the shed.",
+		"Goals: two of them.":               "Goals: two of them.",
+		"Goal:":                             "Goal:",
+		"":                                  "",
+		"Goal: \u00e9crire le num\u00e9ro.": "\u00c9crire le num\u00e9ro.",
+	} {
+		if got := goal(about); got != want {
+			t.Errorf("the goal of %q is %q, want %q", about, got, want)
+		}
+	}
+
+	// On the board: the recap's waiting is apart from its next step, and whole.
+	m, _ := listBoard(t)
+	look := listLook()
+	did := look.did["s1"]
+	did.About = "Goal: craft the first issue; a plan for the notes is also ready."
+	did.Next = "Quit the editor, then run the plan. Awaiting your answers, asked in chat: the claim of the issue in one sentence, " +
+		"and what the mayor said about the bridge that summer."
+	look.did["s1"] = did
+	detail := detailText(update(m, look))
+	text, _, _ := strings.Cut(strings.Join(detail, "\n"), saidHeading)
+	if lacks := inOrder(detail,
+		" Goal        Craft the first issue; a plan for the notes is also",
+		"             ready.",
+		" Next        Quit the editor, then run the plan.",
+		" Waiting on  Your answers, asked in chat: the claim of the issue in",
+		"             one sentence, and what the mayor said about the bridge",
+		"             that summer.",
+		saidHeading,
+	); lacks != "" || strings.Contains(text, "...") || strings.Contains(text, "Awaiting") || strings.Contains(text, nextLabel) {
+		t.Errorf("the detail lacks %q in its place, or cuts a line off:\n%s", lacks, strings.Join(detail, "\n"))
+	}
+	// A card has the recap's next step as the recap tells it, with what it waits on.
+	look.did["s4"] = claude.Activity{About: did.About, Next: "Run the plan. Awaiting your answer."}
+	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLabel+"Run the plan. Awaiting your") {
+		t.Errorf("the card of a session with a recap:\n%s", cards)
+	}
+}
+
+// A section of the detail starts with a line that has its name in bold, a rule, and how long
+// ago its text came.
+func TestDetailHeadings(t *testing.T) {
+	ago := time.Now().Add(-5*time.Minute - time.Second)
+	for name, tt := range map[string]struct {
+		at    time.Time
+		width int
+		want  string
+	}{
+		"with an age":        {ago, 40, "*Asks*~ " + strings.Repeat(floor, 21) + "~~ 5 minutes ago~"},
+		"without one":        {time.Time{}, 40, "*Asks*~ " + strings.Repeat(floor, 35) + "~~~"},
+		"the shortest rule":  {ago, 22, "*Asks*~ " + strings.Repeat(floor, 3) + "~~ 5 minutes ago~"},
+		"no room for both":   {ago, 21, "*Asks*~ " + strings.Repeat(floor, 16) + "~~~"},
+		"no room for a rule": {ago, 5, "*Asks*~~"},
+	} {
+		if got := marked(heading("Asks", tt.at, tt.width)); got != tt.want {
+			t.Errorf("%s: got %q, want %q", name, got, tt.want)
+		}
+	}
+
+	m, _ := listBoard(t)
+	look := listLook()
+	pane, did := look.panes["s1"], look.did["s1"]
+	pane.Since, did.SaidAt = time.Now().Add(-3*time.Hour-time.Minute), time.Now().Add(-26*time.Hour)
+	look.panes["s1"], look.did["s1"] = pane, did
+	m = update(m, look)
+	detail := detailText(m)
+	width := min(m.detailWidth()-ruleWidth-2, maxDetailText)
+	for _, want := range []string{
+		" " + saidHeading + " " + strings.Repeat(floor, width-len(saidHeading)-len("  1 day ago")) + " 1 day ago",
+		" Asks " + strings.Repeat(floor, width-len("Asks")-len("  3 hours ago")) + " 3 hours ago",
+	} {
+		if !slices.Contains(detail, want) {
+			t.Errorf("the detail lacks the line %q:\n%s", want, strings.Join(detail, "\n"))
+		}
+	}
+	// The name of a section is in bold, which its text is not.
+	if drawn := m.render(); !strings.Contains(drawn, "\x1b[1m"+saidHeading+"\x1b[m") || !strings.Contains(drawn, "\x1b[1mAsks\x1b[m") {
+		t.Errorf("the headings are not in bold:\n%q", drawn)
 	}
 }

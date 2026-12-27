@@ -30,6 +30,8 @@ var (
 		regexp.MustCompile(`\b[Tt]he next step is yours: `),
 		regexp.MustCompile(`\b[Tt]he next step is `),
 	}
+	// waitsOn is how a sentence of a recap starts that says what the session waits on.
+	waitsOn = regexp.MustCompile(`^(?i)(?:still |now |currently )?(?:awaiting|waiting (?:on|for))\s+`)
 )
 
 // lastRecap reads the newest recap in the lines of a transcript, as readRecap does. Both
@@ -89,9 +91,29 @@ func splitRecap(recap string) (about, next string) {
 	if at == nil {
 		return text, ""
 	}
-	next = strings.TrimPrefix(text[at[1]:], "to ")
-	if first, size := utf8.DecodeRuneInString(next); size > 0 {
-		next = string(unicode.ToUpper(first)) + next[size:]
+	return strings.TrimSpace(text[:at[0]]), capital(strings.TrimPrefix(text[at[1]:], "to "))
+}
+
+// capital is a text with a capital for its first letter.
+func capital(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
 	}
-	return strings.TrimSpace(text[:at[0]]), next
+	return string(unicode.ToUpper(first)) + text[size:]
+}
+
+// SplitNext splits what a recap says is next, as Activity.Next has it, into the step to take
+// and what the session waits on. A recap tells the second from a sentence on that starts
+// with "Awaiting", "Waiting on" or "Waiting for", as "Awaiting your answer on the colour."
+// does, and it is returned without those words. It is empty when no sentence starts so.
+func SplitNext(next string) (step, wait string) {
+	said := sentences(next)
+	for i, sentence := range said {
+		if lead := waitsOn.FindString(sentence); lead != "" {
+			said[i] = capital(sentence[len(lead):])
+			return strings.Join(said[:i], " "), strings.Join(said[i:], " ")
+		}
+	}
+	return next, ""
 }

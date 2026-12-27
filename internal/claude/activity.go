@@ -37,6 +37,9 @@ type Activity struct {
 	// reads, and has nothing that a terminal would act on. An empty line is an empty string.
 	Said []string
 
+	// SaidAt is when Claude said that message. It is zero when the transcript does not tell.
+	SaidAt time.Time
+
 	// Earlier is how many lines of the message come before those of Said. A fenced block
 	// that starts among them is opened again by a line that Said has first.
 	Earlier int
@@ -203,7 +206,7 @@ func parse(lines []byte) (activity Activity, reached bool) {
 				activity.Steps = append(activity.Steps, step)
 			}
 			if c.Type == "text" && activity.Text == "" {
-				activity.Text = step.Text
+				activity.Text, activity.SaidAt = step.Text, entry.Timestamp
 				activity.Said, activity.Earlier = said(c.Text)
 				if len(activity.Steps) == 1 {
 					_, activity.Asks = gist(c.Text)

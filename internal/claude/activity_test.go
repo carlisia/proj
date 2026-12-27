@@ -128,8 +128,17 @@ func TestActivitySaid(t *testing.T) {
 	}
 	short := new(Reader)
 	writeTranscript(t, entry("one\ntwo"))
-	if got := short.Activity("s1"); len(got.Said) != 2 || got.Earlier != 0 {
-		t.Errorf("a short message has %d lines after %d", len(got.Said), got.Earlier)
+	if got := short.Activity("s1"); len(got.Said) != 2 || got.Earlier != 0 || !got.SaidAt.IsZero() {
+		t.Errorf("a short message has %d lines after %d, said at %v", len(got.Said), got.Earlier, got.SaidAt)
+	}
+	// The message has the time of its entry, and not that of what Claude did after it.
+	at := time.Date(2026, 12, 27, 9, 30, 0, 0, time.UTC)
+	stamp := func(line string, at time.Time) string {
+		return strings.Replace(line, `{`, `{"timestamp":"`+at.Format(time.RFC3339Nano)+`",`, 1)
+	}
+	writeTranscript(t, strings.Join([]string{stamp(entry("An older one."), at.Add(-time.Hour)), stamp(entry("The last one."), at), stamp(bash, at.Add(time.Minute))}, "\n"))
+	if got := new(Reader).Activity("s1"); got.Text != "The last one." || !got.SaidAt.Equal(at) {
+		t.Errorf("%q was said at %v, want %v", got.Text, got.SaidAt, at)
 	}
 	writeTranscript(t, bash)
 	if got := new(Reader).Activity("s1").Said; got != nil {

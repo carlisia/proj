@@ -7,10 +7,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/proj/internal/claude"
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
 )
@@ -30,13 +34,21 @@ const (
 	// replyRoom is how many lines stay empty between what the detail says and its keys.
 	replyRoom = 3
 
-	maxDetailAbout = 3 // lines of what the session is about
 	maxDetailTasks = 6 // of what it runs in the background
 	minDetailSaid  = 3 // lines that the latest message takes at least, or it is left out
 
 	saidHeading    = "Its last message"
 	clearedHeading = "Asked, and cleared"
 	restsNote      = " rests" // goes after the name of a background task that rests
+
+	// The labels of what a recap tells of a session: what its work is, the step to take
+	// next, and what it waits on. Their texts start labelGap past the longest of them.
+	goalLabel, stepLabel, waitLabel = "Goal", "Next", "Waiting on"
+	labelGap                        = 2
+
+	// minHeadingRule is how short the rule of a section's heading gets before the heading
+	// gives up its age for it.
+	minHeadingRule = 3
 )
 
 // asksHeadings name what a session that waits has for the user, by its state.
@@ -82,6 +94,61 @@ func flow(items []string, width int) []string {
 		lines = append(lines, item)
 	}
 	return lines
+}
+
+// goal is what a session is about without the label that its recap may give it, which the
+// detail has its own for.
+func goal(about string) string {
+	lead := goalLabel + ":"
+	if len(about) <= len(lead) || !strings.EqualFold(about[:len(lead)], lead) {
+		return about
+	}
+	about = strings.TrimSpace(about[len(lead):])
+	first, size := utf8.DecodeRuneInString(about)
+	return string(unicode.ToUpper(first)) + about[size:]
+}
+
+// labelled lays texts out beside their labels: the labels in bold, in a column of their
+// own, and each text wrapped past it, however many lines that takes. A label with no text
+// is left out.
+func labelled(items [][2]string, width int) [][]span {
+	column := 0
+	for _, item := range items {
+		if item[1] != "" {
+			column = max(column, lipgloss.Width(item[0])+labelGap)
+		}
+	}
+	var lines [][]span
+	for _, item := range items {
+		if item[1] == "" {
+			continue
+		}
+		label := item[0]
+		for part := range strings.SplitSeq(ansi.Wrap(item[1], max(1, width-column), ""), "\n") {
+			lines = append(lines, []span{{fmt.Sprintf("%-*s", column, label), bold}, {part, normal}})
+			label = ""
+		}
+	}
+	return lines
+}
+
+// heading is the line that a section of the detail starts with: its name in bold, a rule
+// as far as the text goes, and after it how long ago the section's text came, where that
+// is known and there is room.
+func heading(name string, at time.Time, width int) []span {
+	ago := ""
+	if !at.IsZero() {
+		ago = " " + lasting(time.Since(at)) + " ago"
+	}
+	fill := width - lipgloss.Width(name) - 1 - lipgloss.Width(ago)
+	if fill < minHeadingRule {
+		ago, fill = "", width-lipgloss.Width(name)-1
+	}
+	spans := []span{{name, bold}}
+	if fill > 0 {
+		spans = append(spans, span{" " + strings.Repeat(floor, fill), dim})
+	}
+	return append(spans, span{ago, dim})
 }
 
 // lastLines returns the end of a message that is laid out in lines, as much of it as fits
@@ -205,7 +272,7 @@ func (m model) taskDetail(pane rex.Pane) [][]span {
 
 // renderDetail draws the detail of the selected session in a width, as lines of a height.
 // From the top it has the session's name and state, where it is, what its work is, what it
-// runs in the background, and as much of its latest message as there is room for. At the
+// runs in the background, and the end of its latest message, as far as there is room. At the
 // bottom it has what the session asks, and under some empty lines the keys that act on it.
 func (m model) renderDetail(width, height int) []string {
 	p := m.selected()
@@ -220,7 +287,6 @@ func (m model) renderDetail(width, height int) []string {
 	line := func(left, right []span) string {
 		return " " + row(width-1, nil, append([]span{}, left...), right)
 	}
-	ruled := line([]span{{strings.Repeat(floor, text), dim}}, nil)
 
 	// Its name, and what state it is in for how long: beside the name where both fit.
 	tab, name, _ := m.naming(*p, pane)
@@ -254,19 +320,9 @@ func (m model) renderDetail(width, height int) []string {
 
 	// What its work is, what it does now, and what it runs beside that.
 	var work []string
-	if did.About != "" {
-		for _, part := range wrap(did.About, text, maxDetailAbout) {
-			work = append(work, line([]span{{part, normal}}, nil))
-		}
-	}
-	if did.Next != "" {
-		for i, part := range wrap(nextLabel+did.Next, text, maxNextLines) {
-			if label, rest, cut := strings.Cut(part, " "); i == 0 && cut {
-				work = append(work, line([]span{{label + " ", bold}, {rest, dim}}, nil))
-				continue
-			}
-			work = append(work, line([]span{{part, dim}}, nil))
-		}
+	step, wait := claude.SplitNext(did.Next)
+	for _, spans := range labelled([][2]string{{goalLabel, goal(did.About)}, {stepLabel, step}, {waitLabel, wait}}, text) {
+		work = append(work, line(spans, nil))
 	}
 	if pane.State == "working" && pane.Kind != background {
 		var doing []string
@@ -288,13 +344,18 @@ func (m model) renderDetail(width, height int) []string {
 	if waits(pane.State) || m.set[p.Session] {
 		asks = cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
 	}
-	if heading := cmp.Or(asksHeadings[pane.State], clearedHeading); asks != "" {
-		bottom = append(bottom, ruled, line([]span{{heading, dim}}, nil))
+	if asks != "" {
+		bottom = append(bottom, line(heading(cmp.Or(asksHeadings[pane.State], clearedHeading), pane.Since, text), nil))
 		for _, part := range wrap(asks, text, maxAskLines) {
 			bottom = append(bottom, line([]span{{part, bold.Foreground(tint)}}, nil))
 		}
 	}
 	keys := line(m.detailKeys(*p, pane), nil)
+	// A heading says nothing without its text, so what the session asks is there whole,
+	// under a line of the top at least, or not at all.
+	if len(bottom) > max(0, height-2) {
+		bottom = nil
+	}
 	room := height - len(top) - len(bottom) - 1
 	// A detail too low for all of it gives up the room above its keys first, then what the
 	// work is, and then the lines from the top that are left over.
@@ -311,18 +372,18 @@ func (m model) renderDetail(width, height int) []string {
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
-	if lines := saidLines(did.Said, text); room-2 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
-		said = append(said, ruled, line([]span{{saidHeading, dim}}, nil))
-		for _, spans := range lastLines(lines, did.Earlier, room-2) {
+	if lines := saidLines(did.Said, text); room-1 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
+		said = append(said, line(heading(saidHeading, did.SaidAt, text), nil))
+		for _, spans := range lastLines(lines, did.Earlier, room-1) {
 			said = append(said, line(spans, nil))
 		}
 	}
 
 	lines := append(append(top, work...), said...)
+	lines = lines[:min(len(lines), max(0, height-len(bottom)-free-1))]
 	for len(lines)+len(bottom)+free+1 < height {
 		lines = append(lines, "")
 	}
-	lines = append(lines, bottom...)
-	lines = append(lines[:min(len(lines), max(0, height-free-1))], make([]string, free)...)
+	lines = append(append(lines, bottom...), make([]string, free)...)
 	return append(lines, keys)[:height]
 }
