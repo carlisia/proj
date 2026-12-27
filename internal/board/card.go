@@ -132,11 +132,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 
 	number, title := "", p.Name
-	pattern := namePattern
-	if isLoose(p) {
-		pattern = labelPattern
-	}
-	if parts := pattern.FindStringSubmatch(p.Name); parts != nil {
+	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
 		number, title = parts[1], parts[2]
 	}
 	folder := m.location(p, title)
@@ -153,8 +149,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 	pane, isOpen := m.pane(p)
 	if isOpen {
-		// The name of a loose session is its pane's label, so its number is the position already.
-		if parts := labelPattern.FindStringSubmatch(pane.Label); parts != nil && !isLoose(p) {
+		if parts := labelPattern.FindStringSubmatch(pane.Label); parts != nil {
 			number = parts[1] + "  " + number
 		}
 		badge := badgeOf(pane.State)

@@ -24,8 +24,7 @@ const (
 
 // The columns from left to right.
 const (
-	sessions = iota // running Claude Code sessions that belong to no project
-	unsorted        // projects whose status is missing or is not one of the others
+	unsorted = iota // projects whose status is missing or is not one of the others
 	backlog
 	active
 	waiting
@@ -43,7 +42,7 @@ type Options struct {
 	Load func() ([]project.Project, error)
 
 	// Panes finds the running Claude Code sessions. When it is nil, cards carry no badges
-	// and there is no column of sessions.
+	// and there is no list of sessions.
 	Panes func() (map[string]rex.Pane, error)
 
 	// Activity returns what Claude did last in a session. Cards do not show it when it is
@@ -324,14 +323,14 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.place(m.all)
 		}
 		next := tea.Batch(after(loadPanesMsg{}), m.refreshLimits())
-		if !m.spinning && m.count(working) > 0 {
+		if !m.spinning && m.running(working) > 0 {
 			m.spinning = true
 			next = tea.Batch(next, spin())
 		}
 		return m, next
 	case spinMsg:
 		m.frame++
-		if m.spinning = m.count(working) > 0; m.spinning {
+		if m.spinning = m.running(working) > 0; m.spinning {
 			return m, spin()
 		}
 	case refreshedMsg:
@@ -426,7 +425,7 @@ func (m model) press(key string) (model, tea.Cmd) {
 	case "/":
 		m.finding, m.query = true, ""
 	case "n":
-		m.nextBlocked()
+		m.nextWaiting()
 	case clearKey:
 		m.clear()
 	case viewKey:
@@ -471,7 +470,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 			m.column = before
 			m.selectCard(m.first[before])
 			return m, nil
-		case after >= 0 && x >= last.x+lipgloss.Width(m.laneHeading(last.column)):
+		case after >= 0 && x >= last.x+lipgloss.Width(m.heading(last.column)):
 			m.column = after
 			m.selectCard(m.first[after])
 			return m, nil
@@ -508,8 +507,7 @@ func (m *model) drag(x, y int) {
 	}
 	m.held.moved = true
 	switch {
-	case m.refuseLoose(m.selected()):
-	case column >= unsorted && column != m.column:
+	case column >= 0 && column != m.column:
 		m.report("release to move to "+cmp.Or(columns[column], "unsorted"), nil)
 	default:
 		m.report("release on another card or column to move it there", nil)
@@ -621,36 +619,6 @@ func (m *model) clear() {
 	m.place(m.all)
 }
 
-// nextBlocked shows only the cards whose sessions wait for the user. Under that filter
-// already, it selects the next of them, in reading order.
-func (m *model) nextBlocked() {
-	if m.filter != blocked && m.count(blocked) > 0 {
-		m.setFilter(blocked)
-		return
-	}
-	type place struct{ column, card int }
-	var before, after []place
-	for c, cards := range m.cards {
-		for i, p := range cards {
-			if !m.passes(p, blocked) {
-				continue
-			}
-			if c < m.column || c == m.column && i <= m.index() {
-				before = append(before, place{c, i})
-			} else {
-				after = append(after, place{c, i})
-			}
-		}
-	}
-	found := slices.Concat(after, before)
-	if len(found) == 0 {
-		m.report("nothing needs you", nil)
-		return
-	}
-	m.column = found[0].column
-	m.selectCard(found[0].card)
-}
-
 func (m model) open(fresh bool) (model, tea.Cmd) {
 	if m.finding {
 		m.endFind()
@@ -751,12 +719,7 @@ func (m *model) place(projects []project.Project) {
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
-	for _, p := range m.loose {
-		if shows(p) {
-			m.cards[sessions] = append(m.cards[sessions], p)
-		}
-	}
-	for _, cards := range m.cards[unsorted:] {
+	for _, cards := range m.cards {
 		slices.SortFunc(cards, func(a, b project.Project) int {
 			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
 		})
@@ -786,17 +749,17 @@ func (m model) firstFull() int {
 }
 
 func columnOf(status string) int {
-	return unsorted + max(0, slices.Index(columns[unsorted:], strings.ToLower(status)))
+	return max(unsorted, slices.Index(columns, strings.ToLower(status)))
 }
 
 // selectColumn goes to the next column that has cards, to the left (-1) or right (1). It
 // selects the card that was selected there last, or else the one beside the current one.
 func (m *model) selectColumn(by int) {
 	c := m.column + by
-	for c >= m.leftmost() && c < len(columns) && len(m.cards[c]) == 0 {
+	for c >= 0 && c < len(columns) && len(m.cards[c]) == 0 {
 		c += by
 	}
-	if c < m.leftmost() || c >= len(columns) {
+	if c < 0 || c >= len(columns) {
 		return
 	}
 	row := m.index()
@@ -847,10 +810,7 @@ func (m model) card() *project.Project {
 // move changes the selected project's status to that of a neighboring column.
 func (m *model) move(by int) {
 	p, to := m.selected(), m.column+by
-	if m.refuseLoose(p) {
-		return
-	}
-	if p == nil || to < unsorted || to >= len(columns) {
+	if p == nil || to < 0 || to >= len(columns) {
 		return
 	}
 	status := columns[to]
@@ -885,7 +845,7 @@ func (m *model) move(by int) {
 // so the card then goes past all of them.
 func (m *model) reorder(by, past int) {
 	p := m.selected()
-	if p == nil || m.refuseLoose(p) {
+	if p == nil {
 		return
 	}
 	cards := m.cards[m.column]

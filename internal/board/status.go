@@ -14,7 +14,7 @@ func (m model) statusReport() string {
 		return ""
 	}
 	pairs := "state=idle:app=proj"
-	if n := m.count(blocked); n > 0 {
+	if n := m.running(blocked); n > 0 {
 		said := base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "%d need you", n))
 		pairs = "state=blocked:kind=question:app=proj:msg=" + said
 	}

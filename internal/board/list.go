@@ -153,8 +153,8 @@ func (m *model) show(v view) {
 			m.chosen = was
 		}
 	default:
-		if i := slices.IndexFunc(m.everyone(), is); i >= 0 {
-			m.goWith(m.everyone()[i])
+		if i := slices.IndexFunc(m.all, is); i >= 0 {
+			m.goWith(m.all[i])
 			m.place(m.all)
 		}
 		for c, cards := range m.cards {
@@ -198,11 +198,13 @@ func (m *model) listKey(key string) bool {
 		m.nextGroup(1)
 	case "shift+tab":
 		m.nextGroup(-1)
-	case "n":
-		m.nextWaiting()
 	case "h", "left", "l", "right":
 	case "H", "shift+h", "shift+left", "L", "shift+l", "shift+right",
 		"K", "shift+k", "shift+up", "J", "shift+j", "shift+down":
+		if p := m.selected(); p != nil && isLoose(*p) {
+			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
+			break
+		}
 		m.report("only projects move, on their own view; "+viewKey+" shows it", nil)
 	default:
 		return false
@@ -237,9 +239,16 @@ func (m model) groupAt(row int) int {
 // nextWaiting selects the next session that waits for the user: down the list from the
 // selected one, and on from the top. The list stays as it is.
 func (m *model) nextWaiting() {
+	from := m.row() + 1
+	// From the projects it is the first of them, with the list put up: only the list has the
+	// sessions of no project.
+	if m.view != sessionsView {
+		from = 0
+	}
 	for i := range m.rows {
-		at := (m.row() + 1 + i) % len(m.rows)
-		if m.passes(m.rows[at], blocked) {
+		at := (from + i) % len(m.rows)
+		if m.opts.Panes != nil && m.passes(m.rows[at], blocked) {
+			m.show(sessionsView)
 			m.choose(at)
 			return
 		}
@@ -595,7 +604,7 @@ func (m model) viewTabs() []viewTab {
 		return nil
 	}
 	tabs := []viewTab{
-		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.count(open))},
+		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.running(open))},
 		{view: projectsView, text: fmt.Sprintf("PROJECTS %d", len(m.all))},
 	}
 	x := 0

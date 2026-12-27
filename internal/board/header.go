@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/claude"
 )
@@ -17,7 +16,6 @@ const (
 	summaryLines   = 5   // above the bar of the shares
 	roomyLines     = 6   // the same, when there is room to spread them out
 	barLines       = 2   // the bar, and a line under it
-	groupLines     = 2   // more, for the titles of the groups of columns and a line under them
 	minHeight      = 24  // of a terminal that has room for the header
 	minChipsHeight = 10  // of one that has room for the filters alone, on one line
 	minRoomyHeight = 36  // of one that has room to spread it out
@@ -55,11 +53,7 @@ func (m model) headerHeight() int {
 	if m.view == sessionsView {
 		return m.summaryHeight()
 	}
-	lines := m.summaryHeight() + barLines
-	if m.leftmost() == sessions {
-		lines += groupLines
-	}
-	return lines
+	return m.summaryHeight() + barLines
 }
 
 // summaryHeight is how many lines the header has above the bar of the shares. The list of
@@ -132,13 +126,7 @@ func (m model) header() string {
 	if m.view == sessionsView {
 		return strings.Join(lines, "\n")
 	}
-	lines = append(lines, m.shares())
-	if m.grouped() {
-		lines = append(lines, m.ruleLine(""), m.groupTitle(), m.ruleLine(""))
-	} else {
-		lines = append(lines, "")
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(append(lines, m.shares(), ""), "\n")
 }
 
 // title names the views on the first line of the header, the one that is up in bold. A board
@@ -161,33 +149,6 @@ func (m model) title() []span {
 		spans = append(spans, span{name, style}, span{" " + count, dim})
 	}
 	return spans
-}
-
-// groupTitle names the two groups of columns on one line, above the headings of the columns:
-// the sessions of no project, and the projects.
-func (m model) groupTitle() string {
-	shown := 0
-	for _, cards := range m.cards[unsorted:] {
-		shown += len(cards)
-	}
-	projects := bold.Render("PROJECTS") + dim.Render(fmt.Sprintf(" %d", shown))
-	if m.lanes()[0].column != sessions {
-		return projects
-	}
-	return m.ruleLine(m.heading(sessions)) + " " + projects
-}
-
-// ruleLine is a line of the header with the rule where it is in the columns below, so that
-// the rule starts at the bar. The text goes left of the rule, and stands alone when the
-// column of sessions has no column after it.
-func (m model) ruleLine(text string) string {
-	lanes := m.lanes()
-	if len(lanes) < 2 || lanes[0].column != sessions {
-		return text
-	}
-	at := lanes[1].x - columnGap
-	text = ansi.Truncate(text, at-1, "")
-	return text + strings.Repeat(" ", at-lipgloss.Width(text)) + dim.Render(rule)
 }
 
 // refreshLimits looks for new limits when the last look at all of them is too old. One that

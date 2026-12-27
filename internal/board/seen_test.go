@@ -174,12 +174,11 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	}
 	// n goes to what needs you, and never to the cleared card.
 	for range 3 {
-		if m = press(m, "n"); m.selected().Name != "P-002 b" {
+		if m = press(m, "n"); m.view != sessionsView || m.selected().Name != "P-002 b" {
 			t.Errorf("n selects %s", m.selected().Name)
 		}
 	}
-	m.setFilter(everything)
-	m = look(m, asks)
+	m = look(onProjects(m), asks)
 	rests("at the next look", m)
 
 	// Another board, and one that starts later, know of it. It opens on what does need you.

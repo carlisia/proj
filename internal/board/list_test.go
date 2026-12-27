@@ -135,9 +135,9 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		t.Errorf("a project without an open session is in the list:\n%s", out)
 	}
 
-	// The projects have the same line, and their filter counts the same sessions.
+	// The projects have the same line, and their filter counts the cards that wait.
 	board := ansi.Strip(press(m, viewKey).render())
-	for _, want := range []string{counts, " 3 needs you "} {
+	for _, want := range []string{counts, " 1 needs you "} {
 		if !strings.Contains(board, want) {
 			t.Errorf("the projects lack %q:\n%s", want, board)
 		}
@@ -487,8 +487,8 @@ func TestListClicks(t *testing.T) {
 	if m, _ = click(m, x+2, y); m.view != projectsView {
 		t.Fatal("a click on PROJECTS does not show the projects")
 	}
-	// The projects come up with the card of the session selected, among all their cards.
-	if m.selected() == nil || m.selected().Name != "A1 - tax forms" || m.filter != everything {
+	// The session is of no project, so the projects have the card that they had selected.
+	if m.selected() == nil || m.selected().Name != "P-002 Bread" || m.filter != everything {
 		t.Fatalf("the projects come up on %+v under filter %d", m.selected(), m.filter)
 	}
 	x, y = at(m, "SESSIONS 8")
@@ -559,6 +559,44 @@ func TestViewsShareTheSelection(t *testing.T) {
 	}
 	if out := ansi.Strip(alone.render()); strings.Contains(out, "SESSIONS") || !strings.Contains(out, "PROJECTS") {
 		t.Errorf("without sessions to look at the board reads:\n%s", out)
+	}
+}
+
+// From the projects, n puts the list up on its first session that needs the user, under
+// whatever filter the projects are, and says so when none does.
+func TestNeedsYouKeyLeadsToTheList(t *testing.T) {
+	m, _ := listBoard(t)
+	m = onProjects(press(m, "G"))
+	m.setFilter(working)
+	if m.view != projectsView || m.selected().Name != "P-002 Bread" {
+		t.Fatalf("view %d, with %s selected", m.view, m.selected().Name)
+	}
+	for _, want := range []string{"B1", "C1", "D1", "B1"} {
+		if m = press(m, "n"); m.view != sessionsView || chosenTab(m) != want || m.filter != working || m.message != "" {
+			t.Fatalf("n: view %d with %s selected, want %s; filter %d, message %q", m.view, chosenTab(m), want, m.filter, m.message)
+		}
+	}
+	// The way back has the card of that session, under a filter that shows it.
+	if m = press(m, viewKey); m.selected().Name != "P-001 Garden shed" || m.filter != blocked {
+		t.Errorf("back on the projects: %s selected under filter %d", m.selected().Name, m.filter)
+	}
+
+	look := listLook()
+	for session, pane := range look.panes {
+		pane.State = "idle"
+		look.panes[session] = pane
+	}
+	m = update(m, look)
+	if m = press(m, "n"); m.view != projectsView || m.message != "nothing needs you" {
+		t.Errorf("with nothing that needs you: view %d, message %q", m.view, m.message)
+	}
+	if m = press(m, viewKey, "n"); m.view != sessionsView || m.message != "nothing needs you" {
+		t.Errorf("the same in the list: view %d, message %q", m.view, m.message)
+	}
+	// A board that does not look at sessions has none that needs the user.
+	alone, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	if alone = press(alone, "n"); alone.view != projectsView || alone.message != "nothing needs you" {
+		t.Errorf("without sessions to look at: view %d, message %q", alone.view, alone.message)
 	}
 }
 

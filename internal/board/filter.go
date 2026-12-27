@@ -47,9 +47,15 @@ func (m model) passes(p project.Project, f filter) bool {
 	return true
 }
 
-func (m model) count(f filter) int {
+// count returns how many cards a filter lets through.
+func (m model) count(f filter) int { return m.passing(m.all, f) }
+
+// running returns how many open sessions a filter lets through, those of no project too.
+func (m model) running(f filter) int { return m.passing(m.everyone(), f) }
+
+func (m model) passing(cards []project.Project, f filter) int {
 	n := 0
-	for _, p := range m.everyone() {
+	for _, p := range cards {
 		if m.passes(p, f) {
 			n++
 		}
