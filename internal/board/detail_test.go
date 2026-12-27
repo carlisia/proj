@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -59,13 +60,13 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	}
 	if lacks := inOrder(detail,
 		"tab B1", "We're building the shed from the kit.", saidHeading, " The shed", "The kit has two paints:",
-		"| paint | coats |", "| green | 2 |", " paint --color green", "Paint it green?", "Asks", "Paint it green?",
+		"| paint | coats |", "| green | 2 |", " "+codeIndent+"paint --color green", "Paint it green?", "Asks", "Paint it green?",
 	); lacks != "" {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	text := strings.Join(detail, "\n")
 	// A fenced block has its lines whole, cut off, and neither its fence nor a heading's mark.
-	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed-inside-and-...\n") {
+	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed-inside-an...\n") {
 		t.Errorf("the message in the detail:\n%s", text)
 	}
 	// Three lines stay empty above the keys.
@@ -295,6 +296,10 @@ func marked(spans []span) string {
 				open, shut = open+dress.mark, dress.mark+shut
 			}
 		}
+		// What is on a ground of its own is between brackets.
+		if hasBackground(s.style) {
+			open, shut = "["+open, shut+"]"
+		}
 		text.WriteString(open + s.text + shut)
 	}
 	return text.String()
@@ -317,15 +322,15 @@ func TestSaidEmphasis(t *testing.T) {
 		"a numbered item":          {[]string{"1. *one*"}, []string{"1. /one/"}},
 		"a name with underscores":  {[]string{"I renamed read_file and _write_file."}, []string{"I renamed read_file and _write_file."}},
 		"a glob":                   {[]string{"Apply 0*.patch and *.diff, 2*3 times."}, []string{"Apply 0*.patch and *.diff, 2*3 times."}},
-		"a code span":              {[]string{"Run `go test ./... -run _x_` and *wait*."}, []string{"Run go test ./... -run _x_ and /wait/."}},
-		"a fenced block":           {[]string{fence, "x := *p + _y_", fence}, []string{"~x := *p + _y_~"}},
+		"a code span":              {[]string{"Run `go test ./... -run _x_` and *wait*."}, []string{"Run `go test ./... -run _x_` and /wait/."}},
+		"a fenced block":           {[]string{fence, "x := *p + _y_", fence}, []string{"  x := *p + _y_"}},
 		"a heading":                {[]string{"## The *one* thing"}, []string{"*The */*one*/* thing*"}},
 		"a row of a table":         {[]string{"| *a* | b_c |"}, []string{"| /a/ | b_c |"}},
 		"a mark without a partner": {[]string{"An *open mark, and 5 * 3."}, []string{"An *open mark, and 5 * 3."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
-			for _, line := range saidLines(tt.said, 60) {
+			for _, line := range (model{}).saidLines(tt.said, 60) {
 				got = append(got, marked(line))
 			}
 			if !slices.Equal(got, tt.want) {
@@ -338,7 +343,7 @@ func TestSaidEmphasis(t *testing.T) {
 	// text does.
 	long := "The plan holds. *(One thing to know: the second step waits on the first, and the third on both.)* That is all."
 	var got, text []string
-	for _, line := range saidLines([]string{long}, 40) {
+	for _, line := range (model{}).saidLines([]string{long}, 40) {
 		got, text = append(got, marked(line)), append(text, strings.ReplaceAll(marked(line), "/", ""))
 	}
 	want := []string{
@@ -350,7 +355,7 @@ func TestSaidEmphasis(t *testing.T) {
 		t.Errorf("got %q, want %q, with the breaks of %q", got, want, plain)
 	}
 	// A table is cut off at the width with its styles.
-	if got := marked(clip(dressed("| *slanted* | and a long cell |", normal), 20)); got != "| /slanted/ | and a..." {
+	if got := marked(clip(dressed("| *slanted* | and a long cell |", normal, nil), 20)); got != "| /slanted/ | and a..." {
 		t.Errorf("a row cut off reads %q", got)
 	}
 
@@ -519,5 +524,65 @@ func TestDetailHeadings(t *testing.T) {
 	// The name of a section is in bold, which its text is not.
 	if drawn := m.render(); !strings.Contains(drawn, "\x1b[1m"+saidHeading+"\x1b[m") || !strings.Contains(drawn, "\x1b[1mAsks\x1b[m") {
 		t.Errorf("the headings are not in bold:\n%q", drawn)
+	}
+}
+
+// Code in a message is as bright as the text around it, and on a band: a code span as wide
+// as its text, and a fenced block as wide as the text goes. Without a band, a block is
+// indented, and a span keeps its marks.
+func TestSaidCode(t *testing.T) {
+	fence := "```"
+	said := []string{
+		"Run `go test ./...` and **`make lint`**, then _read `x_y`_.",
+		fence + "sh",
+		"go test ./... -run TestOneWithAVeryLongNameThatGoesOn",
+		"",
+		"  make lint",
+		fence,
+		"| `a` | b |",
+	}
+	on := model{background: color.Black}
+	var got []string
+	for _, line := range on.saidLines(said, 40) {
+		got = append(got, marked(line))
+	}
+	want := []string{
+		"Run [go test ./...] and [*make lint*], then",
+		"/read /[/x_y/].",
+		"[ go test ./... -run TestOneWithAVery... ]",
+		"[                                        ]",
+		"[   make lint                            ]",
+		"| [a] | b |",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("on a known background:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, line := range on.saidLines(said, 40) {
+		for _, s := range line {
+			if s.style.GetFaint() {
+				t.Errorf("%q is dim", s.text)
+			}
+		}
+	}
+	// The band is the gray of the board on the terminal's background, and fills its line.
+	block := on.saidLines(said[1:6], 40)
+	if ground := block[0][0].style.GetBackground(); ground != on.mix(on.ink(gray), codeShare) || spanWidth(block[0]) != 40 {
+		t.Errorf("the band is %v, %d wide", ground, spanWidth(block[0]))
+	}
+
+	got = nil
+	for _, line := range (model{}).saidLines(said, 40) {
+		got = append(got, marked(line))
+	}
+	want = []string{
+		"Run `go test ./...` and *`make lint`*,",
+		"then /read //`x_y`/.",
+		"  go test ./... -run TestOneWithAVery...",
+		"",
+		"    make lint",
+		"| `a` | b |",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("on an unknown background:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

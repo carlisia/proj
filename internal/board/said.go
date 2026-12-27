@@ -1,6 +1,7 @@
 package board
 
 import (
+	"image/color"
 	"strings"
 	"unicode/utf8"
 
@@ -10,11 +11,29 @@ import (
 	"github.com/carlisia/proj/internal/claude"
 )
 
+const (
+	// codeShare is how much of the gray the band behind code has.
+	codeShare = 0.2
+
+	// codeMargin is the room on either side of a line of a code block, within its band.
+	// codeIndent goes before such a line instead, where the board has no band to draw.
+	codeMargin = 1
+	codeIndent = "  "
+
+	// codeMark is on either side of a code span where the board has no band to draw.
+	codeMark = "`"
+)
+
 // saidLines lays a message out in a width. A heading is in bold. The lines of a fenced block
 // and of a table stay whole, cut off where they are too long, and other text is wrapped.
 // Outside a fenced block, what a line sets off as strong is in bold and what it emphasises
 // is slanted, without the marks that say so.
-func saidLines(said []string, width int) [][]span {
+//
+// Code is as bright as the text around it, and a band sets it apart: behind a code span,
+// and behind a fenced block as wide as the text goes. While the terminal's background is
+// unknown there is no band: a fenced block is indented, and a code span keeps its marks.
+func (m model) saidLines(said []string, width int) [][]span {
+	band := m.mix(m.ink(gray), codeShare)
 	var lines [][]span
 	fenced := false
 	for _, text := range said {
@@ -22,16 +41,20 @@ func saidLines(said []string, width int) [][]span {
 		switch {
 		case strings.HasPrefix(trimmed, "```"):
 			fenced = !fenced
+		case fenced && band != nil:
+			code := strings.Repeat(" ", codeMargin) + ansi.Truncate(text, max(0, width-2*codeMargin), "...")
+			code += strings.Repeat(" ", max(0, width-lipgloss.Width(code)))
+			lines = append(lines, []span{{code, normal.Background(band)}})
 		case text == "":
 			lines = append(lines, nil)
 		case fenced:
-			lines = append(lines, []span{{ansi.Truncate(text, width, "..."), dim}})
+			lines = append(lines, []span{{codeIndent + ansi.Truncate(text, max(0, width-len(codeIndent)), "..."), normal}})
 		case strings.HasPrefix(trimmed, "|"):
-			lines = append(lines, clip(dressed(text, normal), width))
+			lines = append(lines, clip(dressed(text, normal, band), width))
 		case strings.HasPrefix(trimmed, "#"):
-			lines = append(lines, wrapSpans(dressed(strings.TrimLeft(trimmed, "# "), bold), width)...)
+			lines = append(lines, wrapSpans(dressed(strings.TrimLeft(trimmed, "# "), bold, band), width)...)
 		default:
-			lines = append(lines, wrapSpans(dressed(text, normal), width)...)
+			lines = append(lines, wrapSpans(dressed(text, normal, band), width)...)
 		}
 	}
 	return lines
@@ -39,7 +62,7 @@ func saidLines(said []string, width int) [][]span {
 
 // dressed reads the Markdown within a line into spans of a style: bold for what the line
 // sets off as strong, and slanted for what it emphasises.
-func dressed(line string, style lipgloss.Style) []span {
+func dressed(line string, style lipgloss.Style, band color.Color) []span {
 	var spans []span
 	for _, run := range claude.Inline(line) {
 		as := style
@@ -49,7 +72,15 @@ func dressed(line string, style lipgloss.Style) []span {
 		if run.Emph {
 			as = as.Italic(true)
 		}
-		spans = append(spans, span{run.Text, as})
+		// A code span is on the band. Where the board has none to draw, it keeps its marks.
+		text := run.Text
+		switch {
+		case run.Code && band != nil:
+			as = as.Background(band)
+		case run.Code:
+			text = codeMark + text + codeMark
+		}
+		spans = append(spans, span{text, as})
 	}
 	return spans
 }

@@ -372,7 +372,7 @@ func (m model) renderDetail(width, height int) []string {
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
-	if lines := saidLines(did.Said, text); room-1 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
+	if lines := m.saidLines(did.Said, text); room-1 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
 		said = append(said, line(heading(saidHeading, did.SaidAt, text), nil))
 		for _, spans := range lastLines(lines, did.Earlier, room-1) {
 			said = append(said, line(spans, nil))
