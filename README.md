@@ -16,7 +16,7 @@ To turn a wip Claude Code session into a project, type this in it, once you have
 | ---------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | **What it is**   | A numbered folder for any files: code, docs, images, data       | A Claude Code session open in a Rex terminal tab                                         |
 | **On the board** | A card in `Unsorted`, `Backlog`, `Active`, `Waiting`, or `Done` | Linked: shown on its project's card. Unlinked: its own card in `Sessions` on the left    |
-| **Shows**        | Status and rank within its column                               | Live state (`working`, `needs you`, `commit ready`, `finished`, `failed`, `idle`)        |
+| **Shows**        | Status and rank within its column                               | Live state (`working`, `needs you`, `commit ready`, `unread`, `failed`, `idle`)          |
 | **Actions**      | Create, search, move, and reorder                               | Jump to tab, filter by state, link to a project, trigger alerts when attention is needed |
 | **Works in**     | Any terminal                                                    | Rex (also tracks Claude plan usage and pace until reset)                                 |
 
@@ -136,7 +136,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | Purple    | `$ commit ready` | Last message contains a `git commit` code block and asks you nothing.             |
 | Red       | `x failed`       | Claude Code reported an error to Rex (grouped with `needs you`).                  |
 | Blue      | `* working`      | Running a turn, or something it started in the background.                        |
-| Green     | `+ finished`     | Ended a turn you haven't viewed yet.                                              |
+| Green     | `+ unread`       | Ended a turn you haven't viewed yet.                                              |
 | Gray      | `o idle`         | Viewed since its last answer, or hasn't received a prompt yet.                    |
 | None      | `? no report`    | No state sent to Rex yet (unrecognized states show their name, e.g., `? paused`). |
 
@@ -144,15 +144,15 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 <summary>Card anatomy, state transitions, and responsive layout</summary>
 
 - **Open session card layout:**
-  1. **Top bar:** Pane position prefix if present (e.g., `K1 - Newsletter` displays as `K1  P-030  Website newsletter`) and time since last state report. Solid bars mark actionable cards (`needs you`, `commit ready`, `failed`), tinted bars mark `working`/`finished`, and gray marks `idle`, with dedicated palettes for dark and light terminals.
+  1. **Top bar:** Pane position prefix if present (e.g., `K1 - Newsletter` displays as `K1  P-030  Website newsletter`) and time since last state report. Solid bars mark actionable cards (`needs you`, `commit ready`, `failed`), tinted bars mark `working`/`unread`, and gray marks `idle`, with dedicated palettes for dark and light terminals.
   2. **Working folder:** On the bar, under the name, with a trailing `/` (e.g., `proj/`) from where the session started or ran its latest step; omitted if unknown or already matching the project's own folder. The git branch follows it, as in `proj/ @ main`, when Claude Code recorded one at the session's latest step; it is left out where Claude Code recorded none, as it does outside a repository, and once the session has moved out of the folder it started in.
   3. **Status line:** State badge alongside the model name (in red).
-  4. **Activity preview:** What Claude is asking for or a line from its last message, plus the last two steps (description or raw command) while `* working`. Once the turn is over (`finished`, `idle`, `no report`) and Claude Code has written a recap of the session, the card leads with the recap's first sentence, which says what the session is about, and puts the recap's next step under it as `Next: ...`. If Claude has said or done something since that recap, its last message stands there instead. Recaps are a Claude Code setting; without them the card shows the last message, and a recap never changes a card's state, the filters or the alerts.
+  4. **Activity preview:** What Claude is asking for or a line from its last message, plus the last two steps (description or raw command) while `* working`. Once the turn is over (`unread`, `idle`, `no report`) and Claude Code has written a recap of the session, the card leads with the recap's first sentence, which says what the session is about, and puts the recap's next step under it as `Next: ...`. If Claude has said or done something since that recap, its last message stands there instead. Recaps are a Claude Code setting; without them the card shows the last message, and a recap never changes a card's state, the filters or the alerts.
   5. **Background tasks:** What the session reports as still running in the background (a dev server, a long test run), each on a line that starts with `&`; past two, the second line counts the rest. A session whose turn is over while one still runs stays `* working` and says `in the background`, unless it needs you or has a commit ready.
   6. **Button:** On a `needs you` card it says what is asked, when Claude Code tells Rex: `Approve` for a command or tool, `Sign in`, and `Answer` for anything else. `Commit` and `Open` mark `commit ready` and `failed`. Each one opens the session's tab, like `enter`.
 - **Search (`/`):** Ignores the active filter. Every word you type must be in the card's number or title, or, for an open session, in what its card says: the tab's label, the working folder and branch, what Claude asks for or said last, its background tasks, and its recap.
 - **Unlinked `Sessions` cards:** Can be opened with `enter` or linked by having Claude run `proj record NUMBER` inside the session, but cannot be moved across columns or started `--fresh`.
-- **Clearing `+ finished` → `o idle`:** Transitions once you open the card from the board, make its proposed commit, or switch _into_ its Rex tab after viewing another tab. (If it finishes in an already-focused tab, it stays `finished` until you leave and return, in case you stepped away.) Seen state is shared across all board instances on the machine.
+- **Clearing `+ unread` → `o idle`:** Transitions once you open the card from the board, make its proposed commit, or switch _into_ its Rex tab after viewing another tab. (If it finishes in an already-focused tab, it stays `unread` until you leave and return, in case you stepped away.) Seen state is shared across all board instances on the machine.
 - **Clearing `$ commit ready`:** Displays the commit title and counts toward `needs you` filters, `n`, and alerts. Clears on the session's next turn, or once a matching commit is made in that repo—or any repo the session worked in during the prior 40 minutes (if the command gave no title, any later commit there clears it).
 - **Columns, Chrome, and Polling:** `Sessions` and `Projects` show counts above their columns, with a status-share bar (`Done` on the left to `Unsorted` on the right, excluding `Sessions`). Empty columns collapse; columns with open sessions widen; clickable `<` and `>` indicators appear when columns overflow. The footer shows the selected card and number tag in orange alongside key hints. The board polls the vault, Rex, and session transcripts every few seconds, and marks its own Rex tab as blocked (with count) while any session needs you, or idle otherwise.
 
@@ -171,7 +171,7 @@ An open session adds a colored bar and state badge to the top of its card. Sessi
 | `f`                                  | Start a fresh session from checkpoint (`proj open --fresh`, projects only)                              |
 | `/`                                  | Search all cards by number, title, or an open session's text; `enter` opens, arrows move, `esc` selects |
 | `n`                                  | Filter to actionable cards (`needs you`, `commit ready`, `failed`) and cycle through them               |
-| `tab` / `shift+tab`                  | Cycle non-empty filters: all, open, working, unread (`finished`), or needing attention                  |
+| `tab` / `shift+tab`                  | Cycle non-empty filters: all, open, working, unread, or needing attention                               |
 | `q` / `esc`                          | Quit                                                                                                    |
 | Click / Drag / Wheel                 | Select/open cards, click a card's button or `more below`, pick top filters, drag cards, scroll          |
 

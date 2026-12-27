@@ -24,7 +24,7 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 	look := func(m model, state string, active bool, since time.Time) (model, string) {
 		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: state, Active: active, Since: since}}})
 		out := ansi.Strip(m.render())
-		for _, badge := range []string{"+ finished", "o idle", "* working"} {
+		for _, badge := range []string{"+ unread", "o idle", "* working"} {
 			if strings.Contains(out, badge) {
 				return m, badge
 			}
@@ -39,12 +39,12 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 		since  time.Time
 		want   string
 	}{
-		{"it finished in the tab that is up", "done", true, at, "+ finished"},
-		{"the user went elsewhere", "done", false, at, "+ finished"},
+		{"it finished in the tab that is up", "done", true, at, "+ unread"},
+		{"the user went elsewhere", "done", false, at, "+ unread"},
 		{"and came to its tab", "done", true, at, "o idle"},
 		{"and left again", "done", false, at, "o idle"},
 		{"it works again", "working", false, at.Add(time.Minute), "* working"},
-		{"and finished once more", "done", false, at.Add(2 * time.Minute), "+ finished"},
+		{"and finished once more", "done", false, at.Add(2 * time.Minute), "+ unread"},
 	}
 	for _, step := range steps {
 		var got string
@@ -84,7 +84,7 @@ func TestFinishedFilter(t *testing.T) {
 	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "idle"}}})
 	m.setFilter(finished)
 	out := ansi.Strip(m.render())
-	if !strings.Contains(out, " 1 finished ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
+	if !strings.Contains(out, " 1 unread ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
 		t.Errorf("the filter shows:\n%s", out)
 	}
 }

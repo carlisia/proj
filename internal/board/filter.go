@@ -95,7 +95,7 @@ type chip struct {
 }
 
 func (m model) chips() []chip {
-	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d finished ", " %d needs you "}
+	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d unread ", " %d needs you "}
 	chips := make([]chip, filters)
 	x := 0
 	for f := range filters {
