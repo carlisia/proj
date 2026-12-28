@@ -59,8 +59,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		t.Errorf("the detail ends with %q", last)
 	}
 	if lacks := inOrder(detail,
-		"tab B1", "We're building the shed from the kit.", saidHeading, " The shed", "The kit has two paints:",
-		"| paint | coats |", "| green | 2 |", " "+codeIndent+"paint --color green", "Paint it green?", "Asks", "Paint it green?",
+		"tab B1", "We're building the shed from the kit.", "Asks", "Paint it green?", saidHeading, " The shed", "The kit has two paints:",
+		"| paint | coats |", "| green | 2 |", " "+codeIndent+"paint --color green", "Paint it green?",
 	); lacks != "" {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
@@ -69,9 +69,10 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed-inside-an...\n") {
 		t.Errorf("the message in the detail:\n%s", text)
 	}
-	// The keys are right under what it asks.
-	if tail := detail[len(detail)-3:]; !strings.HasPrefix(tail[0], " Asks "+floor) || tail[1] != " Paint it green?" {
-		t.Errorf("the detail ends with:\n%s", strings.Join(tail, "\n"))
+	// What it asks is between two empty lines.
+	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " Asks "+floor) })
+	if at < 1 || !slices.Equal(detail[at-1:at+3], []string{"", detail[at], " Paint it green?", ""}) || !strings.HasPrefix(detail[at+3], " "+saidHeading) {
+		t.Errorf("what it asks is at line %d of the detail:\n%s", at, strings.Join(detail, "\n"))
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if floor := []rune(lines[m.headerHeight()+m.bodyHeight()]); string(floor[m.listWidth()]) != floorJoint {
@@ -242,13 +243,13 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailText(update(m, look))
-	if lacks := inOrder(detail, saidHeading, "... 27 earlier lines", "Line 28 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 27 of it.") {
+	if lacks := inOrder(detail, "Asks", saidHeading, "... 28 earlier lines", "Line 29 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 28 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 227 earlier lines", "Line 28 of it.") != "" {
+	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 228 earlier lines", "Line 29 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 	// With no session in the list there is nothing to tell.

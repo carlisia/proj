@@ -273,8 +273,8 @@ func (m model) taskDetail(pane rex.Pane) [][]span {
 
 // renderDetail draws the detail of the selected session in a width, as lines of a height.
 // From the top it has the session's name and state, where it is, what its work is, what it
-// runs in the background, and the end of its latest message, as far as there is room. At the
-// bottom it has what the session asks, and on the last line of all the keys that act on it.
+// runs in the background, what it asks, and the end of its latest message, in the rows that
+// the rest leaves to it. On the last line of all it has the keys that act on the session.
 func (m model) renderDetail(width, height int) []string {
 	p := m.selected()
 	if p == nil || height <= 0 {
@@ -339,25 +339,25 @@ func (m model) renderDetail(width, height int) []string {
 		work = append(work, line(task, nil))
 	}
 
-	// What it asks, and the keys, are at the bottom, the keys on the last line.
-	var bottom []string
+	// What it asks comes under that, and the keys are on the last line of all.
+	var asked []string
 	asks := ""
 	if waits(pane.State) || m.set[p.Session] {
 		asks = cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
 	}
 	if asks != "" {
-		bottom = append(bottom, line(heading(cmp.Or(asksHeadings[pane.State], clearedHeading), pane.Since, text), nil))
+		asked = append(asked, line(heading(cmp.Or(asksHeadings[pane.State], clearedHeading), pane.Since, text), nil))
 		for _, part := range wrap(asks, text, maxAskLines) {
-			bottom = append(bottom, line([]span{{part, bold.Foreground(tint)}}, nil))
+			asked = append(asked, line([]span{{part, bold.Foreground(tint)}}, nil))
 		}
 	}
 	keys := line(m.detailKeys(*p, pane), nil)
 	// A heading says nothing without its text, so what the session asks is there whole,
 	// under a line of the top at least, or not at all.
-	if len(bottom) > max(0, height-2) {
-		bottom = nil
+	if len(asked) > max(0, height-2) {
+		asked = nil
 	}
-	room := height - len(top) - len(bottom) - 1
+	room := height - len(top) - len(asked) - 1
 	// A detail too low for all of it gives up its latest message first, then what the
 	// work is, and then the lines from the top that are left over.
 	if len(work) > 0 {
@@ -367,21 +367,28 @@ func (m model) renderDetail(width, height int) []string {
 		}
 	}
 	room -= len(work)
+	// An empty line parts the message from what the session asks.
+	if len(asked) > 0 {
+		room--
+	}
 
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
 	if lines := m.saidLines(did.Said, text); room-1 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
+		if len(asked) > 0 {
+			said = append(said, "")
+		}
 		said = append(said, line(heading(saidHeading, did.SaidAt, text), nil))
 		for _, spans := range lastLines(lines, did.Earlier, room-1) {
 			said = append(said, line(spans, nil))
 		}
 	}
 
-	lines := append(append(top, work...), said...)
-	lines = lines[:min(len(lines), max(0, height-len(bottom)-1))]
-	for len(lines)+len(bottom)+1 < height {
+	lines := append(top, work...)
+	lines = append(append(lines[:min(len(lines), max(0, height-len(asked)-1))], asked...), said...)
+	for len(lines)+1 < height {
 		lines = append(lines, "")
 	}
-	return append(append(lines, bottom...), keys)[:height]
+	return append(lines, keys)[:height]
 }
