@@ -236,15 +236,18 @@ func (m *model) projectsKey(key string) bool {
 		m.nextFilter(1)
 	case backTabKey:
 		m.nextFilter(-1)
-	case categoryKey, moveToKey:
+	case categoryKey, moveToKey, inactiveKey:
 		if len(m.categories) == 0 {
 			return false
 		}
-		if key == moveToKey {
+		switch key {
+		case categoryKey:
+			m.nextCategory()
+		case moveToKey:
 			m.aim("")
-			return true
+		case inactiveKey:
+			m.aimInactive()
 		}
-		m.nextCategory()
 	default:
 		return false
 	}

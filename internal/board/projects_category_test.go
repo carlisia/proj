@@ -127,12 +127,12 @@ func TestAFlatVaultHasNoCategory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "category")
 	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_inActive/P-003 c")
 	was := m.render()
-	for _, key := range []string{categoryKey, moveToKey} {
+	for _, key := range []string{categoryKey, moveToKey, inactiveKey} {
 		if m = press(m, key); m.render() != was {
 			t.Errorf("%s changes the board to\n%s", key, ansi.Strip(m.render()))
 		}
 	}
-	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") {
+	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") || strings.Contains(m.help(), "inactive") {
 		t.Errorf("top %q, help %q, the file: %v", topLine(m), m.help(), err)
 	}
 }
@@ -255,6 +255,28 @@ func TestAMoveIsOfTheCardThatWasAskedAbout(t *testing.T) {
 	m = press(reload(m), openKey)
 	if !strings.Contains(m.message, "nothing was moved") || m.count(everything) != 1 {
 		t.Errorf("%q, and %q is left", m.message, cards(m))
+	}
+}
+
+func TestMakeInactive(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b")
+	if !strings.Contains(m.help(), "x inactive") {
+		t.Errorf("help %q", m.help())
+	}
+	name := m.card().Name
+	m = press(m, inactiveKey)
+	if said := footerText(m); !strings.Contains(said, "make "+name+" inactive?") || !strings.Contains(said, "enter make it inactive   esc leave it") {
+		t.Fatalf("it asks %q", said)
+	}
+	if left := press(m, escKey); left.count(everything) != 2 || left.aimed.key != "" {
+		t.Errorf("esc leaves %+v", left.aimed)
+	}
+	m = press(m, openKey)
+	if _, err := os.Stat(filepath.Join(root, "personal", "x_inActive", name)); err != nil || m.message != "personal/"+name+" is inactive now; \"proj open\" still finds it" {
+		t.Errorf("%q, %v", m.message, err)
+	}
+	if m.count(everything) != 1 || m.card() == nil || m.card().Name == name || cards(reload(m)) != cards(m) {
+		t.Errorf("the board has %q", cards(m))
 	}
 }
 

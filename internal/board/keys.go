@@ -26,6 +26,7 @@ const (
 
 	categoryKey = "s" // shows the projects of the next category
 	moveToKey   = "m" // moves the selected project to another category, which it asks for
+	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
 
 	openKey     = "enter"     // opens the session of what is selected
 	freshKey    = "F"         // starts a new session of the project, from its checkpoint
@@ -98,6 +99,7 @@ var projectsKeys = []shortcut{
 	{tabKey, "filter", 3},
 	{categoryKey, "category", 2},
 	{moveToKey, "move to", 5},
+	{inactiveKey, "inactive", 6},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", 0},
 }
@@ -128,6 +130,12 @@ var aimKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
+// inactiveKeys is the help line while the board asks whether to make a project inactive.
+var inactiveKeys = []shortcut{
+	{openKey, "make it inactive", 0},
+	{escKey, "leave it", 0},
+}
+
 // moveKeys are the keys that move a card to a column beside its own. They are all that the
 // help line names for a column whose cards the board keeps in order.
 const moveKeys = moveLeftKey + moveRightKey
@@ -146,6 +154,7 @@ var taps = map[string]tea.KeyPressMsg{
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
 	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
+	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
 }
 
 // press takes a key on the board, as the terminal tells of it. The area that owns the view

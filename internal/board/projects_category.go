@@ -125,6 +125,21 @@ func (m *model) aim(after string) {
 	m.aimed.key, m.aimed.to = key(*p), to[(slices.Index(to, after)+1)%len(to)]
 }
 
+// aimInactive asks the user whether to make the selected project inactive.
+func (m *model) aimInactive() {
+	if p := m.card(); p != nil {
+		m.aimed.key = key(*p)
+	}
+}
+
+// question is what the board asks of a move, with what the move does.
+func (a aim) question(name string) (asks, does string) {
+	if a.to == "" {
+		return "make " + name + " inactive?", " Its folder goes to x_inActive, and it leaves the board."
+	}
+	return "move " + name + " to " + a.to + "?", " It gets the next number there."
+}
+
 // aims returns the categories that a project can move to.
 func (m model) aims(p project.Project) []string {
 	return slices.DeleteFunc(slices.Clone(m.categories), func(c string) bool { return c == "" || c == p.Category })
@@ -154,11 +169,11 @@ func (m *model) aimKey(key string) bool {
 // one while there is none.
 type aim struct {
 	key string // of the card
-	to  string // the category
+	to  string // the category, empty to make the project inactive
 }
 
-// moveTo moves the selected project to another category. The view stays, with the card beside
-// it selected.
+// moveTo moves the selected project to another category, or makes it inactive. The view stays,
+// with the card beside it selected.
 func (m *model) moveTo(aimed aim) {
 	p := m.card()
 	if p == nil || key(*p) != aimed.key {
@@ -166,16 +181,28 @@ func (m *model) moveTo(aimed aim) {
 		return
 	}
 	was := *p
-	now, err := was.MoveTo(aimed.to)
+	move := func() (project.Project, error) { return was.MoveTo(aimed.to) }
+	if aimed.to == "" {
+		move = was.Deactivate
+	}
+	now, err := move()
 	if err != nil {
 		m.report("", err)
 		return
 	}
 	said := was.FullName() + " is now " + now.FullName()
+	if now.Inactive() {
+		said = was.FullName() + " is inactive now; \"proj open\" still finds it"
+	}
 	if _, isOpen := m.session(was); isOpen {
 		said += "; its open session still has the old folder"
 	}
 	m.picked = m.neighbor()
-	m.replace(&was, now)
+	if now.Inactive() {
+		m.edits++
+		m.place(slices.DeleteFunc(slices.Clone(m.all), func(p project.Project) bool { return p.Dir == was.Dir }))
+	} else {
+		m.replace(&was, now)
+	}
 	m.report(said, nil)
 }

@@ -175,6 +175,36 @@ func TestMoveTo(t *testing.T) {
 	}
 }
 
+func TestDeactivate(t *testing.T) {
+	root := filed(t, "P-001 a", "personal/P-004 b", "personal/notes", "work/P-001 g", "work/x_inActive/P-001 g")
+	for dir, want := range map[string]string{"P-001 a": "x_inActive/P-001 a", "personal/P-004 b": "personal/x_inActive/P-004 b"} {
+		p, err := Load(filepath.Join(root, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := p.Deactivate()
+		if err != nil || now.Dir != filepath.Join(root, want) || !now.Inactive() || now.Category != p.Category || isFolder(p.Dir) {
+			t.Errorf("%s: %+v, %v", dir, now, err)
+		}
+		if again, err := now.Deactivate(); err == nil {
+			t.Errorf("%s, again: %+v", dir, again)
+		}
+	}
+	// It never goes over another folder, and is about projects alone.
+	for _, dir := range []string{"work/P-001 g", "personal/notes"} {
+		p, err := Load(filepath.Join(root, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now, err := p.Deactivate(); err == nil || !isFolder(p.Dir) {
+			t.Errorf("%s: %+v, %v", dir, now, err)
+		}
+	}
+	if dir, err := Create(filepath.Join(root, "personal"), "t"); err != nil || filepath.Base(dir) != "P-005 t" {
+		t.Errorf("the next project is %q, %v", dir, err)
+	}
+}
+
 func TestMoveToRefuses(t *testing.T) {
 	root := filed(t, "P-001 a", "personal/P-001 b", "personal/notes", "work/sub")
 	for _, test := range []struct{ dir, to, want string }{

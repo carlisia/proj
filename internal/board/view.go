@@ -134,7 +134,8 @@ func (m model) footer(name string) string {
 			line = m.selection(name, note)
 		}
 		if m.aimed.key != "" {
-			line = bold.Render("move "+name+" to "+m.aimed.to+"?") + dim.Render(" It gets the next number there.")
+			asks, does := m.aimed.question(name)
+			line = bold.Render(asks) + dim.Render(does)
 		}
 		lines = []string{line}
 	}
@@ -194,6 +195,9 @@ func (m model) hints() []hint {
 		keys, gap = findKeys, findKeyGap
 	} else if m.aimed.key != "" {
 		keys = aimKeys
+		if m.aimed.to == "" {
+			keys = inactiveKeys
+		}
 	}
 	hints := make([]hint, 0, len(keys))
 	x := 0
@@ -235,8 +239,10 @@ func (m model) shownKeys() []shortcut {
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == viewKey })
 	}
 	if m.view == projectsView && len(m.categories) < 2 {
-		// One category has no other to go to, and a vault without any has neither key.
-		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == categoryKey || k.press == moveToKey })
+		// One category has no other to go to, and a vault without any has none of these keys.
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool {
+			return k.press == categoryKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
+		})
 	}
 	if m.view == projectsView && sorted[m.column] != "" {
 		keys = slices.Clone(keys)

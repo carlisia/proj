@@ -255,6 +255,18 @@ func (p Project) MoveTo(category string) (Project, error) {
 	return p.moved(filepath.Join(to, name), category)
 }
 
+// Deactivate moves the project into the inactive folder of its category, and returns it as it is
+// there, with the number that it has.
+func (p Project) Deactivate() (Project, error) {
+	switch {
+	case !p.Numbered():
+		return p, fmt.Errorf("%s is not a numbered project", p.Name)
+	case p.Inactive():
+		return p, fmt.Errorf("%s is inactive already", p.Name)
+	}
+	return p.moved(filepath.Join(p.sequence(), inactiveDir, p.Name), p.Category)
+}
+
 // moved gives the project's folder another path, which is in a category. It makes the parent of
 // that path when it is missing.
 func (p Project) moved(dir, category string) (Project, error) {
