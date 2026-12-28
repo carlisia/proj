@@ -204,6 +204,8 @@ func Current(root string) ([]Project, error) {
 
 // Find returns the projects that match every term. A term such as "26" or "P-026" matches
 // the project number, and any other term matches part of the folder name, ignoring case.
+// A project whose README.md cannot be read is found all the same, as its folder alone, with
+// nothing of what the README.md holds: Load gives the error to whoever goes on to read it.
 func Find(root string, terms []string) ([]Project, error) {
 	dirs, err := folders(root)
 	if err != nil {
@@ -211,12 +213,13 @@ func Find(root string, terms []string) ([]Project, error) {
 	}
 	var found []Project
 	for _, dir := range dirs {
-		if !matches(filepath.Base(dir), terms) {
+		name := filepath.Base(dir)
+		if !matches(name, terms) {
 			continue
 		}
 		p, err := Load(dir)
 		if err != nil {
-			return nil, err
+			p = Project{Name: name, Dir: dir, Rank: float64(number(name))}
 		}
 		found = append(found, p)
 	}
@@ -309,15 +312,22 @@ func Record(root, dir, session, cwd string, resumable func(session string) bool)
 	}
 	readme := filepath.Join(home, readmeName)
 	return readme, writeFields(readme, func(lines []string, body string) []field {
-		var fields []field
-		if getField(lines, keyStatus) == "" {
-			fields = append(fields, field{keyStatus, Active})
-		}
-		if old := recorded(lines, body); old != "" && old != session && resumable(old) {
-			fields = append(fields, field{keyPrevious, old})
-		}
-		return append(fields, field{keySession, session}, field{keyCwd, cwd}, field{keyCheckpoint, checkpoint})
+		return append(noted(lines, body, session, cwd, resumable), field{keyCheckpoint, checkpoint})
 	})
+}
+
+// noted returns what a README.md gets for a session that is recorded in it, all but the
+// checkpoint: a status when it has none, the session that this one replaces as the previous
+// one when that is resumable, and the session with the directory it was started in.
+func noted(lines []string, body, session, cwd string, resumable func(session string) bool) []field {
+	var fields []field
+	if getField(lines, keyStatus) == "" {
+		fields = append(fields, field{keyStatus, Active})
+	}
+	if old := recorded(lines, body); old != "" && old != session && resumable(old) {
+		fields = append(fields, field{keyPrevious, old})
+	}
+	return append(fields, field{keySession, session}, field{keyCwd, cwd})
 }
 
 // SetCheckpoint makes the README.md in dir the checkpoint of the numbered project that it lies
@@ -345,13 +355,7 @@ func SetCheckpoint(root, dir string) (Project, error) {
 func (p *Project) SetSession(session, cwd string, resumable func(session string) bool) (string, error) {
 	readme := filepath.Join(p.Dir, readmeName)
 	return readme, writeFields(readme, func(lines []string, body string) []field {
-		fields := []field{{keySession, session}, {keyCwd, cwd}}
-		if getField(lines, keyStatus) == "" {
-			fields = append([]field{{keyStatus, Active}}, fields...)
-		}
-		if old := recorded(lines, body); old != "" && old != session && resumable(old) {
-			fields = append(fields, field{keyPrevious, old})
-		}
+		fields := noted(lines, body, session, cwd, resumable)
 		if getField(lines, keyCheckpoint) == "" {
 			fields = append(fields, field{keyCheckpoint, "."})
 		}

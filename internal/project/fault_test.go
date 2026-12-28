@@ -51,6 +51,48 @@ func TestCurrentSkipsUnreadableProject(t *testing.T) {
 	}
 }
 
+// A project whose README.md cannot be read is found by its name like the others. Reading it
+// gives the error, and so does writing to it, which leaves it as it is.
+func TestFindKeepsAnUnreadableProject(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "P-001 good", "README.md"), "---\nstatus: active\n---\n")
+	bad := filepath.Join(root, "P-002 bad", "README.md")
+	write(t, bad, "---\nstatus: waiting\n---\n")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]string{"": "P-001 good, P-002 bad", "1": "P-001 good", "2": "P-002 bad", "bad": "P-002 bad"} {
+		found, err := Find(root, strings.Fields(query))
+		var names []string
+		for _, p := range found {
+			names = append(names, p.Name)
+		}
+		if got := strings.Join(names, ", "); err != nil || got != want {
+			t.Errorf("Find(%q) = %s, err %v; want %s", query, got, err, want)
+		}
+	}
+	found, err := Find(root, []string{"2"})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("Find(2) = %+v, %v", found, err)
+	}
+	p := found[0]
+	if p.Dir != filepath.Dir(bad) || p.Rank != 2 || p.Status != "" || !p.Numbered() {
+		t.Errorf("the unreadable project is %+v", p)
+	}
+	if _, err := Load(p.Dir); err == nil || !strings.Contains(err.Error(), "P-002 bad") {
+		t.Errorf("Load: %v, want an error that names the project", err)
+	}
+	if _, err := p.SetSession(idA, "/w", never); err == nil {
+		t.Error("SetSession wrote to a README.md that it could not read")
+	}
+	if err := os.Chmod(bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, bad); got != "---\nstatus: waiting\n---\n" {
+		t.Errorf("the unreadable README.md changed to %q", got)
+	}
+}
+
 func TestWriteKeepsAnEditMadeMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "README.md")
 	write(t, path, "---\nstatus: active\n---\nold\n")
@@ -75,7 +117,7 @@ func TestWriteKeepsWindowsLineEnds(t *testing.T) {
 		if err := (&Project{Dir: dir}).SetRank(3); err != nil {
 			t.Fatal(err)
 		}
-		if got := read(t, path); got != "---\r\ntags: [a]\r\nstatus: waiting\r\nrank: 3\r\n---\r\n# X\r\n" {
+		if got := read(t, path); got != mark+"---\r\ntags: [a]\r\nstatus: waiting\r\nrank: 3\r\n---\r\n# X\r\n" {
 			t.Errorf("got %q", got)
 		}
 	}

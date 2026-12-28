@@ -17,12 +17,15 @@ import (
 // field is one top-level frontmatter property with a plain string value.
 type field struct{ key, value string }
 
+// byteOrderMark is the character that some editors put at the start of a file.
+const byteOrderMark = "\ufeff"
+
 // splitFrontmatter separates the lines between a leading pair of "---" lines from the
 // rest of the text. ok is false when the text has no frontmatter, and body is then the
 // whole text. Line ends can be "\r\n", which the lines come without, and a byte order mark is
 // dropped.
 func splitFrontmatter(text string) (lines []string, body string, ok bool) {
-	text = strings.TrimPrefix(text, "\ufeff")
+	text = strings.TrimPrefix(text, byteOrderMark)
 	first, rest, _ := strings.Cut(text, "\n")
 	if strings.TrimSuffix(first, "\r") != "---" || rest == "" {
 		return nil, text, false
@@ -44,7 +47,8 @@ func splitFrontmatter(text string) (lines []string, body string, ok bool) {
 func getField(lines []string, key string) string {
 	for _, line := range lines {
 		if raw, ok := valueOf(line, key); ok {
-			return decodeScalar(strings.TrimSpace(raw))
+			value, _ := scalar(raw)
+			return value
 		}
 	}
 	return ""
@@ -63,21 +67,29 @@ func valueOf(line, key string) (raw string, ok bool) {
 
 // setField replaces a top-level property where it stands, along with any indented or list
 // lines that belonged to its old value, or appends it. Every other line is kept as it is.
+// So is the comment after the old value. A property that stands on two lines is replaced on
+// both, so that a program that takes the last of them reads what proj reads from the first.
 func setField(lines []string, f field) []string {
 	entry := strings.TrimSpace(f.key + ": " + encodeScalar(f.value))
-	for i, line := range lines {
-		if _, ok := valueOf(line, f.key); !ok {
+	out := make([]string, 0, len(lines)+1)
+	found := false
+	for i := 0; i < len(lines); i++ {
+		raw, ok := valueOf(lines[i], f.key)
+		if !ok {
+			out = append(out, lines[i])
 			continue
 		}
-		end := i + 1
-		for end < len(lines) && (strings.HasPrefix(lines[end], " ") || strings.HasPrefix(lines[end], "-")) {
-			end++
+		found = true
+		_, comment := scalar(raw)
+		out = append(out, strings.TrimSpace(entry+" "+comment))
+		for i+1 < len(lines) && (strings.HasPrefix(lines[i+1], " ") || strings.HasPrefix(lines[i+1], "-")) {
+			i++
 		}
-		out := append([]string{}, lines[:i]...)
-		out = append(out, entry)
-		return append(out, lines[end:]...)
 	}
-	return append(lines, entry)
+	if !found {
+		out = append(out, entry)
+	}
+	return out
 }
 
 // encodeScalar writes a value as plain YAML when that is unambiguous, and double-quoted
@@ -99,25 +111,38 @@ func encodeScalar(v string) string {
 	return strings.TrimSpace(buf.String())
 }
 
-func decodeScalar(raw string) string {
-	if strings.HasPrefix(raw, `"`) {
-		var v string
-		if json.NewDecoder(strings.NewReader(raw)).Decode(&v) == nil {
-			return v
+// scalar reads a value as it stands after its colon: plain, or in quotes of either kind.
+// comment is what follows the value from its "#" on, and "" when nothing does. A value whose
+// quotes never close is taken as it stands, quotes and all.
+func scalar(raw string) (value, comment string) {
+	raw = strings.TrimSpace(raw)
+	rest := ""
+	switch {
+	case strings.HasPrefix(raw, `"`):
+		dec := json.NewDecoder(strings.NewReader(raw))
+		if dec.Decode(&value) != nil {
+			return raw, ""
 		}
-		return raw
-	}
-	if strings.HasPrefix(raw, "'") {
-		if end := strings.LastIndex(raw, "'"); end > 0 {
-			return strings.ReplaceAll(raw[1:end], "''", "'")
+		rest = raw[dec.InputOffset():]
+	case strings.HasPrefix(raw, "'"):
+		// A doubled quote is one quote of the value, so the first that stands alone ends it.
+		end := strings.Index(strings.ReplaceAll(raw[1:], "''", "\x00\x00"), "'") + 1
+		if end == 0 {
+			return raw, ""
 		}
-		return raw
+		value, rest = strings.ReplaceAll(raw[1:end], "''", "'"), raw[end+1:]
+	default:
+		// A plain value ends where a comment starts, which can be right after the colon.
+		at := strings.Index(" "+raw, " #")
+		if at < 0 {
+			return raw, ""
+		}
+		value, rest = strings.TrimSpace(raw[:at]), raw[at:]
 	}
-	if strings.HasPrefix(raw, "#") {
-		return ""
+	if rest = strings.TrimSpace(rest); strings.HasPrefix(rest, "#") {
+		comment = rest
 	}
-	value, _, _ := strings.Cut(raw, " #")
-	return strings.TrimSpace(value)
+	return value, comment
 }
 
 // only returns a change that sets fixed properties.
@@ -188,6 +213,9 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 		end = "\r\n"
 	}
 	text := "---" + end + strings.Join(lines, end) + end + "---" + end + body
+	if bytes.HasPrefix(data, []byte(byteOrderMark)) {
+		text = byteOrderMark + text
+	}
 
 	// Rename makes the replacement atomic, so Obsidian never reads a half-written note. The
 	// name is fixed, so that the next write replaces what an interrupted one left behind.

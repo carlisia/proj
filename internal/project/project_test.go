@@ -113,6 +113,57 @@ func TestRecordAddsFrontmatter(t *testing.T) {
 	}
 }
 
+// A project's own name and a path to its folder note a session the same way. They differ
+// in the checkpoint alone: a path makes its folder the checkpoint, a name leaves one that is
+// set.
+func TestSetSessionNotesWhatRecordDoes(t *testing.T) {
+	always := func(string) bool { return true }
+	listed := "\n# X\n\n## Sessions\n\n- 2026-12-21, session `" + idA + "`\n"
+	for start, want := range map[string]string{
+		"# X\n": "---\nstatus: active\nclaude_session: " + idB + "\nclaude_cwd: /w\ncheckpoint: .\n---\n\n# X\n",
+		"---\nclaude_session: " + idA + "\n---\n# X\n": "---\nclaude_session: " + idB +
+			"\nstatus: active\nclaude_previous: " + idA + "\nclaude_cwd: /w\ncheckpoint: .\n---\n# X\n",
+		"---\nstatus: waiting\nclaude_session: " + idA + "\nclaude_cwd: /old\ncheckpoint: .\n---\n# X\n": "---\nstatus: waiting\nclaude_session: " + idB +
+			"\nclaude_cwd: /w\ncheckpoint: .\nclaude_previous: " + idA + "\n---\n# X\n",
+		listed[1:]: "---\nstatus: active\nclaude_previous: " + idA + "\nclaude_session: " + idB +
+			"\nclaude_cwd: /w\ncheckpoint: .\n---\n" + listed,
+	} {
+		root := t.TempDir()
+		byPath, byName := filepath.Join(root, "P-001 x"), filepath.Join(root, "P-002 x")
+		write(t, filepath.Join(byPath, "README.md"), start)
+		write(t, filepath.Join(byName, "README.md"), start)
+		if _, err := Record(root, byPath, idB, "/w", always); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&Project{Dir: byName}).SetSession(idB, "/w", always); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, filepath.Join(byPath, "README.md")); got != want {
+			t.Errorf("%q by a path became:\n%s", start, got)
+		}
+		if got := read(t, filepath.Join(byName, "README.md")); got != want {
+			t.Errorf("%q by a name became:\n%s", start, got)
+		}
+	}
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "P-001 x")
+	readme := filepath.Join(dir, "README.md")
+	write(t, readme, "---\ncheckpoint: sub\n---\n")
+	if _, err := (&Project{Dir: dir}).SetSession(idA, "/w", never); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, readme); got != "---\ncheckpoint: sub\nstatus: active\nclaude_session: "+idA+"\nclaude_cwd: /w\n---\n" {
+		t.Errorf("by a name, with a checkpoint that is set:\n%s", got)
+	}
+	if _, err := Record(root, dir, idA, "/w", never); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, readme); got != "---\ncheckpoint: .\nstatus: active\nclaude_session: "+idA+"\nclaude_cwd: /w\n---\n" {
+		t.Errorf("by a path, with a checkpoint that is set:\n%s", got)
+	}
+}
+
 func TestRecordInSubdirectory(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "P-001 x")
@@ -164,7 +215,7 @@ func TestLoadSessionsList(t *testing.T) {
 
 func TestScalarRoundTrip(t *testing.T) {
 	for _, v := range []string{"", "plain", "/a b/c", "a: b", "a #b", `q"\`, "it's", "- x", "é & <b>"} {
-		if got := decodeScalar(encodeScalar(v)); got != v {
+		if got, _ := scalar(encodeScalar(v)); got != v {
 			t.Errorf("%q encoded as %s, decoded as %q", v, encodeScalar(v), got)
 		}
 	}
