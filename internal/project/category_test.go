@@ -37,7 +37,7 @@ func fullNames(projects []Project) string {
 }
 
 func TestCategoriesAreTheOtherFolders(t *testing.T) {
-	root := filed(t, "work", "Personal", "side gigs", "2026", ".obsidian", "x_inActive", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
+	root := filed(t, "work", "Personal", "side gigs", "2026", ".hidden", "x_inActive", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
 	write(t, filepath.Join(root, "PROJECTS.base"), "")
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "linked")); err != nil {
 		t.Fatal(err)

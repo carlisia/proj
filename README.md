@@ -20,7 +20,7 @@ To turn a wip Claude Code session into a project, type this in it, once you have
 | **Actions**      | Create, search, move, and reorder                               | Jump to tab, clear what it asks, link to a project, run an alert when one needs you |
 | **Works in**     | Any terminal                                                    | Rex (also tracks Claude plan usage and pace until reset)                            |
 
-- **Plain folders, one metadata file:** `proj` only writes YAML frontmatter to `<project>/README.md` (status, rank, linked session, checkpoint, and when it was done). It moves a project's folder only when you file it under another category or make it inactive. An Obsidian vault works well, though nothing requires Obsidian.
+- **Plain folders, one metadata file:** `proj` only writes YAML frontmatter to `<project>/README.md` (status, rank, linked session, checkpoint, and when it was done). It moves a project's folder only when you file it under another category or make it inactive. The folders can lie among the files of your notes app, though nothing requires one.
 - **Loose coupling:** Each project remembers one session (`proj open` resumes it or starts the first one). Open sessions in Rex don't need a project; `proj record` can link one later.
 - **Outside Rex:** Project management and the kanban board work in any terminal, without the open sessions, alerts or plan usage, and `proj open` runs Claude Code in the current terminal.
 
@@ -60,7 +60,7 @@ curl -fsSL https://github.com/carlisia/rex-proj/releases/latest/download/proj_da
 
 From a clone of this repo, `go install ./cmd/proj` builds what is checked out. `proj --version` says which version you have.
 
-Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `REXPROJ` at your Obsidian vault or any existing folder, in your shell's startup file (such as `~/.zshrc` or `~/.bashrc`):
+Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `REXPROJ` at your vault, which is any existing folder that you choose to hold your projects, in your shell's startup file (such as `~/.zshrc` or `~/.bashrc`):
 
 ```sh
 export PATH="$HOME/go/bin:$PATH"

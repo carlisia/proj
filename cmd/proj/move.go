@@ -19,7 +19,7 @@ func moveCmd() *cobra.Command {
 			"The project takes the next free number there, and its folder is renamed. It\n" +
 			"keeps its title, status, session and checkpoint. PROJECT is what \"proj open\"\n" +
 			"takes.\n\n" +
-			"Obsidian does not see this move as its own, so a link that spells out the old\n" +
+			"The links to its notes are not rewritten, so a link that spells out the old\n" +
 			"folder breaks. An open session of the project still has the old folder: tell\n" +
 			"it the new one. In Rex the command first says when the session is open, and\n" +
 			"then moves the project all the same.",

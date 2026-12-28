@@ -297,7 +297,7 @@ func (p Project) CanMoveTo(category string) error {
 	case !p.Numbered():
 		return fmt.Errorf("%s is not a numbered project", p.Name)
 	case p.Category == "":
-		return fmt.Errorf("%s is in no category yet; drag its folder into one in Obsidian, which keeps its number and the links to its notes", p.Name)
+		return fmt.Errorf("%s is in no category yet; drag its folder into one, which keeps its number (in a notes app that updates links, the links to its notes keep working too)", p.Name)
 	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
 		return fmt.Errorf("there is no category %q", category)
 	case Same(to, p.sequence()):

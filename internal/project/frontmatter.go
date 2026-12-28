@@ -93,7 +93,7 @@ func setField(lines []string, f field) []string {
 }
 
 // encodeScalar writes a value as plain YAML when that is unambiguous, and double-quoted
-// otherwise. An empty value stays empty, which is how Obsidian writes a blank property.
+// otherwise. An empty value stays empty, since a blank property is a key without one.
 func encodeScalar(v string) string {
 	if v == "" {
 		return ""
@@ -217,7 +217,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 		text = byteOrderMark + text
 	}
 
-	// Rename makes the replacement atomic, so Obsidian never reads a half-written note. The
+	// Rename makes the replacement atomic, so no program reads a half-written note. The
 	// name is fixed, so that the next write replaces what an interrupted one left behind.
 	tmp := filepath.Join(filepath.Dir(path), ".proj-tmp")
 	defer os.Remove(tmp)

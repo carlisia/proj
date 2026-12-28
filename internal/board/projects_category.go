@@ -194,7 +194,7 @@ func (m *model) aim(after string) {
 		return
 	}
 	if p.Category == "" {
-		m.report(p.Name+" is in no category yet; drag its folder into one in Obsidian, which keeps its number", nil)
+		m.report(p.Name+" is in no category yet; drag its folder into one, which keeps its number", nil)
 		return
 	}
 	to := m.aims(*p)
