@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/json"
@@ -68,6 +69,10 @@ type Activity struct {
 	// StaleNext is that step where Claude has said or done something since the recap, for
 	// a reader that says so. Next is empty then.
 	StaleNext string
+
+	// Began is when the session began: the time of the first entry of its transcript that
+	// has one. It is zero when the transcript tells none.
+	Began time.Time
 }
 
 // recapped takes into an activity what a recap says. The steps that the activity has by
@@ -115,6 +120,7 @@ type reading struct {
 	modified time.Time
 	activity Activity
 	recaps   searched
+	began    time.Time // the time of the transcript's first entry, once it is found
 }
 
 // Activity returns what Claude did last in a session. It is empty when nothing can be read.
@@ -137,19 +143,53 @@ func (r *Reader) Activity(session string) Activity {
 	}
 	if info.Size() < last.size {
 		// A transcript only grows. A shorter one is another, with recaps of its own.
-		last.recaps = searched{}
+		last.recaps, last.began = searched{}, time.Time{}
 	}
 	read := false
 	if last.activity, last.recaps, read = readActivity(last.path, info.Size(), last.recaps); !read {
 		delete(r.seen, session)
 		return Activity{}
 	}
+	// The start of a transcript stays as it is, so its first time is looked for until it
+	// is found, and never again.
+	if last.began.IsZero() {
+		last.began = began(last.path)
+	}
+	last.activity.Began = last.began
 	last.size, last.modified = info.Size(), info.ModTime()
 	if r.seen == nil {
 		r.seen = map[string]reading{}
 	}
 	r.seen[session] = last
 	return last.activity
+}
+
+// maxHead is how far into a transcript its first time is looked for. Claude Code starts a
+// transcript with lines about the session that have no time, each well under a kilobyte.
+const maxHead = 1 << 20
+
+// began returns the time of the first entry of a transcript that has one. It is zero for a
+// transcript that cannot be read, and for one that has no such entry within maxHead.
+func began(path string) time.Time {
+	f, err := os.Open(path)
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	lines := bufio.NewReader(io.LimitReader(f, maxHead))
+	for {
+		line, err := lines.ReadBytes('\n')
+		var entry struct {
+			Timestamp time.Time `json:"timestamp"`
+		}
+		// A line that is cut, as the last one within maxHead can be, is not read as an entry.
+		if json.Unmarshal(line, &entry) == nil && !entry.Timestamp.IsZero() {
+			return entry.Timestamp
+		}
+		if err != nil {
+			return time.Time{}
+		}
+	}
 }
 
 // readActivity reads a transcript from its end, because transcripts grow to tens of

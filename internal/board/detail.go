@@ -368,6 +368,17 @@ func (m model) detailKeys(p project.Project, pane rex.Pane) []span {
 	return keys
 }
 
+// stateSince is when the time beside the state of a session counts from. A session at work
+// counts from when the session began, where its transcript tells: Claude Code reports that
+// state again at each step it takes, so the time of the report is that of the latest step.
+// Any other state counts from its report, which is when the session came to it.
+func stateSince(pane rex.Pane, did claude.Activity) time.Time {
+	if pane.State == "working" && !did.Began.IsZero() {
+		return did.Began
+	}
+	return pane.Since
+}
+
 // doing is the step that a session is at: the latest thing that Claude did in it, by what
 // Claude said it is for where it said so. It is empty for a session with no step to tell.
 func doing(did claude.Activity) string {
@@ -492,8 +503,8 @@ func (m model) renderDetail(width, height int) []string {
 	// Its name, and what state it is in for how long: beside the name where both fit.
 	tab, name, _ := m.naming(*p, pane)
 	state := []span{{badge.text, bold.Foreground(tint)}}
-	if !pane.Since.IsZero() {
-		state = append(state, span{" for " + lasting(time.Since(pane.Since)), dim})
+	if since := stateSince(pane, did); !since.IsZero() {
+		state = append(state, span{" for " + lasting(time.Since(since)), dim})
 	}
 	var top []string
 	if lipgloss.Width(name)+2+spanWidth(state) <= text {

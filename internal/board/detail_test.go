@@ -383,6 +383,64 @@ func TestDetailNamesTheTasksOfASession(t *testing.T) {
 	}
 }
 
+// A session at work tells how long ago the session began, and not how long ago it last
+// reported that it works, which it does at every step. One whose transcript tells no start
+// counts from its report, as a session in any other state does.
+func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
+	m, _ := listBoard(t)
+	first := func(session, tab string, pane rex.Pane, began time.Duration) string {
+		t.Helper()
+		look := listLook()
+		did := look.did[session]
+		if did.Began = (time.Time{}); began > 0 {
+			did.Began = time.Now().Add(-began - 5*time.Second)
+		}
+		look.panes[session], look.did[session] = pane, did
+		on := update(m, look)
+		for range on.rows {
+			if chosenTab(on) != tab {
+				on = press(on, "j")
+			}
+		}
+		if chosenTab(on) != tab {
+			t.Fatalf("the board has no row for %s", tab)
+		}
+		return detailText(on)[0]
+	}
+	reported := time.Now().Add(-6*time.Minute - 5*time.Second)
+	working := rex.Pane{Label: "A2 - P-002 Bread", State: "working", Since: reported}
+	resting := rex.Pane{Label: "A2 - P-002 Bread", State: "working", Kind: background, Since: reported, Tasks: atWork("proof")}
+	for name, tt := range map[string]struct {
+		pane  rex.Pane
+		began time.Duration
+		want  string
+	}{
+		"at work":                         {working, 10 * time.Hour, "* working for 10 hours"},
+		"at work, with no start":          {working, 0, "* working for 6 minutes"},
+		"at work through what it started": {resting, 3 * 24 * time.Hour, "* working for 3 days"},
+		"at work without its own report":  {rex.Pane{Label: "A2 - P-002 Bread", State: "working"}, 2 * time.Minute, "* working for 2 minutes"},
+		"with neither time":               {rex.Pane{Label: "A2 - P-002 Bread", State: "working"}, 0, "* working"},
+	} {
+		if got := first("s2", "A2", tt.pane, tt.began); !strings.HasSuffix(got, "  "+tt.want) {
+			t.Errorf("a session %s: the detail starts with %q, want %q at its end", name, got, tt.want)
+		}
+	}
+	// A session in another state has been in it since its report, whenever it began.
+	for name, tt := range map[string]struct {
+		session, tab string
+		pane         rex.Pane
+		want         string
+	}{
+		"that waits":   {"s1", "B1", rex.Pane{Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?", Since: reported}, "! needs you for 6 minutes"},
+		"that rests":   {"s5", "A1", rex.Pane{Label: "A1 - tax forms", State: "idle", Since: reported}, "o idle for 6 minutes"},
+		"that is done": {"s4", "A10", rex.Pane{Label: "A10 - P-004 Kiln", State: "done", Since: reported}, "+ unread for 6 minutes"},
+	} {
+		if got := first(tt.session, tt.tab, tt.pane, 10*time.Hour); !strings.HasSuffix(got, "  "+tt.want) {
+			t.Errorf("a session %s: the detail starts with %q, want %q at its end", name, got, tt.want)
+		}
+	}
+}
+
 // Before its name, a task of the detail has how long ago it began: in dim, in a column as
 // wide as the longest of the times, whatever the task does now. A task whose record tells
 // no time leaves its place empty, and a list in which none tells has no column.
