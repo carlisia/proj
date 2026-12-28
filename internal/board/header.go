@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/usage"
 )
@@ -209,15 +210,12 @@ func (m model) title() []span {
 	return append(spans, category...)
 }
 
-// meters shows what is used of the user's plan, a line for each limit, up to maxMeters
+// limitLines shows what is used of a provider, a line for each limit, up to maxMeters
 // lines. Those longer than a day come under a title, which says when they reset,
 // and has a nil line after it when the header is roomy.
 // One that has been reset since it was read is left out.
-func (m model) meters() [][]span {
-	if m.width < minMetersWidth {
-		return nil
-	}
-	now, limits := time.Now(), m.provider().limits
+// A balance comes last, as its words.
+func (m model) limitLines(limits usage.Limits, now time.Time) [][]span {
 	var each []usage.Limit
 	for _, l := range limits.Each {
 		if l.Resets.IsZero() || l.Resets.After(now) {
@@ -256,11 +254,39 @@ func (m model) meters() [][]span {
 		}
 		block = append(block, line)
 	}
+	if limits.Balance != "" {
+		block = append(block, m.inWords(limits.Balance))
+	}
 	most := maxMeters
 	if m.roomy() {
 		most++
 	}
-	block = block[:min(len(block), most)]
+	return block[:min(len(block), most)]
+}
+
+// inWords is a line of a provider's own words, cut off where they would take more than half of
+// the header.
+func (m model) inWords(words string) []span {
+	return []span{{ansi.Truncate(words, m.width/2, "..."), dim}}
+}
+
+// meters is what the header says of the provider that is up. Among several, one that tells
+// nothing any more, or whose limits have all been reset since, is said to be not known.
+func (m model) meters() [][]span {
+	if m.width < minMetersWidth {
+		return nil
+	}
+	providers, _ := m.cycle()
+	now, limits := time.Now(), m.provider().limits
+	block := m.limitLines(limits, now)
+	aged := len(block) > 0 && !limits.At.IsZero() && now.Sub(limits.At) >= oldLimits
+	if len(block) == 0 && len(providers) > 1 {
+		words := "limits not known"
+		if limits.Unknown != "" {
+			words += ": " + limits.Unknown
+		}
+		block = [][]span{m.inWords(words)}
+	}
 
 	widths, widest := make([]int, len(block)), 0
 	for i, line := range block {
@@ -279,8 +305,8 @@ func (m model) meters() [][]span {
 			at--
 		}
 		line = slices.Insert(line, at, room)
-		if old := time.Since(limits.At); i == 0 && old >= oldLimits {
-			line = append([]span{{age(old) + " ago   ", dim}}, line...)
+		if i == 0 && aged {
+			line = append([]span{{age(now.Sub(limits.At)) + " ago   ", dim}}, line...)
 		}
 		block[i] = line
 	}

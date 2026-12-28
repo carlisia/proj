@@ -141,6 +141,46 @@ func TestLimitWithoutAKnownReset(t *testing.T) {
 	}
 }
 
+// What a provider tells in words has no bar, and one that has stopped is not known. The limits
+// that have all been reset tell nothing.
+func TestProviderWithoutLimits(t *testing.T) {
+	claude, codex := toldNow(ofWindow("All models", 59, 7*aDay, 2*aDay)), toldNow(ofWindow("Large", 9, 30*aDay, 15*aDay))
+	both := codex
+	both.Balance = "$5.00 of credit left"
+	for _, tt := range []struct {
+		what   string
+		limits usage.Limits
+		want   string
+		bar    bool
+	}{
+		{"a balance", usage.Limits{Balance: "$17.46 of credit left"}, "$17.46 of credit left  \n", false},
+		{"an old balance", usage.Limits{Balance: "$17.46 of credit left", At: time.Now().Add(-26 * time.Minute)}, "26m ago", false},
+		{"a balance beside a limit", both, "$5.00 of credit left  ", true},
+		{"stopped", usage.Limits{Unknown: "signed out"}, "limits not known: signed out  \n", false},
+		{"stopped long ago", usage.Limits{Unknown: "signed out", At: time.Now().Add(-3 * time.Hour)}, "limits not known: signed out  \n", false},
+		{"stopped without a reason", usage.Limits{}, "limits not known  \n", false},
+		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "limits not known  \n", false},
+		{"a long reason", usage.Limits{Unknown: strings.Repeat("no answer ", 20)}, "limits not known: no answer no answer ", false},
+	} {
+		for _, width := range []int{160, 100, minMetersWidth} {
+			m := press(providersBoard(t, "Claude Codex", claude, codex), usageKey)
+			m = tell(update(m, tea.WindowSizeMsg{Width: width, Height: 40}), claude, tt.limits)
+			text := strings.Join(headerText(m), "\n")
+			if !strings.Contains(text, tt.want) || strings.Contains(text, "%") != tt.bar || strings.Contains(text, "ago") != (tt.what == "an old balance") {
+				t.Errorf("%s, at %d: no %q, or more than it, in:\n%s", tt.what, width, tt.want, text)
+			}
+			if !strings.Contains(text, "SESSIONS 8   PROJECTS 4  ") {
+				t.Errorf("%s, at %d: the views are cut off:\n%s", tt.what, width, text)
+			}
+		}
+	}
+	// With no other provider there is nothing to tell it from, and the header is without it.
+	alone := tell(providersBoard(t, "Claude", claude), usage.Limits{Unknown: "signed out"})
+	if text := strings.Join(headerText(alone), "\n"); strings.Contains(text, "not known") {
+		t.Errorf("one provider alone:\n%s", text)
+	}
+}
+
 // With one provider the header has its limits and nothing that tells it from another: these are
 // all the cells of it.
 func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
