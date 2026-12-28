@@ -307,6 +307,41 @@ func TestSetStatusNotesWhenAProjectIsDone(t *testing.T) {
 	}
 }
 
+// A session that was started in the project's own folder is found there after the folder was
+// moved, or got another number or another title. Any other directory stays as it is.
+func TestWhereFollowsTheProjectsFolder(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "work", "P-007 Garden shed")
+	write(t, filepath.Join(dir, "plans", "a.md"), "")
+	write(t, filepath.Join(root, "P-002 Bread", "a.md"), "")
+	p, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for was, want := range map[string]string{
+		filepath.Join(root, "P-007 Garden shed"):          dir,
+		filepath.Join(root, "P-007 Garden shed", "plans"): filepath.Join(dir, "plans"),
+		filepath.Join(root, "P-007 Shed"):                 dir,
+		filepath.Join(root, "home", "P-032-garden shed"):  dir,
+		filepath.Join(root, "P-007 Garden shed", "gone"):  filepath.Join(root, "P-007 Garden shed", "gone"),
+		filepath.Join(root, "P-003 Bike"):                 filepath.Join(root, "P-003 Bike"),
+		filepath.Join(root, "P-002 Bread"):                filepath.Join(root, "P-002 Bread"),
+		filepath.Join(root, "code"):                       filepath.Join(root, "code"),
+		"":                                                "",
+	} {
+		if got := p.Where(was); got != want {
+			t.Errorf("Where(%q) = %q, want %q", was, got, want)
+		}
+	}
+	write(t, filepath.Join(dir, "README.md"), "---\nclaude_cwd: "+filepath.Join(root, "P-007 Garden shed")+"\n---\n")
+	if p, err := Load(dir); err != nil || p.Cwd != dir {
+		t.Errorf("Load: Cwd = %q, %v; want %q", p.Cwd, err, dir)
+	}
+	if none := (Project{Name: "P-007 Garden shed"}); none.Where("/gone/P-007 x") != "/gone/P-007 x" {
+		t.Error("a project without a folder has a place for a directory")
+	}
+}
+
 func TestCurrentLeavesOutInactive(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "P-001 a", "x.md"), "")

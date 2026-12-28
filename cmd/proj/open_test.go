@@ -283,6 +283,31 @@ func TestOpenFollowsARenamedFolder(t *testing.T) {
 	}
 }
 
+// A session that was started in its project's folder is resumed in the folder that the project
+// has now, and one that starts fresh starts there without a word about the old one.
+func TestOpenFollowsAProjectThatMoved(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		w := newWorld(t)
+		config := os.Getenv("CLAUDE_CONFIG_DIR")
+		w.write(filepath.Join(config, "projects", "-w", old+".jsonl"), fmt.Sprintf("{\"cwd\":%q}\n", w.p.Dir))
+		w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: "+old+"\nclaude_cwd: "+w.p.Dir+"\n---\n# X\n")
+		moved := filepath.Join(filepath.Dir(w.p.Dir), "home", "P-001 x")
+		if err := os.Mkdir(filepath.Dir(moved), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(w.p.Dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.open(w.load(moved), fresh); err != nil {
+			t.Errorf("fresh %v: %v", fresh, err)
+			continue
+		}
+		if tabs := w.tabs(); len(tabs) != 1 || !strings.Contains(tabs[0], moved) || strings.Contains(w.read("note"), "gone") {
+			t.Errorf("fresh %v: tabs = %q, note %q", fresh, tabs, w.read("note"))
+		}
+	}
+}
+
 func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: lost\n---\n# X\n")

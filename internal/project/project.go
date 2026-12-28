@@ -64,7 +64,7 @@ type Project struct {
 	Rank float64
 
 	Session string // Claude Code session ID, empty when unknown
-	Cwd     string // directory the session was started in, empty when unknown
+	Cwd     string // directory the session was started in, as Where gives it, empty when unknown
 
 	// Previous is the session that the current one replaced. It is the one to resume when the
 	// current one turns out to have no transcript.
@@ -257,6 +257,30 @@ func (p Project) Renamed() (Project, bool) {
 	return found[0], true
 }
 
+// Where returns where a directory of one of the project's sessions is now. That is the same
+// one, unless it is gone and was in the folder that the project had before it was moved or
+// renamed: a folder with the project's number or its title. Then it is the directory in the
+// folder that the project has now, if that one is there.
+func (p Project) Where(dir string) string {
+	if dir == "" || p.Dir == "" {
+		return dir
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return dir
+	}
+	for home := dir; home != filepath.Dir(home); home = filepath.Dir(home) {
+		name := filepath.Base(home)
+		if n := number(name); n == 0 || n != number(p.Name) && !strings.EqualFold(title(name), title(p.Name)) {
+			continue
+		}
+		within, err := filepath.Rel(home, dir)
+		if now := filepath.Join(p.Dir, within); err == nil && isFolder(now) {
+			return now
+		}
+	}
+	return dir
+}
+
 // Matches reports whether a project matches every term, as in Find.
 func (p Project) Matches(terms []string) bool { return matches(p.Name, terms) }
 
@@ -292,7 +316,7 @@ func Load(dir string) (Project, error) {
 		p.Rank = rank
 	}
 	p.Session = recorded(lines, body)
-	p.Cwd = getField(lines, keyCwd)
+	p.Cwd = p.Where(getField(lines, keyCwd))
 	p.Previous = getField(lines, keyPrevious)
 	if sub := getField(lines, keyCheckpoint); sub != "" && sub != "." {
 		p.Checkpoint = filepath.Join(dir, sub, readmeName)
@@ -520,13 +544,17 @@ func Same(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 // isDir reports whether an entry is a directory or a link to one.
 func isDir(parent string, e fs.DirEntry) bool {
 	if e.Type()&fs.ModeSymlink == 0 {
 		return e.IsDir()
 	}
-	info, err := os.Stat(filepath.Join(parent, e.Name()))
-	return err == nil && info.IsDir()
+	return isFolder(filepath.Join(parent, e.Name()))
 }
 
 // folders lists the numbered project folders in root and its inactive folder.
@@ -560,6 +588,11 @@ func number(name string) int {
 		return 0 // too many digits
 	}
 	return n
+}
+
+// title returns what follows the number in a project folder's name.
+func title(name string) string {
+	return strings.TrimLeft(strings.TrimPrefix(name, numberPattern.FindString(name)), " -")
 }
 
 func matches(name string, terms []string) bool {

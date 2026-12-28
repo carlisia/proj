@@ -168,7 +168,7 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 	if err != nil {
 		return err
 	}
-	if cwd == "" {
+	if cwd = p.Where(cwd); cwd == "" {
 		cwd = p.Cwd
 	}
 	return launch(out, p, cwd, note, []string{"claude", "--resume", session}, nil)
@@ -195,6 +195,7 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 	if cwd == "" && p.Session != "" {
 		// Without a transcript the project folder is the best place left to start in.
 		cwd, _ = claude.SessionDir(p.Session)
+		cwd = p.Where(cwd)
 	}
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 		if cwd != "" {
