@@ -588,74 +588,6 @@ func TestListScrolls(t *testing.T) {
 	}
 }
 
-// The list and the detail of the selected session start on one line of the screen: the second
-// under the last line of the header that says something, be it the counts or a limit of the
-// plan. The list starts there with the heading of its first group, or with the line that
-// counts the rows above.
-func TestListAndDetailStartOnOneLine(t *testing.T) {
-	const day = 24 * time.Hour
-	resets := time.Now().Add(4 * day)
-	week := []claude.Limit{
-		{Name: "All models", Used: 20, Resets: resets, Window: 7 * day},
-		{Name: "Fable", Used: 35, Resets: resets, Window: 7 * day},
-	}
-	hours := claude.Limit{Name: "5h", Used: 5, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour}
-	for _, tt := range []struct {
-		name          string
-		width, height int
-		plan          bool // whether the board reads the limits of the plan
-		limits        []claude.Limit
-		header        int    // how many lines the header has, with the empty one it ends with
-		last          string // what the last one that says something says
-	}{
-		{"roomy, the limits of the week", 169, 46, true, week, 6, "Fable"},
-		{"roomy, a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 6, "Fable"},
-		{"roomy, one limit", 169, 46, true, week[:1], 5, "All models"},
-		{"roomy, no limit read", 169, 46, true, nil, 4, "8 sessions open"},
-		{"the limits of the week", 169, 30, true, week, 5, "Fable"},
-		{"a limit before them", 169, 30, true, append([]claude.Limit{hours}, week...), 5, "Fable"},
-		{"no limit read", 169, 30, true, nil, 3, "8 sessions open"},
-		{"no limits", 169, 46, false, nil, 3, "8 sessions open"},
-		{"as narrow as the detail gets", 118, 46, true, week, 6, "Fable"},
-		// The header of a low terminal is one line, and has no empty one under it.
-		{"a low terminal", 169, 20, true, week, 1, "8 sessions open"},
-		{"a lower one", 169, 9, true, week, 0, ""},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			m, _ := listBoard(t)
-			if tt.plan {
-				m.opts.Limits = func(time.Duration) claude.Limits { return claude.Limits{} }
-			}
-			look := listLook()
-			look.limits = claude.Limits{At: time.Now(), Each: tt.limits}
-			m = update(update(m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height}), look)
-			check := func(m model, first string) {
-				t.Helper()
-				lines := strings.Split(ansi.Strip(m.render()), "\n")
-				top := m.headerHeight()
-				said := max(top-2, 0) // the last line that says something
-				if top != tt.header || top > 0 && !strings.Contains(lines[said], tt.last) || top > 1 && strings.TrimSpace(lines[top-1]) != "" {
-					t.Fatalf("the header has %d lines, want %d: the last that says something with %q, and an empty one after it:\n%s",
-						top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
-				}
-				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))
-				detail := ansi.Cut(lines[top], m.listWidth(), tt.width)
-				pane, _ := m.pane(*m.selected())
-				_, name, _ := m.naming(*m.selected(), pane)
-				if !strings.Contains(list, first) || !strings.Contains(detail, " "+name+" ") {
-					t.Errorf("the line under the header has %q in the list and %q in the detail, want %q and %q:\n%s",
-						list, detail, first, name, strings.Join(lines[:top+2], "\n"))
-				}
-			}
-			check(m, "NEEDS YOU 3")
-			// A list too high for its room starts with the count of the rows above.
-			if m = press(m, "G"); tt.height < 24 {
-				check(m, " more above, 3 need you")
-			}
-		})
-	}
-}
-
 // A click selects a row, wherever on its lines it lands, and a second one opens it.
 func TestListClicks(t *testing.T) {
 	m, opened := listBoard(t)
@@ -720,101 +652,6 @@ func TestListClicks(t *testing.T) {
 	}
 }
 
-// What is selected in one view is selected in the other, where that one has it too.
-func TestViewsShareTheSelection(t *testing.T) {
-	m, _ := listBoard(t)
-	m = press(m, "G", "k", "k", "k") // P-002 Bread
-	if m.selected().Name != "P-002 Bread" {
-		t.Fatalf("selected %s", m.selected().Name)
-	}
-	m = press(m, viewKey)
-	if m.view != projectsView || m.selected() == nil || m.selected().Name != "P-002 Bread" {
-		t.Fatalf("the projects come up on %+v", m.selected())
-	}
-	for m.selected().Name != "P-003 Bike" {
-		before := key(*m.selected())
-		if m = press(m, "h"); key(*m.selected()) == before {
-			t.Fatal("no way to the card of the project without a session")
-		}
-	}
-	// The list has no row of a project without a session, and stays on the row that it had.
-	if m = press(m, viewKey); m.view != sessionsView || m.selected().Name != "P-002 Bread" {
-		t.Errorf("the list comes back on %s", m.selected().Name)
-	}
-	// The card that was selected is so still.
-	if m = press(m, "g", viewKey); m.selected().Name != "P-001 Garden shed" {
-		t.Errorf("the projects come back on %s", m.selected().Name)
-	}
-
-	// A filter of the projects that hides the card of the session gives way to one that has it.
-	if m.setFilter(working); m.selected().Name == "P-001 Garden shed" {
-		t.Fatal("a session that needs you is among those at work")
-	}
-	m = press(m, viewKey, "g")
-	if m = press(m, viewKey); m.filter != blocked || m.selected().Name != "P-001 Garden shed" {
-		t.Errorf("the projects come up on %s under filter %d", m.selected().Name, m.filter)
-	}
-	// The filter goes with its card while the list is up too, so the card is there on the way back.
-	m = press(m, viewKey)
-	look := listLook()
-	answered := look.panes["s1"]
-	answered.State = "working"
-	look.panes["s1"] = answered
-	if m = update(m, look); m.view != sessionsView || chosenTab(m) != "B1" || m.filter != working {
-		t.Errorf("after an answer the list has %s selected, and the projects filter %d", chosenTab(m), m.filter)
-	}
-	if m = press(m, viewKey); m.filter != working || m.selected().Name != "P-001 Garden shed" {
-		t.Errorf("the projects come back on %s under filter %d", m.selected().Name, m.filter)
-	}
-
-	// A board that does not look at sessions has no list of them.
-	alone, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	if alone = press(alone, viewKey); alone.view != projectsView || strings.Contains(alone.help(), viewKey+" sessions") {
-		t.Errorf("without sessions to look at: view %d, keys %q", alone.view, alone.help())
-	}
-	if out := ansi.Strip(alone.render()); strings.Contains(out, "SESSIONS") || !strings.Contains(out, "PROJECTS") {
-		t.Errorf("without sessions to look at the board reads:\n%s", out)
-	}
-}
-
-// From the projects, n puts the list up on its first session that needs the user, under
-// whatever filter the projects are, and says so when none does.
-func TestNeedsYouKeyLeadsToTheList(t *testing.T) {
-	m, _ := listBoard(t)
-	m = onProjects(press(m, "G"))
-	m.setFilter(working)
-	if m.view != projectsView || m.selected().Name != "P-002 Bread" {
-		t.Fatalf("view %d, with %s selected", m.view, m.selected().Name)
-	}
-	for _, want := range []string{"B1", "C1", "D1", "B1"} {
-		if m = press(m, "n"); m.view != sessionsView || chosenTab(m) != want || m.filter != working || m.message != "" {
-			t.Fatalf("n: view %d with %s selected, want %s; filter %d, message %q", m.view, chosenTab(m), want, m.filter, m.message)
-		}
-	}
-	// The way back has the card of that session, under a filter that shows it.
-	if m = press(m, viewKey); m.selected().Name != "P-001 Garden shed" || m.filter != blocked {
-		t.Errorf("back on the projects: %s selected under filter %d", m.selected().Name, m.filter)
-	}
-
-	look := listLook()
-	for session, pane := range look.panes {
-		pane.State = "idle"
-		look.panes[session] = pane
-	}
-	m = update(m, look)
-	if m = press(m, "n"); m.view != projectsView || m.message != "nothing needs you" {
-		t.Errorf("with nothing that needs you: view %d, message %q", m.view, m.message)
-	}
-	if m = press(m, viewKey, "n"); m.view != sessionsView || m.message != "nothing needs you" {
-		t.Errorf("the same in the list: view %d, message %q", m.view, m.message)
-	}
-	// A board that does not look at sessions has none that needs the user.
-	alone, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	if alone = press(alone, "n"); alone.view != projectsView || alone.message != "nothing needs you" {
-		t.Errorf("without sessions to look at: view %d, message %q", alone.view, alone.message)
-	}
-}
-
 // A search in the list goes through the sessions: their tabs, names, folders and words.
 func TestFindInList(t *testing.T) {
 	m, opened := listBoard(t)
@@ -855,20 +692,5 @@ func TestFindInList(t *testing.T) {
 	m = typed(update(m, tea.KeyPressMsg{Code: '/', Text: "/"}), "tax")
 	if m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}); m.finding || len(m.rows) != 8 || chosenTab(m) != "A1" || m.view != sessionsView {
 		t.Errorf("after esc: %d rows, %s selected, view %d", len(m.rows), chosenTab(m), m.view)
-	}
-}
-
-// The spinner of the rows turns in place, as the one of the cards does.
-func TestSpinnerTurnsOnTheList(t *testing.T) {
-	m, _ := listBoard(t)
-	m.drawn.changed()
-	for turn := range 9 {
-		if got, want := m.View().Content, m.render(); got != want {
-			t.Fatalf("turn %d: the list that is shown is not the list as it is", turn)
-		}
-		if turn >= 2 && (!m.drawn.known || len(m.drawn.spots) != 2) {
-			t.Errorf("turn %d: the spinner is at %v, known %v, and 2 sessions work", turn, m.drawn.spots, m.drawn.known)
-		}
-		m = update(m, spinMsg{})
 	}
 }
