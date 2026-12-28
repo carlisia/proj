@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -24,9 +25,12 @@ const (
 // helpBox is the frame of the listing.
 var helpBox = lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Padding(0, 1)
 
-// helpPress takes a key while the listing of the keys is up. The board under it takes none.
-func (m *model) helpPress(key string) {
+// helpPress takes a key while the listing of the keys is up. The board under it takes none,
+// but stopKey quits it as it always does.
+func (m model) helpPress(key string) (model, tea.Cmd) {
 	switch key = keyName(key); key {
+	case stopKey:
+		return m, tea.Quit
 	case helpKey, quitKey, escKey:
 		m.helping = false
 	case downKey:
@@ -34,6 +38,7 @@ func (m *model) helpPress(key string) {
 	case upKey:
 		m.scrollHelp(-1)
 	}
+	return m, nil
 }
 
 // scrollHelp moves the lines of the listing, as far as there are more.

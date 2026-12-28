@@ -188,7 +188,7 @@ func TestTheListingTakesEveryKey(t *testing.T) {
 		for _, press := range []tea.KeyPressMsg{
 			{Code: 'x', Text: "x"}, {Code: 'm', Text: "m"}, enterPress, {Code: 'r', Mod: tea.ModShift, Text: "R"}, {Code: 'c', Text: "c"},
 			{Code: 'l', Mod: tea.ModShift, Text: "L"}, {Code: 'p', Text: "p"}, {Code: '/', Text: "/"}, {Code: 'n', Text: "n"}, {Code: 'f', Text: "f"},
-			{Code: 'j', Text: "j"}, {Code: 'k', Text: "k"}, {Code: tea.KeyDown}, {Code: tea.KeyTab}, {Code: 'c', Mod: tea.ModCtrl},
+			{Code: 'j', Text: "j"}, {Code: 'k', Text: "k"}, {Code: tea.KeyDown}, {Code: tea.KeyTab},
 		} {
 			next, cmd := up.handle(press)
 			if cmd != nil || !next.helping || next.render() != open {
@@ -215,6 +215,17 @@ func TestTheListingTakesEveryKey(t *testing.T) {
 				t.Errorf("%s: %q does not take the listing away and leave the board as it was", name, press)
 			}
 		}
+	}
+}
+
+// The listing keeps no one in the board: ctrl+c quits it from there too.
+func TestStopQuitsFromTheListing(t *testing.T) {
+	_, cmd := openedHelp(t, helpBoards(t)["sessions"]).handle(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatal("ctrl+c does nothing while the listing is up")
+	}
+	if _, quit := cmd().(tea.QuitMsg); !quit {
+		t.Error("ctrl+c does not quit the board while the listing is up")
 	}
 }
 

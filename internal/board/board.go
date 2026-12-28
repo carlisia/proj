@@ -420,8 +420,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		m.started = true
 		if m.helping {
-			m.helpPress(msg.String())
-			return m, nil
+			return m.helpPress(msg.String())
 		}
 		if m.finding {
 			return m.find(msg)
@@ -434,8 +433,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			if key, tapped := m.tapped(msg.X, msg.Y); tapped {
 				m.held.key = ""
 				if m.helping {
-					m.helpPress(key.String())
-					return m, nil
+					return m.helpPress(key.String())
 				}
 				if m.finding {
 					return m.find(key)
