@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,6 +70,20 @@ const (
 
 // asksLabels name what a session that waits has for the user, by its state.
 var asksLabels = map[string]string{"blocked": "Asks", commitReady: "Commit", "error": "Failed"}
+
+// askShare is how much of the hue of its state the text of what a session asks has. The
+// rest is the terminal's background: a hue that is made for a mark glares over rows of text.
+const askShare = 0.8
+
+// askInk is the style of what a session asks, from the hue of its state: that hue at
+// askShare, and the hue as it is while the terminal's background is unknown. It is never
+// bold, which the mark of the state is.
+func (m model) askInk(tint color.RGBA) lipgloss.Style {
+	if ink := m.mix(tint, askShare); ink != nil {
+		return normal.Foreground(ink)
+	}
+	return normal.Foreground(tint)
+}
 
 // detailWidth is how wide the detail of the selected session is, with the rule before it.
 // It is 0 when the list has no session, and on a board too narrow for the detail.
@@ -516,7 +531,7 @@ func (m model) renderDetail(width, height int) []string {
 	// that fits here whole, it is here as the message has it, and the message ends before it.
 	message := did.Said
 	if asks != "" {
-		ink := bold.Foreground(tint)
+		ink := m.askInk(tint)
 		label, mark := cmp.Or(asksLabels[pane.State], clearedLabel), ""
 		if m.set[p.Session] {
 			label, mark = clearedLabel, clearedMark

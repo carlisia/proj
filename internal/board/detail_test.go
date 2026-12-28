@@ -197,6 +197,64 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	}
 }
 
+// What a session asks is in the hue of its state, a step toward the terminal's background
+// and never bold: the mark of the state is the loud one, and it stays bold in all of the hue.
+func TestDetailAsksInADimmerHue(t *testing.T) {
+	m, _ := listBoard(t)
+	m = tall(m)
+	cleared := press(m, clearKey)
+	for tab, tt := range map[string]struct {
+		board      model
+		hue        hue
+		mark, asks string
+	}{
+		"B1":          {m, yellow, "! needs you", "Paint it green?"},
+		"C1":          {m, red, "x failed", "API Error: 529"},
+		"D1":          {m, purple, "$ commit ready", "feat: Add the index"},
+		"B1, cleared": {cleared, green, "+ unread", "Paint it green?"},
+	} {
+		on := tt.board
+		for range on.rows {
+			if !strings.HasPrefix(tab, chosenTab(on)+",") && chosenTab(on) != tab {
+				on = press(on, "j")
+			}
+		}
+		for _, ground := range []color.Color{nil, color.Black, color.White} {
+			if ground != nil {
+				on = update(on, tea.BackgroundColorMsg{Color: ground})
+			}
+			full := on.ink(tt.hue)
+			ink := on.askInk(full)
+			got, isRGBA := ink.GetForeground().(color.RGBA)
+			if !isRGBA || ink.GetBold() || ink.GetFaint() {
+				t.Fatalf("%s on %v: what it asks is in %v, bold %v, faint %v", tab, ground, ink.GetForeground(), ink.GetBold(), ink.GetFaint())
+			}
+			// A terminal that does not tell its background has the hue as it is. On one that
+			// does, the ink is between the hue and the ground, and nearer to the hue.
+			if ground == nil && got != full {
+				t.Errorf("%s with no background known: what it asks is in %v, want %v", tab, got, full)
+			}
+			if ground != nil {
+				edge, _, _, _ := ground.RGBA()
+				if near, far := int(got.G)-int(full.G), int(got.G)-int(edge>>8); near == 0 || near*near >= far*far {
+					t.Errorf("%s on %v: what it asks is in %v, between %v and the ground", tab, ground, got, full)
+				}
+			}
+			drawn := on.render()
+			_, detail, _ := strings.Cut(drawn, rule)
+			if !strings.Contains(detail, ink.Render(tt.asks)) || strings.Contains(detail, bold.Foreground(full).Render(tt.asks)) {
+				t.Errorf("%s on %v: the detail lacks %q in the ink of what a session asks, or has it in bold:\n%q", tab, ground, tt.asks, detail)
+			}
+			if !strings.Contains(detail, bold.Foreground(full).Render(tt.mark)) {
+				t.Errorf("%s on %v: the detail lacks %q in bold and in all of its hue:\n%q", tab, ground, tt.mark, detail)
+			}
+		}
+	}
+	if askShare <= 0.5 || askShare >= 1 {
+		t.Errorf("what a session asks has %v of its hue", askShare)
+	}
+}
+
 // The pane says once what a message ends with: under what the session asks, as the message
 // has it, and the message then ends before it. A message that goes on after what it asks
 // is whole, and so is one whose end takes more rows than what a session asks has.
