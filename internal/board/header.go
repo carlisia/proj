@@ -287,10 +287,10 @@ func (m model) inWords(words string) []span {
 // meters is what the header has at its right, from its first line on: the limits of the
 // provider that is up, in the middle of the lines above the bar. A line without any is nil.
 //
-// Among several providers its name and its place come first, on the first line, and the
-// limits follow under it, or beside it when they need all the lines there are. Each provider
-// gets as many lines as the one with the most, so that usageKey moves nothing under the
-// header.
+// Among several providers its name and its place are on the first line, over the limits,
+// with nothing after them, so that they end at the right edge whatever the limits are. Each
+// provider gets as many lines as the one with the most. So usageKey moves neither the name
+// nor the list.
 func (m model) meters() [][]span {
 	providers, at := m.cycle()
 	if m.width < minMetersWidth || len(providers) == 0 {
@@ -317,23 +317,15 @@ func (m model) meters() [][]span {
 		return nil
 	}
 
-	// What comes before the limits, with a gap after each part.
-	var lead []span
-	if several {
-		lead = []span{{providers[at].Name, bold}, {fmt.Sprintf(" %d/%d   ", at+1, len(providers)), dim}}
-	}
+	var old []span // how old the limits are, before the first line
 	if !told.IsZero() && now.Sub(told) >= oldLimits {
-		lead = append(lead, span{age(now.Sub(told)) + " ago   ", dim})
+		old = []span{{age(now.Sub(told)) + " ago   ", dim}}
 	}
 	first := (m.summaryHeight() - most) / 2
 	if several {
-		first = min(first, 1)
+		first = 1
 	}
 	lines := make([][]span, first+most)
-	if several && len(block) < len(lines) {
-		block, lead, first = append([][]span{lead}, block...), nil, 0
-	}
-
 	widest := 0
 	for _, line := range block {
 		widest = max(widest, spanWidth(line))
@@ -349,7 +341,11 @@ func (m model) meters() [][]span {
 		}
 		block[i] = slices.Insert(line, at, room)
 	}
-	block[0] = append(lead, block[0]...)
+	if several {
+		lines[0] = append(old, span{providers[at].Name, bold}, span{fmt.Sprintf(" %d/%d", at+1, len(providers)), dim})
+	} else {
+		block[0] = append(old, block[0]...)
+	}
 	copy(lines[first:], block)
 	return lines
 }

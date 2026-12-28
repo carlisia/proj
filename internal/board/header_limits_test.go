@@ -196,7 +196,7 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 		wide, narrow int // how many lines the header has over the list
 	}{
 		{"two limits", toldNow(week, fable), 6, 5},
-		{"all three", toldNow(hours, week, fable), 6, 5},
+		{"all three", toldNow(hours, week, fable), 7, 6},
 		{"one limit", toldNow(week), 5, 4},
 		{"nothing longer than a line", amp, 3, 3},
 	} {
@@ -244,32 +244,37 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 	}
 }
 
-// The name stands over the limits, or beside them where they need every line, and an age
-// comes after it.
-func TestTheNameStandsOverTheLimits(t *testing.T) {
+// The name and the place of a provider end in the same column whichever is up and whatever it
+// tells, over its limits and with nothing after them. An age comes before the name.
+func TestTheNameStaysWhereItIs(t *testing.T) {
 	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
 	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
 	fable.Name = "Fable"
-	old := toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))
+	month := toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))
+	old, oldCredit := month, usage.Limits{At: time.Now().Add(-3 * time.Hour), Balance: "$5.00 of credit left"}
 	old.At = time.Now().Add(-26 * time.Minute)
-	for _, tt := range []struct {
-		claude        usage.Limits
-		width, height int
-		first, codex  string // the first line, with Claude and with Codex up
-	}{
-		{toldNow(week, fable), 160, 40, "Claude 1/2", "Codex 2/2   26m ago"},
-		{toldNow(week, fable), 100, 30, "Claude 1/2", "Codex 2/2   26m ago"},
-		{toldNow(hours, week, fable), 160, 40, "Claude 1/2   5h          \u2501", "Codex 2/2   26m ago"},
-		{toldNow(hours, week, fable), 100, 30, "Claude 1/2   5h          \u2501", "Codex 2/2   26m ago"},
-	} {
-		m := update(providersBoard(t, "Claude Codex", tt.claude, old), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
-		if first := headerText(m)[0]; !strings.Contains(first, tt.first) {
-			t.Errorf("%d wide, the first line is %q, want %q in it", tt.width, first, tt.first)
-		}
-		lines := headerText(press(m, usageKey))
-		name, title, ok := strings.Cut(lines[0], tt.codex)
-		if !ok || strings.TrimSpace(title) != "" || !strings.HasPrefix(ansi.Cut(lines[1], ansi.StringWidth(name), tt.width), "30-day limit") {
-			t.Errorf("%d wide, Codex has not its name and age over its title:\n%s", tt.width, strings.Join(lines, "\n"))
+	names := []string{"Claude", "Codex", "Amp", "Cursor", "Gemini", "Pi", "Zed"}
+	tells := []usage.Limits{toldNow(hours, week, fable), month, {Balance: "$17.46 of credit left"}, {Unknown: "signed out"}, {}, old, oldCredit}
+	ages := []string{"", "", "", "", "", "26m ago   ", "3h ago   "}
+	before := make([]usage.Limits, len(names))
+	for i := range before {
+		before[i] = weekOf("All models", 1)
+	}
+	board := tell(providersBoard(t, strings.Join(names, " "), before...), tells...)
+	for _, view := range []view{sessionsView, projectsView} {
+		board.show(view)
+		for _, width := range []int{minMetersWidth, 91, 100, 129, minWordsWidth, 160, 200} {
+			for _, height := range []int{minHeight, 30, minRoomyHeight} {
+				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+				for i, name := range names {
+					first := strings.Split(ansi.Strip(m.header()), "\n")[0]
+					tag := fmt.Sprintf("%s%s %d/%d", ages[i], name, i+1, len(names))
+					if at := strings.Index(first, tag); at < 0 || ansi.StringWidth(first[:at]+tag) != width-len(metersMargin) || !strings.HasSuffix(first[:at], "  ") {
+						t.Errorf("view %d, %dx%d: %q does not end in column %d: %q", view, width, height, tag, width-len(metersMargin), first)
+					}
+					m = press(m, usageKey)
+				}
+			}
 		}
 	}
 }
@@ -353,8 +358,9 @@ func headerFrames() []headerFrame {
 	fable.Name, fable.Used, open.Resets = "Fable", 96, time.Time{}
 	claude, full, codex := toldNow(week, fable), toldNow(hours, week, fable), toldNow(month)
 	both := toldNow(ofWindow("All models", 31, 5*time.Hour, time.Hour), ofWindow("All models", 62, 7*aDay, 3*aDay))
-	aged, credit := codex, both
+	aged, agedFull, credit := codex, full, both
 	aged.At, credit.Balance = time.Now().Add(-26*time.Minute), "$5.00 of credit left"
+	agedFull.At = aged.At
 	amp := usage.Limits{Balance: "$17.46 of credit left"}
 	long := usage.Limits{Unknown: "codex app-server gave an answer that this version of proj cannot read"}
 	return []headerFrame{
@@ -368,6 +374,7 @@ func headerFrames() []headerFrame {
 		{"One provider alone, with the 5-hour window", []usage.Limits{full}, 0, sessionsView},
 		{"One provider alone that has stopped", []usage.Limits{{Unknown: "signed out"}}, 0, sessionsView},
 		{"An account that still has the 5-hour window", []usage.Limits{full, codex, amp}, 0, sessionsView},
+		{"That account, told 26 minutes ago", []usage.Limits{agedFull, codex, amp}, 0, sessionsView},
 		{"After u from that one: Codex", []usage.Limits{full, codex, amp}, 1, sessionsView},
 		{"Codex with 5 hours and a week", []usage.Limits{claude, both, amp}, 1, sessionsView},
 		{"Codex with 5 hours, a week and a balance", []usage.Limits{claude, credit, amp}, 1, sessionsView},
