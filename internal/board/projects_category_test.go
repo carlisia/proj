@@ -18,7 +18,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// filedBoard returns a loaded board over a vault with these folders in its projects folder,
+// filedBoard returns a loaded board over a workspace with these folders in its projects folder,
 // each an active project unless its name is that of a category, and that folder. The session
 // of a project has the last letter of its name.
 func filedBoard(t *testing.T, opts Options, folders ...string) (model, string) {
@@ -161,8 +161,8 @@ func TestTheBoardOpensInTheCategorySeenLast(t *testing.T) {
 	}
 }
 
-// A flat vault has no category anywhere: not on the board, not in its keys, not on disk.
-func TestAFlatVaultHasNoCategory(t *testing.T) {
+// A flat workspace has no category anywhere: not on the board, not in its keys, not on disk.
+func TestAFlatWorkspaceHasNoCategory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "category")
 	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_inActive/P-003 c")
 	was := m.render()
@@ -176,9 +176,9 @@ func TestAFlatVaultHasNoCategory(t *testing.T) {
 	}
 }
 
-// While a vault is half moved, the projects in no category have a place of their own, and the
+// While a workspace is half moved, the projects in no category have a place of their own, and the
 // board says so. It follows the last of them into the category that they went to.
-func TestAHalfMovedVaultOnTheBoard(t *testing.T) {
+func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 	m, root := filedBoard(t, Options{}, "P-001 a", "P-002 b", "personal/P-003 c")
 	if m.category != "" || categoryLine(m) != " All 3   in no category 2   personal 1" || cards(m) != "P-001 a, P-002 b" {
 		t.Fatalf("%q, under %q, has %q", m.category, categoryLine(m), cards(m))

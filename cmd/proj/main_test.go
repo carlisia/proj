@@ -125,7 +125,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, fake: t.TempDir(), cwd: t.TempDir()}
-	vault, config, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	workspace, config, bin := t.TempDir(), t.TempDir(), t.TempDir()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func newWorld(t *testing.T) *world {
 	t.Setenv("FAKE_REX", w.fake)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // or every call of the fake takes a second with -race
 	t.Setenv("REX_BLOCK", "here")
-	t.Setenv("REXPROJ", vault)
+	t.Setenv("REXPROJ", workspace)
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	w.write(filepath.Join(config, "projects", "-w", old+".jsonl"), fmt.Sprintf("{\"cwd\":%q}\n", w.cwd))
 	w.write(filepath.Join(w.fake, "panes", "other"), "")
@@ -146,7 +146,7 @@ func newWorld(t *testing.T) *world {
 	if err := os.Remove(filepath.Join(w.fake, "layers", "x")); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(vault, "01 Projects", "P-001 x")
+	dir := filepath.Join(workspace, "01 Projects", "P-001 x")
 	w.write(filepath.Join(dir, "README.md"), "---\nstatus: active\nclaude_session: "+old+"\nclaude_cwd: "+w.cwd+"\n---\n# X\n")
 	w.p = w.load(dir)
 	return w

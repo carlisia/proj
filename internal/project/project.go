@@ -98,21 +98,21 @@ type Project struct {
 	Changed time.Time
 }
 
-// Root returns the folder that holds the projects, below the vault that REXPROJ names.
+// Root returns the folder that holds the projects, below the workspace that REXPROJ names.
 func Root() (string, error) {
-	vault := os.Getenv("REXPROJ")
-	if vault == "" {
-		return "", errors.New(`REXPROJ is not set; it must name the directory that holds all your projects, as in: export REXPROJ="$HOME/path/to/vault"`)
+	workspace := os.Getenv("REXPROJ")
+	if workspace == "" {
+		return "", errors.New(`REXPROJ is not set; it must name the directory that holds all your projects, as in: export REXPROJ="$HOME/path/to/workspace"`)
 	}
-	root, err := filepath.Abs(filepath.Join(vault, projectsDir))
+	root, err := filepath.Abs(filepath.Join(workspace, projectsDir))
 	if err != nil {
 		return "", err
 	}
 	if info, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Stat(vault); err != nil {
-			return "", fmt.Errorf("the vault that REXPROJ names is not there: %s", vault)
+		if _, err := os.Stat(workspace); err != nil {
+			return "", fmt.Errorf("the folder that REXPROJ names is not there: %s", workspace)
 		}
-		return "", fmt.Errorf("there are no projects in %s yet; proj new TITLE makes the first one", vault)
+		return "", fmt.Errorf("there are no projects in %s yet; proj new TITLE makes the first one", workspace)
 	} else if err != nil {
 		return "", err
 	} else if !info.IsDir() {
@@ -224,12 +224,12 @@ func NewCategory(root, name string) (string, error) {
 	return name, nil
 }
 
-// NewRoot is Root for making a project: it first makes the projects folder in a vault that has
+// NewRoot is Root for making a project: it first makes the projects folder in a workspace that has
 // none.
 func NewRoot() (string, error) {
-	vault := os.Getenv("REXPROJ")
-	if info, err := os.Stat(vault); err == nil && info.IsDir() {
-		root := filepath.Join(vault, projectsDir)
+	workspace := os.Getenv("REXPROJ")
+	if info, err := os.Stat(workspace); err == nil && info.IsDir() {
+		root := filepath.Join(workspace, projectsDir)
 		if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", err
 		} else if _, gone := os.Stat(root); err != nil && errors.Is(gone, fs.ErrNotExist) {
@@ -786,7 +786,7 @@ func spelled(parent, path string) string {
 func Containing(p Project) (Project, error) {
 	root, err := Root()
 	if err != nil {
-		return p, nil // a path needs no vault
+		return p, nil // a path needs no workspace
 	}
 	if home, _ := owner(root, p.Dir); home != p.Dir {
 		return Load(home)

@@ -135,7 +135,7 @@ func TestInterruptedWriteLeavesNothingBehind(t *testing.T) {
 	}
 }
 
-func TestRecordThroughLinkedVault(t *testing.T) {
+func TestRecordThroughLinkedWorkspace(t *testing.T) {
 	root := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(root, link); err != nil {
@@ -171,9 +171,9 @@ func TestCreateSkipsNumbersInUse(t *testing.T) {
 }
 
 func TestRootIsAbsolute(t *testing.T) {
-	vault := t.TempDir()
-	write(t, filepath.Join(vault, "01 Projects", "P-001 x", "a.md"), "")
-	t.Chdir(vault)
+	workspace := t.TempDir()
+	write(t, filepath.Join(workspace, "01 Projects", "P-001 x", "a.md"), "")
+	t.Chdir(workspace)
 	t.Setenv("REXPROJ", ".")
 	root, err := Root()
 	if err != nil {
@@ -292,11 +292,11 @@ func TestCreateRefusesAfterTheLastNumber(t *testing.T) {
 }
 
 func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.Symlink(filepath.Join(t.TempDir(), "away"), filepath.Join(vault, "01 Projects")); err != nil {
+	workspace := t.TempDir()
+	if err := os.Symlink(filepath.Join(t.TempDir(), "away"), filepath.Join(workspace, "01 Projects")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("REXPROJ", vault)
+	t.Setenv("REXPROJ", workspace)
 	if _, err := NewRoot(); err == nil || !strings.Contains(err.Error(), "link to a folder that is not there") {
 		t.Errorf("NewRoot: %v", err)
 	}
@@ -304,9 +304,9 @@ func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
 
 // A path that is typed in another letter case still leads to its project.
 func TestRecordFindsTheProjectInAnotherCase(t *testing.T) {
-	vault := t.TempDir()
-	t.Setenv("REXPROJ", vault)
-	root := filepath.Join(vault, "01 Projects")
+	workspace := t.TempDir()
+	t.Setenv("REXPROJ", workspace)
+	root := filepath.Join(workspace, "01 Projects")
 	dir := filepath.Join(root, "P-001 Alpha")
 	write(t, filepath.Join(dir, "README.md"), "---\nstatus: waiting\n---\n# X\n")
 	write(t, filepath.Join(dir, "notes", "README.md"), "# Notes\n")

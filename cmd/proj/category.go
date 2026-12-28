@@ -101,7 +101,7 @@ func someNames(projects []project.Project) string {
 	return strings.Join(names, ", ")
 }
 
-// newIn returns the folder that a new project goes into: the root in a vault without
+// newIn returns the folder that a new project goes into: the root in a workspace without
 // categories, and else that of the category with this name. With no name it asks for one.
 func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	categories, err := project.Categories(root)
@@ -169,5 +169,5 @@ func askCategory(in io.Reader, out io.Writer, root string, categories []string) 
 	}
 }
 
-// errNoCategory is the advice for a vault without categories.
+// errNoCategory is the advice for a workspace without categories.
 var errNoCategory = errors.New("there are no categories; a folder beside the projects makes one")

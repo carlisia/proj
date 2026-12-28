@@ -27,7 +27,7 @@ const allLabel = "All"
 func (m model) showsAll() bool { return m.category == project.All }
 
 // here reports whether a project is in the category that the projects view shows. The whole
-// vault is, where there are no categories, and where all of them are shown.
+// workspace is, where there are no categories, and where all of them are shown.
 func (m model) here(p project.Project) bool {
 	return len(m.categories) == 0 || m.showsAll() || p.Category == m.category
 }
@@ -51,7 +51,7 @@ func (m model) name(p project.Project) string {
 }
 
 // in says which category a project of this one is in, for after another word. It is empty in a
-// vault without categories.
+// workspace without categories.
 func (m model) in(category string) string {
 	switch {
 	case len(m.categories) == 0:
@@ -78,7 +78,7 @@ func categoryLabel(category string) string {
 	return category
 }
 
-// named tells in the header which category is up. It is nil in a vault without categories.
+// named tells in the header which category is up. It is nil in a workspace without categories.
 func (m model) named(style lipgloss.Style) []span {
 	if len(m.categories) == 0 {
 		return nil

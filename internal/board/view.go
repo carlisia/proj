@@ -271,7 +271,7 @@ func (m model) shownKeys() []shortcut {
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == usageKey })
 	}
 	if m.view == projectsView && len(m.categories) < 2 {
-		// One category has no other to go to, and a vault without any has none of these keys.
+		// One category has no other to go to, and a workspace without any has none of these keys.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool {
 			return k.press == tabKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
 		})

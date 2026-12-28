@@ -47,9 +47,9 @@ func TestNewNamesAProjectWithTheSameTitle(t *testing.T) {
 	}
 }
 
-func TestNewMakesTheFirstProjectOfAVault(t *testing.T) {
+func TestNewMakesTheFirstProjectOfAWorkspace(t *testing.T) {
 	newWorld(t)
-	vault := t.TempDir()
+	workspace := t.TempDir()
 	run := func() error {
 		cmd := newCmd()
 		cmd.SetOut(io.Discard)
@@ -57,20 +57,20 @@ func TestNewMakesTheFirstProjectOfAVault(t *testing.T) {
 		cmd.SetArgs([]string{"first"})
 		return cmd.Execute()
 	}
-	t.Setenv("REXPROJ", vault)
+	t.Setenv("REXPROJ", workspace)
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(vault, "01 Projects", "P-001 first")); err != nil {
+	if _, err := os.Stat(filepath.Join(workspace, "01 Projects", "P-001 first")); err != nil {
 		t.Error(err)
 	}
-	missing := filepath.Join(vault, "typo")
+	missing := filepath.Join(workspace, "typo")
 	t.Setenv("REXPROJ", missing)
-	if err := run(); err == nil || !strings.Contains(err.Error(), "REXPROJ") {
+	if err := run(); err == nil || !strings.Contains(err.Error(), "the folder that REXPROJ names is not there: "+missing) {
 		t.Errorf("err = %v", err)
 	}
 	if _, err := os.Stat(missing); err == nil {
-		t.Error("made a vault out of a typo")
+		t.Error("made a workspace out of a typo")
 	}
 }
 

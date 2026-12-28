@@ -16,7 +16,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// allBoard returns the projects view with all categories shown, over a vault with these projects,
+// allBoard returns the projects view with all categories shown, over a workspace with these projects,
 // each with its status. The categories in empty have none.
 func allBoard(t *testing.T, opts Options, statuses map[string]string, empty ...string) (model, string) {
 	t.Helper()

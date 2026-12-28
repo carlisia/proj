@@ -218,7 +218,7 @@ func TestNewTakesACategory(t *testing.T) {
 	}
 }
 
-func TestNewInAFlatVaultHasNoCategory(t *testing.T) {
+func TestNewInAFlatWorkspaceHasNoCategory(t *testing.T) {
 	w := newWorld(t)
 	root := filepath.Dir(w.p.Dir)
 	if out, _, err := ran(newCmd(), "t"); err != nil || out != filepath.Join(root, "P-002 t")+"\n" {
@@ -418,7 +418,7 @@ func TestCategoriesCountsInactiveProjectsInNone(t *testing.T) {
 	}
 }
 
-func TestCategoriesOfAFlatVault(t *testing.T) {
+func TestCategoriesOfAFlatWorkspace(t *testing.T) {
 	newWorld(t)
 	if out, notes, err := ran(categoriesCmd()); err != nil || out != "" || !strings.Contains(notes, "no categories") {
 		t.Errorf("out = %q, notes = %q, %v", out, notes, err)

@@ -51,8 +51,8 @@ func boardCmd() *cobra.Command {
 				}
 				// Without a value here, the pane's own shell may still have one.
 				env := map[string]string{}
-				if vault := os.Getenv("REXPROJ"); vault != "" {
-					env["REXPROJ"] = vault
+				if workspace := os.Getenv("REXPROJ"); workspace != "" {
+					env["REXPROJ"] = workspace
 				}
 				if notify != "" {
 					env["PROJ_NOTIFY"] = notify

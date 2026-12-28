@@ -10,7 +10,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 )
 
-// filed makes a vault with these folders in its projects folder, and returns that folder.
+// filed makes a workspace with these folders in its projects folder, and returns that folder.
 func filed(t *testing.T, folders ...string) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "01 Projects")
@@ -69,13 +69,13 @@ func TestNoCategoryIsAll(t *testing.T) {
 	}
 }
 
-// half is a vault that is half moved: some projects are filed, and some are not yet.
+// half is a workspace that is half moved: some projects are filed, and some are not yet.
 func half(t *testing.T) string {
 	return filed(t, "P-001 a", "P-021 b", "P-021 c", "x_inActive/P-004 d",
 		"personal/P-002 e", "personal/x_inActive/P-003 f", "personal/notes/P-009 no project", "work/P-001 g", "empty")
 }
 
-func TestAHalfMovedVaultLosesNoProject(t *testing.T) {
+func TestAHalfMovedWorkspaceLosesNoProject(t *testing.T) {
 	root := half(t)
 	current, err := Current(root)
 	if got := fullNames(current); err != nil || got != "P-001 a, P-021 b, P-021 c, personal/P-002 e, work/P-001 g" {
@@ -419,7 +419,7 @@ func TestTallies(t *testing.T) {
 		t.Errorf("with inactive ones alone in none: %v, %v", got, err)
 	}
 	if got, err := Tallies(filed(t, "P-001 a")); err != nil || got != nil {
-		t.Errorf("of a flat vault: %v, %v", got, err)
+		t.Errorf("of a flat workspace: %v, %v", got, err)
 	}
 	if err := os.Chmod(filepath.Join(root, "work"), 0); err != nil {
 		t.Fatal(err)

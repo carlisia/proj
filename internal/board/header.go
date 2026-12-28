@@ -76,7 +76,7 @@ func (m model) listHeader() int {
 }
 
 // listsCategories tells whether the header has a line of the categories, which it has over the
-// projects of a vault with two or more.
+// projects of a workspace with two or more.
 func (m model) listsCategories() bool { return m.view == projectsView && len(m.categories) > 1 }
 
 // gapLines is how many lines the header is taller by for the line of the categories. That line

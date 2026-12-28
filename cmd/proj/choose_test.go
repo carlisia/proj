@@ -53,7 +53,7 @@ func TestOpenSaysHowToGoOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := choose(strings.NewReader(""), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "proj new") {
-		t.Errorf("empty vault: %v", err)
+		t.Errorf("empty workspace: %v", err)
 	}
 }
 

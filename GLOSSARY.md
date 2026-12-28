@@ -28,6 +28,10 @@ _Avoid_: pane, tab
 A session that is on a pane in Rex right now.
 _Avoid_: live session, running session
 
+**Workspace**:
+The folder that `REXPROJ` names. It holds `01 Projects`, the folder that every project is in.
+_Avoid_: vault
+
 **Project**:
 A numbered folder of work whose notes carry its status.
 _Avoid_: card
