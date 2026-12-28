@@ -394,6 +394,10 @@ func (m model) beside(pane rex.Pane, words bool) []span {
 		return nil
 	}
 	spans := []span{{taskMark, normal.Foreground(m.ink(cyan))}}
+	// The tasks of a session that does not work itself are the only thing of it that moves.
+	if rests(pane) {
+		spans = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, spans...)
+	}
 	if working > 0 {
 		// Without the words, the tasks at work are a number alone, as in "& 3, 1 waits".
 		count := strconv.Itoa(working)

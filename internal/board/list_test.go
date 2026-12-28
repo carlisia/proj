@@ -212,14 +212,20 @@ func TestListRows(t *testing.T) {
 	}
 	// The counts go by the state of each task: one that rests is in neither.
 	waiting, resting := rex.Task{Name: "w", State: "blocked"}, rex.Task{Name: "r", State: "idle"}
+	beat := pulse[0] + " "
 	for tasks, want := range map[*rex.Pane]string{
-		{}:                             "",
-		{Tasks: atWork("a")}:           taskMark + "1 in the background",
-		{Tasks: atWork("a", "b", "c")}: taskMark + "3 in the background",
-		{Tasks: append(atWork("a", "b"), waiting, resting)}: taskMark + "2 in the background, 1 waits",
-		{Tasks: []rex.Task{waiting, waiting}}:               taskMark + "2 wait",
-		{Tasks: []rex.Task{resting, waiting}}:               taskMark + "1 waits",
-		{Tasks: []rex.Task{resting}}:                        "",
+		{}:                                     "",
+		{State: "working", Tasks: atWork("a")}: taskMark + "1 in the background",
+		{State: "working", Tasks: atWork("a", "b", "c")}:                      taskMark + "3 in the background",
+		{State: "working", Tasks: append(atWork("a", "b"), waiting, resting)}: taskMark + "2 in the background, 1 waits",
+		{Tasks: []rex.Task{waiting, waiting}}:                                 taskMark + "2 wait",
+		{Tasks: []rex.Task{resting, waiting}}:                                 taskMark + "1 waits",
+		{Tasks: []rex.Task{resting}}:                                          "",
+		// A session that does not work itself has the pulse before the tasks that do.
+		{State: "idle", Tasks: atWork("a")}:                          beat + taskMark + "1 in the background",
+		{State: "working", Kind: background, Tasks: atWork("a")}:     beat + taskMark + "1 in the background",
+		{State: "blocked", Tasks: append(atWork("a", "b"), waiting)}: beat + taskMark + "2 in the background, 1 waits",
+		{State: "done", Tasks: []rex.Task{waiting, resting}}:         taskMark + "1 waits",
 	} {
 		var got, short string
 		for _, s := range m.beside(*tasks, true) {
@@ -336,7 +342,7 @@ func TestListTellsOfATaskThatWaits(t *testing.T) {
 	for name, want := range map[string]string{
 		"P-004 Kiln":        taskMark + "1 waits",
 		"tax forms":         taskMark + "2 wait",
-		"P-001 Garden shed": taskMark + "1 in the background, 1 waits",
+		"P-001 Garden shed": taskMark + "1, 1 waits",
 		"old notes":         "",
 	} {
 		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })

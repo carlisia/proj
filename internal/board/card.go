@@ -46,6 +46,24 @@ func buttonOf(pane rex.Pane) string {
 
 var spinner = []string{"|", "/", "-", "\\"}
 
+// pulse is the mark of a session that rests while what it started still works: a dot that
+// goes up and comes down, before the count of its tasks. Its ink is that of taskMark, faint.
+// Each frame is one byte, as those of the spinner are, and lasts pulsePace turns of it.
+var pulse = []string{".", ":", "'", ":"}
+
+// pulsePace is no multiple of the spinner's frames, so that pulsePace turns on, both marks
+// are other characters than they are now. That is how draw finds them on the board.
+const pulsePace = 3
+
+// beat returns the frame of the pulse at the model's turn of the spinner.
+func (m model) beat() string { return pulse[m.frame/pulsePace%len(pulse)] }
+
+// rests reports whether a session has the pulse: its own turn is over, or waits, and at
+// least one of the tasks that it started is at work.
+func rests(pane rex.Pane) bool {
+	return pane.Count("working") > 0 && (pane.State != "working" || pane.Kind == background)
+}
+
 // span is a piece of text in one style.
 type span struct {
 	text  string

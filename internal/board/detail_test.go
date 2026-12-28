@@ -242,11 +242,11 @@ func TestDetailNamesTheTasksOfASession(t *testing.T) {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	for want, tasks := range map[string][]rex.Task{
-		taskMark + "1 waits":          {{Name: "a", State: "blocked"}},
-		taskMark + "1 rests":          {resting},
-		taskMark + "2 rest":           {resting, {Name: "b", State: "idle"}},
-		taskMark + "1 waits, 2 rest":  {resting, {Name: "a", State: "blocked"}, {Name: "b", State: "idle"}},
-		taskMark + "2 in the backgro": atWork("a", "b"),
+		taskMark + "1 waits":                           {{Name: "a", State: "blocked"}},
+		taskMark + "1 rests":                           {resting},
+		taskMark + "2 rest":                            {resting, {Name: "b", State: "idle"}},
+		taskMark + "1 waits, 2 rest":                   {resting, {Name: "a", State: "blocked"}, {Name: "b", State: "idle"}},
+		pulse[0] + " " + taskMark + "2 in the backgro": atWork("a", "b"),
 	} {
 		if detail := show(tasks...); !slices.ContainsFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+want) }) {
 			t.Errorf("no line that starts with %q in the detail:\n%s", want, strings.Join(detail, "\n"))

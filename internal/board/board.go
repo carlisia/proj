@@ -293,6 +293,20 @@ func spin() tea.Cmd {
 	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
 }
 
+// moves reports whether a mark of the board moves: the spinner of a session at work, or the
+// pulse of one that rests while what it started works.
+func (m model) moves() bool {
+	if m.running(working) > 0 {
+		return true
+	}
+	for _, pane := range m.panes {
+		if rests(pane) {
+			return true
+		}
+	}
+	return false
+}
+
 func after(msg tea.Msg) tea.Cmd {
 	return tea.Tick(refreshEvery, func(time.Time) tea.Msg { return msg })
 }
@@ -364,14 +378,14 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.place(m.all)
 		}
 		next := tea.Batch(after(loadPanesMsg{}), m.refreshLimits())
-		if !m.spinning && m.running(working) > 0 {
+		if !m.spinning && m.moves() {
 			m.spinning = true
 			next = tea.Batch(next, spin())
 		}
 		return m, next
 	case spinMsg:
 		m.frame++
-		if m.spinning = m.running(working) > 0; m.spinning {
+		if m.spinning = m.moves(); m.spinning {
 			return m, spin()
 		}
 	case refreshedMsg:
