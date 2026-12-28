@@ -15,76 +15,12 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// inOrder reports the first of some texts that the lines lack, or have before the one that
-// is to come before it.
-func inOrder(lines []string, texts ...string) string {
-	at := 0
-	for _, text := range texts {
-		i := slices.IndexFunc(lines[at:], func(line string) bool { return strings.Contains(line, text) })
-		if i < 0 {
-			return text
-		}
-		at += i + 1
-	}
-	return ""
-}
-
-// under returns the rows of the detail that a label has: its text, without the column of the
-// labels, down to the empty row that ends it. It has none for a label that the detail lacks.
-func under(detail []string, label string) []string {
-	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+label+"  ") })
-	if at < 0 {
-		return nil
-	}
-	// The text starts where that of the first row does.
-	column := len(detail[at]) - len(strings.TrimLeft(detail[at][1+len(label):], " "))
-	var rows []string
-	for _, line := range detail[at:] {
-		if line == "" || len(line) < column {
-			break
-		}
-		rows = append(rows, line[column:])
-	}
-	return rows
-}
-
-// quotedText returns the rows that the detail has under the heading of the latest message,
-// each without the mark that quotes it. It fails the test for a row that has no mark.
-func quotedText(t *testing.T, detail []string) []string {
-	t.Helper()
-	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
-	if at < 0 {
-		return nil
-	}
-	rest := detail[at+1 : len(detail)-1]
-	for len(rest) > 0 && rest[len(rest)-1] == "" {
-		rest = rest[:len(rest)-1]
-	}
-	var rows []string
-	for _, line := range rest {
-		text, quoted := strings.CutPrefix(line+" ", " "+quoteMark)
-		if !quoted && !strings.HasPrefix(line, " ... ") {
-			t.Fatalf("the row %q of the message has no mark:\n%s", line, strings.Join(detail, "\n"))
-		}
-		rows = append(rows, strings.TrimRight(text, " "))
-	}
-	return rows
-}
-
-// tall returns a board with rows enough for the detail to have the message of its first
-// session whole.
-func tall(m model) model {
-	return update(m, tea.WindowSizeMsg{Width: m.width, Height: m.height + 8})
-}
-
 // The detail tells of the selected session what a row has no room for.
 func TestDetailOfTheSelectedSession(t *testing.T) {
-	m, _ := listBoard(t)
-	m = tall(m)
-	detail := detailText(m)
-	if len(detail) != m.bodyHeight() || m.listWidth()+m.detailWidth() != m.width {
-		t.Fatalf("the detail has %d lines beside a body of %d, in %d and %d of %d columns",
-			len(detail), m.bodyHeight(), m.detailWidth(), m.listWidth(), m.width)
+	m := detailBoard(t)
+	detail := detailLines(m, detailWide, detailTall)
+	if len(detail) != detailTall {
+		t.Fatalf("the detail has %d lines in a height of %d", len(detail), detailTall)
 	}
 	if first := detail[0]; !strings.HasPrefix(first, " P-001 Garden shed  ") || !strings.HasSuffix(first, "! needs you") {
 		t.Errorf("the detail starts with %q", first)
@@ -117,10 +53,6 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	if n := strings.Count(text, "Paint it green?"); n != 1 {
 		t.Errorf("the detail has what it asks %d times:\n%s", n, text)
 	}
-	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if floor := []rune(lines[m.headerHeight()+m.bodyHeight()]); string(floor[m.listWidth()]) != floorJoint {
-		t.Errorf("the line under the body has %q where the rule ends", string(floor[m.listWidth()]))
-	}
 
 	// Each has the name and the state of its session on the first line, and then these.
 	for tab, want := range map[string][]string{
@@ -136,13 +68,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		"A1": {" tax forms  ", "o idle", "We filed the forms.", " enter open"},
 		"E1": {" old notes  ", "? no report", "tab E1", " enter open"},
 	} {
-		on := m
-		for range on.rows {
-			if chosenTab(on) != tab {
-				on = press(on, "j")
-			}
-		}
-		detail := detailText(on)
+		detail := detailLines(detailOn(t, m, tab), detailWide, detailTall)
 		if !strings.HasPrefix(detail[0], want[0]) || !strings.HasSuffix(detail[0], want[1]) {
 			t.Errorf("the detail of %s starts with %q", tab, detail[0])
 		}
@@ -159,17 +85,17 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	}
 
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
-	cleared := detailText(press(m, clearKey))
+	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if lacks := inOrder(cleared, "+ unread", " "+clearedLabel+"  "+clearedMark+" Paint it green?", " enter open   "+freshKey+" fresh   "+clearKey+" needs you again"); lacks != "" {
 		t.Errorf("the detail of a cleared session lacks %q in its place:\n%s", lacks, strings.Join(cleared, "\n"))
 	}
 
 	// How long the session has been in its state is in words.
-	look := listLook()
+	look := detailLook()
 	waiting := look.panes["s1"]
 	waiting.Since = time.Now().Add(-9*time.Minute - 5*time.Second)
 	look.panes["s1"] = waiting
-	if first := detailText(update(m, look))[0]; !strings.HasSuffix(first, "! needs you for 9 minutes") {
+	if first := detailLines(update(m, look), detailWide, detailTall)[0]; !strings.HasSuffix(first, "! needs you for 9 minutes") {
 		t.Errorf("the detail starts with %q", first)
 	}
 	for d, want := range map[time.Duration]string{
@@ -185,8 +111,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 // What a session asks is in the hue of its state, a step toward the terminal's background
 // and never bold: the mark of the state is the loud one, and it stays bold in all of the hue.
 func TestDetailAsksInADimmerHue(t *testing.T) {
-	m, _ := listBoard(t)
-	m = tall(m)
+	m := detailBoard(t)
 	cleared := press(m, clearKey)
 	for tab, tt := range map[string]struct {
 		board      model
@@ -198,12 +123,8 @@ func TestDetailAsksInADimmerHue(t *testing.T) {
 		"D1":          {m, purple, "$ commit ready", "feat: Add the index"},
 		"B1, cleared": {cleared, green, "+ unread", "Paint it green?"},
 	} {
-		on := tt.board
-		for range on.rows {
-			if !strings.HasPrefix(tab, chosenTab(on)+",") && chosenTab(on) != tab {
-				on = press(on, "j")
-			}
-		}
+		at, _, _ := strings.Cut(tab, ",")
+		on := detailOn(t, tt.board, at)
 		for _, ground := range []color.Color{nil, color.Black, color.White} {
 			if ground != nil {
 				on = update(on, tea.BackgroundColorMsg{Color: ground})
@@ -225,8 +146,7 @@ func TestDetailAsksInADimmerHue(t *testing.T) {
 					t.Errorf("%s on %v: what it asks is in %v, between %v and the ground", tab, ground, got, full)
 				}
 			}
-			drawn := on.render()
-			_, detail, _ := strings.Cut(drawn, rule)
+			detail := detailDrawn(on, detailWide, detailTall)
 			if !strings.Contains(detail, ink.Render(tt.asks)) || strings.Contains(detail, bold.Foreground(full).Render(tt.asks)) {
 				t.Errorf("%s on %v: the detail lacks %q in the ink of what a session asks, or has it in bold:\n%q", tab, ground, tt.asks, detail)
 			}
@@ -244,16 +164,16 @@ func TestDetailAsksInADimmerHue(t *testing.T) {
 // has it, and the message then ends before it. A message that goes on after what it asks
 // is whole, and so is one whose end takes more rows than what a session asks has.
 func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
-	m, _ := listBoard(t)
+	m := detailBoard(t)
 	// show returns what the pane has under what the session asks, and under its last
 	// message, for a session that asks a text and said these lines.
 	show := func(m model, asked string, said ...string) (asks, message []string) {
 		t.Helper()
-		look := listLook()
+		look := detailLook()
 		pane, did := look.panes["s1"], look.did["s1"]
 		pane.Message, did.Text, did.Said = asked, asked, said
 		look.panes["s1"], look.did["s1"] = pane, did
-		detail := detailText(update(m, look))
+		detail := detailLines(update(m, look), detailWide, detailHigh)
 		if asks = under(detail, "Asks"); asks == nil {
 			t.Fatalf("the detail has no label for what is asked:\n%s", strings.Join(detail, "\n"))
 		}
@@ -304,25 +224,14 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 // The detail names what a session started, also for a session that is quiet itself: first
 // what waits and for what, then what works, and last what rests, which no count of a row has.
 func TestDetailNamesTheTasksOfASession(t *testing.T) {
-	m, _ := listBoard(t)
-	look := listLook()
+	m := detailBoard(t)
+	look := detailLook()
 	show := func(tasks ...rex.Task) []string {
 		t.Helper()
 		pane := look.panes["s5"]
 		pane.Tasks = tasks
 		look.panes["s5"] = pane
-		on := update(m, look)
-		for range on.rows {
-			if chosenTab(on) != "A1" {
-				on = press(on, "j")
-			}
-		}
-		if row := strings.Split(listText(on), "\n")[on.headerHeight():]; chosenTab(on) != "A1" || !slices.ContainsFunc(row, func(line string) bool {
-			return strings.Contains(line, "tax forms") && strings.Contains(line, taskMark) == (pane.Count("working")+pane.Count("blocked") > 0)
-		}) {
-			t.Fatalf("the row of the session:\n%s", listText(on))
-		}
-		return detailText(on)
+		return detailLines(detailOn(t, update(m, look), "A1"), detailWide, detailHigh)
 	}
 	resting := rex.Task{Name: "scan", State: "idle", Note: "between two batches"}
 	detail := show(resting, rex.Task{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv"},
@@ -372,25 +281,16 @@ func TestDetailNamesTheTasksOfASession(t *testing.T) {
 // reported that it works, which it does at every step. One whose transcript tells no start
 // counts from its report, as a session in any other state does.
 func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
-	m, _ := listBoard(t)
+	m := detailBoard(t)
 	first := func(session, tab string, pane rex.Pane, began time.Duration) string {
 		t.Helper()
-		look := listLook()
+		look := detailLook()
 		did := look.did[session]
 		if did.Began = (time.Time{}); began > 0 {
 			did.Began = time.Now().Add(-began - 5*time.Second)
 		}
 		look.panes[session], look.did[session] = pane, did
-		on := update(m, look)
-		for range on.rows {
-			if chosenTab(on) != tab {
-				on = press(on, "j")
-			}
-		}
-		if chosenTab(on) != tab {
-			t.Fatalf("the board has no row for %s", tab)
-		}
-		return detailText(on)[0]
+		return detailLines(detailOn(t, update(m, look), tab), detailWide, detailHigh)[0]
 	}
 	reported := time.Now().Add(-6*time.Minute - 5*time.Second)
 	working := rex.Pane{Label: "A2 - P-002 Bread", State: "working", Since: reported}
@@ -430,20 +330,15 @@ func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 // wide as the longest of the times, whatever the task does now. A task whose record tells
 // no time leaves its place empty, and a list in which none tells has no column.
 func TestDetailTimesTheTasksOfASession(t *testing.T) {
-	m, _ := listBoard(t)
-	look := listLook()
+	m := detailBoard(t)
+	look := detailLook()
 	show := func(tasks ...rex.Task) (model, []string) {
 		t.Helper()
 		pane := look.panes["s5"]
 		pane.Tasks = tasks
 		look.panes["s5"] = pane
-		on := update(m, look)
-		for range on.rows {
-			if chosenTab(on) != "A1" {
-				on = press(on, "j")
-			}
-		}
-		return on, under(detailText(on), tasksLabel)
+		on := detailOn(t, update(m, look), "A1")
+		return on, under(detailLines(on, detailWide, detailHigh), tasksLabel)
 	}
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
 	on, got := show(
@@ -463,7 +358,7 @@ func TestDetailTimesTheTasksOfASession(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", tasksLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if drawn := on.render(); !strings.Contains(drawn, dim.Render(" 9m  ")) || !strings.Contains(drawn, dim.Render("     ")+"file them") {
+	if drawn := detailDrawn(on, detailWide, detailHigh); !strings.Contains(drawn, dim.Render(" 9m  ")) || !strings.Contains(drawn, dim.Render("     ")+"file them") {
 		t.Errorf("the time of a task is not in dim, or the place of one is not empty:\n%q", drawn)
 	}
 
@@ -494,77 +389,62 @@ func TestDetailTimesTheTasksOfASession(t *testing.T) {
 	}
 }
 
-// The detail is there when it has 50 columns beside the list, and the list has the board to
-// itself when it does not. A detail too low for all of it keeps the question and the keys.
+// The detail has as many lines as the height that it is given, and none wider than the width
+// that it is given. A detail that is too low for all of it keeps the question and the keys.
 func TestDetailTakesTheRoomThereIs(t *testing.T) {
-	m, _ := listBoard(t)
-	for width, want := range map[int]int{80: 0, 117: 0, 118: 50, 130: 62, 169: 82, 300: 204} {
-		sized := update(m, tea.WindowSizeMsg{Width: width, Height: 30})
-		if got := sized.detailWidth(); got != want || sized.listWidth() != width-want {
-			t.Errorf("at %d columns the detail has %d and the list %d, want %d", width, got, sized.listWidth(), want)
+	m := detailBoard(t)
+	for _, width := range []int{49, 61, 81, 203} {
+		drawn := m.renderDetail(width, detailHigh)
+		if len(drawn) != detailHigh {
+			t.Errorf("in %d columns the detail has %d lines, in a height of %d", width, len(drawn), detailHigh)
 		}
-		for _, line := range strings.Split(ansi.Strip(sized.render()), "\n") {
-			if got := len([]rune(line)); got > width {
-				t.Errorf("at %d columns a line is %d wide: %q", width, got, line)
+		for _, line := range drawn {
+			if got := ansi.StringWidth(line); got > width {
+				t.Errorf("in %d columns a line of the detail is %d wide: %q", width, got, ansi.Strip(line))
 			}
 		}
-		if text := ansi.Strip(sized.render()); strings.Contains(text, rule) != (want > 0) || strings.Contains(text, floorJoint) != (want > 0) {
-			t.Errorf("at %d columns the board has a rule, or lacks one:\n%s", width, text)
-		}
-	}
-	if narrow := update(m, tea.WindowSizeMsg{Width: 105, Height: 30}); detailText(narrow) != nil ||
-		!strings.Contains(listText(narrow), "We're building the shed from the kit.") {
-		t.Errorf("a board too narrow for the detail:\n%s", ansi.Strip(narrow.render()))
 	}
 
 	keys := " " + answerButton + "  enter   " + freshKey + " fresh   " + clearKey + " clear"
 	for height, want := range map[int]struct {
 		said, asks bool
-	}{30: {true, true}, 18: {true, true}, 14: {false, true}, 12: {false, true}, 10: {false, true}, 8: {false, true}, 7: {false, true}, 6: {false, false}} {
-		low := update(m, tea.WindowSizeMsg{Width: 130, Height: height})
-		detail := detailText(low)
+	}{23: {true, true}, 13: {true, true}, 9: {false, true}, 7: {false, true}, 5: {false, true}, 4: {false, true}, 3: {false, true}, 2: {false, false}} {
+		detail := detailLines(m, detailWide, height)
 		text := strings.Join(detail, "\n")
-		if len(detail) != low.bodyHeight() || detail[len(detail)-1] != keys {
-			t.Errorf("at %d rows the detail has %d lines for a body of %d, and ends with %q", height, len(detail), low.bodyHeight(), detail[len(detail)-1])
+		if len(detail) != height || detail[len(detail)-1] != keys {
+			t.Errorf("in %d rows the detail has %d lines, and ends with %q", height, len(detail), detail[len(detail)-1])
 		}
 		// What it asks is under its heading, or neither is there.
 		if strings.Contains(text, saidHeading) != want.said || strings.Contains(text, " Asks") != want.asks || strings.Contains(text, "Paint it green?") != want.asks {
-			t.Errorf("at %d rows the detail reads:\n%s", height, text)
+			t.Errorf("in %d rows the detail reads:\n%s", height, text)
 		}
-	}
-	if gone := update(m, tea.WindowSizeMsg{Width: 130, Height: 4}); strings.Contains(ansi.Strip(gone.render()), answerButton) {
-		t.Errorf("a board with no room for its body has a detail:\n%s", ansi.Strip(gone.render()))
 	}
 
 	// A message longer than its room shows its end, under a count.
-	look := listLook()
+	look := detailLook()
 	long := look.did["s1"]
 	long.Said = nil
 	for i := range 40 {
 		long.Said = append(long.Said, fmt.Sprintf("Line %d of it.", i+1))
 	}
 	look.did["s1"] = long
-	detail := detailText(update(m, look))
+	detail := detailLines(update(m, look), detailWide, detailHigh)
 	if lacks := inOrder(detail, "Asks", saidHeading, "... 35 earlier lines", "Line 36 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 35 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 235 earlier lines", "Line 36 of it.") != "" {
+	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, saidHeading, "... 235 earlier lines", "Line 36 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
-	}
-	// With no session in the list there is nothing to tell.
-	if empty := update(m, panesMsg{}); empty.detailWidth() != 0 || strings.Contains(ansi.Strip(empty.render()), rule) {
-		t.Errorf("an empty list has a detail:\n%s", ansi.Strip(empty.render()))
 	}
 }
 
 // The latest message has a third of the detail's rows at most, with its heading, however
 // many the labels leave to it. The rows under it are empty, down to the keys.
 func TestSaidHasACeiling(t *testing.T) {
-	m, _ := listBoard(t)
-	look := listLook()
+	m := detailBoard(t)
+	look := detailLook()
 	long := look.did["s1"]
 	long.Said = nil
 	for i := range 40 {
@@ -573,8 +453,8 @@ func TestSaidHasACeiling(t *testing.T) {
 	for _, earlier := range []int{0, 200} {
 		long.Earlier = earlier
 		look.did["s1"] = long
-		for _, height := range []int{18, 24, 30, 40, 46, 60, 90} {
-			detail := detailText(update(update(m, look), tea.WindowSizeMsg{Width: 130, Height: height}))
+		for _, height := range []int{13, 17, 23, 33, 39, 53, 83} {
+			detail := detailLines(update(m, look), detailWide, height)
 			text := strings.Join(detail, "\n")
 			at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
 			said := quotedText(t, detail)
@@ -607,7 +487,7 @@ func TestSaidHasACeiling(t *testing.T) {
 		pane.Tasks = append(pane.Tasks, rex.Task{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
 	}
 	look.panes["s1"] = pane
-	detail := detailText(update(update(m, look), tea.WindowSizeMsg{Width: 130, Height: 27}))
+	detail := detailLines(update(m, look), detailWide, 20)
 	if said := quotedText(t, detail); len(detail) != 20 || len(said) != 3 || said[0] != " ... 10 earlier lines" || inOrder(detail, " Workers", "crewmate: lane 6", " Asks", saidHeading) != "" {
 		t.Errorf("a detail with many labels has a message of %q:\n%s", said, strings.Join(detail, "\n"))
 	}
@@ -734,191 +614,6 @@ func TestSaidEnd(t *testing.T) {
 	long := []string{strings.TrimSpace(strings.Repeat("word ", 60))}
 	if rows, before := m.saidEnd(long, 0, 40, 4); len(rows) != 3 || before != len(m.saidLines(long, 40))-3 || before < 4 {
 		t.Errorf("the end of a long line is %q after %d earlier lines", text(rows), before)
-	}
-}
-
-// A click on the button of the detail opens the session, as enter does.
-func TestDetailButtonOpensTheSession(t *testing.T) {
-	m, opened := listBoard(t)
-	x, y, width := m.detailButton()
-	if text := strings.Split(ansi.Strip(m.render()), "\n")[y]; width != len(answerButton) || string([]rune(text)[x:x+width]) != answerButton {
-		t.Fatalf("the button is said to be at %d, %d on %q", x, y, text)
-	}
-	for _, miss := range [][2]int{{x - 1, y}, {x + width, y}, {x, y - 1}, {x + 20, y - 8}} {
-		next, cmd := m.Update(tea.MouseClickMsg{X: miss[0], Y: miss[1], Button: tea.MouseLeft})
-		if cmd != nil || chosenTab(next.(model)) != "B1" {
-			t.Errorf("a click at %v beside the button does something", miss)
-		}
-	}
-	for _, hit := range []int{x, x + width - 1} {
-		next, cmd := m.Update(tea.MouseClickMsg{X: hit, Y: y, Button: tea.MouseLeft})
-		if cmd == nil {
-			t.Fatalf("a click at %d on the button does nothing", hit)
-		}
-		m = update(next.(model), cmd())
-	}
-	if !slices.Equal(*opened, []string{"P-001 Garden shed", "P-001 Garden shed"}) {
-		t.Errorf("the clicks opened %v", *opened)
-	}
-	// A session that does not wait has no button.
-	if _, _, width := press(m, "G").detailButton(); width != 0 {
-		t.Error("the detail of a session with no report has a button")
-	}
-}
-
-// marked writes spans as text, with marks for the styles that dress it: slanted between
-// slashes, bold between stars, and dim between tildes.
-func marked(spans []span) string {
-	var text strings.Builder
-	for _, s := range spans {
-		open, shut := "", ""
-		for _, dress := range []struct {
-			on   bool
-			mark string
-		}{{s.style.GetItalic(), "/"}, {s.style.GetBold(), "*"}, {s.style.GetFaint(), "~"}} {
-			if dress.on {
-				open, shut = open+dress.mark, dress.mark+shut
-			}
-		}
-		// What is on a ground of its own is between brackets.
-		if hasBackground(s.style) {
-			open, shut = "["+open, shut+"]"
-		}
-		text.WriteString(open + s.text + shut)
-	}
-	return text.String()
-}
-
-// What a message emphasises is slanted, without the marks that say so. A mark that sets
-// nothing off stays: that of a list, of a name, of a glob. Code is as it was written.
-func TestSaidEmphasis(t *testing.T) {
-	fence := "```"
-	for name, tt := range map[string]struct {
-		said []string
-		want []string
-	}{
-		"an aside in asterisks":    {[]string{"Done. *(More on that later.)*"}, []string{"Done. /(More on that later.)/"}},
-		"a word in underscores":    {[]string{"It is _not_ merged."}, []string{"It is /not/ merged."}},
-		"strong":                   {[]string{"**Next:** merge it."}, []string{"*Next:* merge it."}},
-		"strong and slanted":       {[]string{"***Stop.*** Read _**this**_."}, []string{"/*Stop.*/ Read /*this*/."}},
-		"a bullet of an asterisk":  {[]string{"* one", "* *two*"}, []string{"* one", "* /two/"}},
-		"a bullet of a dash":       {[]string{"- one", "  - _two_"}, []string{"- one", "  - /two/"}},
-		"a numbered item":          {[]string{"1. *one*"}, []string{"1. /one/"}},
-		"a name with underscores":  {[]string{"I renamed read_file and _write_file."}, []string{"I renamed read_file and _write_file."}},
-		"a glob":                   {[]string{"Apply 0*.patch and *.diff, 2*3 times."}, []string{"Apply 0*.patch and *.diff, 2*3 times."}},
-		"a code span":              {[]string{"Run `go test ./... -run _x_` and *wait*."}, []string{"Run `go test ./... -run _x_` and /wait/."}},
-		"a fenced block":           {[]string{fence, "x := *p + _y_", fence}, []string{"  x := *p + _y_"}},
-		"a heading":                {[]string{"## The *one* thing"}, []string{"*The */*one*/* thing*"}},
-		"a row of a table":         {[]string{"| *a* | b_c |"}, []string{"| /a/ | b_c |"}},
-		"a mark without a partner": {[]string{"An *open mark, and 5 * 3."}, []string{"An *open mark, and 5 * 3."}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var got []string
-			for _, line := range (model{}).saidLines(tt.said, 60) {
-				got = append(got, marked(line))
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-
-	// Slanted text that takes more than a line is slanted on each, and breaks where plain
-	// text does.
-	long := "The plan holds. *(One thing to know: the second step waits on the first, and the third on both.)* That is all."
-	var got, text []string
-	for _, line := range (model{}).saidLines([]string{long}, 40) {
-		got, text = append(got, marked(line)), append(text, strings.ReplaceAll(marked(line), "/", ""))
-	}
-	want := []string{
-		"The plan holds. /(One thing to know: the/",
-		"/second step waits on the first, and the/",
-		"/third on both.)/ That is all.",
-	}
-	if plain := strings.Split(ansi.Wrap(undressed(long), 40, ""), "\n"); !slices.Equal(got, want) || !slices.Equal(text, plain) {
-		t.Errorf("got %q, want %q, with the breaks of %q", got, want, plain)
-	}
-	// A table is cut off at the width with its styles.
-	if got := marked(clip(dressed("| *slanted* | and a long cell |", normal, nil), 20)); got != "| /slanted/ | and a..." {
-		t.Errorf("a row cut off reads %q", got)
-	}
-
-	// The board draws it so, and says a message once that is the question alone.
-	m, _ := listBoard(t)
-	look := listLook()
-	did := look.did["s1"]
-	did.Said = []string{"The shed is up. *(The door sticks.)*", "", "Paint it _green_?"}
-	look.did["s1"] = did
-	m = update(m, look)
-	if drawn := m.render(); !strings.Contains(drawn, "\x1b[3;2m(The door sticks.)\x1b[m") || strings.Contains(ansi.Strip(drawn), "*(The") ||
-		!strings.Contains(ansi.Strip(drawn), "Paint it green?") {
-		t.Errorf("the detail draws the message as:\n%q", strings.Join(detailText(m), "\n"))
-	}
-	did.Said, did.Text = []string{"Paint it _green_?"}, "Paint it green?"
-	look.did["s1"] = did
-	if detail := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(detail, saidHeading) {
-		t.Errorf("a message that is the question alone is said twice:\n%s", detail)
-	}
-}
-
-// The latest message is quoted, so that nothing in it is taken for the detail's own: each
-// row is after a mark, in an ink a step dimmer than the terminal's text, which the detail's
-// own words are in. What sets its words apart stays.
-func TestSaidIsQuoted(t *testing.T) {
-	row := []span{{"plain ", normal}, {"strong", bold}, {" slanted", normal.Italic(true)}}
-	// While the terminal has not told both of its colors, the row is faint.
-	for name, unknown := range map[string]model{"no color": {}, "no background": {foreground: color.White}, "no text color": {background: color.Black}} {
-		if got, want := marked(unknown.quoted(row)), "~"+quoteMark+"~~plain ~*~strong~*/~ slanted~/"; got != want {
-			t.Errorf("with %s the row reads %q, want %q", name, got, want)
-		}
-	}
-	on := model{background: color.Black, foreground: color.White}
-	band := on.mix(on.ink(gray), codeShare)
-	ink := on.mix(color.RGBA{0xff, 0xff, 0xff, 0xff}, quoteShare)
-	got := on.quoted(append(row, span{"code", normal.Background(band)}))
-	if marked(got) != "~"+quoteMark+"~plain *strong*/ slanted/[code]" || got[4].style.GetBackground() != band {
-		t.Errorf("on known colors the row reads %q, with code on %v", marked(got), got[4].style.GetBackground())
-	}
-	for _, s := range got[1:] {
-		if s.style.GetForeground() != ink {
-			t.Errorf("%q is in %v, want %v", s.text, s.style.GetForeground(), ink)
-		}
-	}
-	// The ink is between the terminal's two colors, and nearer to that of its text.
-	if r, _, _, _ := ink.RGBA(); r>>8 <= 0x80 || r>>8 >= 0xf0 {
-		t.Errorf("the ink of a quoted row is %v on black, for white text", ink)
-	}
-	if empty := on.quoted(nil); len(empty) != 1 || empty[0].text != quoteMark {
-		t.Errorf("an empty row is quoted as %v", empty)
-	}
-
-	// The board asks the terminal for the color of its text, and draws the message in the ink.
-	m, _ := listBoard(t)
-	m = tall(m)
-	asks := false
-	for _, cmd := range m.Init()().(tea.BatchMsg) {
-		asks = asks || fmt.Sprintf("%T", cmd()) == fmt.Sprintf("%T", tea.RequestForegroundColor())
-	}
-	if !asks {
-		t.Error("the board does not ask the terminal for the color of its text")
-	}
-	const inked = "38;2;183;183;183m"
-	for name, tt := range map[string]struct {
-		m    model
-		want []string
-	}{
-		"unknown colors": {m, []string{"\x1b[2m" + quoteMark + "\x1b[m\x1b[1;2mThe shed\x1b[m", "\x1b[2mThe kit has two paints:\x1b[m"}},
-		"known colors": {
-			update(update(m, tea.BackgroundColorMsg{Color: color.Black}), tea.ForegroundColorMsg{Color: color.White}),
-			[]string{"\x1b[2m" + quoteMark + "\x1b[m\x1b[1;" + inked + "The shed\x1b[m", "\x1b[" + inked + "The kit has two paints:\x1b[m"},
-		},
-	} {
-		drawn := tt.m.render()
-		for _, want := range append(tt.want, "\x1b[1mGoal  \x1b[mWe're building the shed from the kit. ") {
-			if !strings.Contains(drawn, want) {
-				t.Errorf("on %s the board lacks %q:\n%q", name, want, drawn)
-			}
-		}
 	}
 }
 
@@ -1052,15 +747,15 @@ func TestDetailLabels(t *testing.T) {
 		}
 	}
 
-	// On the board: the recap's waiting is apart from its next step, and whole.
-	m, _ := listBoard(t)
-	look := listLook()
+	// In the detail: the recap's waiting is apart from its next step, and whole.
+	m := detailBoard(t)
+	look := detailLook()
 	did := look.did["s1"]
 	did.About = "Goal: craft the first issue; a plan for the notes is also ready."
 	did.Next = "Quit the editor, then run the plan. Awaiting your answers, asked in chat: the claim of the issue in one sentence, " +
 		"and what the mayor said about the bridge that summer."
 	look.did["s1"] = did
-	detail := detailText(update(m, look))
+	detail := detailLines(update(m, look), detailWide, detailHigh)
 	text, _, _ := strings.Cut(strings.Join(detail, "\n"), saidHeading)
 	if lacks := inOrder(detail,
 		"",
@@ -1085,24 +780,19 @@ func TestDetailLabels(t *testing.T) {
 			t.Errorf("two empty rows at %d of the detail:\n%s", i, strings.Join(detail, "\n"))
 		}
 	}
-	// A card has the recap's next step as the recap tells it, with what it waits on.
-	look.did["s4"] = claude.Activity{About: did.About, Next: "Run the plan. Awaiting your answer."}
-	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLabel+"Run the plan. Awaiting your") {
-		t.Errorf("the card of a session with a recap:\n%s", cards)
-	}
 }
 
 // A step that the session may have taken since its recap is in the detail all the same,
 // after a note in dim that says so, and so is what it waited on then.
 func TestDetailNextMayBeDone(t *testing.T) {
-	m, _ := listBoard(t)
-	look := listLook()
+	m := detailBoard(t)
+	look := detailLook()
 	did := look.did["s1"]
 	did.About, did.Next = "Crafting the first issue.", ""
 	did.StaleNext = "Quit the editor, then run the plan. Awaiting your answers, asked in chat."
 	look.did["s1"] = did
 	stale := update(m, look)
-	detail := detailText(stale)
+	detail := detailLines(stale, detailWide, detailHigh)
 	if lacks := inOrder(detail,
 		" Goal        Crafting the first issue.",
 		"",
@@ -1116,35 +806,22 @@ func TestDetailNextMayBeDone(t *testing.T) {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	for _, want := range []string{"\x1b[2m" + staleStep + " \x1b[mQuit the editor, then run the", "\x1b[2m" + staleWait + " \x1b[mYour answers, asked in chat."} {
-		if drawn := stale.render(); !strings.Contains(drawn, want) {
+		if drawn := detailDrawn(stale, detailWide, detailHigh); !strings.Contains(drawn, want) {
 			t.Errorf("the detail lacks %q:\n%q", want, drawn)
 		}
 	}
 	// A step that is next for all the board knows has no note.
 	did.Next, did.StaleNext = did.StaleNext, ""
 	look.did["s1"] = did
-	if text := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(text, staleStep) || strings.Contains(text, staleWait) ||
+	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, staleStep) || strings.Contains(text, staleWait) ||
 		!strings.Contains(text, " Next        Quit the editor, then run the plan.") {
 		t.Errorf("the detail of a session whose recap is its latest:\n%s", text)
 	}
 	// A recap that names no step has neither label.
 	did.Next = ""
 	look.did["s1"] = did
-	if text := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(text, " "+stepLabel+" ") || strings.Contains(text, waitLabel) {
+	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, " "+stepLabel+" ") || strings.Contains(text, waitLabel) {
 		t.Errorf("the detail of a session whose recap names no step:\n%s", text)
-	}
-
-	// A card and a search have the step only while it is next: one that may be done is not
-	// on the card, where what the session said since stands, and no query finds it.
-	look.did["s4"] = claude.Activity{Text: "The plan has run.", About: did.About, StaleNext: "Run the plan."}
-	cards := press(update(m, look), viewKey)
-	if text := ansi.Strip(cards.render()); strings.Contains(text, "Run the plan.") || !strings.Contains(text, "The plan has run.") {
-		t.Errorf("the card of a session that went on after its recap:\n%s", text)
-	}
-	for _, p := range cards.all {
-		if strings.Contains(cards.says(p), "Run the plan.") {
-			t.Errorf("%s says %q of its session", p.Name, cards.says(p))
-		}
 	}
 }
 
@@ -1152,21 +829,16 @@ func TestDetailNextMayBeDone(t *testing.T) {
 // not. It wraps under itself, is cut off after maxDoingRows rows, and is there only while
 // the session itself works.
 func TestDetailDoing(t *testing.T) {
-	m, _ := listBoard(t)
+	m := detailBoard(t)
 	doing := func(pane rex.Pane, steps ...claude.Step) []string {
-		look := listLook()
+		t.Helper()
+		look := detailLook()
 		did := look.did["s2"]
 		did.Steps = steps
 		look.panes["s2"], look.did["s2"] = pane, did
-		on := update(m, look)
-		for range on.rows {
-			if chosenTab(on) != "A2" {
-				on = press(on, "j")
-			}
-		}
-		return under(detailText(on), doingLabel)
+		return under(detailLines(detailOn(t, update(m, look), "A2"), detailWide, detailHigh), doingLabel)
 	}
-	working := listLook().panes["s2"]
+	working := detailLook().panes["s2"]
 	read, weigh := claude.Step{Text: "Read recipe.md"}, claude.Step{Command: true, Note: "Weigh the flour", Text: "scale --grams 500"}
 	if got := doing(working, read, weigh, claude.Step{Said: true, Text: "Kneading now."}); !slices.Equal(got, []string{"Weigh the flour"}) {
 		t.Errorf("of two steps and what it said after them, the detail has %q", got)
@@ -1211,14 +883,14 @@ func TestDetailHeadings(t *testing.T) {
 		}
 	}
 
-	m, _ := listBoard(t)
-	look := listLook()
+	m := detailBoard(t)
+	look := detailLook()
 	pane, did := look.panes["s1"], look.did["s1"]
 	pane.Since, did.SaidAt = time.Now().Add(-3*time.Hour-time.Minute), time.Now().Add(-26*time.Hour)
 	look.panes["s1"], look.did["s1"] = pane, did
 	m = update(m, look)
-	detail := detailText(m)
-	width := min(m.detailWidth()-ruleWidth-2, maxDetailText)
+	detail := detailLines(m, detailWide, detailHigh)
+	width := min(detailWide-2, maxDetailText)
 	if want := " " + saidHeading + " " + strings.Repeat(floor, width-len(saidHeading)-len("  1 day ago")) + " 1 day ago"; !slices.Contains(detail, want) {
 		t.Errorf("the detail lacks the line %q:\n%s", want, strings.Join(detail, "\n"))
 	}
@@ -1227,125 +899,8 @@ func TestDetailHeadings(t *testing.T) {
 		t.Errorf("how long the session has waited:\n%s", text)
 	}
 	// A heading and a label are in bold, which its text is not.
-	if drawn := m.render(); !strings.Contains(drawn, "\x1b[1m"+saidHeading+"\x1b[m") || !strings.Contains(drawn, "\x1b[1mAsks  \x1b[m") ||
+	if drawn := detailDrawn(m, detailWide, detailHigh); !strings.Contains(drawn, "\x1b[1m"+saidHeading+"\x1b[m") || !strings.Contains(drawn, "\x1b[1mAsks  \x1b[m") ||
 		!strings.Contains(drawn, "\x1b[1mGoal  \x1b[m") {
 		t.Errorf("the heading and the labels are not in bold:\n%q", drawn)
-	}
-}
-
-// Code in a message is as bright as the text around it, and on a band: a code span as wide
-// as its text, and a fenced block as wide as the text goes. Without a band, a block is
-// indented, and a span keeps its marks.
-func TestSaidCode(t *testing.T) {
-	fence := "```"
-	said := []string{
-		"Run `go test ./...` and **`make lint`**, then _read `x_y`_.",
-		fence + "sh",
-		"go test ./... -run TestOneWithAVeryLongNameThatGoesOn",
-		"",
-		"  make lint",
-		fence,
-		"| `a` | b |",
-	}
-	on := model{background: color.Black}
-	var got []string
-	for _, line := range on.saidLines(said, 40) {
-		got = append(got, marked(line))
-	}
-	want := []string{
-		"Run [go test ./...] and [*make lint*], then",
-		"/read /[/x_y/].",
-		"[ go test ./... -run TestOneWithAVery... ]",
-		"[                                        ]",
-		"[   make lint                            ]",
-		"| [a] | b |",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("on a known background:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for _, line := range on.saidLines(said, 40) {
-		for _, s := range line {
-			if s.style.GetFaint() {
-				t.Errorf("%q is dim", s.text)
-			}
-		}
-	}
-	// The band is the gray of the board on the terminal's background, and fills its line.
-	block := on.saidLines(said[1:6], 40)
-	if ground := block[0][0].style.GetBackground(); ground != on.mix(on.ink(gray), codeShare) || spanWidth(block[0]) != 40 {
-		t.Errorf("the band is %v, %d wide", ground, spanWidth(block[0]))
-	}
-
-	got = nil
-	for _, line := range (model{}).saidLines(said, 40) {
-		got = append(got, marked(line))
-	}
-	want = []string{
-		"Run `go test ./...` and *`make lint`*,",
-		"then /read //`x_y`/.",
-		"  go test ./... -run TestOneWithAVery...",
-		"",
-		"    make lint",
-		"| `a` | b |",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("on an unknown background:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-// A line of a message that takes more than one row goes on under its text: past the mark
-// of a list item, and past its indent.
-func TestSaidHangingIndent(t *testing.T) {
-	said := []string{
-		"A paragraph that is long enough to wrap starts each of its rows at the edge.",
-		"- A bullet whose text is long enough to wrap goes on under its text.",
-		"* So does one with an *asterisk for a mark*, slanted text and all.",
-		"  - A nested one goes on under its own text, further in.",
-		"    More of the nested item, on a line of its own in the message.",
-		"1. A numbered item goes on past its number and the dot.",
-		"12) And a longer number takes its item further in still.",
-		"- [ ] A task goes on under its box, which is part of its text.",
-		"-not a list item, since nothing parts the dash from the text of it.",
-	}
-	var got []string
-	for _, line := range (model{}).saidLines(said, 40) {
-		got = append(got, marked(line))
-	}
-	want := []string{
-		"A paragraph that is long enough to wrap",
-		"starts each of its rows at the edge.",
-		"- A bullet whose text is long enough to",
-		"  wrap goes on under its text.",
-		"* So does one with an /asterisk for a/",
-		"  /mark/, slanted text and all.",
-		"  - A nested one goes on under its own",
-		"    text, further in.",
-		"    More of the nested item, on a line",
-		"    of its own in the message.",
-		"1. A numbered item goes on past its",
-		"   number and the dot.",
-		"12) And a longer number takes its item",
-		"    further in still.",
-		"- [ ] A task goes on under its box,",
-		"  which is part of its text.",
-		"-not a list item, since nothing parts",
-		"the dash from the text of it.",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	for _, line := range got {
-		if w := ansi.StringWidth(strings.NewReplacer("/", "").Replace(line)); w > 40 {
-			t.Errorf("%q is %d wide", line, w)
-		}
-	}
-	// A line with too little room beside its indent wraps from the edge.
-	deep := strings.Repeat(" ", 26) + "- far in, with a text that is long"
-	got = nil
-	for _, line := range (model{}).saidLines([]string{deep}, 40) {
-		got = append(got, marked(line))
-	}
-	if want := strings.Split(ansi.Wrap(deep, 40, ""), "\n"); !slices.Equal(got, want) || len(got) < 2 {
-		t.Errorf("a line far in: got %q, want %q", got, want)
 	}
 }

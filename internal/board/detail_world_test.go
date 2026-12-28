@@ -1,0 +1,183 @@
+package board
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/rex"
+)
+
+// The detail's tests draw it in a width of detailWide, and in a height of detailHigh, or of
+// detailTall where the message of the first session is to be whole. A test of another size
+// names it.
+const detailWide, detailHigh, detailTall = 61, 23, 31
+
+// detailLook is what Rex and Claude Code tell of the sessions of the detail's world: three
+// of projects, and five of none. Three need the user, one is unread, two work, one is idle,
+// and one has reported nothing.
+func detailLook() panesMsg {
+	return panesMsg{
+		panes: map[string]rex.Pane{
+			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
+			"s2": {Label: "A2 - P-002 Bread", State: "working"},
+			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
+			"s5": {Label: "A1 - tax forms", State: "idle"},
+			"s6": {
+				Label: "AA1 - seed list", State: "working",
+				Tasks: append(atWork("watch the tray", "npm run dev"),
+					rex.Task{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					rex.Task{Name: "sort the packets", State: "idle"}),
+			},
+			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
+			"s8": {Label: "D1 - recipe book", State: commitReady, Message: "feat: Add the index"},
+			"s9": {Label: "E1 - old notes"},
+		},
+		did: map[string]claude.Activity{
+			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit.", Said: []string{
+				"## The shed", "", "The kit has two paints:", "", "| paint | coats |", "| green | 2 |", "",
+				"```", "paint --color green --coats 2 --surface the-whole-shed-inside-and-out-and-then-the-door", "```", "",
+				"Paint it green?",
+			}},
+			"s2": {Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
+			"s4": {Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
+			"s5": {About: "We filed the forms."},
+			"s6": {Dir: "/code/seeds", Branch: "main"},
+		},
+	}
+}
+
+// detailBoard returns the detail's world: a board of four projects with the sessions of
+// detailLook open, and the one in tab B1 selected, which asks a question.
+func detailBoard(t *testing.T) model {
+	t.Helper()
+	m, _ := newBoard(t, map[string]string{
+		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
+	}, Options{
+		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
+		Panes:    func() (map[string]rex.Pane, error) { return nil, nil },
+	})
+	for i, p := range m.all {
+		if p.Name != "P-003 Bike" {
+			m.all[i].Session = "s" + p.Name[4:5]
+		}
+	}
+	if m = update(m, detailLook()); m.view != sessionsView {
+		t.Fatalf("the detail's world comes up on view %d", m.view)
+	}
+	return detailOn(t, m, "B1")
+}
+
+// detailOn returns a board with the session of a tab selected: the one that the detail is
+// of. It fails the test for a tab that no session of the board is in.
+func detailOn(t *testing.T, m model, tab string) model {
+	t.Helper()
+	for _, p := range m.rows {
+		pane, _ := m.pane(p)
+		if at, _ := tabOf(pane.Label); at == tab {
+			m.chosen = key(p)
+			return m
+		}
+	}
+	t.Fatalf("the detail's world has no session in tab %s", tab)
+	return m
+}
+
+// detailLines draws the detail of the selected session in a width and a height, and returns
+// its lines as text: each without its styles, and without the spaces that end it.
+func detailLines(m model, width, height int) []string {
+	var lines []string
+	for _, line := range m.renderDetail(width, height) {
+		lines = append(lines, strings.TrimRight(ansi.Strip(line), " "))
+	}
+	return lines
+}
+
+// detailDrawn draws the detail of the selected session in a width and a height, and returns
+// it as the terminal gets it, with its styles.
+func detailDrawn(m model, width, height int) string {
+	return strings.Join(m.renderDetail(width, height), "\n")
+}
+
+// inOrder reports the first of some texts that the lines lack, or have before the one that
+// is to come before it.
+func inOrder(lines []string, texts ...string) string {
+	at := 0
+	for _, text := range texts {
+		i := slices.IndexFunc(lines[at:], func(line string) bool { return strings.Contains(line, text) })
+		if i < 0 {
+			return text
+		}
+		at += i + 1
+	}
+	return ""
+}
+
+// under returns the rows of the detail that a label has: its text, without the column of the
+// labels, down to the empty row that ends it. It has none for a label that the detail lacks.
+func under(detail []string, label string) []string {
+	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+label+"  ") })
+	if at < 0 {
+		return nil
+	}
+	// The text starts where that of the first row does.
+	column := len(detail[at]) - len(strings.TrimLeft(detail[at][1+len(label):], " "))
+	var rows []string
+	for _, line := range detail[at:] {
+		if line == "" || len(line) < column {
+			break
+		}
+		rows = append(rows, line[column:])
+	}
+	return rows
+}
+
+// quotedText returns the rows that the detail has under the heading of the latest message,
+// each without the mark that quotes it. It fails the test for a row that has no mark.
+func quotedText(t *testing.T, detail []string) []string {
+	t.Helper()
+	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
+	if at < 0 {
+		return nil
+	}
+	rest := detail[at+1 : len(detail)-1]
+	for len(rest) > 0 && rest[len(rest)-1] == "" {
+		rest = rest[:len(rest)-1]
+	}
+	var rows []string
+	for _, line := range rest {
+		text, quoted := strings.CutPrefix(line+" ", " "+quoteMark)
+		if !quoted && !strings.HasPrefix(line, " ... ") {
+			t.Fatalf("the row %q of the message has no mark:\n%s", line, strings.Join(detail, "\n"))
+		}
+		rows = append(rows, strings.TrimRight(text, " "))
+	}
+	return rows
+}
+
+// marked writes spans as text, with marks for the styles that dress it: slanted between
+// slashes, bold between stars, and dim between tildes.
+func marked(spans []span) string {
+	var text strings.Builder
+	for _, s := range spans {
+		open, shut := "", ""
+		for _, dress := range []struct {
+			on   bool
+			mark string
+		}{{s.style.GetItalic(), "/"}, {s.style.GetBold(), "*"}, {s.style.GetFaint(), "~"}} {
+			if dress.on {
+				open, shut = open+dress.mark, dress.mark+shut
+			}
+		}
+		// What is on a ground of its own is between brackets.
+		if hasBackground(s.style) {
+			open, shut = "["+open, shut+"]"
+		}
+		text.WriteString(open + s.text + shut)
+	}
+	return text.String()
+}
