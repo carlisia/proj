@@ -32,7 +32,12 @@ Projects are the folders named `P-<number> <title>` in `$REXPROJ/01 Projects` an
 
 A project can keep its checkpoint in a subfolder, which `checkpoint` in the frontmatter of its `README.md` names. Then that subfolder is the folder, unless PROJECT is a path.
 
-Done when the folder exists and you have read any `README.md` in it.
+Name this session's terminal tab after the project's folder:
+
+- **In Rex, where `REX_BLOCK` is set:** run `rex block inspect "$REX_BLOCK" >/dev/null && rex window rename "<folder name>"`. It worked when it exits 0 and prints nothing. Keep the `inspect`: when `REX_BLOCK` is stale, `rename` alone takes the active tab, which may belong to other work.
+- **Anywhere else:** there is no tab to rename.
+
+Done when the folder exists, you have read any `README.md` in it, and the tab is renamed or you know why not.
 
 ## 3. Write `README.md`
 
@@ -55,6 +60,7 @@ Run `proj record "<folder>"` with the folder's full path. Done when it prints `r
 ## 5. Reply
 
 - The path of the `README.md`.
+- Why the tab was not renamed, if it was not.
 - Each folder you made for the vault.
 - For a folder outside the projects: the board does not show it, and only `proj open <path>` finds it.
 - What you left out of the file, one line for each topic.
