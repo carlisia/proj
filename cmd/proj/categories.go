@@ -38,11 +38,9 @@ func categoriesCmd() *cobra.Command {
 				return nil
 			}
 			// The board has no place for the ones in no category when all of them are inactive.
-			var names []string
-			for _, t := range tallies {
-				if t.Category != "" || t.Projects > 0 {
-					names = append(names, t.Category)
-				}
+			names, err := project.Categories(root)
+			if err != nil {
+				return err
 			}
 			last := lastCategory(names)
 			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
