@@ -59,18 +59,19 @@ func (m model) categoryNames(room int) []span {
 	}
 	for from := range up + 1 {
 		for to := most; to > up; to-- {
-			var spans []span
+			shown := slices.Clone(names[from:to])
 			if from > 0 {
-				spans = append(spans, span{fmt.Sprintf("%s%d more%s", moreLeft, from, viewGap), dim})
-			}
-			for i, name := range names[from:to] {
-				if i > 0 {
-					spans = append(spans, span{viewGap, normal})
-				}
-				spans = append(spans, name...)
+				shown = slices.Insert(shown, 0, []span{{fmt.Sprintf(" %s%d more ", moreLeft, from), dim}})
 			}
 			if to < most {
-				spans = append(spans, span{fmt.Sprintf("%s%d more%s", viewGap, most-to, moreRight), dim})
+				shown = append(shown, []span{{fmt.Sprintf(" %d more%s ", most-to, moreRight), dim}})
+			}
+			var spans []span
+			for i, entry := range shown {
+				if i > 0 {
+					spans = append(spans, span{" ", normal})
+				}
+				spans = append(spans, entry...)
 			}
 			if spanWidth(spans) <= room {
 				return spans
@@ -80,7 +81,9 @@ func (m model) categoryNames(room int) []span {
 	return nil
 }
 
-// categoryName is a category in the header, with how many projects it has on the board.
+// categoryName is a category in the header, with how many projects it has on the board and a
+// space on each side. The one that is up is a chip. It has the board's gray, for the chip of the
+// filter that is on has the color of the text, and the two are not one control.
 func (m model) categoryName(category string) []span {
 	count := 0
 	for _, p := range m.all {
@@ -88,7 +91,11 @@ func (m model) categoryName(category string) []span {
 			count++
 		}
 	}
-	return tally(cmp.Or(category, "in "+noCategory), strconv.Itoa(count), category == m.category)
+	name, number := cmp.Or(category, "in "+noCategory), " "+strconv.Itoa(count)+" "
+	if category != m.category {
+		return []span{{" " + name, normal}, {number, dim}}
+	}
+	return []span{{" " + name + number, bold.Foreground(m.ink(gray)).Reverse(true)}}
 }
 
 // showCategory has the projects view show a category, with the card that was selected there

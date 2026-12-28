@@ -298,24 +298,27 @@ func TestTheCategoryIsNamedAtEveryHeight(t *testing.T) {
 
 // categoryLine returns the line of the header with the categories as text.
 func categoryLine(m model) string {
-	return strings.TrimRight(ansi.Strip(strings.Split(m.render(), "\n")[m.summaryHeight()-1]), " ")
+	return strings.TrimRight(ansi.Strip(strings.Split(m.render(), "\n")[m.categoryRow()]), " ")
 }
 
 func TestTheHeaderListsTheCategories(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "career/x_inActive/P-002 b", "empty", "side projects/P-001 c", "side projects/P-002 d", "P-009 e")
 	m = onProjects(update(m, m.loadSessions()()))
-	want := "in no category 1   career 1   empty 0   side projects 2"
+	want := " in no category 1   career 1   empty 0   side projects 2"
+	counts := map[string]string{"in no category": " 1 ", "career": " 1 ", "empty": " 0 ", "side projects": " 2 "}
 	for _, up := range []string{"in no category", "career", "empty", "side projects", "in no category"} {
 		if got := categoryLine(m); got != want {
 			t.Errorf("with %s up the header has %q, want %q", up, got, want)
 		}
-		// The one that is up looks as the name of the view that is up does.
-		if !strings.Contains(m.header(), bold.Underline(true).Render(up)) || strings.Count(m.header(), bold.Underline(true).Render("PROJECTS")) != 1 {
-			t.Errorf("%s is not marked in\n%q", up, m.header())
-		}
-		for _, other := range []string{"in no category", "career", "empty", "side projects"} {
-			if other != up && !strings.Contains(m.header(), dim.Render(other)) {
-				t.Errorf("with %s up, %s is not dim in\n%q", up, other, m.header())
+		// The one that is up is a filled chip, and not one like that of the filter that is on.
+		line, filled := strings.Split(m.header(), "\n")[m.categoryRow()], bold.Reverse(true)
+		for name, count := range counts {
+			chip := filled.Foreground(m.ink(gray)).Render(" " + name + count)
+			if strings.Contains(line, chip) != (name == up) || strings.Contains(line, normal.Render(" "+name)+dim.Render(count)) != (name != up) {
+				t.Errorf("with %s up, %s is not drawn so in\n%q", up, name, line)
+			}
+			if chip == filled.Render(" "+name+count) {
+				t.Errorf("the chip of %s looks like that of a filter", name)
 			}
 		}
 		m = press(m, categoryKey)
@@ -336,16 +339,16 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 		up    string
 		line  string
 	}{
-		{65, "career", "career 1   learning 1   personal 1   research 1   side projects 1"},
-		{64, "career", "career 1   learning 1   personal 1   research 1   1 more >"},
-		{58, "research", "career 1   learning 1   personal 1   research 1   1 more >"},
-		{64, "side projects", "< 2 more   personal 1   research 1   side projects 1"},
-		{57, "career", "career 1   learning 1   personal 1   2 more >"},
-		{50, "research", "< 2 more   personal 1   research 1   1 more >"},
-		{32, "personal", "< 2 more   personal 1   2 more >"},
-		{31, "personal", "personal 1"},
-		{26, "side projects", "< 4 more   side projects 1"},
-		{10, "side projects", "side pr..."},
+		{67, "career", " career 1   learning 1   personal 1   research 1   side projects 1"},
+		{66, "career", " career 1   learning 1   personal 1   research 1   1 more >"},
+		{60, "research", " career 1   learning 1   personal 1   research 1   1 more >"},
+		{66, "side projects", " < 2 more   personal 1   research 1   side projects 1"},
+		{59, "career", " career 1   learning 1   personal 1   2 more >"},
+		{52, "research", " < 2 more   personal 1   research 1   1 more >"},
+		{34, "personal", " < 2 more   personal 1   2 more >"},
+		{33, "personal", " personal 1"},
+		{28, "side projects", " < 4 more   side projects 1"},
+		{10, "side projects", " side p..."},
 	} {
 		for m.category != want.up {
 			m = press(m, categoryKey)
@@ -379,8 +382,8 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 	m = onProjects(update(m, m.loadSessions()()))
 	m = press(m, categoryKey)
 	for width, want := range map[int]string{
-		60: " All 1   Open 1           career 1   learning 1   personal 1",
-		50: " All 1   Open 1   career 1   learning 1   1 more >",
+		60: " All 1   Open 1          career 1   learning 1   personal 1 ",
+		51: " All 1   Open 1   career 1   learning 1   1 more > ",
 		40: " All 1   Open 1              in learning",
 	} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 20})
@@ -390,12 +393,13 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 	}
 }
 
-// With one category, or none, the header has no list of them.
+// With one category, or none, the header has no list of them, and no line more for one.
 func TestOneCategoryIsNoList(t *testing.T) {
 	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
 		m, _ := filedBoard(t, Options{}, folders...)
-		if got := categoryLine(m); got != "" {
-			t.Errorf("%q has %q", folders, got)
+		over := ansi.Strip(strings.Split(m.render(), "\n")[summaryLines-1])
+		if strings.TrimSpace(over) != "" || m.chipRow() != summaryLines-2 || m.headerHeight() != summaryLines+barLines {
+			t.Errorf("%q has %q over the bar, the filters on line %d and a header of %d", folders, over, m.chipRow(), m.headerHeight())
 		}
 	}
 }

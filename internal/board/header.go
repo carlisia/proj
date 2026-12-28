@@ -53,12 +53,13 @@ func (m model) headerHeight() int {
 	if m.view == sessionsView {
 		return m.listHeader()
 	}
-	return m.summaryHeight() + barLines
+	return m.summaryHeight() + m.gapLines() + barLines
 }
 
-// summaryHeight is how many lines the header has above the bar of the shares. The list of
-// sessions has no filters and no bar, so its header has only those that listHeader counts
-// in, from the first to the last that says something.
+// summaryHeight is how many lines the header has above the bar of the shares, less those of
+// gapLines. The limits of the plan are placed by it, and so stay put between the views. The
+// list of sessions has no filters and no bar, so its header has only those that listHeader
+// counts in, from the first to the last that says something.
 func (m model) summaryHeight() int {
 	if m.roomy() {
 		return roomyLines
@@ -84,9 +85,24 @@ func (m model) listHeader() int {
 // the lines that the header has.
 func limitRow(count, limits, i int) int { return (count-limits)/2 + i }
 
+// listsCategories tells whether the header has a line of the categories, which it has over the
+// projects of a vault with two or more.
+func (m model) listsCategories() bool { return m.view == projectsView && len(m.categories) > 1 }
+
+// gapLines is how many lines the header is taller by for the line of the categories. That line
+// has an empty one above it and one below. The lowest terminal with a full header goes without
+// the one above, so the cards never have fewer lines than a header without categories leaves
+// them there.
+func (m model) gapLines() int {
+	if m.listsCategories() && m.height > minHeight {
+		return 1
+	}
+	return 0
+}
+
 // viewRow is the line of the names of the views. A roomy header has an empty line above it.
 func (m model) viewRow() int {
-	if m.summaryHeight() == roomyLines {
+	if m.roomy() {
 		return 1
 	}
 	return 0
@@ -101,15 +117,18 @@ func (m model) roomy() bool {
 	return m.opts.Limits != nil && m.height >= minRoomyHeight && m.width >= minMetersWidth
 }
 
+// categoryRow is the line of the categories, in a header that listsCategories.
+func (m model) categoryRow() int { return m.viewRow() + 2 + m.gapLines() }
+
 // chipRow is the line of the filters.
 func (m model) chipRow() int {
-	if m.short() {
+	switch {
+	case m.short():
 		return 0
+	case m.listsCategories():
+		return m.categoryRow() + 2
 	}
-	if m.roomy() {
-		return 4
-	}
-	return 3
+	return m.viewRow() + 3
 }
 
 // header sums up the board: its views, how many sessions are open, what is used of the plan, and
@@ -125,26 +144,31 @@ func (m model) header() string {
 		}
 		return row(m.width, nil, filters, m.named(bold))
 	}
-	// A roomy header has an empty line on top, and its filters are next to the last limit.
+	// A roomy header has an empty line on top, and its filters are next to the last limit, or
+	// else its categories are.
 	count, name := m.summaryHeight(), m.viewRow()
-	starts, ends := make([][]span, count), make([][]span, count)
+	starts, ends := make([][]span, count+m.gapLines()), make([][]span, count+m.gapLines())
 	starts[name], starts[name+1] = m.title(), m.counts()
-	if m.view == projectsView {
-		starts[m.chipRow()] = m.filters()
-		// No limit of the plan is ever on the last line, so the categories have its whole width.
-		starts[count-1] = m.categoryNames(m.width)
-		if starts[count-1] == nil && len(m.categories) > 1 {
-			starts[count-1] = m.categoryName(m.category)
-		}
-	}
 	meters := m.meters()
 	for i, meter := range meters {
 		if at := limitRow(count, len(meters), i); meter != nil && at >= 0 && at < count {
 			ends[at] = append(meter, span{metersMargin, normal})
 		}
 	}
+	if m.view == projectsView {
+		starts[m.chipRow()] = m.filters()
+	}
+	if m.listsCategories() {
+		at, room := m.categoryRow(), m.width
+		if ends[at] != nil {
+			room -= spanWidth(ends[at]) + len(viewGap)
+		}
+		if starts[at] = m.categoryNames(room); starts[at] == nil {
+			starts[at] = m.categoryName(m.category)
+		}
+	}
 	var lines []string
-	for i := range count {
+	for i := range starts {
 		lines = append(lines, row(m.width, nil, starts[i], ends[i]))
 	}
 	if m.view == sessionsView {

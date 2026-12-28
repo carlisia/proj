@@ -511,3 +511,57 @@ func TestLimitsRefresh(t *testing.T) {
 		t.Error("no other try follows later")
 	}
 }
+
+// The categories are over the filters, with an empty line between the two. The empty line over
+// the categories is the one that the lowest full header goes without, so that no terminal has
+// fewer lines of cards than that one has without categories.
+func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
+	resets := time.Now().Add(80 * time.Hour)
+	opts := openIn("a", "b")
+	opts.Limits = func(time.Duration) claude.Limits {
+		return claude.Limits{At: time.Now(), Looked: time.Now(), Each: []claude.Limit{
+			{Name: "5h", Used: 35, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour},
+			{Name: "All models", Used: 40, Resets: resets, Window: 7 * 24 * time.Hour},
+			{Name: "Fable", Used: 20, Resets: resets, Window: 7 * 24 * time.Hour},
+		}}
+	}
+	one, _ := filedBoard(t, opts, "personal/P-001 a")
+	one = onProjects(update(one, tea.WindowSizeMsg{Width: 130, Height: minHeight}))
+	m, _ := filedBoard(t, opts, "personal/P-001 a", "work/P-001 b")
+	m = update(m, m.loadSessions()())
+	for _, width := range []int{60, 100, 130} {
+		for height := minHeight; height <= 50; height++ {
+			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
+			lines := strings.Split(ansi.Strip(m.render()), "\n")
+			// The limits of the plan are to the right of this.
+			left := func(y int) string { return strings.TrimSpace(ansi.Truncate(lines[y], 24, "")) }
+			at, filters := m.categoryRow(), m.chipRow()
+			if left(at) != "personal 1   work 1" || filters != at+2 || !strings.HasPrefix(left(filters), "All 1   Open 1") || left(at+1) != "" {
+				t.Errorf("%dx%d has the categories on line %d and the filters on %d:\n%s", width, height, at, filters, strings.Join(lines[:m.headerHeight()], "\n"))
+			}
+			if spread := left(at-1) == ""; spread != (height > minHeight) {
+				t.Errorf("%dx%d has an empty line over the categories: %v", width, height, spread)
+			}
+			if m.bodyHeight() < one.bodyHeight() {
+				t.Errorf("%dx%d leaves the cards %d lines", width, height, m.bodyHeight())
+			}
+			if on := update(m, tea.MouseClickMsg{X: m.chips()[open].x + 1, Y: filters, Button: tea.MouseLeft}); on.filter != open {
+				t.Errorf("%dx%d: a click on a filter misses it", width, height)
+			}
+			// The list of sessions has no such line, and the limits stay put when the view changes.
+			limit := func(line string) bool { return strings.Contains(line, "Fable") }
+			list := strings.Split(ansi.Strip(press(m, viewKey).render()), "\n")
+			if slices.IndexFunc(list, limit) != slices.IndexFunc(lines, limit) || strings.Contains(strings.Join(list, "\n"), "personal 1   work 1") {
+				t.Errorf("%dx%d has over the list of sessions:\n%s", width, height, strings.Join(list[:8], "\n"))
+			}
+		}
+	}
+
+	// On a line with a limit of the plan, the categories that have no room are counted.
+	m, _ = filedBoard(t, opts, "career/P-001 a", "learning/P-001 b", "personal", "research", "side projects")
+	m = onProjects(update(update(m, m.loadSessions()()), tea.WindowSizeMsg{Width: 100, Height: 30}))
+	line := ansi.Strip(strings.Split(m.render(), "\n")[m.categoryRow()])
+	if want := " career 1   learning 1   personal 0   2 more >     "; !strings.HasPrefix(line, want) || !strings.Contains(line, " Fable ") || !strings.Contains(line, "20%") {
+		t.Errorf("beside a limit the categories are %q, want %q", line, want)
+	}
+}
