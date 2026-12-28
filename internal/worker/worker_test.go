@@ -390,6 +390,26 @@ func TestModelIsOptional(t *testing.T) {
 	}
 }
 
+// A record without the time of the last change of state reads as one that does not know it,
+// and is written back without one.
+func TestChangedIsOptional(t *testing.T) {
+	s := newStore(t)
+	at := time.Now()
+	must(t, s.Put(Worker{ID: "new", State: Idle, Changed: at}))
+	old := `{"id":"old","state":"idle","parent":{"session":"s1"},"since":"2026-01-02T03:04:05Z"}`
+	must(t, os.WriteFile(s.path("old"), []byte(old), 0o600))
+	for id, want := range map[string]time.Time{"old": {}, "new": at} {
+		if got, err := s.Change(id, func(worker *Worker) { worker.Note = "seen" }); err != nil || !got.Changed.Equal(want) {
+			t.Errorf("the worker %s is %+v, %v, want the change at %v", id, got, err, want)
+		}
+		data, err := os.ReadFile(s.path(id))
+		must(t, err)
+		if has := strings.Contains(string(data), `"changed"`); has == want.IsZero() {
+			t.Errorf("the record of %s reads %s", id, data)
+		}
+	}
+}
+
 // Open takes over the records in the folder "tasks", and leaves them where they are when the
 // store has records of its own.
 func TestOpenTakesOverTheFolderTasks(t *testing.T) {

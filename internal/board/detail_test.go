@@ -329,8 +329,8 @@ func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 	}
 }
 
-// Before its name, a worker of the detail has how long ago it began: in dim, in a column as
-// wide as the longest of the times, whatever the worker does now. A worker whose record tells
+// Before its name, a worker of the detail has how long ago it began: in a column as wide as
+// the longest of the times, and in dim unless the worker works. A worker whose record tells
 // no time leaves its place empty, and a list in which none tells has no column.
 func TestDetailTimesTheWorkersOfASession(t *testing.T) {
 	m := detailBoard(t)
@@ -389,6 +389,72 @@ func TestDetailTimesTheWorkersOfASession(t *testing.T) {
 	}
 	if _, got := show(many...); len(got) != 17 || got[1] != " 1s  worker a" || got[15] != "15s  worker o" || got[16] != "     8 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
+	}
+}
+
+// The time of a worker that waits or rests counts from when it came to that state, and from
+// when it began where no record tells. That of a worker at work counts from when it began.
+func TestDetailTimesAWorkerInItsState(t *testing.T) {
+	m := detailBoard(t)
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
+	began, came := ago(9*time.Hour), ago(5*time.Minute)
+	for name, tt := range map[string]struct {
+		worker rex.Worker
+		want   string
+	}{
+		"at work":                 {rex.Worker{State: "working", Since: began, Changed: came}, "9h  w"},
+		"rests":                   {rex.Worker{State: "idle", Since: began, Changed: came}, "5m  w  rests"},
+		"waits":                   {rex.Worker{State: "blocked", Since: began, Changed: came}, "5m  w  waits"},
+		"rests, no change known":  {rex.Worker{State: "idle", Since: began}, "9h  w  rests"},
+		"waits, no change known":  {rex.Worker{State: "blocked", Since: began}, "9h  w  waits"},
+		"rests, no start known":   {rex.Worker{State: "idle", Changed: came}, "5m  w  rests"},
+		"at work, no start known": {rex.Worker{State: "working", Changed: came}, "w"},
+	} {
+		tt.worker.Name = "w"
+		look := detailLook()
+		session := look.sessions["s5"]
+		session.Workers = []rex.Worker{tt.worker}
+		look.sessions["s5"] = session
+		if got := under(detailLines(detailOn(t, update(m, look), "A1"), detailWide, detailHigh), workersLabel); len(got) != 2 || got[1] != tt.want {
+			t.Errorf("a worker that %s has %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
+// The time and the name of a worker at work are in a green between the board's own and the
+// ground. Its model and its note are as those of any worker, and a worker that waits or
+// rests has none of the green.
+func TestDetailHasTheWorkersAtWorkInGreen(t *testing.T) {
+	m := detailBoard(t)
+	look := detailLook()
+	session := look.sessions["s5"]
+	began := time.Now().Add(-9*time.Hour - time.Minute)
+	session.Workers = []rex.Worker{
+		{Name: "bind", State: "working", Note: "page 3 of 9", Model: "Opus 5.6", Since: began},
+		{Name: "scan", State: "idle", Note: "between two batches", Model: "Opus 5.6", Since: began},
+		{Name: "sort", State: "blocked", Note: "approve Bash: mv", Model: "Opus 5.6", Since: began},
+	}
+	look.sessions["s5"] = session
+	on := detailOn(t, update(m, look), "A1")
+	for _, ground := range []color.Color{nil, color.Black, color.White} {
+		if ground != nil {
+			on = update(on, tea.BackgroundColorMsg{Color: ground})
+		}
+		atWork := normal.Foreground(on.ink(green))
+		if ground != nil {
+			atWork = normal.Foreground(on.mix(on.ink(green), askShare))
+		}
+		drawn := detailDrawn(on, detailWide, detailHigh)
+		model, yellow := on.modelInk().Render("opus 5.6")+normal.Render("  "), on.ink(yellow)
+		for _, want := range []string{
+			atWork.Render("9h  ") + model + atWork.Render("bind") + dim.Render(": page 3 of 9"),
+			dim.Render("9h  ") + model + dim.Render("scan") + dim.Render(" "+restsNote) + dim.Render(": between two batches"),
+			dim.Render("9h  ") + model + normal.Render("sort") + bold.Foreground(yellow).Render(" "+waitsNote) + normal.Foreground(yellow).Render(": approve Bash: mv"),
+		} {
+			if !strings.Contains(drawn, want) {
+				t.Errorf("on %v the detail lacks %q:\n%q", ground, want, drawn)
+			}
+		}
 	}
 }
 

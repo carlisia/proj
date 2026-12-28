@@ -329,11 +329,21 @@ func workerRank(worker rex.Worker) int {
 	return 2
 }
 
+// workerSince is when the time beside a worker counts from. A worker at work counts from
+// when it began. Any other counts from when it came to its state, or from when it began
+// where no record tells of that.
+func workerSince(worker rex.Worker) time.Time {
+	if state(worker.State) == stateWorking || worker.Changed.IsZero() {
+		return worker.Since
+	}
+	return worker.Changed
+}
+
 // workerDetail has what a session started and that runs apart from its own turn, as rows of a
 // width: how many are at work, wait and rest, in words, after the pulse of a session that
 // rests, and then each worker by name with its note. Those that wait come first and say why.
 //
-// Before its name a worker has how long ago it began, where its record tells: in a column as
+// Before its name a worker has the time of workerSince, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
 // worker tells has no such column. The model that a worker runs on has a column like it, next.
 //
@@ -375,8 +385,8 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 	now, times, column := time.Now(), make([]string, len(workers)), 0
 	models, named := make([]string, len(workers)), 0
 	for i, worker := range workers {
-		if !worker.Since.IsZero() {
-			times[i] = age(now.Sub(worker.Since))
+		if since := workerSince(worker); !since.IsZero() {
+			times[i] = age(now.Sub(since))
 			column = max(column, lipgloss.Width(times[i]))
 		}
 		models[i] = ansi.Truncate(modelText(worker.Model), maxWorkerModel, "...")
@@ -384,11 +394,11 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 	}
 	// led puts a time and a model before the first of a worker's rows, and their widths before
 	// the others.
-	led := func(at, model string, rows [][]span) [][]span {
+	led := func(at, model string, ink lipgloss.Style, rows [][]span) [][]span {
 		for i, row := range rows {
 			var lead []span
 			if column > 0 {
-				lead = append(lead, span{fmt.Sprintf("%*s  ", column, at), dim})
+				lead = append(lead, span{fmt.Sprintf("%*s  ", column, at), ink})
 			}
 			if named > 0 {
 				rest := strings.Repeat(" ", apart(named)-lipgloss.Width(model))
@@ -404,15 +414,18 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		rest, left := len(workers)-i, most-len(lines)
 		if rest > left && left <= 1 {
 			if left == 1 {
-				lines = append(lines, led("", "", [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
+				lines = append(lines, led("", "", dim, [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
 			}
 			break
 		}
-		spans, ink := []span{{worker.Name, dim}}, dim
+		spans, ink, timeInk := []span{{worker.Name, dim}}, dim, dim
 		switch workerRank(worker) {
 		case 0:
 			ink = normal.Foreground(m.ink(yellow))
 			spans = []span{{worker.Name, normal}, {" " + waitsNote, bold.Foreground(m.ink(yellow))}}
+		case 1:
+			timeInk = m.askInk(m.ink(green)) // as dim as what a session asks
+			spans = []span{{worker.Name, timeInk}}
 		case 2:
 			spans = append(spans, span{" " + restsNote, dim})
 		}
@@ -421,7 +434,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		// The workers under this one have a row each before it has a second.
 		rows := min(maxWorkerRows, max(1, left-rest+1))
-		lines = append(lines, led(times[i], models[i], capped(wrapSpans(spans, width), rows, width))...)
+		lines = append(lines, led(times[i], models[i], timeInk, capped(wrapSpans(spans, width), rows, width))...)
 	}
 	return lines
 }

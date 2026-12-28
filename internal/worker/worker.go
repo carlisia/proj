@@ -181,6 +181,9 @@ type Worker struct {
 	Until time.Time `json:"until,omitzero"`
 
 	Since time.Time `json:"since"` // when it was reported
+
+	// Changed is when it came to its state. The zero time is not known.
+	Changed time.Time `json:"changed,omitzero"`
 }
 
 // Name is what the worker is called where it is shown.

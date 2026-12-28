@@ -80,6 +80,7 @@ func workerStartCmd() *cobra.Command {
 				return err
 			}
 			w := worker.Worker{ID: args[0], Title: title, State: state, Note: note, Model: model, Parent: p, Since: time.Now()}
+			w.Changed = w.Since
 			if ttl > 0 {
 				w.Until = w.Since.Add(ttl)
 			}
@@ -140,7 +141,7 @@ func workerSetCmd() *cobra.Command {
 			}
 			_, err = store.Change(args[0], func(w *worker.Worker) {
 				if changed("state") && w.State != state {
-					w.State, w.Note = state, ""
+					w.State, w.Note, w.Changed = state, "", time.Now()
 				}
 				if changed("note") {
 					w.Note = note
@@ -309,6 +310,7 @@ func runWorker(store *worker.Store, w worker.Worker, command []string, errs io.W
 	if store != nil {
 		cmd.Env = append(cmd.Env, worker.ParentEnv+"="+w.Parent.String())
 		w.Since = time.Now()
+		w.Changed = w.Since
 		// The command takes on the process of proj, so that is its own. One that cannot be
 		// reported runs all the same.
 		if bound, err := w.Bound(os.Getpid()); err == nil {

@@ -129,7 +129,7 @@ func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) map[st
 			continue
 		}
 		on := sessions[session]
-		on.Workers = append(on.Workers, rex.Worker{Name: w.Name(), State: w.State, Note: w.Note, Model: w.Model, Since: w.Since})
+		on.Workers = append(on.Workers, rex.Worker{Name: w.Name(), State: w.State, Note: w.Note, Model: w.Model, Since: w.Since, Changed: w.Changed})
 		sessions[session] = on
 		// A clear gives the session another ID, and resuming it another pane and process.
 		// The record takes what the session has now, so that the next such change finds it.

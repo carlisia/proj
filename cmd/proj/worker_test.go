@@ -204,6 +204,36 @@ func TestWorkerModelReachesTheBoard(t *testing.T) {
 	}
 }
 
+// The board gets when a worker came to its state: when it was reported, and then each time
+// that "set" gives it another state. No other change counts as one.
+func TestWorkerStateChangeReachesTheBoard(t *testing.T) {
+	store := workersOf(t, "s1")
+	report := func(args ...string) rex.Worker {
+		t.Helper()
+		if out, err := projWorker(args...); err != nil {
+			t.Fatal(err, out)
+		}
+		sessions := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
+		return sessions["s1"].Workers[0]
+	}
+	first := report("start", "a")
+	if first.Changed.IsZero() || !first.Changed.Equal(first.Since) {
+		t.Errorf("a worker that was just reported changed at %v, want %v", first.Changed, first.Since)
+	}
+	rests := report("set", "a", "--state", "idle")
+	if !rests.Changed.After(first.Changed) || !rests.Since.Equal(first.Since) {
+		t.Errorf("set to rest, the worker is %+v, and was %+v", rests, first)
+	}
+	for _, same := range [][]string{{"--state", "idle", "--note", "between turns"}, {"--note", "still"}, {"--title", "A"}} {
+		if got := report(append([]string{"set", "a"}, same...)...); !got.Changed.Equal(rests.Changed) {
+			t.Errorf("after set %q the state changed at %v, want %v", same, got.Changed, rests.Changed)
+		}
+	}
+	if got := report("set", "a", "--state", "blocked"); !got.Changed.After(rests.Changed) {
+		t.Errorf("set to wait, the worker changed at %v, and it rested from %v", got.Changed, rests.Changed)
+	}
+}
+
 // A worker ends with its process, and with its time, though nobody reports it.
 func TestWorkerEndsUnreported(t *testing.T) {
 	store := workersOf(t, "s1")
@@ -389,7 +419,7 @@ func TestWorkerRun(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(workers) != 1 || workers[0].ID != "fm/api" || workers[0].Title != "api tests" || workers[0].Model != "Opus 5.6" || workers[0].State != worker.Working ||
+	if len(workers) != 1 || !workers[0].Changed.Equal(workers[0].Since) || workers[0].ID != "fm/api" || workers[0].Title != "api tests" || workers[0].Model != "Opus 5.6" || workers[0].State != worker.Working ||
 		strconv.Itoa(workers[0].PID) != told[0] || workers[0].Parent.String() != parent {
 		t.Fatalf("on record while it runs: %+v", workers)
 	}
