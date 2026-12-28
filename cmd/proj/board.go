@@ -18,8 +18,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/carlisia/rex-proj/internal/amp"
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/codex"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
@@ -79,9 +81,7 @@ func boardCmd() *cobra.Command {
 				}
 				opts.Activity = new(claude.Reader).Activity
 				opts.Committed = new(commits).committed
-				opts.Providers = []board.Provider{
-					{Name: "Claude", Read: claude.ReadLimits, Refresh: claude.RefreshLimits},
-				}
+				opts.Providers = providers()
 				if notify != "" {
 					opts.Notify = oneNotifier(func(n board.Notice) error { return runNotify(notify, n) })
 				}
@@ -111,6 +111,19 @@ func boardCmd() *cobra.Command {
 		"shell command to run when a session starts to need you (default $PROJ_NOTIFY)")
 	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
 	return cmd
+}
+
+// providers returns those whose limits the board can show, in the order in which it goes
+// through them: Claude, and each other one whose command is installed.
+func providers() []board.Provider {
+	all := []board.Provider{{Name: "Claude", Read: claude.ReadLimits, Refresh: claude.RefreshLimits}}
+	if _, err := exec.LookPath("codex"); err == nil {
+		all = append(all, board.Provider{Name: "Codex", Read: codex.ReadLimits, Refresh: codex.RefreshLimits})
+	}
+	if _, err := exec.LookPath("amp"); err == nil {
+		all = append(all, board.Provider{Name: "Amp", Read: amp.ReadLimits, Refresh: amp.RefreshLimits})
+	}
+	return all
 }
 
 // onBoard returns an error of open for the board, where the command that it advises is a key.

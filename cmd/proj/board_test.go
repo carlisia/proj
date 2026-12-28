@@ -35,6 +35,49 @@ func TestFloatTwiceMakesOnePane(t *testing.T) {
 	}
 }
 
+// The board gets a provider only where its command is installed, and Claude everywhere. Each
+// is asked with its own command, and read from where that answer went.
+func TestProvidersThatAreInstalled(t *testing.T) {
+	for _, tt := range []struct{ installed, want string }{
+		{"", "Claude"},
+		{"amp", "Claude Amp"},
+		{"codex", "Claude Codex"},
+		{"amp codex claude", "Claude Codex Amp"},
+	} {
+		bin := t.TempDir()
+		t.Setenv("PATH", bin)
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("XDG_CACHE_HOME", "")
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		for name := range strings.FieldsSeq(tt.installed) {
+			script := "#!/bin/sh\necho \"$0\" >> '" + bin + "/asked'\nexit 1\n"
+			if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var names []string
+		for _, p := range providers() {
+			names = append(names, p.Name)
+			if !strings.Contains(tt.installed, strings.ToLower(p.Name)) {
+				continue
+			}
+			if err := p.Refresh(); err == nil {
+				t.Errorf("%s: a command that fails gives no error", p.Name)
+			}
+			asked, _ := os.ReadFile(filepath.Join(bin, "asked"))
+			if !strings.HasSuffix(strings.TrimSpace(string(asked)), "/"+strings.ToLower(p.Name)) {
+				t.Errorf("%s: asked %q", p.Name, asked)
+			}
+			if limits := p.Read(time.Hour); p.Name != "Claude" && limits.Unknown == "" {
+				t.Errorf("%s: no reason in %+v", p.Name, limits)
+			}
+		}
+		if got := strings.Join(names, " "); got != tt.want {
+			t.Errorf("with %q installed the board has %q, want %q", tt.installed, got, tt.want)
+		}
+	}
+}
+
 func TestCommitted(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git command")
