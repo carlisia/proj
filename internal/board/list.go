@@ -426,10 +426,8 @@ func (m model) beside(pane rex.Pane, words bool) []span {
 func (m model) gist(p project.Project, pane rex.Pane) string {
 	switch {
 	case pane.State == "working" && pane.Kind != background:
-		for _, step := range slices.Backward(m.did[p.Session].Steps) {
-			if !step.Said {
-				return doingMark + cmp.Or(step.Note, step.Text)
-			}
+		if step := doing(m.did[p.Session]); step != "" {
+			return doingMark + step
 		}
 	case pane.State != "idle" && pane.State != "working":
 		_, state, _ := strings.Cut(badgeOf(pane.State).text, " ")

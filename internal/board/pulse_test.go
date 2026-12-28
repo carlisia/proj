@@ -58,8 +58,8 @@ func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 			}
 		}
 		// The selected session is the one that needs the user, and its detail has the pulse too.
-		if detail := detailText(m); !slices.ContainsFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+beat+"1 in the background") }) {
-			t.Fatalf("turn %d: the detail has no line of %q:\n%s", turn, beat+"1 in the background", strings.Join(detail, "\n"))
+		if detail, want := detailText(m), " "+tasksLabel+"  "+strings.TrimSuffix(beat, taskMark)+"1 running"; !slices.Contains(detail, want) {
+			t.Fatalf("turn %d: the detail has no line %q:\n%s", turn, want, strings.Join(detail, "\n"))
 		}
 		if got, want := m.View().Content, m.render(); got != want {
 			t.Fatalf("turn %d: the list that is shown is not the list as it is", turn)
