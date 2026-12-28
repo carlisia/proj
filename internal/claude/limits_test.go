@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -79,6 +80,8 @@ func TestReadLimits(t *testing.T) {
 
 // The real command is replaced by one that notes how it was called.
 func TestRefreshLimits(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"$1 $2 [$REX_BLOCK$CLAUDECODE]\" > '" + bin + "/called'\nexit \"$STATUS\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
@@ -97,5 +100,60 @@ func TestRefreshLimits(t *testing.T) {
 	t.Setenv("STATUS", "1")
 	if RefreshLimits() == nil {
 		t.Error("a command that fails gives no error")
+	}
+}
+
+// Boards that find the limits old at the same time have Claude Code look at them once.
+func TestRefreshLimitsAsksOnce(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	config, bin := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	state, calls := filepath.Join(config, ".claude.json"), filepath.Join(bin, "calls")
+	// The command stays until each of the others has had its answer.
+	script := "#!/bin/sh\necho x >> '" + calls + "'\nwhile [ ! -e '" + bin + "/end' ]; do sleep 0.01; done\n" +
+		"echo \"{\\\"cachedUsageUtilization\\\":{\\\"fetchedAtMs\\\":$(date +%s)000}}\" > '" + state + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	asked := func() int {
+		out, _ := os.ReadFile(calls)
+		return strings.Count(string(out), "x")
+	}
+	first := make(chan error, 1)
+	go func() { first <- RefreshLimits() }()
+	for start := time.Now(); asked() == 0 && time.Since(start) < 10*time.Second; {
+		time.Sleep(5 * time.Millisecond)
+	}
+	others := make(chan error, 2)
+	for range 2 {
+		go func() { others <- RefreshLimits() }()
+	}
+	for range 2 {
+		select {
+		case err := <-others:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("one asks too, or waits, while another asks")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bin, "end"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-first; err != nil {
+		t.Error(err)
+	}
+	// One that saw the old limits just before the new ones came does not ask again.
+	if err := RefreshLimits(); err != nil || asked() != 1 {
+		t.Errorf("Claude Code was asked %d times, want once: %v", asked(), err)
+	}
+	// Once those are old it is asked again.
+	if err := os.WriteFile(state, []byte(`{"cachedUsageUtilization":{"fetchedAtMs":5}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RefreshLimits(); err != nil || asked() != 2 {
+		t.Errorf("with old limits again, Claude Code was asked %d times, want twice: %v", asked(), err)
 	}
 }

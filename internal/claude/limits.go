@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 // allModels names the limit of the week, which counts the use of every model.
@@ -152,7 +154,20 @@ const refreshLimit = 30 * time.Second
 
 // RefreshLimits makes Claude Code look at the limits of the plan and keep them. That starts
 // no conversation, so it uses none of the plan, and leaves no transcript.
+//
+// One process asks at a time. While another does, and where one has just done so, it returns
+// at once: what that one learns is for all of them.
 func RefreshLimits() error {
+	// A lock that cannot be had for another reason is no reason to go without new limits.
+	if turn, err := lock.Try("limits"); err == nil {
+		if turn == nil {
+			return nil
+		}
+		defer turn.Close()
+		if time.Since(keptLimits().Looked) < refreshLimit {
+			return nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), refreshLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "-p", "/usage",

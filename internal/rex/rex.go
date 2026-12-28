@@ -280,14 +280,21 @@ func readPanes(out []byte) (map[string]Pane, error) {
 }
 
 // oneLine makes one line of text that comes from outside, with nothing in it that a terminal
-// obeys: no escape sequence and no control character.
-func oneLine(text string) string {
+// obeys: no escape sequence and nothing that inert takes out.
+func oneLine(text string) string { return inert(ansi.Strip(text)) }
+
+// inert puts text on one line, with a space for each control character and without the marks
+// that reorder text, which can make a command read as another one.
+func inert(text string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case unicode.Is(unicode.Bidi_Control, r):
+			return -1
 		}
 		return r
-	}, ansi.Strip(text))
+	}, text)
 	return strings.Join(strings.Fields(text), " ")
 }
 
@@ -355,9 +362,10 @@ func OpenTab(label, cwd, note string, command []string) (string, error) {
 const maxLabel = 128
 
 // tabLabel makes a name one that Rex takes for a tab. It cannot start with a dash, which would
-// make it an option.
+// make it an option. A name has no escape sequences to take out: an escape character in one is
+// a character like any other, and what follows it is part of the name.
 func tabLabel(name string) string {
-	label := []rune(strings.TrimLeft(oneLine(name), "- "))
+	label := []rune(strings.TrimLeft(inert(name), "- "))
 	return string(label[:min(len(label), maxLabel)])
 }
 

@@ -51,7 +51,7 @@ type Activity struct {
 
 	Steps []Step // the latest ones, oldest first
 	Model string // such as "Opus 5.6"
-	Dir   string // where the session was at its latest step, empty when unknown
+	Dir   string // where the session was at its latest step, empty when unknown; see Shown
 
 	// Branch is the git branch that Dir was on at that step. It is empty when Claude Code
 	// names none, as it does outside a repository.
@@ -594,6 +594,17 @@ func said(message string) (lines []string, earlier int) {
 func plain(text string) string {
 	text = lineMarkup.ReplaceAllString(printable(text), "")
 	return undressed(link.ReplaceAllString(text, "$1"))
+}
+
+// Shown is a path that a transcript names, as text to show: without control characters and the
+// marks that reorder text. The path itself is for finding the folder and telling it apart.
+func Shown(path string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, path)
 }
 
 // printable puts text on one line, without anything a terminal would act on.
