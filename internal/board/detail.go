@@ -37,7 +37,7 @@ const (
 	maxWorkerRows  = 2  // rows that a worker takes at most, with its note
 	maxWorkerModel = 20 // columns that the name of a worker's model takes at most
 
-	maxDoingRows = 4 // rows that the step it is at takes at most
+	maxDoingRows = 4 // rows that the latest step takes at most
 
 	saidHeading = "Last message"
 	restsNote   = " rests" // goes after the name of a worker that rests
@@ -51,7 +51,7 @@ const (
 	// where the session has said or done something since the recap that names them.
 	staleNext, staleWait = "(may be done)", "(may be over)"
 
-	// The labels of the step that a session is at while it works, and of what it started
+	// The labels of the latest step of a session, in a turn or not, and of what it started
 	// and that runs apart from its own turn. They are in the column of the other labels.
 	doingLabel, workersLabel = "Doing", "Workers"
 
@@ -307,7 +307,7 @@ func (s session) stateSince() time.Time {
 	return s.since
 }
 
-// doing is the step that a session is at: the latest thing that Claude did in it, by what
+// doing is the latest step of a session, in a turn or not: the last thing it did, by what
 // Claude said it is for where it said so. It is empty for a session with no step to tell.
 func doing(did claude.Activity) string {
 	for _, step := range slices.Backward(did.Steps) {
@@ -480,7 +480,7 @@ func (m model) renderDetail(width, height int) []string {
 	}
 	top = append(top, "")
 
-	// What its work is, what it does now, and what it runs beside that.
+	// What its work is, what it did last, and what it runs beside that.
 	next, wait := claude.SplitNext(did.Next)
 	nextNote, waitNote := "", ""
 	if did.Next == "" {
@@ -488,13 +488,15 @@ func (m model) renderDetail(width, height int) []string {
 		nextNote, waitNote = staleNext, staleWait
 	}
 	workerRows := math.MaxInt // that what it runs may take
+	stepInk := normal
+	if !s.busy() {
+		stepInk = dim // outside a turn the step is past
+	}
 	sections := []section{
 		{goalLabel, told("", goal(did.Goal), normal, 0)},
 		{nextLabel, told(nextNote, next, normal, 0)},
 		{waitLabel, told(waitNote, wait, normal, 0)},
-	}
-	if s.busy() {
-		sections = append(sections, section{doingLabel, told("", doing(did), normal, maxDoingRows)})
+		{doingLabel, told("", doing(did), stepInk, maxDoingRows)},
 	}
 	if len(s.workers) > 0 {
 		sections = append(sections, section{workersLabel, func(width int) [][]span { return m.workerDetail(s, width, workerRows) }})

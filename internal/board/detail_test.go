@@ -852,18 +852,28 @@ func TestDetailNextMayBeDone(t *testing.T) {
 	}
 }
 
-// Doing is the step that a session is at: the latest thing it did, which its own words are
-// not. It wraps under itself, is cut off after maxDoingRows rows, and is there only while
-// the session itself works.
+// Doing is the latest step of a session: the last thing it did, which its own words are
+// not. It wraps under itself, is cut off after maxDoingRows rows, and is dim outside of a
+// turn of the session's own.
 func TestDetailDoing(t *testing.T) {
 	m := detailBoard(t)
-	doing := func(session rex.OpenSession, steps ...claude.Step) []string {
+	show := func(session rex.OpenSession, steps ...claude.Step) model {
 		t.Helper()
 		look := detailLook()
 		did := look.did["s2"]
 		did.Steps = steps
 		look.sessions["s2"], look.did["s2"] = session, did
-		return under(detailLines(detailOn(t, update(m, look), "A2"), detailWide, detailHigh), doingLabel)
+		return detailOn(t, update(m, look), "A2")
+	}
+	doing := func(session rex.OpenSession, steps ...claude.Step) []string {
+		t.Helper()
+		return under(detailLines(show(session, steps...), detailWide, detailHigh), doingLabel)
+	}
+	// inks reports whether the detail has a text as it is, and whether it has it in dim.
+	inks := func(session rex.OpenSession, text string, steps ...claude.Step) (plain, faint bool) {
+		t.Helper()
+		drawn := detailDrawn(show(session, steps...), detailWide, detailHigh)
+		return strings.Contains(drawn, "\x1b[m"+text), strings.Contains(drawn, dim.Render(text))
 	}
 	working := detailLook().sessions["s2"]
 	read, weigh := claude.Step{Text: "Read recipe.md"}, claude.Step{Command: true, Note: "Weigh the flour", Text: "scale --grams 500"}
@@ -879,14 +889,55 @@ func TestDetailDoing(t *testing.T) {
 	if len(long) != maxDoingRows || !strings.HasPrefix(long[0], "Fold the dough") || !strings.HasSuffix(long[maxDoingRows-1], "...") {
 		t.Errorf("a step of too many rows is %q", long)
 	}
+	said := claude.Step{Said: true, Text: "Kneading now."}
+	if plain, faint := inks(working, "Weigh the flour", read, weigh, said); !plain || faint {
+		t.Errorf("in a turn the step is plain: %v, dim: %v", plain, faint)
+	}
 	for name, session := range map[string]rex.OpenSession{
 		"an idle session":              {Label: working.Label, State: "idle"},
+		"an unread session":            {Label: working.Label, State: "done"},
 		"a session that needs you":     {Label: working.Label, State: "blocked", Kind: "question", Message: "Knead it more?"},
 		"a session whose workers work": {Label: working.Label, State: "working", Kind: onlyWorkers, Workers: atWork("proof the dough")},
 	} {
-		if got := doing(session, read, weigh); got != nil {
+		if got := doing(session, read, weigh, said); !slices.Equal(got, []string{"Weigh the flour"}) {
 			t.Errorf("%s has %q under %s", name, got, doingLabel)
 		}
+		if plain, faint := inks(session, "Weigh the flour", read, weigh, said); plain || !faint {
+			t.Errorf("%s has its step plain: %v, dim: %v", name, plain, faint)
+		}
+		if got := doing(session, claude.Step{Text: strings.Repeat(fold+" ", 12)}); len(got) != maxDoingRows || !strings.HasSuffix(got[maxDoingRows-1], "...") {
+			t.Errorf("%s has a step of too many rows as %q", name, got)
+		}
+		// Without a step there is no label either.
+		for _, steps := range [][]claude.Step{nil, {said}} {
+			if detail := detailLines(show(session, steps...), detailWide, detailHigh); inOrder(detail, doingLabel) == "" {
+				t.Errorf("%s with no step to tell has the label %s:\n%s", name, doingLabel, strings.Join(detail, "\n"))
+			}
+		}
+	}
+}
+
+// A past step takes its rows before the workers and the message share the rest: at every
+// height the keys are on the last row, and no message is there before each worker is named.
+func TestDetailSpareRowsUnderAPastStep(t *testing.T) {
+	m := detailBoard(t)
+	look := spareLook(7, 40, 0)
+	did := look.did["s1"]
+	did.Steps = []claude.Step{{Text: strings.Repeat("Fold the dough over itself. ", 20)}}
+	look.did["s1"] = did
+	on := update(m, look)
+	named, said := 0, 0
+	for height := 9; height <= 70; height++ {
+		detail := detailLines(on, detailWide, height)
+		wasNamed, wasSaid := named, said
+		named, said = strings.Count(strings.Join(detail, "\n"), "crewmate: lane "), len(quotedText(t, detail))
+		if len(detail) != height || !strings.Contains(detail[height-1], answerButton) || len(under(detail, doingLabel)) > maxDoingRows ||
+			named < wasNamed || said < wasSaid && said != 40 || named < 7 && said > 0 {
+			t.Errorf("in %d rows %d workers are named over %d rows of the message:\n%s", height, named, said, strings.Join(detail, "\n"))
+		}
+	}
+	if named != 7 || said != 40 {
+		t.Errorf("in 70 rows %d of 7 workers are named, and %d of 40 lines are there", named, said)
 	}
 }
 
