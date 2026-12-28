@@ -17,7 +17,8 @@ The two documents are written from the notes once the changes are put together, 
 2. In `CHANGELOG.md`, rename `## Unreleased` to the version and date, such as `## v0.2.0 - 2027-01-15`, and add an empty `## Unreleased` above it.
 3. Read the notes as they will appear: `scripts/release-notes.sh v0.2.0`.
 4. Commit, push `main`, and wait for its checks to pass.
-5. Tag it:
+5. On a machine with `rex`, run `go test ./...` on that commit. The checks run where there is no `rex` and skip every test of a real Rex server, so this is the only run of those tests before the release.
+6. Tag it:
 
    ```sh
    git tag v0.2.0
