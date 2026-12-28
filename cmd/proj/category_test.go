@@ -274,6 +274,42 @@ func TestMoveSaysFirstThatTheSessionIsOpen(t *testing.T) {
 	}
 }
 
+// A move that is refused says why and no more, though the session of the project is open.
+func TestARefusedMoveSaysNothingOfTheSession(t *testing.T) {
+	for name, test := range map[string]struct{ at, target, to, want string }{
+		"in that category already": {at: "personal/P-032 shed", to: "personal", want: "already"},
+		"in no category":           {at: "P-032 shed", to: "work", want: "drag its folder"},
+		"a link that would break":  {at: "personal/P-032 shed", target: "real", to: "work", want: "move it by hand"},
+		"an inactive one, to a category without the folder for those": {
+			at: "personal/x_inActive/P-032 shed", target: "../real", to: "work", want: "move it by hand",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			root := w.filed("personal", "personal/x_inActive", "work")
+			at := filepath.Join(root, test.at)
+			if test.target != "" {
+				w.write(filepath.Join(root, "personal", "real", "README.md"), "")
+				if err := os.Symlink(test.target, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.write(filepath.Join(at, "README.md"), "---\nclaude_session: "+old+"\n---\n")
+			w.write(filepath.Join(w.fake, "panes", old), "")
+			out, notes, err := ran(moveCmd(), at, test.to)
+			if err == nil || !strings.Contains(err.Error(), test.want) || out != "" || !isFolder(at) {
+				t.Errorf("out = %q, %v; want an error with %q", out, err, test.want)
+			}
+			if notes != "" {
+				t.Errorf("before the refusal it says %q", notes)
+			}
+			if isFolder(filepath.Join(root, "work", "x_inActive")) {
+				t.Error("it made a folder for a project that did not move")
+			}
+		})
+	}
+}
+
 func TestMoveNeedsCategories(t *testing.T) {
 	newWorld(t)
 	if out, _, err := ran(moveCmd(), "1", "work"); err == nil || out != "" || !strings.Contains(err.Error(), "no categories") {

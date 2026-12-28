@@ -269,17 +269,10 @@ func nextName(root, title string) (string, error) {
 // free number of that category, and inactive if it was. A project in no category yet is left
 // for the user to drag into one, which keeps its number.
 func (p Project) MoveTo(category string) (Project, error) {
-	to := filepath.Join(p.root(), category)
-	switch {
-	case !p.Numbered():
-		return p, fmt.Errorf("%s is not a numbered project", p.Name)
-	case p.Category == "":
-		return p, fmt.Errorf("%s is in no category yet; drag its folder into one in Obsidian, which keeps its number and the links to its notes", p.Name)
-	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
-		return p, fmt.Errorf("there is no category %q", category)
-	case Same(to, p.sequence()):
-		return p, fmt.Errorf("%s is in %s already", p.Name, category)
+	if err := p.CanMoveTo(category); err != nil {
+		return p, err
 	}
+	to := filepath.Join(p.root(), category)
 	// The board moves a project between two keys, so a lock that is held is not waited out.
 	held, err := lock.OnBriefly(to)
 	if err != nil {
@@ -294,6 +287,40 @@ func (p Project) MoveTo(category string) (Project, error) {
 		to = filepath.Join(to, inactiveDir)
 	}
 	return p.moved(filepath.Join(to, name), category)
+}
+
+// CanMoveTo returns the error with which MoveTo refuses the project as it lies on the disk, for a
+// caller that has something to say or to ask before a move. It changes nothing.
+func (p Project) CanMoveTo(category string) error {
+	to := filepath.Join(p.root(), category)
+	switch {
+	case !p.Numbered():
+		return fmt.Errorf("%s is not a numbered project", p.Name)
+	case p.Category == "":
+		return fmt.Errorf("%s is in no category yet; drag its folder into one in Obsidian, which keeps its number and the links to its notes", p.Name)
+	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
+		return fmt.Errorf("there is no category %q", category)
+	case Same(to, p.sequence()):
+		return fmt.Errorf("%s is in %s already", p.Name, category)
+	}
+	target, err := os.Readlink(p.Dir)
+	if err != nil || filepath.IsAbs(target) {
+		return nil
+	}
+	if p.Inactive() {
+		// The move makes a missing inactive folder, and only a ".." leads out of a new one.
+		inactive := filepath.Join(to, inactiveDir)
+		if up, out := strings.CutPrefix(strings.TrimPrefix(target, "./"), "../"); out && !isFolder(inactive) {
+			target = up
+		} else {
+			to = inactive
+		}
+	}
+	// Joined as text, so that the ".." of the target go up from where the new parent really is.
+	if !Same(to+"/"+target, p.Dir) {
+		return fmt.Errorf("%s is a link that would not lead to its folder from there; move it by hand", p.Name)
+	}
+	return nil
 }
 
 // Deactivate moves the project into the inactive folder of its category, and returns it as it is
@@ -325,10 +352,6 @@ func (p Project) moved(dir, category string) (Project, error) {
 	defer held.Close()
 	if err := os.Mkdir(filepath.Dir(dir), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return p, err
-	}
-	// Joined as text, so that the ".." of the target go up from where the new parent really is.
-	if target, err := os.Readlink(p.Dir); err == nil && !filepath.IsAbs(target) && !Same(filepath.Dir(dir)+"/"+target, p.Dir) {
-		return p, fmt.Errorf("%s is a link that would not lead to its folder from there; move it by hand", p.Name)
 	}
 	// This never goes over a folder that is there.
 	if err := os.Rename(p.Dir, dir); err != nil {

@@ -249,6 +249,8 @@ func TestMoveToKeepsALinkWorking(t *testing.T) {
 	}{
 		{"up and out", "personal/P-001 a", "../../code/shed", "work", true},
 		{"an inactive one", "personal/x_inActive/P-001 a", "../../../code/shed", "work", true},
+		{"an inactive one, to the first there", "personal/x_inActive/P-001 a", "./../../../code/shed", "work", true},
+		{"an inactive one in its category", "personal/x_inActive/P-001 a", "../shed", "work", false},
 		{"an absolute path", "personal/P-001 a", "/", "work", true},
 		{"in its category", "personal/P-001 a", "shed", "work", false},
 		{"a namesake there", "personal/P-001 a", "both", "work", false},
@@ -266,7 +268,11 @@ func TestMoveToKeepsALinkWorking(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		can := p.CanMoveTo(test.to)
 		now, err := p.MoveTo(test.to)
+		if (can == nil) != (err == nil) || can != nil && can.Error() != err.Error() {
+			t.Errorf("%s: CanMoveTo = %v, and MoveTo has %v", test.is, can, err)
+		}
 		if test.moves && (err != nil || now.Category != test.to || !os.SameFile(p.folder, now.folder)) {
 			t.Errorf("%s: MoveTo = %+v, %v", test.is, now, err)
 		}

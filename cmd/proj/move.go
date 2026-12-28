@@ -52,6 +52,9 @@ func moveCmd() *cobra.Command {
 			if p, err = project.Containing(p); err != nil {
 				return err
 			}
+			if err := p.CanMoveTo(to); err != nil {
+				return err
+			}
 			warnOpen(cmd.ErrOrStderr(), p)
 			now, err := p.MoveTo(to)
 			if err != nil {
