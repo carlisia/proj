@@ -81,6 +81,10 @@ type Worker struct {
 	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
 	// zero when no record tells.
 	Since time.Time
+
+	// Changed is when the worker came to its state. It is zero when no record tells, as for a
+	// worker that Claude Code reports to Rex.
+	Changed time.Time
 }
 
 // Count returns how many of the session's workers are in a state.
