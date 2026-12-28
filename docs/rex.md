@@ -23,7 +23,7 @@ So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/r
 ## Testing
 
 - `/Applications/Rex.app/Contents/MacOS/Rex` starts a second copy of the app, even with `--help`. The command-line tool is `rex`.
-- A new pane runs the login shell's configuration, which can set `VAULT_MAIN` again. A board started in a live pane can so read the real vault, whatever its parent was given.
+- A new pane runs the login shell's configuration, which can set `REXPROJ` again. A board started in a live pane can so read the real vault, whatever its parent was given.
 - Test on a server of your own: `rex server run --listen SOCKET`, then `REX_SERVER=unix://SOCKET`. The path of a socket has to be short, so put it in `/tmp`.
 - No private server shows what the app does. Only the person at the screen can confirm that.
 

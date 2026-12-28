@@ -6,6 +6,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ### Changed
 
+- **Breaking: `REXPROJ` in place of `VAULT_MAIN`:** the variable that names the folder with your `01 Projects` is `REXPROJ`, and `VAULT_MAIN` is not read. Set `REXPROJ` to the same folder in your shell's startup file, and in any script or hook that runs `proj`. Until then the board, and each command that looks for your projects, stops and says `REXPROJ is not set`. If you use the `/proj` skill, install it again: the one you have still looks for the old name.
 - **Breaking: a folder in `01 Projects` that is not a project is a category:** if you keep any other folder there, move it elsewhere or start its name with a dot. Until then the board says `in no category` over your projects, and `proj new` asks which category a new project goes into. `x_inActive` is no category, and files never count. A vault with no such folder works as before.
 - **Breaking: open your boards again after the upgrade:** quit every board that is up, a floating one too, before you move projects into a category. One that was started before the upgrade does not know categories, and loses each project that you move into one.
 - **Breaking: `R` starts fresh:** on the board, a fresh session from the checkpoint starts with `R`, which the help line calls `reset`, and `F` does nothing. The command is still `proj open --fresh`.

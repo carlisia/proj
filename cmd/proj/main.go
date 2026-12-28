@@ -45,15 +45,15 @@ Optional:
   - Git, to clear "commit ready" on the board once you commit
 
 Environment:
-  VAULT_MAIN   Directory that holds "01 Projects" (required)
+  REXPROJ      Directory that holds "01 Projects" (required)
   PROJ_NOTIFY  Command the board runs when a session needs you
 
 Files:
-  $VAULT_MAIN/01 Projects/             Folders named "P-<number> <title>"
-  $VAULT_MAIN/01 Projects/x_inActive/  Inactive ones: not on the board, but
-                                       "proj open" finds them
-  $VAULT_MAIN/01 Projects/<category>/  A folder that you name, for projects of
-                                       one kind: with numbers and an x_inActive
-                                       of its own
-  <project>/README.md                  The only project file proj writes:
-                                       status, rank, session and checkpoint`
+  $REXPROJ/01 Projects/             Folders named "P-<number> <title>"
+  $REXPROJ/01 Projects/x_inActive/  Inactive ones: not on the board, but
+                                    "proj open" finds them
+  $REXPROJ/01 Projects/<category>/  A folder that you name, for projects of
+                                    one kind: with numbers and an x_inActive
+                                    of its own
+  <project>/README.md               The only project file proj writes:
+                                    status, rank, session and checkpoint`

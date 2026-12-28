@@ -174,7 +174,7 @@ func TestRootIsAbsolute(t *testing.T) {
 	vault := t.TempDir()
 	write(t, filepath.Join(vault, "01 Projects", "P-001 x", "a.md"), "")
 	t.Chdir(vault)
-	t.Setenv("VAULT_MAIN", ".")
+	t.Setenv("REXPROJ", ".")
 	root, err := Root()
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
 	if err := os.Symlink(filepath.Join(t.TempDir(), "away"), filepath.Join(vault, "01 Projects")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VAULT_MAIN", vault)
+	t.Setenv("REXPROJ", vault)
 	if _, err := NewRoot(); err == nil || !strings.Contains(err.Error(), "link to a folder that is not there") {
 		t.Errorf("NewRoot: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
 // A path that is typed in another letter case still leads to its project.
 func TestRecordFindsTheProjectInAnotherCase(t *testing.T) {
 	vault := t.TempDir()
-	t.Setenv("VAULT_MAIN", vault)
+	t.Setenv("REXPROJ", vault)
 	root := filepath.Join(vault, "01 Projects")
 	dir := filepath.Join(root, "P-001 Alpha")
 	write(t, filepath.Join(dir, "README.md"), "---\nstatus: waiting\n---\n# X\n")

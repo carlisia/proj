@@ -57,7 +57,7 @@ func TestNewMakesTheFirstProjectOfAVault(t *testing.T) {
 		cmd.SetArgs([]string{"first"})
 		return cmd.Execute()
 	}
-	t.Setenv("VAULT_MAIN", vault)
+	t.Setenv("REXPROJ", vault)
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,8 +65,8 @@ func TestNewMakesTheFirstProjectOfAVault(t *testing.T) {
 		t.Error(err)
 	}
 	missing := filepath.Join(vault, "typo")
-	t.Setenv("VAULT_MAIN", missing)
-	if err := run(); err == nil || !strings.Contains(err.Error(), "VAULT_MAIN") {
+	t.Setenv("REXPROJ", missing)
+	if err := run(); err == nil || !strings.Contains(err.Error(), "REXPROJ") {
 		t.Errorf("err = %v", err)
 	}
 	if _, err := os.Stat(missing); err == nil {

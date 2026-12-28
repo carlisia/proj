@@ -60,14 +60,14 @@ curl -fsSL https://github.com/carlisia/rex-proj/releases/latest/download/proj_da
 
 From a clone of this repo, `go install ./cmd/proj` builds what is checked out. `proj --version` says which version you have.
 
-Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `VAULT_MAIN` at your Obsidian vault or any existing folder, in your shell's startup file (such as `~/.zshrc` or `~/.bashrc`):
+Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `REXPROJ` at your Obsidian vault or any existing folder, in your shell's startup file (such as `~/.zshrc` or `~/.bashrc`):
 
 ```sh
 export PATH="$HOME/go/bin:$PATH"
-export VAULT_MAIN="$HOME/path/to/vault"
+export REXPROJ="$HOME/path/to/vault"
 ```
 
-Projects live in `$VAULT_MAIN/01 Projects/` (created on your first `proj new`), named `P-<number> <title>`. Folders in `01 Projects/x_inActive/` stay off the board, though `proj open` still finds them.
+Projects live in `$REXPROJ/01 Projects/` (created on your first `proj new`), named `P-<number> <title>`. Folders in `01 Projects/x_inActive/` stay off the board, though `proj open` still finds them.
 
 To keep kinds of projects apart, file them under **categories**: folders of your own in `01 Projects/`, each with project numbers and an `x_inActive/` of its own.
 
@@ -165,7 +165,7 @@ tmux new-window "proj worker run --parent '$(proj worker parent)' -- ./run-worke
 
 `proj record` links a session to a project. The optional [`/proj` skill](skills/proj/SKILL.md) for Claude Code also has Claude write a **checkpoint** first: why the work started, its status, the next steps, decisions and dead ends, and your instructions. It goes in the project's `README.md`, below the frontmatter, so that `proj open --fresh` can continue the work in a new session.
 
-The skill runs the `proj` command, so [install `proj`](#install) and set `VAULT_MAIN` first. Then install the skill for all your Claude Code sessions:
+The skill runs the `proj` command, so [install `proj`](#install) and set `REXPROJ` first. Then install the skill for all your Claude Code sessions:
 
 ```sh
 mkdir -p ~/.claude/skills/proj
@@ -181,7 +181,7 @@ Then type it in the session you want to keep:
 | `/proj work/26`           | Uses project 26 of the category `work`                  |
 | `/proj 26 the parser bug` | The same, with the checkpoint focused on the parser bug |
 
-If it isn't clear which project you mean, Claude asks before it writes anything. Running it again updates the checkpoint and keeps what you wrote in it. It only runs when you type it, and it creates `$VAULT_MAIN/01 Projects` if that is missing.
+If it isn't clear which project you mean, Claude asks before it writes anything. Running it again updates the checkpoint and keeps what you wrote in it. It only runs when you type it, and it creates `$REXPROJ/01 Projects` if that is missing.
 
 ## Board
 

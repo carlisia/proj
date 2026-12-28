@@ -17,7 +17,7 @@ import (
 // board show a category last.
 func (w *world) filed(last string, folders ...string) string {
 	w.t.Helper()
-	root := filepath.Join(os.Getenv("VAULT_MAIN"), "01 Projects")
+	root := filepath.Join(os.Getenv("REXPROJ"), "01 Projects")
 	for _, folder := range folders {
 		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
 			w.t.Fatal(err)

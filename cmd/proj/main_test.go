@@ -125,7 +125,7 @@ func newWorld(t *testing.T) *world {
 	t.Setenv("FAKE_REX", w.fake)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // or every call of the fake takes a second with -race
 	t.Setenv("REX_BLOCK", "here")
-	t.Setenv("VAULT_MAIN", vault)
+	t.Setenv("REXPROJ", vault)
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	w.write(filepath.Join(config, "projects", "-w", old+".jsonl"), fmt.Sprintf("{\"cwd\":%q}\n", w.cwd))
 	w.write(filepath.Join(w.fake, "panes", "other"), "")

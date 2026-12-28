@@ -93,11 +93,11 @@ type Project struct {
 	Changed time.Time
 }
 
-// Root returns the folder that holds the projects, below the vault that VAULT_MAIN names.
+// Root returns the folder that holds the projects, below the vault that REXPROJ names.
 func Root() (string, error) {
-	vault := os.Getenv("VAULT_MAIN")
+	vault := os.Getenv("REXPROJ")
 	if vault == "" {
-		return "", errors.New(`VAULT_MAIN is not set; it must name the directory that holds all your projects, as in: export VAULT_MAIN="$HOME/path/to/vault"`)
+		return "", errors.New(`REXPROJ is not set; it must name the directory that holds all your projects, as in: export REXPROJ="$HOME/path/to/vault"`)
 	}
 	root, err := filepath.Abs(filepath.Join(vault, projectsDir))
 	if err != nil {
@@ -105,7 +105,7 @@ func Root() (string, error) {
 	}
 	if info, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 		if _, err := os.Stat(vault); err != nil {
-			return "", fmt.Errorf("the vault that VAULT_MAIN names is not there: %s", vault)
+			return "", fmt.Errorf("the vault that REXPROJ names is not there: %s", vault)
 		}
 		return "", fmt.Errorf("there are no projects in %s yet; proj new TITLE makes the first one", vault)
 	} else if err != nil {
@@ -219,7 +219,7 @@ func NewCategory(root, name string) (string, error) {
 // NewRoot is Root for making a project: it first makes the projects folder in a vault that has
 // none.
 func NewRoot() (string, error) {
-	vault := os.Getenv("VAULT_MAIN")
+	vault := os.Getenv("REXPROJ")
 	if info, err := os.Stat(vault); err == nil && info.IsDir() {
 		root := filepath.Join(vault, projectsDir)
 		if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {

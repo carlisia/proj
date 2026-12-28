@@ -14,14 +14,14 @@ They can open with a PROJECT: a number such as `26`, a number in a category such
 ## 1. Check the setup
 
 - **No `proj` command:** stop and tell me to run `go install github.com/carlisia/rex-proj/cmd/proj@latest`.
-- **`VAULT_MAIN` is unset, or not an absolute path:** stop, even when PROJECT is a path. Ask me to set it in my shell's startup file to the folder that will hold my projects, and to tell you the path. Then go on with `VAULT_MAIN="<path>"` in front of every `proj` command, since this session still has the old value.
-- **`$VAULT_MAIN/01 Projects` is missing:** run `mkdir -p "$VAULT_MAIN/01 Projects"`, which makes the vault too.
+- **`REXPROJ` is unset, or not an absolute path:** stop, even when PROJECT is a path. Ask me to set it in my shell's startup file to the folder that will hold my projects, and to tell you the path. Then go on with `REXPROJ="<path>"` in front of every `proj` command, since this session still has the old value.
+- **`$REXPROJ/01 Projects` is missing:** run `mkdir -p "$REXPROJ/01 Projects"`, which makes the vault too.
 
-Done when `$VAULT_MAIN/01 Projects` exists.
+Done when `$REXPROJ/01 Projects` exists.
 
 ## 2. Settle the folder
 
-Projects are the folders named `P-<number> <title>` in `$VAULT_MAIN/01 Projects` and its `x_inActive` subfolder. Any other folder there is a **category**, unless its name starts with a dot: it has projects and an `x_inActive` of its own, and numbers of its own, so `personal/P-026` and `work/P-026` are two projects. A bare number is one of the category that the board showed last, which `proj open` and `proj record` know: when several categories have the number, ask me which one.
+Projects are the folders named `P-<number> <title>` in `$REXPROJ/01 Projects` and its `x_inActive` subfolder. Any other folder there is a **category**, unless its name starts with a dot: it has projects and an `x_inActive` of its own, and numbers of its own, so `personal/P-026` and `work/P-026` are two projects. A bare number is one of the category that the board showed last, which `proj open` and `proj record` know: when several categories have the number, ask me which one.
 
 - **PROJECT is a number or title words:** that project, when its title and `README.md` fit this work. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. Create it if it is missing.
