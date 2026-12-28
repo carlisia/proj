@@ -227,7 +227,7 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 		}
 		lines = append(lines, m.taskLines(pane, width)...)
 		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
-		lines = append(lines, nil, []span{{buttonOf(pane), pressed}, {"  enter", dim}})
+		lines = append(lines, nil, []span{{buttonOf(pane), pressed}, {"  " + openKey, dim}})
 	case m.set[p.Session]:
 		// What a cleared session asks stays on its card, for the user to answer later.
 		tint := m.ink(badgeOf(pane.State).hue)
@@ -235,7 +235,7 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
 		lines = append(lines, m.taskLines(pane, width)...)
-		lines = append(lines, nil, []span{{clearedNote, dim}, {"  enter", dim}})
+		lines = append(lines, nil, []span{{clearedNote, dim}, {"  " + openKey, dim}})
 	case pane.State == "working":
 		// What Claude said last comes first, in words, and under it what it does now.
 		for _, text := range wrap(did.Text, width, maxSaidLines) {

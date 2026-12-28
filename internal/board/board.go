@@ -432,54 +432,6 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) press(key string) (model, tea.Cmd) {
-	m.report("", nil)
-	if m.view == sessionsView && m.listKey(key) {
-		return m, nil
-	}
-	switch key {
-	case "q", "esc", "ctrl+c":
-		return m, tea.Quit
-	case "h", "left":
-		m.selectColumn(-1)
-	case "l", "right":
-		m.selectColumn(1)
-	case "k", "up":
-		m.selectCard(m.index() - 1)
-	case "j", "down":
-		m.selectCard(m.index() + 1)
-	case "g", "home":
-		m.selectCard(0)
-	case "G", "shift+g", "end":
-		m.selectCard(len(m.cards[m.column]) - 1)
-	case "H", "shift+h", "shift+left":
-		m.move(-1)
-	case "L", "shift+l", "shift+right":
-		m.move(1)
-	case "K", "shift+k", "shift+up":
-		m.reorder(-1, m.index()-1)
-	case "J", "shift+j", "shift+down":
-		m.reorder(1, m.index()+1)
-	case "tab":
-		m.nextFilter(1)
-	case "shift+tab":
-		m.nextFilter(-1)
-	case "/":
-		m.finding, m.query = true, ""
-	case "n":
-		m.nextWaiting()
-	case clearKey:
-		m.clear()
-	case viewKey:
-		m.show(m.other())
-	case "enter":
-		return m.open(false)
-	case freshKey:
-		return m.open(true)
-	}
-	return m, nil
-}
-
 // click selects what is under the pointer. A card selected before opens on the release.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
@@ -716,12 +668,6 @@ const background = "background"
 
 // cleared is the state that a session shows while the user has cleared what it waits for.
 const cleared = "done"
-
-// clearKey is the key that clears what the selected card's session waits for.
-const clearKey = "c"
-
-// freshKey is the key that starts a new session of the selected project, from its checkpoint.
-const freshKey = "f"
 
 // clearable reports whether a state is a wait that the user can clear: for an answer or an
 // approval, but not a commit to make or a failure.

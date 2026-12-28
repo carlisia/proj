@@ -24,9 +24,6 @@ const (
 	sessionsView             // the open sessions, in one list
 )
 
-// viewKey is the key that goes from one view to the other.
-const viewKey = "p"
-
 const (
 	// bandShare is how much gray the ground of the selected row has.
 	bandShare = 0.22
@@ -197,21 +194,20 @@ func (m model) other() view {
 // the key. A key that means the same in both views is left to press.
 func (m *model) listKey(key string) bool {
 	switch key {
-	case "k", "up":
+	case upKey:
 		m.choose(m.row() - 1)
-	case "j", "down":
+	case downKey:
 		m.choose(m.row() + 1)
-	case "g", "home":
+	case firstKey:
 		m.choose(0)
-	case "G", "shift+g", "end":
+	case lastKey:
 		m.choose(len(m.rows) - 1)
-	case "tab":
+	case tabKey:
 		m.nextGroup(1)
-	case "shift+tab":
+	case backTabKey:
 		m.nextGroup(-1)
-	case "h", "left", "l", "right":
-	case "H", "shift+h", "shift+left", "L", "shift+l", "shift+right",
-		"K", "shift+k", "shift+up", "J", "shift+j", "shift+down":
+	case leftKey, rightKey:
+	case moveLeftKey, moveRightKey, moveUpKey, moveDownKey:
 		if p := m.selected(); p != nil && isLoose(*p) {
 			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
 			break

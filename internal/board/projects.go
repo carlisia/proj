@@ -211,6 +211,40 @@ func (m model) activity(p project.Project) time.Time {
 	return at
 }
 
+// projectsKey does what a key means among the projects alone, and reports whether it took
+// the key. A key that means the same in both views is left to press.
+func (m *model) projectsKey(key string) bool {
+	switch key {
+	case leftKey:
+		m.selectColumn(-1)
+	case rightKey:
+		m.selectColumn(1)
+	case upKey:
+		m.selectCard(m.index() - 1)
+	case downKey:
+		m.selectCard(m.index() + 1)
+	case firstKey:
+		m.selectCard(0)
+	case lastKey:
+		m.selectCard(len(m.cards[m.column]) - 1)
+	case moveLeftKey:
+		m.move(-1)
+	case moveRightKey:
+		m.move(1)
+	case moveUpKey:
+		m.reorder(-1, m.index()-1)
+	case moveDownKey:
+		m.reorder(1, m.index()+1)
+	case tabKey:
+		m.nextFilter(1)
+	case backTabKey:
+		m.nextFilter(-1)
+	default:
+		return false
+	}
+	return true
+}
+
 // selectColumn goes to the next column that has cards, to the left (-1) or right (1). It
 // selects the card that was selected there last, or else the one beside the current one.
 func (m *model) selectColumn(by int) {

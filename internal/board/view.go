@@ -20,27 +20,6 @@ const (
 	ruleWidth = 1
 )
 
-// keys is the projects' help line. The highest rank goes first where there is no room.
-var keys = []shortcut{
-	{"hjkl gG", "select", 4}, {"HJKL", "move", 5}, {"enter", "open", 0}, {"f", "fresh", 6},
-	{"/", "find", 2}, {"n", "needs you", 1}, {"tab", "filter", 3}, {viewKey, "sessions", 2}, {"q", "quit", 0},
-}
-
-// listKeys is the help line of the list of sessions.
-var listKeys = []shortcut{
-	{"jk gG", "select", 4}, {"enter", "open", 0}, {"f", "fresh", 6}, {"/", "find", 2},
-	{"n", "needs you", 1}, {"tab", "group", 3}, {viewKey, "projects", 2}, {"q", "quit", 0},
-}
-
-type shortcut struct {
-	press, does string
-	rank        int
-}
-
-// moveKeys are the keys that move a card to a column beside its own. They are all that the
-// help line names for a column whose cards the board keeps in order.
-const moveKeys = "HL"
-
 const (
 	keyGap = "   "
 	// floor is the line between the columns and the footer, and floorJoint is where the rule
@@ -147,7 +126,7 @@ func (m model) footer(name string) string {
 	} else {
 		note := ""
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   only%s (tab)", strings.TrimRight(m.chips()[m.filter].text, " "))
+			note = fmt.Sprintf("   only%s (%s)", strings.TrimRight(m.chips()[m.filter].text, " "), tabKey)
 		}
 		line := name + dim.Render(note)
 		if m.selected() != nil {
@@ -201,20 +180,6 @@ type hint struct {
 	x, width int
 }
 
-// taps has the key that a click on a hint presses. A hint that names several keys, such as
-// the ones that select, is not in it: a click cannot tell which of them is meant.
-var taps = map[string]tea.KeyPressMsg{
-	"enter":  {Code: tea.KeyEnter},
-	"esc":    {Code: tea.KeyEscape},
-	"tab":    {Code: tea.KeyTab},
-	"f":      {Code: 'f', Text: "f"},
-	"/":      {Code: '/', Text: "/"},
-	"n":      {Code: 'n', Text: "n"},
-	"q":      {Code: 'q', Text: "q"},
-	clearKey: {Code: rune(clearKey[0]), Text: clearKey},
-	viewKey:  {Code: rune(viewKey[0]), Text: viewKey},
-}
-
 // hints lays out the help line, which is the last line of the board.
 func (m model) hints() []hint {
 	keys, gap := m.shownKeys(), keyGap
@@ -252,7 +217,7 @@ func (m model) tapped(x, y int) (tea.KeyPressMsg, bool) {
 
 // shownKeys returns as many keys as the help line has room for.
 func (m model) shownKeys() []shortcut {
-	keys := keys
+	keys := projectsKeys
 	switch {
 	case m.view == sessionsView:
 		keys = listKeys
@@ -265,7 +230,7 @@ func (m model) shownKeys() []shortcut {
 		keys[slices.IndexFunc(keys, func(k shortcut) bool { return k.does == "move" })].press = moveKeys
 	}
 	if does := m.clears(); does != "" {
-		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == "n" }) + 1
+		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == waitingKey }) + 1
 		keys = slices.Insert(slices.Clone(keys), at, shortcut{clearKey, does, 1})
 	}
 	for most := len(keys); ; most-- {

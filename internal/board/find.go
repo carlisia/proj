@@ -11,9 +11,6 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// findKeys is the help line while the user names a project.
-var findKeys = []shortcut{{"enter", "open", 0}, {"arrows", "select", 0}, {"esc", "back to the board", 0}}
-
 // findPrompts say what a search takes, in each view, until the user types something.
 var findPrompts = map[view]string{
 	projectsView: "a number, or words from a title",
@@ -26,31 +23,18 @@ const findKeyGap = "  "
 func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	m.report("", nil)
 	switch key := msg.String(); key {
-	case "ctrl+c":
+	case stopKey:
 		return m, tea.Quit
-	case "enter":
+	case openKey:
 		if m.selected() == nil {
 			return m, nil
 		}
 		return m.open(false)
-	case "esc":
+	case escKey:
 		m.endFind()
-	case "left", "right", "up", "down":
-		if m.view == sessionsView {
-			m.listKey(key)
-			break
-		}
-		switch key {
-		case "left":
-			m.selectColumn(-1)
-		case "right":
-			m.selectColumn(1)
-		case "up":
-			m.selectCard(m.index() - 1)
-		case "down":
-			m.selectCard(m.index() + 1)
-		}
-	case "backspace":
+	case leftArrow, rightArrow, upArrow, downArrow:
+		m.areaKey(keyName(key))
+	case eraseKey:
 		_, size := utf8.DecodeLastRuneInString(m.query)
 		m.search(m.query[:len(m.query)-size])
 	default:

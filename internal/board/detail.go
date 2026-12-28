@@ -347,9 +347,9 @@ func (m model) detailKeys(p project.Project, pane rex.Pane) []span {
 	var keys []span
 	if waits(pane.State) {
 		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(m.ink(badgeOf(pane.State).hue))
-		keys = []span{{buttonOf(pane), pressed}, {"  enter", dim}}
+		keys = []span{{buttonOf(pane), pressed}, {"  " + openKey, dim}}
 	} else {
-		keys = []span{{"enter", normal}, {" open", dim}}
+		keys = []span{{openKey, normal}, {" open", dim}}
 	}
 	// A session of a project can start over from the checkpoint. One of no project cannot.
 	if !isLoose(p) {
