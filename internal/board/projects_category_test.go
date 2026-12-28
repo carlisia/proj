@@ -421,6 +421,58 @@ func TestMakeInactive(t *testing.T) {
 	}
 }
 
+// linkedBoard returns the projects view of a board whose one project is a link in personal
+// with this target, beside the folder shed. The category disk is a link to a folder elsewhere.
+func linkedBoard(t *testing.T, target string, folders ...string) (model, string) {
+	t.Helper()
+	m, root := filedBoard(t, Options{}, append(folders, "personal/shed", "../code/shed", "../away/deep/er")...)
+	for link, to := range map[string]string{"personal/P-001 a": target, "disk": "../away/deep/er"} {
+		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m = onProjects(reload(m))
+	if m.card() == nil || m.card().Name != "P-001 a" {
+		t.Fatalf("the board has %q", cards(m))
+	}
+	return m, root
+}
+
+// A project that cannot move is refused at the key, in the words of the store, and nothing is
+// asked about it.
+func TestALinkIsRefusedWithoutAQuestion(t *testing.T) {
+	for _, tt := range []struct{ key, target, want string }{
+		{inactiveKey, "../../code/shed", "P-001 a is a link; move it by hand"},
+		{moveToKey, "shed", "P-001 a is a link that would not lead to its folder from there; move it by hand"},
+	} {
+		m, root := linkedBoard(t, tt.target, "work")
+		m = press(m, tt.key)
+		if m.message != tt.want || !m.failed || m.aimed != (aim{}) {
+			t.Errorf("%s: it says %q and asks about %+v, want %q", tt.key, m.message, m.aimed, tt.want)
+		}
+		if said := overKeys(t, m); said != tt.want {
+			t.Errorf("%s: the footer says %q, want %q", tt.key, said, tt.want)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "personal", "P-001 a")); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// A link that leads to its folder from some of the categories is asked about for those alone.
+func TestALinkIsOfferedTheCategoriesThatKeepIt(t *testing.T) {
+	m, root := linkedBoard(t, "../../code/shed", "side", "work")
+	for _, to := range []string{"side", "work", "side"} {
+		if m = press(m, moveToKey); !strings.HasPrefix(overKeys(t, m), "move P-001 a to "+to+"?") {
+			t.Fatalf("it asks %q, want %s", overKeys(t, m), to)
+		}
+	}
+	m = press(m, openKey)
+	if _, err := os.Stat(filepath.Join(root, "side", "P-001 a")); err != nil || m.failed {
+		t.Errorf("it says %q, %v", m.message, err)
+	}
+}
+
 // When the only card of a column leaves the category, the first column that has one gets the
 // selection, so that the next key has a card to act on.
 func TestAColumnThatAMoveEmptiesGivesTheSelectionAway(t *testing.T) {

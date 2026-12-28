@@ -194,6 +194,9 @@ func TestDeactivate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err := p.CanDeactivate(); err != nil {
+			t.Errorf("%s: CanDeactivate = %v", dir, err)
+		}
 		now, err := p.Deactivate()
 		if err != nil || now.Dir != filepath.Join(root, want) || !now.Inactive() || now.Category != p.Category || isFolder(p.Dir) {
 			t.Errorf("%s: %+v, %v", dir, now, err)
@@ -230,8 +233,9 @@ func TestDeactivateRefusesALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if now, err := p.Deactivate(); err == nil || !strings.Contains(err.Error(), "move it by hand") {
-		t.Errorf("Deactivate = %+v, %v", now, err)
+	can := p.CanDeactivate()
+	if now, err := p.Deactivate(); err == nil || !strings.Contains(err.Error(), "move it by hand") || can == nil || can.Error() != err.Error() {
+		t.Errorf("Deactivate = %+v, %v, and CanDeactivate = %v", now, err, can)
 	}
 	if !Same(link, shed) {
 		t.Error("the link does not lead to its folder any more")

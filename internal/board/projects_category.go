@@ -187,7 +187,7 @@ func (m *model) leaveEmpty() {
 }
 
 // aim asks the user whether to move the selected project to the category after another one,
-// among those that it can go to.
+// among those that it can go to. Where the store would refuse them all, it says why instead.
 func (m *model) aim(after string) {
 	p := m.card()
 	if p == nil {
@@ -202,14 +202,27 @@ func (m *model) aim(after string) {
 		m.report("there is no category but "+p.Category+"; a folder beside it makes one", nil)
 		return
 	}
+	refused := p.CanMoveTo(to[0])
+	to = slices.DeleteFunc(to, func(c string) bool { return p.CanMoveTo(c) != nil })
+	if len(to) == 0 {
+		m.report("", refused)
+		return
+	}
 	m.aimed.key, m.aimed.to = key(*p), to[(slices.Index(to, after)+1)%len(to)]
 }
 
-// aimInactive asks the user whether to make the selected project inactive.
+// aimInactive asks the user whether to make the selected project inactive, or says why the
+// store would refuse that.
 func (m *model) aimInactive() {
-	if p := m.card(); p != nil {
-		m.aimed.key = key(*p)
+	p := m.card()
+	if p == nil {
+		return
 	}
+	if err := p.CanDeactivate(); err != nil {
+		m.report("", err)
+		return
+	}
+	m.aimed.key = key(*p)
 }
 
 // asking returns the lines that ask the user about aimed. It is nil while nothing is asked,

@@ -326,19 +326,28 @@ func (p Project) CanMoveTo(category string) error {
 // Deactivate moves the project into the inactive folder of its category, and returns it as it is
 // there, with the number that it has.
 func (p Project) Deactivate() (Project, error) {
+	if err := p.CanDeactivate(); err != nil {
+		return p, err
+	}
+	return p.moved(filepath.Join(p.sequence(), inactiveDir, p.Name), p.Category)
+}
+
+// CanDeactivate returns the error with which Deactivate refuses the project as it lies on the
+// disk, as CanMoveTo does for MoveTo.
+func (p Project) CanDeactivate() error {
 	switch {
 	case !p.Numbered():
-		return p, fmt.Errorf("%s is not a numbered project", p.Name)
+		return fmt.Errorf("%s is not a numbered project", p.Name)
 	case p.Inactive():
-		return p, fmt.Errorf("%s is inactive already", p.Name)
+		return fmt.Errorf("%s is inactive already", p.Name)
 	}
 	// A link with a relative path would lead elsewhere from the inactive folder, one level down.
 	if info, err := os.Lstat(p.Dir); err != nil {
-		return p, err
+		return err
 	} else if info.Mode()&fs.ModeSymlink != 0 {
-		return p, fmt.Errorf("%s is a link; move it by hand", p.Name)
+		return fmt.Errorf("%s is a link; move it by hand", p.Name)
 	}
-	return p.moved(filepath.Join(p.sequence(), inactiveDir, p.Name), p.Category)
+	return nil
 }
 
 // moved gives the project's folder another path, which is in a category. It makes the parent of
