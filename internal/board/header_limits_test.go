@@ -394,39 +394,160 @@ func (f headerFrame) board(t *testing.T) model {
 	return m
 }
 
+// inCategories returns the board with its projects in the first of these categories, which is up.
+func inCategories(m model, categories ...string) model {
+	m.categories, m.category, m.all = categories, categories[0], slices.Clone(m.all)
+	for i := range m.all {
+		m.all[i].Category = categories[0]
+	}
+	m.place(m.all)
+	return m
+}
+
+// filterLine returns the filters as a line has them that is this wide, with this one on: whole,
+// and less those that go first.
+func filterLine(m model, on filter, width int) string {
+	texts := map[filter]string{everything: " All 4 ", open: " Open 3 ", working: " Working 1 ", unread: " 1 unread ", needsYou: " 1 needs you "}
+	line := func() string {
+		var shown []string
+		for f := range filters {
+			if texts[f] != "" {
+				shown = append(shown, texts[f])
+			}
+		}
+		return strings.Join(shown, " ")
+	}
+	for _, f := range []filter{open, working, unread, everything, needsYou} {
+		if ansi.StringWidth(line()) > width && f != on {
+			texts[f] = ""
+		}
+	}
+	return line()
+}
+
 // The limits have two spaces before them at every width, and beside them are as many of the
-// counts as fit, all of them whole.
+// counts and of the filters as fit, all of them whole.
 func TestNothingTouchesTheLimits(t *testing.T) {
 	const gap = "  "
+	check := func(t *testing.T, name string, m model, whole []string) {
+		t.Helper()
+		lines, meters := strings.Split(ansi.Strip(m.header()), "\n"), m.meters()
+		if m.view == projectsView {
+			room := m.width
+			if at := m.chipRow(); at < len(meters) && meters[at] != nil {
+				room -= spanWidth(meters[at]) + len(metersMargin) + len(gap)
+			}
+			if got, want := ansi.Truncate(lines[m.chipRow()], room, ""), filterLine(m, m.filter, room); strings.TrimRight(got, " ") != strings.TrimRight(want, " ") || !strings.Contains(got, " 1 needs you ") {
+				t.Errorf("%s: the filters are %q, want %q", name, got, want)
+			}
+		}
+		for i, meter := range meters {
+			if meter == nil {
+				continue
+			}
+			left := ansi.Truncate(lines[i], m.width-spanWidth(meter)-len(metersMargin), "")
+			if ansi.StringWidth(lines[i]) != m.width || !strings.HasSuffix(left, gap) {
+				t.Errorf("%s: line %d has no gap before the limits: %q", name, i, lines[i])
+			}
+			if i == m.viewRow()+1 {
+				fits := slices.IndexFunc(whole, func(s string) bool { return ansi.StringWidth(s+gap) <= ansi.StringWidth(left) })
+				if got := strings.TrimRight(left, " "); fits < 0 || got != whole[fits] {
+					t.Errorf("%s: the counts are not the whole ones that fit: %q", name, lines[i])
+				}
+			}
+			if i == m.viewRow() && !strings.HasPrefix(left, "SESSIONS 8   PROJECTS 4"+gap) {
+				t.Errorf("%s: a view is cut: %q", name, lines[i])
+			}
+		}
+	}
 	for _, f := range headerFrames() {
-		drawn := f.board(t)
+		list := f.board(t)
+		if list.view == projectsView {
+			continue // its limits are those of another frame, whose projects are drawn below
+		}
 		var whole []string // the counts, and then less and less of the last ones
-		for spans := drawn.counts(); len(spans) > 0; spans = spans[:max(0, len(spans)-2)] {
+		for spans := list.counts(); len(spans) > 0; spans = spans[:max(0, len(spans)-2)] {
 			whole = append(whole, ansi.Strip(row(spanWidth(spans), nil, spans, nil)))
 		}
-		for _, height := range []int{30, 40} {
+		projects := onProjects(list)
+		for _, b := range []struct {
+			what string
+			m    model
+			on   map[int]filter // the filter that is on, by the height
+		}{
+			{"sessions", list, map[int]filter{30: everything, 40: everything}},
+			{"projects", projects, map[int]filter{30: everything, 40: working}},
+			{"categories", inCategories(projects, "personal", "work"), map[int]filter{minHeight: working, 40: everything}},
+		} {
 			for width := minMetersWidth; width <= 200; width++ {
-				m := update(drawn, tea.WindowSizeMsg{Width: width, Height: height})
-				lines, meters := strings.Split(ansi.Strip(m.header()), "\n"), m.meters()
-				for i, meter := range meters {
-					if meter == nil {
-						continue
+				for height, on := range b.on {
+					m := b.m
+					m.width, m.height, m.filter = width, height, on
+					check(t, fmt.Sprintf("%s, %s, %dx%d, filter %d", f.name, b.what, width, height, on), m, whole)
+				}
+			}
+		}
+	}
+}
+
+// Where the terminal itself is too narrow for the filters, they are whole too, and a click
+// on what is there sets it. Under its least height the header is one line, which has the
+// category that is up as well.
+func TestFiltersAreWholeOnANarrowTerminal(t *testing.T) {
+	plain := onProjects(providersBoard(t, "Claude", toldNow()))
+	for what, board := range map[string]model{"no category": plain, "a category": inCategories(plain, "personal"), "more of them": inCategories(plain, "personal", "work")} {
+		for width := 21; width < minMetersWidth; width++ {
+			for _, height := range []int{12, 30} {
+				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+				for _, on := range []filter{everything, working, needsYou} {
+					m.filter = on
+					line := strings.Split(ansi.Strip(m.header()), "\n")[m.chipRow()]
+					room := width
+					if m.short() {
+						room -= ansi.StringWidth(m.in(m.category))
 					}
-					left := ansi.Truncate(lines[i], width-spanWidth(meter)-len(metersMargin), "")
-					if ansi.StringWidth(lines[i]) != width || !strings.HasSuffix(left, gap) {
-						t.Errorf("%s, %dx%d: line %d has no gap before the limits: %q", f.name, width, height, i, lines[i])
+					want := filterLine(m, on, room)
+					if m.short() && !strings.Contains(want, "needs you") && ansi.StringWidth(want+"  1 needs you ") <= width {
+						want += "  1 needs you " // which goes after the name of the category
 					}
-					if i == m.viewRow()+1 {
-						fits := slices.IndexFunc(whole, func(s string) bool { return ansi.StringWidth(s+gap) <= ansi.StringWidth(left) })
-						if got := strings.TrimRight(left, " "); fits < 0 || got != whole[fits] {
-							t.Errorf("%s, %dx%d: the counts are not the whole ones that fit: %q", f.name, width, height, lines[i])
+					if !strings.HasPrefix(line, want) || strings.Contains(strings.TrimPrefix(line, want), "needs") || ansi.StringWidth(line) != width {
+						t.Errorf("%s, %dx%d, filter %d: %q, want %q", what, width, height, on, line, want)
+					}
+					for _, c := range m.chips() {
+						clicked, _ := m.click(c.x, m.chipRow())
+						if x := ansi.StringWidth(line[:max(0, strings.Index(line, c.text))]); c.text != "" && (x != c.x || clicked.filter != c.filter) {
+							t.Errorf("%s, %dx%d: a click on %q misses it", what, width, height, c.text)
 						}
-					}
-					if i == m.viewRow() && !strings.HasPrefix(left, "SESSIONS 8   PROJECTS 4"+gap) {
-						t.Errorf("%s, %dx%d: a view is cut: %q", f.name, width, height, lines[i])
 					}
 				}
 			}
+		}
+	}
+}
+
+// The filters that let nothing through are the first to go beside a limit, but for the one of
+// what needs the user, which goes last with nothing in it too.
+func TestEmptyFiltersGoFirst(t *testing.T) {
+	limits := []usage.Limits{toldNow(ofWindow("All models", 59, 7*aDay, 2*aDay), ofWindow("Claude Fable 5 1M", 96, 7*aDay, 2*aDay))}
+	for _, tt := range []struct {
+		state string // of every session
+		width int
+		want  string
+	}{
+		{"blocked", 92, " All 4   Open 3   0 unread   3 needs you  "},
+		{"working", 92, " All 4   Open 3   Working 3   0 needs you  "},
+		{"working", minMetersWidth, " All 4   Working 3   0 needs you  "},
+	} {
+		look := listLook()
+		look.limits = limits
+		for id, s := range look.sessions {
+			s.State = tt.state
+			look.sessions[id] = s
+		}
+		m := update(onProjects(providersBoard(t, "Claude", limits[0])), look)
+		m = update(m, tea.WindowSizeMsg{Width: tt.width, Height: 30})
+		if line := ansi.Strip(strings.Split(m.header(), "\n")[m.chipRow()]); !strings.HasPrefix(line, tt.want) {
+			t.Errorf("%s, %d columns: the filters are %q, want %q", tt.state, tt.width, line, tt.want)
 		}
 	}
 }

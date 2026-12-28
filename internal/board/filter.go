@@ -103,36 +103,47 @@ type chip struct {
 
 // chips lays out the buttons of the filters, from left to right.
 //
-// A short header has one line for them, and a narrow terminal not the width for all. A chip
-// that is not there has no text: first those that would let nothing through, and then, while
-// the line is too long, the ones before those of what is unread and of what needs the user.
-// The chip of all cards and that of the filter that is on are always there.
+// A narrow terminal or a limit on the same line can leave too little room for all. A chip
+// that is not there has no text: first those that would let nothing through, then what is
+// open, working and unread, then all cards, and last what needs the user. The chip of the
+// filter that is on stays, since nothing else on the board tells of it.
 func (m model) chips() []chip {
 	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d unread ", " %d needs you "}
 	var texts [filters]string
 	for f := range filters {
 		texts[f] = fmt.Sprintf(format[f], m.count(f))
 	}
+	width := func() int {
+		n := -1
+		for _, text := range texts {
+			if text != "" {
+				n += lipgloss.Width(text) + 1
+			}
+		}
+		return n
+	}
+	drop := func(f filter) {
+		if f != m.filter {
+			texts[f] = ""
+		}
+	}
+	room := m.chipRoom()
+	// A short header, which has the category on the same line, never has the empty ones.
+	for f := open; f < filters; f++ {
+		if m.count(f) == 0 && (m.short() || f != needsYou && width() > room) {
+			drop(f)
+		}
+	}
+	for _, f := range []filter{open, working, unread, everything} {
+		if width() > room {
+			drop(f)
+		}
+	}
 	if m.short() {
-		width := func() int {
-			n := -1
-			for _, text := range texts {
-				if text != "" {
-					n += lipgloss.Width(text) + 1
-				}
-			}
-			return n
-		}
-		for f := open; f < filters; f++ {
-			if m.count(f) == 0 && f != m.filter {
-				texts[f] = ""
-			}
-		}
-		for f := open; f < needsYou && width() > m.width-lipgloss.Width(m.in(m.category)); f++ {
-			if f != m.filter {
-				texts[f] = ""
-			}
-		}
+		room = m.width // the name of the category is cut before this one goes
+	}
+	if width() > room {
+		drop(needsYou)
 	}
 	chips := make([]chip, filters)
 	x := 0

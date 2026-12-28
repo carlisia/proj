@@ -121,6 +121,18 @@ func (m model) chipRow() int {
 	return m.viewRow() + 3
 }
 
+// chipRoom is how much of that line the filters can have: what a limit on it leaves, or the name
+// of the category in a short header.
+func (m model) chipRoom() int {
+	if m.short() {
+		return m.width - lipgloss.Width(m.in(m.category))
+	}
+	if meters := m.meters(); m.chipRow() < len(meters) && meters[m.chipRow()] != nil {
+		return m.width - spanWidth(meters[m.chipRow()]) - 2*len(metersMargin)
+	}
+	return m.width
+}
+
 // header sums up the board: its views, how many sessions are open, what is used of the plan, and
 // the projects' filters and shares.
 func (m model) header() string {
@@ -129,10 +141,11 @@ func (m model) header() string {
 			return row(m.width, nil, m.counts(), nil)
 		}
 		filters := m.filters()
-		if names := m.categoryNames(m.width - spanWidth(filters)); names != nil {
+		room := m.width - spanWidth(filters)
+		if names := m.categoryNames(room - 1); names != nil {
 			return row(m.width, nil, filters, names)
 		}
-		return row(m.width, nil, filters, m.named(bold))
+		return row(m.width, nil, filters, []span{{ansi.Truncate(m.in(m.category), room, "..."), bold}})
 	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit, or
 	// else its categories are.
@@ -486,6 +499,9 @@ func (m model) filters() []span {
 		if c.text == "" {
 			continue
 		}
+		if len(spans) > 0 {
+			spans = append(spans, span{" ", normal})
+		}
 		style := dim.Background(m.mix(m.ink(gray), 0.2))
 		calls := c.filter == needsYou && m.count(needsYou) > 0
 		switch {
@@ -496,7 +512,7 @@ func (m model) filters() []span {
 		case calls:
 			style = bold.Foreground(m.ink(yellow)).Background(m.mix(m.ink(yellow), 0.3))
 		}
-		spans = append(spans, span{c.text, style}, span{" ", normal})
+		spans = append(spans, span{c.text, style})
 	}
 	return spans
 }
