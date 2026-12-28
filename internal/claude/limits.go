@@ -103,7 +103,7 @@ func keptLimits() Limits {
 // that Claude Code gives a status line command, and its modification time says how old they
 // are.
 func savedLimits() Limits {
-	config, err := configDir()
+	config, err := ConfigDir()
 	if err != nil {
 		return Limits{}
 	}

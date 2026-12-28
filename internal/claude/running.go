@@ -11,7 +11,7 @@ import (
 // Code keeps a file for each of its processes, named after the process and naming the
 // session. The result is empty when there is no such file, or when it is of another process.
 func SessionOf(pid int) string {
-	config, err := configDir()
+	config, err := ConfigDir()
 	if err != nil || pid <= 0 {
 		return ""
 	}

@@ -30,8 +30,8 @@ func SessionDir(session string) (string, error) {
 	return startDir(path)
 }
 
-// configDir returns the folder where Claude Code keeps its settings and transcripts.
-func configDir() (string, error) {
+// ConfigDir returns the folder where Claude Code keeps its settings and transcripts.
+func ConfigDir() (string, error) {
 	if config := os.Getenv("CLAUDE_CONFIG_DIR"); config != "" {
 		return config, nil
 	}
@@ -56,7 +56,7 @@ func stateFile() (string, error) {
 }
 
 func transcript(session string) (string, error) {
-	config, err := configDir()
+	config, err := ConfigDir()
 	if err != nil {
 		return "", err
 	}
