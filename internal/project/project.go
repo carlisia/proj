@@ -305,6 +305,12 @@ func (p Project) Deactivate() (Project, error) {
 	case p.Inactive():
 		return p, fmt.Errorf("%s is inactive already", p.Name)
 	}
+	// A link with a relative path would lead elsewhere from the inactive folder, one level down.
+	if info, err := os.Lstat(p.Dir); err != nil {
+		return p, err
+	} else if info.Mode()&fs.ModeSymlink != 0 {
+		return p, fmt.Errorf("%s is a link; move it by hand", p.Name)
+	}
 	return p.moved(filepath.Join(p.sequence(), inactiveDir, p.Name), p.Category)
 }
 

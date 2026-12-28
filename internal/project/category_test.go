@@ -205,6 +205,30 @@ func TestDeactivate(t *testing.T) {
 	}
 }
 
+// A link with a relative path leads elsewhere from another folder, so the user moves it.
+func TestDeactivateRefusesALink(t *testing.T) {
+	root := filed(t, "work")
+	shed := filepath.Join(root, "..", "code", "shed")
+	write(t, filepath.Join(shed, "a.md"), "")
+	link := filepath.Join(root, "work", "P-001 shed")
+	if err := os.Symlink("../../code/shed", link); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, err := p.Deactivate(); err == nil || !strings.Contains(err.Error(), "move it by hand") {
+		t.Errorf("Deactivate = %+v, %v", now, err)
+	}
+	if !Same(link, shed) {
+		t.Error("the link does not lead to its folder any more")
+	}
+	if found, err := Find(root, []string{"1"}); err != nil || fullNames(found) != "work/P-001 shed" {
+		t.Errorf("Find = %s, %v", fullNames(found), err)
+	}
+}
+
 // A README.md that cannot be read does not make a move that was done look like one that failed.
 func TestAMoveOfAnUnreadableProject(t *testing.T) {
 	root := filed(t, "work/P-004 x")
