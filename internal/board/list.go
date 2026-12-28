@@ -279,18 +279,18 @@ func (m model) naming(p project.Project, pane rex.Pane) (tab, name, title string
 	return tab, cmp.Or(name, p.Name), title
 }
 
-// modelShare is how much of its ink the name of a model has in the list. The rest is the
-// terminal's background, so the name is dimmer there than in the detail.
+// modelShare is how much of its ink the name of a model has on the board. The rest is the
+// terminal's background, so the name is dimmer than the name of its session.
 const modelShare = 0.75
 
-// listModel is the name of a model as a row of the list has it: in lower case and without
-// its space, as "fable5.2" for "Fable 5.2". A terminal draws all of its text in one size,
-// so the name reads smaller by being shorter and dimmer. The detail has it in full.
-func listModel(name string) string {
-	return strings.ToLower(strings.ReplaceAll(name, " ", ""))
+// modelText is the name of a model as the board has it: in lower case with its space, as
+// "fable 5.2" for "Fable 5.2". A terminal draws all of its text in one size, so the name
+// reads smaller by being lower and dimmer. A row, the detail and a card have it alike.
+func modelText(name string) string {
+	return strings.ToLower(name)
 }
 
-// modelInk is the style of a model's name in the list: its ink at modelShare, and faint
+// modelInk is the style of a model's name on the board: its ink at modelShare, and faint
 // while the terminal's background is unknown.
 func (m model) modelInk() lipgloss.Style {
 	if ink := m.mix(m.ink(brick), modelShare); ink != nil {
@@ -344,7 +344,7 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 	// What the session runs beside it is counted before the columns of the row, and set apart.
 	count := m.beside(pane, false)
 	indent, room, whole := cols.indent(), width-cols.indent()-cols.end(), lipgloss.Width(name)
-	model, where, wide := cols.of(room, whole, apart(spanWidth(count)), listModel(did.Model), m.location(p, title))
+	model, where, wide := cols.of(room, whole, apart(spanWidth(count)), modelText(did.Model), m.location(p, title))
 	var cells []span
 	if wide > 0 && cols.model > 0 {
 		// A session whose model is not known leaves its place in the column empty.
@@ -541,7 +541,7 @@ func (m model) widths(width int) widths {
 		if !pane.Since.IsZero() {
 			c.age = max(c.age, len(age(time.Since(pane.Since))))
 		}
-		row := whole{lipgloss.Width(name), apart(spanWidth(m.beside(pane, false))), listModel(m.did[p.Session].Model), m.location(p, title)}
+		row := whole{lipgloss.Width(name), apart(spanWidth(m.beside(pane, false))), modelText(m.did[p.Session].Model), m.location(p, title)}
 		c.model = max(c.model, lipgloss.Width(row.model))
 		rows = append(rows, row)
 	}

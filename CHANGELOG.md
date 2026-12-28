@@ -7,7 +7,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 ### Added
 
 - **When a project was done:** moving a card to `Done` notes the time in the project's `README.md`, as the property `finished`, and moving it out again blanks the property. A project that never was done gets none. A day that you type there yourself, such as `finished: 2026-03-04`, is read too.
-- **The model on a row:** a row of the sessions list names the session's model in a column of its own, before the folder and branch: in lower case and without its space (`fable5.2`), and in a dim shade of the red that a card and the detail have its full name in (`Fable 5.2`), so that it takes little of the row. The list is wider for it, and the detail is there from 118 columns.
+- **The model on a row:** a row of the sessions list names the session's model in a column of its own, before the folder and branch: in lower case (`fable 5.2`) and in a dim red, so that it takes little of the row. The detail and a project's card name the model the same way, where they had `Fable 5.2` in a full red. The list is wider for it, and the detail is there from 118 columns.
 - **A session at rest with workers:** on the sessions list and in the detail, a session that does not work itself while a task of it does has a faint dot that goes up and down before the count of its tasks, as in `. & 2` on its row and `. 2 running` in the detail. Its own mark and its group stay as they are.
 - **Background tasks:** a card lists what its session still runs in the background, such as a dev server, on lines that start with `&`.
 - **Branch:** a session's card names the git branch beside its folder, as in `proj/ @ main`, and `/` finds a card by it.

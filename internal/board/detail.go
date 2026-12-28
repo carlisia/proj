@@ -473,14 +473,15 @@ func (m model) renderDetail(width, height int) []string {
 	if at := m.location(*p, ""); at != "" {
 		where = append(where, at)
 	}
-	if did.Model != "" {
-		where = append(where, did.Model)
+	named := modelText(did.Model)
+	if named != "" {
+		where = append(where, named)
 	}
 	for _, items := range flow(where, text) {
-		// The model is the last of them, in full and in all of its own ink.
+		// The model is the last of them, in the text and the ink of its row.
 		spans := []span{{items, dim}}
-		if rest, named := strings.CutSuffix(items, did.Model); named && did.Model != "" {
-			spans = []span{{rest, dim}, {did.Model, normal.Foreground(m.ink(brick))}}
+		if rest, last := strings.CutSuffix(items, named); last && named != "" {
+			spans = []span{{rest, dim}, {named, m.modelInk()}}
 		}
 		top = append(top, line(spans, nil))
 	}
