@@ -208,13 +208,30 @@ func (m *model) aimInactive() {
 
 // asking returns the lines that ask the user about aimed. It is nil while nothing is asked,
 // and when another card than the one that was asked about is selected: openKey moves no other.
+// A session that is open in the folder keeps the old path, and what it writes there makes the
+// folder again, so the question tells of one. That goes before what the move does, which is
+// what a narrow terminal cuts off.
 func (m model) asking() []string {
 	p := m.card()
 	if p == nil || key(*p) != m.aimed.key {
 		return nil
 	}
-	asks, does := m.aimed.question(p.Name)
-	return []string{bold.Render(asks) + dim.Render(does)}
+	width := max(1, m.width)
+	asks, does := m.aimed.question(ansi.Truncate(p.Name, width, cutMark))
+	spans := []span{{asks, bold}}
+	if _, isOpen := m.session(*p); isOpen {
+		spans = append(spans, span{" Its session is open: close it first.", normal})
+	}
+	wrapped, most := wrapSpans(append(spans, span{does, dim}), width), m.mostLines()
+	if len(wrapped) > most {
+		wrapped = wrapped[:most]
+		wrapped[most-1] = append(wrapped[most-1], span{cutMark, dim})
+	}
+	lines := make([]string, len(wrapped))
+	for i, line := range wrapped {
+		lines[i] = row(width, nil, line, nil)
+	}
+	return lines
 }
 
 // question is what the board asks of a move, with what the move does.

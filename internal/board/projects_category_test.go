@@ -307,6 +307,64 @@ func TestAnErrorDoesNotHideAQuestion(t *testing.T) {
 	}
 }
 
+// The folder of a project moves away under a session that is open in it, so the question says
+// that one is, for as long as it is. It does not keep the user from the move.
+func TestAQuestionTellsOfAnOpenSession(t *testing.T) {
+	const warning = " Its session is open: close it first."
+	for key, want := range map[string]struct{ asks, does, moved string }{
+		moveToKey:   {"move P-001 a to side?", " It gets the next number there.", "side/P-001 a"},
+		inactiveKey: {"make P-001 a inactive?", " Its folder goes to x_inActive, and it leaves the board.", "personal/x_inActive/P-001 a"},
+	} {
+		m, root := filedBoard(t, openIn("a"), "personal/P-001 a", "side")
+		m = press(onProjects(update(m, m.loadSessions()())), key)
+		if said := overKeys(t, m); said != want.asks+warning+want.does {
+			t.Errorf("with its session open it asks %q", said)
+		}
+		if said := overKeys(t, update(m, sessionsMsg{})); said != want.asks+want.does {
+			t.Errorf("with its session closed meanwhile it asks %q", said)
+		}
+		press(m, openKey)
+		if _, err := os.Stat(filepath.Join(root, want.moved)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// In a narrow terminal the question goes on in the next line. A title has a line's length of
+// it at most, and what the move does comes last, so that is what is cut off.
+func TestAQuestionFitsANarrowTerminal(t *testing.T) {
+	const long = "P-001 a shed for the garden with two doors and a green roof a"
+	for _, tt := range []struct {
+		title         string
+		width, height int
+		want          string
+	}{
+		{"P-001 a", 60, 30, "move P-001 a to side projects? Its session is open: close it first. It gets the next number there."},
+		{"P-001 a", 40, 30, "move P-001 a to side projects? Its session is open: close it first. It gets the next number there."},
+		{long, 80, 30, "move " + long + " to side projects? Its session is open: close it first. It gets the next number there."},
+		{long, 60, 30, "move P-001 a shed for the garden with two doors and a green ro... to side projects? Its session is open: close it first. It gets the next number there."},
+		{long, 40, 30, "move P-001 a shed for the garden with two ... to side projects? Its session is open: close it first. It gets the nex..."},
+		{"P-001 a", 80, 8, "move P-001 a to side projects? Its session is open: close it first. It gets t..."},
+	} {
+		m, _ := filedBoard(t, openIn("a"), "personal/"+tt.title, "side projects")
+		m = update(onProjects(update(m, m.loadSessions()())), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
+		if said := overKeys(t, press(m, moveToKey)); said != tt.want {
+			t.Errorf("%dx%d: it asks\n%q, want\n%q", tt.width, tt.height, said, tt.want)
+		}
+	}
+	// At every size the board keeps its size, and shows the project and that its session is open.
+	m, _ := filedBoard(t, openIn("a"), "personal/"+long, "side projects")
+	m = press(onProjects(update(m, m.loadSessions()())), moveToKey)
+	for width := 40; width <= 140; width += 7 {
+		for height := 10; height <= 40; height += 3 {
+			m = update(m, tea.WindowSizeMsg{Width: width, Height: height})
+			if said := overKeys(t, m); !strings.HasPrefix(said, "move P-001 a shed") || height > 10 && !strings.Contains(said, "to side projects? Its session is open: close it first.") {
+				t.Errorf("%dx%d: it asks %q", width, height, said)
+			}
+		}
+	}
+}
+
 func TestMakeInactive(t *testing.T) {
 	m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b")
 	if !strings.Contains(m.help(), "x inactive") {
