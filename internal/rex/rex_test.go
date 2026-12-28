@@ -403,6 +403,7 @@ func TestOpenTabWithAnyName(t *testing.T) {
 		"P-001 x":                "P-001 x",
 		strings.Repeat("é", 129): strings.Repeat("é", 128),
 		"a\nb\ac\u0085d":         "a b c d",
+		"\x1b[31mred\x1b[0m ink": "red ink",
 		"--help me":              "help me",
 		"-":                      "",
 	} {
@@ -496,6 +497,48 @@ func TestReadPanes(t *testing.T) {
 	panes, err := readPanes(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","pid":%d},{"claude":"id2"}]}`, me))
 	if err != nil || panes["id1"].PID != me || panes["id2"].PID != 0 {
 		t.Errorf("the panes name the processes %d and %d, want %d and none: %v", panes["id1"].PID, panes["id2"].PID, me, err)
+	}
+}
+
+// A session that is open in several panes has one of them under its ID and each other one
+// under that pane's own, so that none hides what another waits for.
+func TestReadPanesOfOneSession(t *testing.T) {
+	pane := func(id, state string) string {
+		return `{"claude":"id1","block_id":"` + id + `","records":[{"effective_app":"claude-code","state":"` + state + `"}]}`
+	}
+	panes, err := readPanes([]byte(`{"sessions":1,"panes":[` + pane("b1", "blocked") + "," + pane("b2", "idle") + "," + pane("b3", "working") + `]}`))
+	want := map[string]Pane{
+		"id1": {ID: "b1", State: "blocked"},
+		"b2":  {ID: "b2", State: "idle"},
+		"b3":  {ID: "b3", State: "working"},
+	}
+	if err != nil || !reflect.DeepEqual(panes, want) {
+		t.Errorf("got %+v, %v; want %+v", panes, err, want)
+	}
+}
+
+// What Rex tells in text is shown as one line, with nothing in it for a terminal to obey.
+func TestOneLine(t *testing.T) {
+	for text, want := range map[string]string{
+		"two  words\n and\tmore":     "two words and more",
+		"red \x1b[31mink\x1b[0m":     "red ink",
+		"a title \x1b]0;evil\a ends": "a title ends",
+		"bell\aname":                 "bell name",
+		"shift\x0eout":               "shift out",
+		"back\b\bspace":              "back space",
+		"del\x7fete":                 "del ete",
+		"c1 csi \u009b31mred":        "c1 csi 31mred",
+		"next\u0085line":             "next line",
+	} {
+		if got := oneLine(text); got != want {
+			t.Errorf("%q becomes %q; want %q", text, got, want)
+		}
+	}
+	// A tab's name and what its session asks for come that way.
+	panes, err := readPanes([]byte(`{"sessions":1,"panes":[{"claude":"id1","label":"a\u0007tab","records":[` +
+		`{"effective_app":"claude-code","state":"blocked","msg":"approve Bash: printf '\u0008\u009b'"}]}]}`))
+	if got := panes["id1"]; err != nil || got.Label != "a tab" || got.Message != "approve Bash: printf ' '" {
+		t.Errorf("the pane has the label %q and the message %q: %v", got.Label, got.Message, err)
 	}
 }
 

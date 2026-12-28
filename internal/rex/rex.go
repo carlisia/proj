@@ -174,6 +174,9 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 // Rex names the session of a pane that it can resume. For a pane where Claude Code only
 // reports a status, Claude Code names the session of its process, and a pane that neither
 // names a session for is keyed by its own ID.
+//
+// A session that is open in several panes is the key of the first of them, and each other
+// one is keyed by its own ID.
 func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
 
 func findPanes(script string) (map[string]Pane, error) {
@@ -262,12 +265,26 @@ func readPanes(out []byte) (map[string]Pane, error) {
 		if session == "" {
 			session = cmp.Or(claude.SessionOf(f.PID), f.ID)
 		}
+		// Another pane is under the session already, and this one must not take its place.
+		if _, taken := panes[session]; taken {
+			session = f.ID
+		}
 		panes[session] = pane
 	}
 	return panes, nil
 }
 
-func oneLine(text string) string { return strings.Join(strings.Fields(ansi.Strip(text)), " ") }
+// oneLine makes one line of text that comes from outside, with nothing in it that a terminal
+// obeys: no escape sequence and no control character.
+func oneLine(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, ansi.Strip(text))
+	return strings.Join(strings.Fields(text), " ")
+}
 
 // Focus brings a pane to the front of its session, and shows its tab in the Rex app, even
 // when that session is not the one on screen.
@@ -335,12 +352,6 @@ const maxLabel = 128
 // tabLabel makes a name one that Rex takes for a tab. It cannot start with a dash, which would
 // make it an option.
 func tabLabel(name string) string {
-	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, name)
 	label := []rune(strings.TrimLeft(oneLine(name), "- "))
 	return string(label[:min(len(label), maxLabel)])
 }
