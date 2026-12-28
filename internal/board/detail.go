@@ -50,6 +50,10 @@ const (
 	goalLabel, stepLabel, waitLabel = "Goal", "Next", "Waiting on"
 	labelGap                        = 2
 
+	// staleStep and staleWait go before a next step and before what a session waits on,
+	// where the session has said or done something since the recap that names them.
+	staleStep, staleWait = "(may be done)", "(may be over)"
+
 	// The labels of the step that a session is at while it works, and of what it started
 	// and that runs apart from its own turn. They are in the column of the other labels.
 	doingLabel, tasksLabel = "Doing", "Workers"
@@ -484,10 +488,15 @@ func (m model) renderDetail(width, height int) []string {
 
 	// What its work is, what it does now, and what it runs beside that.
 	step, wait := claude.SplitNext(did.Next)
+	stepNote, waitNote := "", ""
+	if did.Next == "" {
+		step, wait = claude.SplitNext(did.StaleNext)
+		stepNote, waitNote = staleStep, staleWait
+	}
 	sections := []section{
 		{goalLabel, told("", goal(did.About), normal, 0)},
-		{stepLabel, told("", step, normal, 0)},
-		{waitLabel, told("", wait, normal, 0)},
+		{stepLabel, told(stepNote, step, normal, 0)},
+		{waitLabel, told(waitNote, wait, normal, 0)},
 	}
 	if pane.State == "working" && pane.Kind != background {
 		sections = append(sections, section{doingLabel, told("", doing(did), normal, maxDoingRows)})

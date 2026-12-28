@@ -923,6 +923,62 @@ func TestDetailLabels(t *testing.T) {
 	}
 }
 
+// A step that the session may have taken since its recap is in the detail all the same,
+// after a note in dim that says so, and so is what it waited on then.
+func TestDetailNextMayBeDone(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	did := look.did["s1"]
+	did.About, did.Next = "Crafting the first issue.", ""
+	did.StaleNext = "Quit the editor, then run the plan. Awaiting your answers, asked in chat."
+	look.did["s1"] = did
+	stale := update(m, look)
+	detail := detailText(stale)
+	if lacks := inOrder(detail,
+		" Goal        Crafting the first issue.",
+		"",
+		" Next        (may be done) Quit the editor, then run the",
+		"             plan.",
+		"",
+		" Waiting on  (may be over) Your answers, asked in chat.",
+		"",
+		" Asks        Paint it green?",
+	); lacks != "" {
+		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
+	}
+	for _, want := range []string{"\x1b[2m" + staleStep + " \x1b[mQuit the editor, then run the", "\x1b[2m" + staleWait + " \x1b[mYour answers, asked in chat."} {
+		if drawn := stale.render(); !strings.Contains(drawn, want) {
+			t.Errorf("the detail lacks %q:\n%q", want, drawn)
+		}
+	}
+	// A step that is next for all the board knows has no note.
+	did.Next, did.StaleNext = did.StaleNext, ""
+	look.did["s1"] = did
+	if text := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(text, staleStep) || strings.Contains(text, staleWait) ||
+		!strings.Contains(text, " Next        Quit the editor, then run the plan.") {
+		t.Errorf("the detail of a session whose recap is its latest:\n%s", text)
+	}
+	// A recap that names no step has neither label.
+	did.Next = ""
+	look.did["s1"] = did
+	if text := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(text, " "+stepLabel+" ") || strings.Contains(text, waitLabel) {
+		t.Errorf("the detail of a session whose recap names no step:\n%s", text)
+	}
+
+	// A card and a search have the step only while it is next: one that may be done is not
+	// on the card, where what the session said since stands, and no query finds it.
+	look.did["s4"] = claude.Activity{Text: "The plan has run.", About: did.About, StaleNext: "Run the plan."}
+	cards := press(update(m, look), viewKey)
+	if text := ansi.Strip(cards.render()); strings.Contains(text, "Run the plan.") || !strings.Contains(text, "The plan has run.") {
+		t.Errorf("the card of a session that went on after its recap:\n%s", text)
+	}
+	for _, p := range cards.all {
+		if strings.Contains(cards.says(p), "Run the plan.") {
+			t.Errorf("%s says %q of its session", p.Name, cards.says(p))
+		}
+	}
+}
+
 // Doing is the step that a session is at: the latest thing it did, which its own words are
 // not. It wraps under itself, is cut off after maxDoingRows rows, and is there only while
 // the session itself works.

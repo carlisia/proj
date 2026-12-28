@@ -71,29 +71,32 @@ func TestActivityRecap(t *testing.T) {
 	// A tool's result that quotes a recap is no recap.
 	quoted := `{"type":"user","message":{"content":[{"type":"tool_result","content":"{\"type\":\"system\",\"subtype\":\"away_summary\",\"content\":\"Quoted. Next: nothing.\"}"}]}}`
 	many := strings.Split(strings.Repeat(bash+"\n", maxSteps+2), "\n")
+	const boat, sail = "Painting the boat, e.g. the hull.", "Buy a sail."
 	for name, tt := range map[string]struct {
-		lines       []string
-		about, next string
+		lines              []string
+		about, next, stale string
 	}{
-		"after the last message":   {[]string{hello, said}, "Painting the boat, e.g. the hull.", "Buy a sail."},
-		"the newest of two":        {[]string{older, hello, said}, "Painting the boat, e.g. the hull.", "Buy a sail."},
-		"before the last message":  {[]string{said, hello}, "Painting the boat, e.g. the hull.", ""},
-		"before the last step":     {[]string{hello, said, bash}, "Painting the boat, e.g. the hull.", ""},
-		"long before the steps":    {append([]string{said, hello}, many...), "Painting the boat, e.g. the hull.", ""},
-		"without a next step":      {[]string{hello, recap("Painting the boat.")}, "Painting the boat.", ""},
-		"only a next step":         {[]string{older, hello, recap("Next: buy a sail.")}, "", "Buy a sail."},
-		"of a subagent":            {[]string{hello, recap("Sanding. Next: stop.", "isSidechain")}, "", ""},
-		"quoted by a tool":         {[]string{hello, quoted}, "", ""},
-		"quoted after a real one":  {[]string{said, quoted}, "Painting the boat, e.g. the hull.", "Buy a sail."},
-		"quoted, long before":      {append([]string{said, quoted, hello}, many...), "Painting the boat, e.g. the hull.", ""},
-		"none":                     {[]string{hello, bash, result}, "", ""},
-		"a recap and nothing else": {[]string{said}, "Painting the boat, e.g. the hull.", "Buy a sail."},
+		"after the last message":    {[]string{hello, said}, boat, sail, ""},
+		"the newest of two":         {[]string{older, hello, said}, boat, sail, ""},
+		"before the last message":   {[]string{said, hello}, boat, "", sail},
+		"before the last step":      {[]string{hello, said, bash}, boat, "", sail},
+		"long before the steps":     {append([]string{said, hello}, many...), boat, "", sail},
+		"without a next step":       {[]string{hello, recap("Painting the boat.")}, "Painting the boat.", "", ""},
+		"without one, and a step":   {[]string{recap("Painting the boat."), hello}, "Painting the boat.", "", ""},
+		"only a next step":          {[]string{older, hello, recap("Next: buy a sail.")}, "", sail, ""},
+		"only a next step, and one": {[]string{older, recap("Next: buy a sail."), hello}, "", "", sail},
+		"of a subagent":             {[]string{hello, recap("Sanding. Next: stop.", "isSidechain")}, "", "", ""},
+		"quoted by a tool":          {[]string{hello, quoted}, "", "", ""},
+		"quoted after a real one":   {[]string{said, quoted}, boat, sail, ""},
+		"quoted, long before":       {append([]string{said, quoted, hello}, many...), boat, "", sail},
+		"none":                      {[]string{hello, bash, result}, "", "", ""},
+		"a recap and nothing else":  {[]string{said}, boat, sail, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
 			got := new(Reader).Activity("s1")
-			if got.About != tt.about || got.Next != tt.next {
-				t.Errorf("about %q, next %q; want %q and %q", got.About, got.Next, tt.about, tt.next)
+			if got.About != tt.about || got.Next != tt.next || got.StaleNext != tt.stale {
+				t.Errorf("about %q, next %q, stale %q; want %q, %q and %q", got.About, got.Next, got.StaleNext, tt.about, tt.next, tt.stale)
 			}
 		})
 	}
@@ -118,19 +121,21 @@ func TestActivityRecapFarBack(t *testing.T) {
 	picture := `{"type":"user","message":{"content":[{"type":"image","source":{"data":"` + strings.Repeat("iVBOR", 60_000) + `"}}]}}`
 	steps := strings.TrimSuffix(strings.Repeat(bash+"\n", maxSteps+2), "\n")
 	for name, tt := range map[string]struct {
-		lines []string
-		about string
+		lines        []string
+		about, stale string
 	}{
-		"behind a picture":             {[]string{said, picture, hello, steps}, "Painting the boat."},
-		"behind two pictures":          {[]string{said, picture, picture, hello, steps}, "Painting the boat."},
-		"the newest of two far back":   {[]string{older, picture, said, picture, hello, steps}, "Painting the boat."},
-		"an older one behind a recent": {[]string{older, picture, hello, said, steps}, "Painting the boat."},
-		"none behind a picture":        {[]string{hello, picture, hello, steps}, ""},
+		"behind a picture":             {[]string{said, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"behind two pictures":          {[]string{said, picture, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"the newest of two far back":   {[]string{older, picture, said, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"an older one behind a recent": {[]string{older, picture, hello, said, steps}, "Painting the boat.", "Buy a sail."},
+		"none behind a picture":        {[]string{hello, picture, hello, steps}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
-			if got := new(Reader).Activity("s1"); got.About != tt.about || got.Next != "" || len(got.Steps) != maxSteps {
-				t.Errorf("about %q, next %q, %d steps; want %q, no next step and %d steps", got.About, got.Next, len(got.Steps), tt.about, maxSteps)
+			// The step that a recap so far back names may be taken by now.
+			if got := new(Reader).Activity("s1"); got.About != tt.about || got.Next != "" || got.StaleNext != tt.stale || len(got.Steps) != maxSteps {
+				t.Errorf("about %q, next %q, stale %q, %d steps; want %q, no next step, %q and %d steps",
+					got.About, got.Next, got.StaleNext, len(got.Steps), tt.about, tt.stale, maxSteps)
 			}
 		})
 	}
@@ -163,6 +168,19 @@ func TestActivityRecapFarBack(t *testing.T) {
 	about(reader, "Painting the boat.")
 	more(path, "", picture, recap("Rigging the mast."), bash, hello, steps)
 	about(reader, "Rigging the mast.")
+
+	// A step that was next when the reader first read it may be done once more is written.
+	path = writeTranscript(t, strings.Join([]string{hello, said}, "\n"))
+	reader = new(Reader)
+	if got := reader.Activity("s1"); got.Next != "Buy a sail." || got.StaleNext != "" {
+		t.Errorf("after its recap the session has next %q and stale %q", got.Next, got.StaleNext)
+	}
+	for _, grown := range [][]string{{"", bash}, {"", picture, hello, steps}} {
+		more(path, grown...)
+		if got := reader.Activity("s1"); got.About != "Painting the boat." || got.Next != "" || got.StaleNext != "Buy a sail." {
+			t.Errorf("after more steps the session is about %q, with next %q and stale %q", got.About, got.Next, got.StaleNext)
+		}
+	}
 
 	// What it has searched it does not read again: a recap that goes from there stays known
 	// to it, and a reader that starts on the transcript finds none.

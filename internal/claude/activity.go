@@ -64,6 +64,21 @@ type Activity struct {
 	// Next is the next step that the recap names. It is empty when the recap names none,
 	// and when Claude has said or done something since: the step may be taken by then.
 	Next string
+
+	// StaleNext is that step where Claude has said or done something since the recap, for
+	// a reader that says so. Next is empty then.
+	StaleNext string
+}
+
+// recapped takes into an activity what a recap says. The steps that the activity has by
+// then are those that come after the recap: with any, the step that the recap names may be
+// taken.
+func (a *Activity) recapped(r recap) {
+	if a.About = r.about; len(a.Steps) == 0 {
+		a.Next = r.next
+		return
+	}
+	a.StaleNext = r.next
 }
 
 // Untitled is the title of a commit whose command names none.
@@ -177,7 +192,7 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 			if now.newest = recapBefore(f, before.to, start); now.newest == (recap{}) {
 				now.newest = before.newest
 			}
-			activity.About = now.newest.about
+			activity.recapped(now.newest)
 		}
 		return activity, now, true
 	}
@@ -197,9 +212,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 		}
 		if newest == (recap{}) && bytes.Contains(line, recapMark) {
 			newest.about, newest.next = readRecap(line)
-			if activity.About = newest.about; len(activity.Steps) == 0 {
-				activity.Next = newest.next
-			}
+			activity.recapped(newest)
 			continue
 		}
 		if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
@@ -265,7 +278,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	if newest == (recap{}) {
 		// A recap from before the steps: what it says is next may be done by now.
 		newest.about, newest.next = lastRecap(lines)
-		activity.About = newest.about
+		activity.recapped(newest)
 	}
 	slices.Reverse(activity.Steps)
 	return activity, newest, reached
