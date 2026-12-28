@@ -21,7 +21,7 @@ func skillCmd() *cobra.Command {
 		Long: "Set up Claude Code to use the /proj skill, which checkpoints a session into a\n" +
 			"project.\n\n" +
 			"The skill is built into proj, so the two always fit each other. Run\n" +
-			"\"proj skill setup\" again after you upgrade proj.\n\n" +
+			"\"proj skill setup\" again whenever you upgrade proj.\n\n" +
 			"All the subcommands are safe to run multiple times.",
 	}
 	cmd.AddCommand(skillStatusCmd(), skillSetupCmd(), skillRemoveCmd(), skillShowCmd())
