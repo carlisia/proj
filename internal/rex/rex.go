@@ -429,20 +429,13 @@ func find(id string) (OpenSession, error) {
 // another tab, it is closed and a new one opens over the current tab. Calls take turns, so
 // that each one sees the pane that the one before it opened.
 func Float(label string, command []string, env map[string]string) error {
-	turn, err := lock.Named("float " + label)
+	turn, err := floatTurn(label)
 	if err != nil {
 		return err
 	}
 	defer turn.Close()
-	var view struct {
-		Active  string `json:"active_window_id"`
-		Windows []struct {
-			ID     string  `json:"window_id"`
-			Layers []layer `json:"layers"`
-		} `json:"windows"`
-	}
-	session := os.Getenv("REX_BLOCK")
-	if err := query(&view, "api", "call", "-s", session, "session.view"); err != nil {
+	view, err := currentView()
+	if err != nil {
 		return err
 	}
 	for _, w := range view.Windows {
@@ -456,11 +449,10 @@ func Float(label string, command []string, env map[string]string) error {
 				}
 				continue
 			}
-			state := map[string]any{"layer_id": l.ID, "state": "minimized"}
-			if l.State == "minimized" {
-				state["state"], state["focus"] = "normal", true
+			if l.State == minimized {
+				return call("session.set_layer_state", map[string]any{"layer_id": l.ID, "state": "normal", "focus": true})
 			}
-			return call("session.set_layer_state", state)
+			return l.hide()
 		}
 	}
 	return call("session.new_layer", map[string]any{
@@ -474,11 +466,54 @@ func Float(label string, command []string, env map[string]string) error {
 	})
 }
 
+// Hide hides the pane that this process runs in, as Float does, when it is the floating pane
+// with that label. It does nothing in any other pane, nor when the pane is hidden already.
+func Hide(label string) error {
+	turn, err := floatTurn(label)
+	if err != nil {
+		return err
+	}
+	defer turn.Close()
+	view, err := currentView()
+	if err != nil {
+		return err
+	}
+	for _, w := range view.Windows {
+		for _, l := range w.Layers {
+			if l.floats(label) && l.Blocks[0].ID == os.Getenv("REX_BLOCK") && l.State != minimized {
+				return l.hide()
+			}
+		}
+	}
+	return nil
+}
+
+// floatTurn waits for the turn to show or hide the floating pane with a label.
+func floatTurn(label string) (*os.File, error) { return lock.Named("float " + label) }
+
+// view is what the current Rex session shows.
+type view struct {
+	Active  string `json:"active_window_id"`
+	Windows []struct {
+		ID     string  `json:"window_id"`
+		Layers []layer `json:"layers"`
+	} `json:"windows"`
+}
+
+func currentView() (v view, err error) {
+	err = query(&v, "api", "call", "-s", os.Getenv("REX_BLOCK"), "session.view")
+	return v, err
+}
+
+// minimized is the state of a layer that is hidden.
+const minimized = "minimized"
+
 type layer struct {
 	ID     string `json:"layer_id"`
 	Kind   string `json:"kind"`
-	State  string `json:"state"` // "minimized", or empty
+	State  string `json:"state"` // minimized, or empty
 	Blocks []struct {
+		ID    string `json:"block_id"`
 		Label string `json:"label"`
 	} `json:"blocks"`
 }
@@ -488,6 +523,10 @@ type layer struct {
 func (l layer) floats(label string) bool {
 	return l.Kind == "floating" && len(l.Blocks) == 1 &&
 		(l.Blocks[0].Label == label || strings.HasSuffix(l.Blocks[0].Label, " - "+label))
+}
+
+func (l layer) hide() error {
+	return call("session.set_layer_state", map[string]any{"layer_id": l.ID, "state": minimized})
 }
 
 // call runs a method of Rex's API on the current Rex session.

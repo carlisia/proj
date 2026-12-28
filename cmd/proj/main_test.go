@@ -27,6 +27,8 @@ func TestMain(m *testing.M) {
 // call that contains the text in $FAKE_REX/fail fails. New tabs are listed in
 // $FAKE_REX/tabs, and floating panes are files in $FAKE_REX/layers. With $FAKE_REX/closed,
 // the panes are listed and cannot be focused, as ones that closed a moment ago.
+// The file of a floating pane holds its state, its block is "pane-" and the name of the file,
+// and what was asked for the last one is in $FAKE_REX/floated.
 //
 // As in Rex, the server's active tab, $FAKE_REX/active, and the one that the app shows,
 // $FAKE_REX/screen, are apart: focus and new tabs change the first, session.select both.
@@ -92,11 +94,22 @@ func fakeRex(args []string) int {
 	case strings.HasSuffix(line, "session.view"):
 		layers := []any{}
 		for _, id := range names("layers") {
-			layers = append(layers, map[string]any{"layer_id": id, "kind": "floating", "blocks": []any{map[string]string{"label": "Projects"}}})
+			state, _ := os.ReadFile(filepath.Join(dir, "layers", id))
+			layers = append(layers, map[string]any{"layer_id": id, "kind": "floating", "state": string(state), "blocks": []any{map[string]string{"block_id": "pane-" + id, "label": "Projects"}}})
 		}
 		answer = map[string]any{"active_window_id": "w", "windows": []any{map[string]any{"window_id": "w", "layers": layers}}}
 	case strings.Contains(line, "session.new_layer"):
-		_ = os.WriteFile(filepath.Join(dir, "layers", fmt.Sprint(os.Getpid())), nil, 0o644)
+		set(filepath.Join("layers", fmt.Sprint(os.Getpid())), "")
+		set("floated", args[len(args)-1])
+	case strings.Contains(line, "session.set_layer_state"):
+		var to struct {
+			Layer string `json:"layer_id"`
+			State string `json:"state"`
+		}
+		if json.Unmarshal([]byte(args[len(args)-1]), &to) != nil {
+			return 1
+		}
+		set(filepath.Join("layers", to.Layer), strings.TrimPrefix(to.State, "normal"))
 	}
 	_ = json.NewEncoder(os.Stdout).Encode(answer)
 	return 0

@@ -44,7 +44,7 @@ const (
 	usageKey    = "u"         // shows the limits of the next provider
 	quitKey     = "q"         // quits the board
 	helpKey     = "?"         // puts the listing of the keys over the board, and takes it away
-	escKey      = "esc"       // quits the board too, and ends a search
+	escKey      = "esc"       // hides a floating board, ends a search
 	stopKey     = "ctrl+c"    // quits the board, in a search as well
 	eraseKey    = "backspace" // takes the last letter off a search
 
@@ -202,6 +202,8 @@ type explainer struct {
 	does  string
 
 	sessions, projects string
+
+	floating bool // whether the listing has it only on a board that Options.Hide hides
 }
 
 // text returns what the listing says of the keys in a view, or "" when they do nothing there.
@@ -251,6 +253,7 @@ var explained = []struct {
 	{"View", []explainer{
 		{keys: []string{viewKey}, sessions: "the projects", projects: "the sessions"},
 		{keys: []string{usageKey}, does: "next provider's limits, if there are several"},
+		{keys: []string{escKey}, floating: true, does: "hide the board; the key that opened it brings it back as it was"},
 	}},
 	{"Search", []explainer{
 		{keys: []string{findKey}, sessions: "find sessions by tab, number or words", projects: "find cards by number or words"},
@@ -259,7 +262,7 @@ var explained = []struct {
 		{keys: []string{escKey}, does: "leave the search, and keep what is selected"},
 	}},
 	{"Quit", []explainer{
-		{keys: []string{quitKey, escKey}, does: "quit the board"},
+		{keys: []string{quitKey}, does: "quit the board"},
 		{keys: []string{stopKey}, does: "quit the board, from a search as well"},
 		{keys: []string{helpKey}, does: "these keys; ?, q or esc closes them"},
 		{shown: "tap or click", does: "a key of the bottom line, to press it"},
@@ -299,8 +302,10 @@ func (m model) press(key string) (model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
-	case quitKey, escKey, stopKey:
+	case quitKey, stopKey:
 		return m, tea.Quit
+	case escKey:
+		return m.hide()
 	case helpKey:
 		// A card that the pointer holds is let go, for the listing takes the release.
 		m.helping, m.helpTop, m.held.key = true, 0, ""

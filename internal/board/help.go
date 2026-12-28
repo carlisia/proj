@@ -73,6 +73,9 @@ func (m model) helpLines() []string {
 		}
 		title := group.title
 		for _, e := range group.lines {
+			if e.floating && m.opts.Hide == nil {
+				continue
+			}
 			does, mark := e.text(m.view), ""
 			if does == "" {
 				does, mark = e.text(m.other()), viewWords[m.other()]

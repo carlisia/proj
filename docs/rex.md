@@ -36,4 +36,4 @@ On the maintainer's computer, `~/.claude/harness/proj` has a script for the priv
 - A key press or an action that succeeds is not logged; one that fails is.
 - Each app numbers its requests: `rex-app-1138`, `rex-app-1139`. A gap means that this app sent something that was not logged, and no gap means that it sent nothing.
 - Times are in whole seconds. For finer ones, record `rex events --json` with a clock while the problem happens.
-- Each `proj board --float` leaves two short connections: one that reads the view, and one that shows, hides or creates the board. A board that hides is a second run of the command, most often a second press of the key.
+- Each `proj board --float` leaves two short connections: one that reads the view, and one that shows, hides or creates the board. A board that hides is a second run of the command, most often a second press of the key, or `esc` on the board, which leaves the same two.

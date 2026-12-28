@@ -36,6 +36,62 @@ func TestFloatTwiceMakesOnePane(t *testing.T) {
 	}
 }
 
+// The board in the floating pane is told that it is in one, for its esc and its listing.
+func TestFloatTellsTheBoard(t *testing.T) {
+	w := newWorld(t)
+	cmd := boardCmd()
+	cmd.SetArgs([]string{"--float"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if asked := w.read("floated"); !strings.Contains(asked, `"board","--once","--floating"]`) {
+		t.Errorf("the floating pane was asked for with %s", asked)
+	}
+}
+
+// A board hides the floating pane that it is in, and never shows it: Float does that. One in
+// another pane leaves the floating pane as it is.
+func TestHide(t *testing.T) {
+	w := newWorld(t)
+	do := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	do("the first float", rex.Float(floatLabel, []string{"proj"}, nil))
+	layers, _ := os.ReadDir(filepath.Join(w.fake, "layers"))
+	if len(layers) != 1 {
+		t.Fatalf("%d floating panes", len(layers))
+	}
+	is := func(after, want string) {
+		t.Helper()
+		if state := w.read(filepath.Join("layers", layers[0].Name())); state != want {
+			t.Errorf("after %s the floating pane is %q, want %q", after, state, want)
+		}
+	}
+	do("in a tab", rex.Hide(floatLabel))
+	is("a board in a tab hid", "")
+
+	t.Setenv("REX_BLOCK", "pane-"+layers[0].Name())
+	do("under another label", rex.Hide("Notes"))
+	is("another label", "")
+	do("the first", rex.Hide(floatLabel))
+	is("the first", "minimized")
+	do("the second", rex.Hide(floatLabel))
+	is("the second", "minimized")
+	do("float", rex.Float(floatLabel, []string{"proj"}, nil))
+	is("float", "")
+
+	for _, fails := range []string{"session.view", "session.set_layer_state"} {
+		w.write(filepath.Join(w.fake, "fail"), fails)
+		if err := rex.Hide(floatLabel); err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("%s fails: %v", fails, err)
+		}
+		is("a failure", "")
+	}
+}
+
 // The board gets a provider only where its command is installed, and Claude everywhere. Each
 // is asked with its own command, and read from where that answer went.
 func TestProvidersThatAreInstalled(t *testing.T) {

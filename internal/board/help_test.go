@@ -306,6 +306,7 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 		}
 		lines = append(lines, group.lines...)
 	}
+	lines = slices.DeleteFunc(lines, func(e explainer) bool { return e.floating })
 	for name, board := range helpBoards(t) {
 		wide := update(board, tea.WindowSizeMsg{Width: 160, Height: 40})
 		up := openedHelp(t, wide)
@@ -357,7 +358,11 @@ func TestTheListingScrolls(t *testing.T) {
 	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 34 ") {
 		t.Errorf("the heading does not tell which lines show:\n%s", out)
 	}
+	boards, _, _ := hideBoards(t)
 	for name, board := range helpBoards(t) {
+		boards[name+" in a tab"] = board
+	}
+	for name, board := range boards {
 		for _, size := range [][2]int{{80, 24}, {62, 18}, {61, 18}, {30, 12}, {27, 5}} {
 			m := openedHelp(t, update(board, tea.WindowSizeMsg{Width: size[0], Height: size[1]}))
 			all := m.helpLines()

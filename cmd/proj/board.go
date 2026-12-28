@@ -28,8 +28,11 @@ import (
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
+// floatLabel is the label of the floating board's pane, by which Rex finds it again.
+const floatLabel = "Projects"
+
 func boardCmd() *cobra.Command {
-	var once, float bool
+	var once, float, floating bool
 	var notify string
 	cmd := &cobra.Command{
 		Use:   "board",
@@ -54,7 +57,7 @@ func boardCmd() *cobra.Command {
 				if notify != "" {
 					env["PROJ_NOTIFY"] = notify
 				}
-				return rex.Float("Projects", []string{self, "board", "--once"}, env)
+				return rex.Float(floatLabel, []string{self, "board", "--once", "--floating"}, env)
 			}
 			root, err := project.Root()
 			if err != nil {
@@ -81,6 +84,9 @@ func boardCmd() *cobra.Command {
 						}
 						return withWorkers(store, found)
 					}
+				}
+				if floating {
+					opts.Hide = func() error { return rex.Hide(floatLabel) }
 				}
 				opts.Activity = new(claude.Reader).Activity
 				opts.Committed = new(commits).committed
@@ -113,6 +119,8 @@ func boardCmd() *cobra.Command {
 	cmd.Flags().StringVar(&notify, "notify", os.Getenv("PROJ_NOTIFY"),
 		"shell command to run when a session starts to need you (default $PROJ_NOTIFY)")
 	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
+	cmd.Flags().BoolVar(&floating, "floating", false, "this board is in the pane that --float opened")
+	_ = cmd.Flags().MarkHidden("floating")
 	return cmd
 }
 

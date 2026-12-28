@@ -65,6 +65,11 @@ type Options struct {
 	// nil, the board closes and Run returns the choice instead.
 	Open func(p project.Project, fresh bool) (string, error)
 
+	// Hide hides the floating pane that the board is in, while the board goes on. It is nil for
+	// a board that is in none: escKey then does nothing, and the listing of the keys does not
+	// offer it for that. It is never called concurrently.
+	Hide func() error
+
 	// Notify gives a notice outside the board, such as on a phone, when a session starts to
 	// need the user. It can be nil. It may be called concurrently.
 	Notify func(Notice) error
@@ -195,6 +200,9 @@ type model struct {
 	// next one of its kind succeeds.
 	loadError, sessionsError string
 
+	// hiding tells that Options.Hide is under way.
+	hiding bool
+
 	// opening is the key of the card that is being opened, until that has succeeded or failed.
 	opening string
 
@@ -220,6 +228,7 @@ type (
 		text string
 		err  error
 	}
+	hiddenMsg       struct{ err error } // what Options.Hide returned
 	loadProjectsMsg struct{}
 	loadSessionsMsg struct{}
 	refreshedMsg    struct{ provider int } // its place in Options.Providers
@@ -417,6 +426,11 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.refreshed(msg)
 	case notifiedMsg:
 		m.notified(msg)
+		if msg.err != nil {
+			m.report("", msg.err)
+		}
+	case hiddenMsg:
+		m.hiding = false
 		if msg.err != nil {
 			m.report("", msg.err)
 		}
@@ -713,6 +727,16 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		text, err := open(choice.Project, choice.Fresh)
 		return openedMsg{key(choice.Project), text, err}
 	}
+}
+
+// hide hides the board. A press while the last one is under way does nothing more.
+func (m model) hide() (model, tea.Cmd) {
+	hide := m.opts.Hide
+	if hide == nil || m.hiding {
+		return m, nil
+	}
+	m.hiding = true
+	return m, func() tea.Msg { return hiddenMsg{hide()} }
 }
 
 func (m *model) report(text string, err error) {
