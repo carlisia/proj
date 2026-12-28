@@ -510,12 +510,12 @@ func (m model) leads(column, card int) int {
 }
 
 // groupHeading names a category over its cards in a column. While the user drags a card over
-// the column, the heading of the category that it stays in stands out.
+// the column, the heading of the category that it stays in is orange.
 func (m model) groupHeading(column int, category string) string {
-	style := dim
+	style := bold.Foreground(m.chipInk())
 	if p := m.card(); m.held.key != "" && m.held.moved && m.held.over == column && p != nil && p.Category == category &&
 		(column != m.column || sorted[column] == "") {
-		style = bold.Foreground(m.ink(orange))
+		style = style.Foreground(m.ink(orange))
 	}
 	return style.Render(" " + categoryLabel(category))
 }

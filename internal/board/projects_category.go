@@ -188,8 +188,8 @@ func (m model) categoryName(category string) []span {
 	return []span{{" " + name + number, bold.Foreground(m.chipInk()).Reverse(true)}}
 }
 
-// chipInk is the color of the chip of the category that is up. A terminal with 16 colors shows
-// blue as it shows the cyan of a session at work, so the chip has its cyan there, which it shows
+// chipInk is for the chip of the category that is up and for the headings in All. 16 colors show
+// blue as they show the cyan of a session at work, so both have the terminal's cyan there, which is
 // for no state.
 func (m model) chipInk() color.Color {
 	ink := m.ink(blue)

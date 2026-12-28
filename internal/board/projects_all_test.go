@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"image/color"
 	"maps"
 	"os"
 	"path/filepath"
@@ -197,7 +198,7 @@ func TestReorderingStaysInTheCategory(t *testing.T) {
 }
 
 // A card that is dragged over those of another category lands in its own, and the board says so
-// before the release: in the footer, and on the heading of that category.
+// before the release: in the footer, and with that heading in orange.
 func TestDraggingStaysInTheCategory(t *testing.T) {
 	for _, tt := range []struct {
 		from, over, says string
@@ -226,9 +227,12 @@ func TestDraggingStaysInTheCategory(t *testing.T) {
 		}
 		for column := range columns {
 			for _, group := range m.categories {
-				marked := m.groupHeading(column, group) != dim.Render(" "+group)
-				if want := column == tt.column && group == category; marked != want {
-					t.Errorf("%s over %s: the heading of %s in column %d stands out: %v", tt.from, tt.over, group, column, marked)
+				ink := m.chipInk()
+				if column == tt.column && group == category {
+					ink = m.ink(orange)
+				}
+				if got, want := m.groupHeading(column, group), bold.Foreground(ink).Render(" "+group); got != want {
+					t.Errorf("%s over %s: the heading of %s in column %d is %q, want %q", tt.from, tt.over, group, column, got, want)
 				}
 			}
 		}
@@ -414,6 +418,31 @@ func TestTheRoomForCardsUnderHeadings(t *testing.T) {
 		if from, to := window(cards, leads, tt.first, tt.picked, tt.height); from != tt.from || to != tt.to {
 			t.Errorf("%+v: %d to %d", tt, from, to)
 		}
+	}
+}
+
+// The headings have the blue of the chip of the category that is up, in bold and with no ground,
+// and the count of the cards above is faint.
+func TestTheHeadingsAreBlue(t *testing.T) {
+	m, _ := allBoard(t, Options{}, three)
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 50})
+	column := m.lanes()[backlog]
+	blueName := func(name string) string { return bold.Foreground(m.chipInk()).Render(" " + name) }
+	for _, ground := range []color.Color{color.Black, color.White} {
+		m = update(m, tea.BackgroundColorMsg{Color: ground})
+		text := m.renderLane(column)
+		for _, name := range []string{"career", "research"} {
+			if !strings.Contains(text, "\n"+blueName(name)) {
+				t.Errorf("on %v the heading of %s is not blue:\n%q", ground, name, text)
+			}
+		}
+	}
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 20})
+	m.first[backlog] = 1
+	_, from, _ := m.visible(column)
+	line := strings.Split(m.renderLane(column), "\n")[1]
+	if from == 0 || !strings.HasPrefix(line, blueName("career")) || !strings.Contains(line, dim.Render(fmt.Sprintf(" %d above", from))) {
+		t.Errorf("with %d cards above the line is %q", from, line)
 	}
 }
 
