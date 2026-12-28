@@ -144,25 +144,25 @@ var projectsKeys = []shortcut{
 	{moveLeftKey + moveDownKey + moveUpKey + moveRightKey, "move", 5},
 	{moveToKey, "move to", 5},
 	{inactiveKey, "inactive", 6},
-	{usageKey, "usage", 7},
 	{tabKey, "category", 3},
 	{viewKey, "sessions", 2},
+	{usageKey, "usage", 7},
 	{quitKey, "quit", lastRank},
 	{helpKey, "keys", 0},
 }
 
 // listKeys is the help line of the list of sessions after leadKeys.
 var listKeys = []shortcut{
-	{usageKey, "usage", 4},
 	{tabKey, "group", 3},
 	{viewKey, "projects", 2},
+	{usageKey, "usage", 4},
 	{quitKey, "quit", lastRank},
 	{helpKey, "keys", 0},
 }
 
 // rightKeys are the keys of the view itself, which the help line sets apart from those of
 // the selection: at the right edge of the board. They come last in the line of each view.
-var rightKeys = []string{usageKey, tabKey, viewKey, quitKey, helpKey}
+var rightKeys = []string{tabKey, viewKey, usageKey, quitKey, helpKey}
 
 // findKeys is the help line while the user names a project.
 var findKeys = []shortcut{

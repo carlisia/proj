@@ -72,7 +72,8 @@ func TestUsageKeyGoesThroughTheProviders(t *testing.T) {
 	}
 }
 
-// The hint is there while the key does something, and moves none of the others.
+// The hint is there while the key does something. The keys before it on the right make room for
+// it, and no other moves.
 func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 	two := []usage.Limits{weekOf("All models", 59), weekOf("All models", 9)}
 	for _, tt := range []struct {
@@ -92,11 +93,12 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 		one := update(providersBoard(t, "Claude", tt.limits[0]), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
 		line, without := helpLine(m), helpLine(one)
 		if tt.hinted {
-			if !strings.Contains(line, "   u usage   tab group   p projects   q quit   ? keys") {
+			if !strings.Contains(line, "   tab group   p projects   u usage   q quit   ? keys") {
 				t.Errorf("%s: the help line is %q", tt.what, line)
 			}
-			line = strings.Replace(line, "u usage", "       ", 1)
-			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   u usage   p sessions   q quit   ? keys") {
+			line = strings.Replace(line, "   u usage", "", 1)
+			line = strings.Replace(line, "tab group", strings.Repeat(" ", len("   u usage"))+"tab group", 1)
+			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   p sessions   u usage   q quit   ? keys") {
 				t.Errorf("%s: the help line of the projects is %q", tt.what, projects)
 			}
 		}
@@ -114,6 +116,33 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 			if m = update(m, tea.MouseClickMsg{X: at, Y: tt.height - 1, Button: tea.MouseLeft}); m.provider().Name != "Codex" {
 				t.Errorf("%s: a click on the hint leaves %s up", tt.what, m.provider().Name)
 			}
+		}
+	}
+}
+
+// Wherever the hint shows it is directly before quit, and every other key of the view shows too:
+// it is the first of them to go where there is no room.
+func TestUsageHintIsDirectlyBeforeQuit(t *testing.T) {
+	right := map[string]string{
+		"sessions": "   tab group   p projects   u usage   q quit   ? keys",
+		"projects": "   tab category   p sessions   u usage   q quit   ? keys",
+	}
+	for view, board := range helpBoards(t) {
+		board.providers = []provider{{Provider: Provider{Name: "Claude"}}, {Provider: Provider{Name: "Codex"}}}
+		board.learn([]usage.Limits{weekOf("All models", 59), weekOf("All models", 9)})
+		shown := false
+		for width := minMetersWidth; width <= 200; width++ {
+			line := helpLine(update(board, tea.WindowSizeMsg{Width: width, Height: 40}))
+			if !strings.Contains(line, "u usage") {
+				continue
+			}
+			shown = true
+			if !strings.HasSuffix(line, right[view]) {
+				t.Errorf("the keys of the %s in %d columns are %q, want them to end in %q", view, width, line, right[view])
+			}
+		}
+		if !shown {
+			t.Errorf("no width up to 200 has the hint in the %s", view)
 		}
 	}
 }
