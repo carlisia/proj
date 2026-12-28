@@ -687,7 +687,7 @@ func TestOpensOnTheSessions(t *testing.T) {
 	at := func(states map[string]rex.Pane) panesMsg {
 		panes := map[string]rex.Pane{}
 		for _, session := range []string{"s1", "s2", "s3", "s4", "s5"} {
-			panes[session] = rex.Pane{State: "idle"}
+			panes[session] = rex.Pane{State: "idle", Since: since}
 		}
 		maps.Copy(panes, states)
 		return panesMsg{panes: panes}

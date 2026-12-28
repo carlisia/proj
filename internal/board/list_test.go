@@ -112,8 +112,8 @@ func chosenTab(m model) string {
 	return tab
 }
 
-// The list has every open session, of a project or of none, group by group, and within a
-// group in the order of the tabs. The header counts each group once.
+// The list has every open session, of a project or of none, group by group, and those of
+// one time in the order of the tabs. The header counts each group once.
 func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	m, _ := listBoard(t)
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
@@ -455,6 +455,67 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	}
 	if next, cmd := m.press("enter"); cmd != nil || next.message != "" {
 		t.Errorf("enter on an empty list does something, and the board says %q", next.message)
+	}
+}
+
+// Within a group the rows go by the time that their ages count from, the latest first, so
+// the ages grow down a group. Tabs order the rows of one time, and a session that has no
+// time comes after those that have one. The groups keep their order, and the selected
+// session stays selected wherever it goes.
+func TestListOrdersAGroupByTime(t *testing.T) {
+	m, _ := listBoard(t)
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 60})
+	now := time.Now()
+	look := listLook()
+	for tab, name := range map[string]string{"J1": "plant list", "K1": "bike parts", "L1": "choir notes", "M1": "spare keys", "O1": "soup stock"} {
+		look.panes["of "+tab] = rex.Pane{Label: tab + " - " + name, State: "idle"}
+	}
+	// set has each session in its state for so long, and ten seconds more: an age that is
+	// read later says the same.
+	set := func(times map[string]time.Duration) {
+		for session, d := range times {
+			pane := look.panes[session]
+			pane.Since = now.Add(-d - 10*time.Second)
+			look.panes[session] = pane
+		}
+	}
+	const day = 24 * time.Hour
+	set(map[string]time.Duration{
+		"s1": 2 * time.Hour, "s7": 5 * time.Minute, "s8": 3 * day, // B1, C1 and D1 need the user
+		"s4": 9 * time.Minute,                    // A10 is unread
+		"s2": 6 * time.Minute, "s6": time.Minute, // A2 and AA1 work
+		"s5": 2 * day, "of J1": 4 * time.Hour, "of K1": 2 * day, "of L1": 22 * time.Hour, "of O1": 2 * time.Minute, // at rest
+	})
+	m = update(m, look)
+	if got, want := tabs(m), "C1 B1 D1 A10 AA1 A2 O1 J1 L1 A1 K1 M1 E1"; got != want || chosenTab(m) != "B1" {
+		t.Errorf("rows %s with %s selected, want %s with B1", got, chosenTab(m), want)
+	}
+	// Each row ends with its age, so the ages of a group read from the least to the most.
+	lines := strings.Split(listText(m), "\n")
+	for tab, age := range map[string]string{
+		"C1": "5m", "B1": "2h", "D1": "3d", "A10": "9m", "AA1": "1m", "A2": "6m", "O1": "2m", "J1": "4h", "L1": "22h", "A1": "2d", "K1": "2d",
+	} {
+		if !slices.ContainsFunc(lines, func(line string) bool {
+			return strings.Contains(line, " "+tab+" ") && strings.HasSuffix(line, " "+age)
+		}) {
+			t.Errorf("no row of %s that ends with %s:\n%s", tab, age, listText(m))
+		}
+	}
+
+	// A session that reports goes to the top of its group, and stays selected there.
+	for range m.rows {
+		if chosenTab(m) != "L1" {
+			m = press(m, "j")
+		}
+	}
+	set(map[string]time.Duration{"of L1": 0})
+	if m = update(m, look); chosenTab(m) != "L1" || tabs(m) != "C1 B1 D1 A10 AA1 A2 L1 O1 J1 A1 K1 M1 E1" {
+		t.Errorf("after its session reported: selected %s of %s", chosenTab(m), tabs(m))
+	}
+	// So does one that others go past.
+	set(map[string]time.Duration{"of M1": 0, "of K1": 0})
+	if m = update(m, look); chosenTab(m) != "L1" || tabs(m) != "C1 B1 D1 A10 AA1 A2 K1 L1 M1 O1 J1 A1 E1" {
+		t.Errorf("after two more reported at that time: selected %s of %s", chosenTab(m), tabs(m))
 	}
 }
 

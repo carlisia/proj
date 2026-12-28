@@ -96,7 +96,7 @@ func byTab(a, b string) int {
 }
 
 // listed returns the open sessions in the order of the list: group by group, and within a
-// group in the order of their tabs. During a search in the list it has only those that the
+// group by their time, the latest first. During a search in the list it has only those the
 // query names.
 func (m model) listed() []project.Project {
 	var rows []project.Project
@@ -110,7 +110,9 @@ func (m model) listed() []project.Project {
 		y, _ := m.pane(b)
 		at, _ := tabOf(x.Label)
 		bt, _ := tabOf(y.Label)
-		return cmp.Or(cmp.Compare(groupOf(x.State), groupOf(y.State)), byTab(at, bt),
+		// The time is the one that the age of a row counts from, so the ages of a group grow
+		// down the list. A session that has none comes last, and tabs order those of one time.
+		return cmp.Or(cmp.Compare(groupOf(x.State), groupOf(y.State)), y.Since.Compare(x.Since), byTab(at, bt),
 			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Session, b.Session))
 	})
 	return rows
