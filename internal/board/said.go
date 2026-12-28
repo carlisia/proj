@@ -27,6 +27,16 @@ const (
 	// minHangingText is how wide the text of a line stays beside what it has before it. A
 	// line with less room than that wraps from the edge.
 	minHangingText = 16
+
+	// quoteMark goes before every row of a message in the detail, down its left edge, so
+	// that nothing in the message is taken for the detail's own: a heading of the message is
+	// in bold as a label is.
+	quoteMark = "\u258e "
+
+	// quoteShare is how much of the color of the terminal's text a message in the detail
+	// has. The rest is the terminal's background, which makes it a step dimmer than the
+	// detail's own words.
+	quoteShare = 0.72
 )
 
 // lineLead matches what a line of a message has before its text: its indent, and the mark
@@ -81,6 +91,24 @@ func (m model) saidLines(said []string, width int) [][]span {
 		}
 	}
 	return lines
+}
+
+// quoted is a row of a message as the detail has it: after quoteMark, and in an ink that is
+// a step dimmer than the terminal's text, with what sets its words apart kept: bold, slanted,
+// and the band of its code. While the terminal has not told its two colors, the row is faint.
+func (m model) quoted(row []span) []span {
+	var ink color.Color
+	if m.foreground != nil {
+		ink = m.mix(color.RGBAModel.Convert(m.foreground).(color.RGBA), quoteShare)
+	}
+	quoted := []span{{quoteMark, dim}}
+	for _, s := range row {
+		if s.style = s.style.Faint(ink == nil); ink != nil {
+			s.style = s.style.Foreground(ink)
+		}
+		quoted = append(quoted, s)
+	}
+	return quoted
 }
 
 // dressed reads the Markdown within a line into spans of a style: bold for what the line

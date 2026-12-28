@@ -99,6 +99,7 @@ type model struct {
 	opts          Options
 	width, height int
 	background    color.Color        // nil until the terminal reports it
+	foreground    color.Color        // of the terminal's text; nil until the terminal reports it
 	reported      string             // the status that the terminal was last told, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
 	seen          *seen              // what the user has looked at, and what they cleared
@@ -210,7 +211,7 @@ func newModel(opts Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.loadProjects(), m.loadPanes(), tea.RequestBackgroundColor)
+	return tea.Batch(m.loadProjects(), m.loadPanes(), tea.RequestBackgroundColor, tea.RequestForegroundColor)
 }
 
 func (m model) loadProjects() tea.Cmd {
@@ -345,6 +346,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
 		m.background = msg.Color
+	case tea.ForegroundColorMsg:
+		m.foreground = msg.Color
 	case loadProjectsMsg:
 		return m, m.loadProjects()
 	case loadPanesMsg:

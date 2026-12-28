@@ -36,7 +36,7 @@ const (
 	minDetailSaid  = 3 // lines that the latest message takes at least, or it is left out
 	maxDoingRows   = 4 // rows that the step it is at takes at most
 
-	saidHeading = "Its last message"
+	saidHeading = "Last message"
 	restsNote   = " rests" // goes after the name of a background task that rests
 
 	// The labels of what a recap tells of a session: what its work is, the step to take
@@ -214,22 +214,27 @@ func heading(name string, at time.Time, width int) []span {
 }
 
 // lastLines returns the end of a message that is laid out in lines, as much of it as fits
-// in a height. Where lines are left out, the first line says how many come earlier, which
+// in a height, and how many come earlier: a line of the height is left to say so, and it
 // counts those that the message has before the ones laid out.
-func lastLines(lines [][]span, earlier, height int) [][]span {
+func lastLines(lines [][]span, earlier, height int) (rows [][]span, before int) {
 	if len(lines) <= height && earlier == 0 {
-		return lines
+		return lines, 0
 	}
 	from := max(0, len(lines)-height+1)
 	// An empty line under the count would only take the place of a line of text.
 	for from < len(lines) && len(lines[from]) == 0 {
 		from++
 	}
-	count := "1 earlier line"
-	if n := earlier + from; n != 1 {
-		count = fmt.Sprintf("%d earlier lines", n)
+	return lines[from:], earlier + from
+}
+
+// counted is the line of the detail that says how many lines of a message come earlier
+// than the ones under it.
+func counted(earlier int) []span {
+	if earlier == 1 {
+		return []span{{"... 1 earlier line", dim}}
 	}
-	return append([][]span{{{"... " + count, dim}}}, lines[from:]...)
+	return []span{{fmt.Sprintf("... %d earlier lines", earlier), dim}}
 }
 
 // detailButton returns where the button of the detail is on screen: the first cell of it,
@@ -502,13 +507,17 @@ func (m model) renderDetail(width, height int) []string {
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
-	if lines := m.saidLines(message, text); room-1 >= minDetailSaid && len(lines) > 0 {
+	if lines := m.saidLines(message, text-lipgloss.Width(quoteMark)); room-1 >= minDetailSaid && len(lines) > 0 {
 		if len(asked) > 0 {
 			said = append(said, "")
 		}
 		said = append(said, line(heading(saidHeading, did.SaidAt, text), nil))
-		for _, spans := range lastLines(lines, did.Earlier, room-1) {
-			said = append(said, line(spans, nil))
+		rows, before := lastLines(lines, did.Earlier, room-1)
+		if before > 0 {
+			said = append(said, line(counted(before), nil))
+		}
+		for _, spans := range rows {
+			said = append(said, line(m.quoted(spans), nil))
 		}
 	}
 

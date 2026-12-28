@@ -63,6 +63,29 @@ func under(detail []string, label string) []string {
 	return rows
 }
 
+// quotedText returns the rows that the detail has under the heading of the latest message,
+// each without the mark that quotes it. It fails the test for a row that has no mark.
+func quotedText(t *testing.T, detail []string) []string {
+	t.Helper()
+	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
+	if at < 0 {
+		return nil
+	}
+	rest := detail[at+1 : len(detail)-1]
+	for len(rest) > 0 && rest[len(rest)-1] == "" {
+		rest = rest[:len(rest)-1]
+	}
+	var rows []string
+	for _, line := range rest {
+		text, quoted := strings.CutPrefix(line+" ", " "+quoteMark)
+		if !quoted && !strings.HasPrefix(line, " ... ") {
+			t.Fatalf("the row %q of the message has no mark:\n%s", line, strings.Join(detail, "\n"))
+		}
+		rows = append(rows, strings.TrimRight(text, " "))
+	}
+	return rows
+}
+
 // The detail tells of the selected session what a row has no room for.
 func TestDetailOfTheSelectedSession(t *testing.T) {
 	m, _ := listBoard(t)
@@ -78,15 +101,19 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		t.Errorf("the detail ends with %q", last)
 	}
 	if lacks := inOrder(detail,
-		"tab B1", " Goal  We're building the shed from the kit.", " Asks  Paint it green?", saidHeading, " The shed", "The kit has two paints:",
-		"| paint | coats |", "| green | 2 |", " "+codeIndent+"paint --color green",
+		"tab B1", " Goal  We're building the shed from the kit.", " Asks  Paint it green?", saidHeading, " "+quoteMark+"The shed",
+		quoteMark+"The kit has two paints:", quoteMark+"| paint | coats |", quoteMark+"| green | 2 |", " "+quoteMark+codeIndent+"paint --color green",
 	); lacks != "" {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	text := strings.Join(detail, "\n")
 	// A fenced block has its lines whole, cut off, and neither its fence nor a heading's mark.
-	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed...\n") {
+	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-sh...\n") {
 		t.Errorf("the message in the detail:\n%s", text)
+	}
+	// Every row of the message is after the mark that quotes it, the empty ones too.
+	if said := quotedText(t, detail); len(said) != 8 || said[0] != "The shed" || said[1] != "" || said[4] != "| paint | coats |" {
+		t.Errorf("the message is quoted as %q", said)
 	}
 	// Each label is between two empty lines.
 	at := slices.Index(detail, " Asks  Paint it green?")
@@ -180,14 +207,7 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 		if asks = under(detail, "Asks"); asks == nil {
 			t.Fatalf("the detail has no label for what is asked:\n%s", strings.Join(detail, "\n"))
 		}
-		rest := detail[:len(detail)-1]
-		for len(rest) > 0 && rest[len(rest)-1] == "" {
-			rest = rest[:len(rest)-1]
-		}
-		if i := slices.IndexFunc(rest, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) }); i >= 0 {
-			return asks, rest[i+1:]
-		}
-		return asks, nil
+		return asks, quotedText(t, detail)
 	}
 	long := strings.Repeat("Shall I paint the door of the shed green ", 9) + "now?"
 	for name, tt := range map[string]struct {
@@ -198,19 +218,19 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 	}{
 		"the end of a message": {
 			"Paint the door green?", []string{"The shed is up.", "", "- Paint the `door` _green_?"},
-			[]string{"Paint the `door` green?"}, []string{" The shed is up."},
+			[]string{"Paint the `door` green?"}, []string{"The shed is up."},
 		},
 		"an end of two lines": {
 			"Waiting for you: the color of the door", []string{"Both coats are dry.", "", "Waiting for you:", "", "- the color of the door"},
-			[]string{"Waiting for you: the color of the door"}, []string{" Both coats are dry."},
+			[]string{"Waiting for you: the color of the door"}, []string{"Both coats are dry."},
 		},
 		"a line after what it asks": {
 			"Paint the door green?", []string{"Paint the door green?", "", "The brush is by the door."},
-			[]string{"Paint the door green?"}, []string{" Paint the door green?", "", " The brush is by the door."},
+			[]string{"Paint the door green?"}, []string{"Paint the door green?", "", "The brush is by the door."},
 		},
 		"what Claude Code asks for": {
 			"approve Bash: ls", []string{"I need to look.", "", "Paint the door green?"},
-			[]string{"approve Bash: ls"}, []string{" I need to look.", "", " Paint the door green?"},
+			[]string{"approve Bash: ls"}, []string{"I need to look.", "", "Paint the door green?"},
 		},
 		"the message alone": {"Paint the door green?", []string{"Paint the **door** green?"}, []string{"Paint the door green?"}, nil},
 	} {
@@ -226,7 +246,7 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 	// On a known background what it asks has its code on a band, as the message has.
 	on := update(m, tea.BackgroundColorMsg{Color: color.Black})
 	asks, message = show(on, "Paint the door green?", "The shed is up.", "", "Paint the `door` green?")
-	if !slices.Equal(asks, []string{"Paint the door green?"}) || !slices.Equal(message, []string{" The shed is up."}) {
+	if !slices.Equal(asks, []string{"Paint the door green?"}) || !slices.Equal(message, []string{"The shed is up."}) {
 		t.Errorf("on a known background: it asks %q under a message of %q", asks, message)
 	}
 }
@@ -477,7 +497,7 @@ func TestSaidEmphasis(t *testing.T) {
 	did.Said = []string{"The shed is up. *(The door sticks.)*", "", "Paint it _green_?"}
 	look.did["s1"] = did
 	m = update(m, look)
-	if drawn := m.render(); !strings.Contains(drawn, "\x1b[3m(The door sticks.)\x1b[m") || strings.Contains(ansi.Strip(drawn), "*(The") ||
+	if drawn := m.render(); !strings.Contains(drawn, "\x1b[3;2m(The door sticks.)\x1b[m") || strings.Contains(ansi.Strip(drawn), "*(The") ||
 		!strings.Contains(ansi.Strip(drawn), "Paint it green?") {
 		t.Errorf("the detail draws the message as:\n%q", strings.Join(detailText(m), "\n"))
 	}
@@ -485,6 +505,66 @@ func TestSaidEmphasis(t *testing.T) {
 	look.did["s1"] = did
 	if detail := strings.Join(detailText(update(m, look)), "\n"); strings.Contains(detail, saidHeading) {
 		t.Errorf("a message that is the question alone is said twice:\n%s", detail)
+	}
+}
+
+// The latest message is quoted, so that nothing in it is taken for the detail's own: each
+// row is after a mark, in an ink a step dimmer than the terminal's text, which the detail's
+// own words are in. What sets its words apart stays.
+func TestSaidIsQuoted(t *testing.T) {
+	row := []span{{"plain ", normal}, {"strong", bold}, {" slanted", normal.Italic(true)}}
+	// While the terminal has not told both of its colors, the row is faint.
+	for name, unknown := range map[string]model{"no color": {}, "no background": {foreground: color.White}, "no text color": {background: color.Black}} {
+		if got, want := marked(unknown.quoted(row)), "~"+quoteMark+"~~plain ~*~strong~*/~ slanted~/"; got != want {
+			t.Errorf("with %s the row reads %q, want %q", name, got, want)
+		}
+	}
+	on := model{background: color.Black, foreground: color.White}
+	band := on.mix(on.ink(gray), codeShare)
+	ink := on.mix(color.RGBA{0xff, 0xff, 0xff, 0xff}, quoteShare)
+	got := on.quoted(append(row, span{"code", normal.Background(band)}))
+	if marked(got) != "~"+quoteMark+"~plain *strong*/ slanted/[code]" || got[4].style.GetBackground() != band {
+		t.Errorf("on known colors the row reads %q, with code on %v", marked(got), got[4].style.GetBackground())
+	}
+	for _, s := range got[1:] {
+		if s.style.GetForeground() != ink {
+			t.Errorf("%q is in %v, want %v", s.text, s.style.GetForeground(), ink)
+		}
+	}
+	// The ink is between the terminal's two colors, and nearer to that of its text.
+	if r, _, _, _ := ink.RGBA(); r>>8 <= 0x80 || r>>8 >= 0xf0 {
+		t.Errorf("the ink of a quoted row is %v on black, for white text", ink)
+	}
+	if empty := on.quoted(nil); len(empty) != 1 || empty[0].text != quoteMark {
+		t.Errorf("an empty row is quoted as %v", empty)
+	}
+
+	// The board asks the terminal for the color of its text, and draws the message in the ink.
+	m, _ := listBoard(t)
+	asks := false
+	for _, cmd := range m.Init()().(tea.BatchMsg) {
+		asks = asks || fmt.Sprintf("%T", cmd()) == fmt.Sprintf("%T", tea.RequestForegroundColor())
+	}
+	if !asks {
+		t.Error("the board does not ask the terminal for the color of its text")
+	}
+	const inked = "38;2;183;183;183m"
+	for name, tt := range map[string]struct {
+		m    model
+		want []string
+	}{
+		"unknown colors": {m, []string{"\x1b[2m" + quoteMark + "\x1b[m\x1b[1;2mThe shed\x1b[m", "\x1b[2mThe kit has two paints:\x1b[m"}},
+		"known colors": {
+			update(update(m, tea.BackgroundColorMsg{Color: color.Black}), tea.ForegroundColorMsg{Color: color.White}),
+			[]string{"\x1b[2m" + quoteMark + "\x1b[m\x1b[1;" + inked + "The shed\x1b[m", "\x1b[" + inked + "The kit has two paints:\x1b[m"},
+		},
+	} {
+		drawn := tt.m.render()
+		for _, want := range append(tt.want, "\x1b[1mGoal  \x1b[mWe're building the shed from the kit. ") {
+			if !strings.Contains(drawn, want) {
+				t.Errorf("on %s the board lacks %q:\n%q", name, want, drawn)
+			}
+		}
 	}
 }
 
@@ -505,23 +585,30 @@ func TestLastLines(t *testing.T) {
 		lines   [][]span
 		earlier int
 		height  int
+		before  int
 		want    []string
 	}{
-		"all of it fits":             {lines("a", "b", "c"), 0, 3, []string{"a", "b", "c"}},
-		"one line too many":          {lines("a", "b", "c", "d"), 0, 3, []string{"~... 2 earlier lines~", "c", "d"}},
-		"far too many":               {lines("a", "b", "c", "d", "e", "f"), 0, 3, []string{"~... 4 earlier lines~", "e", "f"}},
-		"an empty line at the cut":   {lines("a", "b", "", "d", "e"), 0, 4, []string{"~... 3 earlier lines~", "d", "e"}},
-		"lines that are not read":    {lines("a", "b", "c"), 7, 3, []string{"~... 8 earlier lines~", "b", "c"}},
-		"one line that is not read":  {lines("a", "b"), 1, 3, []string{"~... 1 earlier line~", "a", "b"}},
-		"room for the count alone":   {lines("a", "b"), 0, 1, []string{"~... 2 earlier lines~"}},
-		"nothing but the lines read": {nil, 0, 3, nil},
+		"all of it fits":             {lines("a", "b", "c"), 0, 3, 0, []string{"a", "b", "c"}},
+		"one line too many":          {lines("a", "b", "c", "d"), 0, 3, 2, []string{"c", "d"}},
+		"far too many":               {lines("a", "b", "c", "d", "e", "f"), 0, 3, 4, []string{"e", "f"}},
+		"an empty line at the cut":   {lines("a", "b", "", "d", "e"), 0, 4, 3, []string{"d", "e"}},
+		"lines that are not read":    {lines("a", "b", "c"), 7, 3, 8, []string{"b", "c"}},
+		"one line that is not read":  {lines("a", "b"), 1, 3, 1, []string{"a", "b"}},
+		"room for the count alone":   {lines("a", "b"), 0, 1, 2, nil},
+		"nothing but the lines read": {nil, 0, 3, 0, nil},
 	} {
 		var got []string
-		for _, line := range lastLines(tt.lines, tt.earlier, tt.height) {
+		rows, before := lastLines(tt.lines, tt.earlier, tt.height)
+		for _, line := range rows {
 			got = append(got, marked(line))
 		}
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("%s: got %q, want %q", name, got, tt.want)
+		if !slices.Equal(got, tt.want) || before != tt.before {
+			t.Errorf("%s: got %q after %d earlier lines, want %q after %d", name, got, before, tt.want, tt.before)
+		}
+	}
+	for n, want := range map[int]string{1: "~... 1 earlier line~", 2: "~... 2 earlier lines~", 228: "~... 228 earlier lines~"} {
+		if got := marked(counted(n)); got != want {
+			t.Errorf("the count of %d earlier lines reads %q, want %q", n, got, want)
 		}
 	}
 }
