@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 // filed makes a vault with these folders in its projects folder, and returns that folder.
@@ -248,6 +250,34 @@ func TestAMoveOfAnUnreadableProject(t *testing.T) {
 	away, err := now.Deactivate()
 	if err != nil || away.FullName() != "work/P-005 shed" || !away.Inactive() || !isFolder(away.Dir) {
 		t.Errorf("Deactivate = %+v, %v", away, err)
+	}
+}
+
+// Two moves into one category at once get two numbers, because the second one waits until the
+// first has its folder.
+func TestMoveToHoldsTheCategoryWhileItPicksANumber(t *testing.T) {
+	root := filed(t, "personal/P-001 a", "work/P-004 x")
+	work := filepath.Join(root, "work")
+	p, err := Load(filepath.Join(root, "personal", "P-001 a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readings := 0
+	afterReading = func(dir string) {
+		if dir != work {
+			return
+		}
+		readings++
+		if held, err := lock.OnBriefly(work); err == nil {
+			held.Close()
+			t.Error("another caller has the lock on the category while the number is picked")
+		} else if !strings.Contains(err.Error(), "locked by another proj") {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterReading = func(string) {} })
+	if now, err := p.MoveTo("work"); err != nil || now.Name != "P-005 a" || readings == 0 {
+		t.Errorf("MoveTo = %+v, %v, after %d readings", now, err, readings)
 	}
 }
 
