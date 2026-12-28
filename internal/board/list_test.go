@@ -303,14 +303,14 @@ func TestListKeys(t *testing.T) {
 		}
 	}
 	// f starts the session of a project anew, from its row as from its card.
-	fresh, cmd := press(m, "g").press("f")
+	fresh, cmd := press(m, "g").press("F")
 	if cmd == nil {
 		t.Fatal("f does nothing on the session of a project")
 	}
 	if m = update(fresh, cmd()); (*opened)[len(*opened)-1] != "P-001 Garden shed, fresh" {
-		t.Errorf("f opened %s, want P-001 Garden shed, fresh", (*opened)[len(*opened)-1])
+		t.Errorf("F opened %s, want P-001 Garden shed, fresh", (*opened)[len(*opened)-1])
 	}
-	m = press(m, "G", "f")
+	m = press(m, "G", "F")
 	if !strings.Contains(m.message, "only a project can start fresh") {
 		t.Errorf("f on a session of no project: the board says %q", m.message)
 	}
@@ -735,5 +735,33 @@ func TestFolderHasNothingForATerminal(t *testing.T) {
 	m.report("", errors.New("no folder\n/w/ki\u009b31mln"))
 	if m.message != "no folder /w/ki31mln" {
 		t.Errorf("the error reads %q", m.message)
+	}
+}
+
+// A capital F starts a project fresh in both views, also in a terminal that tells of it as
+// shift with the small letter. The small letter alone does nothing.
+func TestFreshKeyIsACapital(t *testing.T) {
+	for _, onto := range []func(model) model{func(m model) model { return m }, onProjects} {
+		m, opened := listBoard(t)
+		m = onto(m)
+		for _, key := range []tea.KeyPressMsg{
+			{Code: 'f', Text: "F", ShiftedCode: 'F', Mod: tea.ModShift},
+			{Code: 'f', Mod: tea.ModShift},
+		} {
+			next, cmd := m.Update(key)
+			if next.(model).opening == "" || cmd == nil {
+				t.Fatalf("%s on view %d opens nothing", key, m.view)
+			}
+			if cmd(); (*opened)[len(*opened)-1] != m.selected().Name+", fresh" {
+				t.Errorf("%s on view %d opens %q", key, m.view, *opened)
+			}
+		}
+		next, cmd := m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+		if after := next.(model); cmd != nil || after.opening != "" || after.message != "" || after.finding || after.current() != m.current() {
+			t.Errorf("f on view %d opens %q and says %q", m.view, after.opening, after.message)
+		}
+		if out := ansi.Strip(m.render()); !strings.Contains(out, "F fresh") || strings.Contains(out, "f fresh") {
+			t.Errorf("the keys of view %d:\n%s", m.view, out)
+		}
 	}
 }

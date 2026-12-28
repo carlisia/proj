@@ -25,7 +25,7 @@ const (
 	backTabKey = shift + tabKey // the one before
 
 	openKey    = "enter"     // opens the session of what is selected
-	freshKey   = "f"         // starts a new session of the project, from its checkpoint
+	freshKey   = "F"         // starts a new session of the project, from its checkpoint
 	findKey    = "/"         // starts a search
 	waitingKey = "n"         // selects the next session that waits for the user
 	clearKey   = "c"         // clears what the selected card's session waits for
@@ -63,6 +63,7 @@ var keyNames = map[string]string{
 	shift + downKey:    moveDownKey,
 	shift + upKey:      moveUpKey,
 	shift + rightKey:   moveRightKey,
+	shift + "f":        freshKey,
 	shift + leftArrow:  moveLeftKey,
 	shift + downArrow:  moveDownKey,
 	shift + upArrow:    moveUpKey,

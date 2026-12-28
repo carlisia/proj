@@ -22,7 +22,7 @@ import (
 
 func TestOpen(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	if m = press(m, "f"); m.choice == nil || !m.choice.Fresh || m.choice.Project.Name != "P-001 a" {
+	if m = press(m, "F"); m.choice == nil || !m.choice.Fresh || m.choice.Project.Name != "P-001 a" {
 		t.Errorf("without Open: choice = %+v", m.choice)
 	}
 
@@ -187,7 +187,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	if m.view != sessionsView || len(m.rows) != 3 || m.selected().Session != "s2" {
 		t.Fatalf("the board opens on view %d with %d rows and %+v selected", m.view, len(m.rows), m.selected())
 	}
-	if m = press(m, "f"); m.message != "only a project can start fresh" {
+	if m = press(m, "F"); m.message != "only a project can start fresh" {
 		t.Errorf("f on a session of no project: %q", m.message)
 	}
 	// It has no card to move, and the board says how it gets one.
@@ -678,7 +678,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	if m, _ = tap(m, "c needs you again"); m.looked["s1"].cleared {
 		t.Error("c on a cleared card: it is still cleared")
 	}
-	for hint, want := range map[string]string{"enter open": "P-001 a false", "f fresh": "P-001 a true"} {
+	for hint, want := range map[string]string{"enter open": "P-001 a false", "F fresh": "P-001 a true"} {
 		opened = nil
 		next, cmd := tap(m, hint)
 		if cmd == nil {

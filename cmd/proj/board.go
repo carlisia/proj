@@ -88,7 +88,7 @@ func boardCmd() *cobra.Command {
 					err := open(&out, p, fresh)
 					if err != nil {
 						// On the board the command is a key.
-						err = errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the f key starts a new one"))
+						err = errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the F key starts a new one"))
 					}
 					return strings.TrimSpace(out.String()), err
 				}
