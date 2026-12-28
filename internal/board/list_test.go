@@ -303,14 +303,14 @@ func TestListKeys(t *testing.T) {
 		}
 	}
 	// f starts the session of a project anew, from its row as from its card.
-	fresh, cmd := press(m, "g").press("F")
+	fresh, cmd := press(m, "g").press("R")
 	if cmd == nil {
 		t.Fatal("f does nothing on the session of a project")
 	}
 	if m = update(fresh, cmd()); (*opened)[len(*opened)-1] != "P-001 Garden shed, fresh" {
-		t.Errorf("F opened %s, want P-001 Garden shed, fresh", (*opened)[len(*opened)-1])
+		t.Errorf("R opened %s, want P-001 Garden shed, fresh", (*opened)[len(*opened)-1])
 	}
-	m = press(m, "G", "F")
+	m = press(m, "G", "R")
 	if !strings.Contains(m.message, "only a project can start fresh") {
 		t.Errorf("f on a session of no project: the board says %q", m.message)
 	}
@@ -654,7 +654,7 @@ func TestFindInList(t *testing.T) {
 	m, opened := listBoard(t)
 	m = press(m, "j")
 	m = update(m, tea.KeyPressMsg{Code: '/', Text: "/"})
-	if out := ansi.Strip(m.render()); !m.finding || !strings.Contains(out, findPrompts[sessionsView]) {
+	if out := ansi.Strip(m.render()); !m.finding || !strings.Contains(out, "search: _   "+findPrompts[sessionsView]) {
 		t.Fatalf("/ in the list:\n%s", out)
 	}
 	for query, want := range map[string]string{
@@ -738,15 +738,15 @@ func TestFolderHasNothingForATerminal(t *testing.T) {
 	}
 }
 
-// A capital F starts a project fresh in both views, also in a terminal that tells of it as
-// shift with the small letter. The small letter opens nothing.
+// A capital R starts a project fresh in both views, also in a terminal that tells of it as
+// shift with the small letter. The small letter opens nothing, nor does an f.
 func TestFreshKeyIsACapital(t *testing.T) {
 	for _, onto := range []func(model) model{func(m model) model { return m }, onProjects} {
 		m, opened := listBoard(t)
 		m = onto(m)
 		for _, key := range []tea.KeyPressMsg{
-			{Code: 'f', Text: "F", ShiftedCode: 'F', Mod: tea.ModShift},
-			{Code: 'f', Mod: tea.ModShift},
+			{Code: 'r', Text: "R", ShiftedCode: 'R', Mod: tea.ModShift},
+			{Code: 'r', Mod: tea.ModShift},
 		} {
 			next, cmd := m.Update(key)
 			if next.(model).opening == "" || cmd == nil {
@@ -756,11 +756,18 @@ func TestFreshKeyIsACapital(t *testing.T) {
 				t.Errorf("%s on view %d opens %q", key, m.view, *opened)
 			}
 		}
-		next, cmd := m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
-		if after := next.(model); cmd != nil || after.opening != "" || after.message != "" || after.finding || after.current() != m.current() {
-			t.Errorf("f on view %d opens %q and says %q", m.view, after.opening, after.message)
+		for _, key := range []tea.KeyPressMsg{
+			{Code: 'r', Text: "r"},
+			{Code: 'f', Text: "f"},
+			{Code: 'f', Text: "F", ShiftedCode: 'F', Mod: tea.ModShift},
+			{Code: 'f', Mod: tea.ModShift},
+		} {
+			next, cmd := m.Update(key)
+			if after := next.(model); cmd != nil || after.opening != "" || after.message != "" || after.finding || after.current() != m.current() {
+				t.Errorf("%s on view %d opens %q and says %q", key, m.view, after.opening, after.message)
+			}
 		}
-		if out := ansi.Strip(m.render()); !strings.Contains(out, "F fresh") || strings.Contains(out, "f fresh") {
+		if out := ansi.Strip(m.render()); !strings.Contains(out, "R reset") {
 			t.Errorf("the keys of view %d:\n%s", m.view, out)
 		}
 	}

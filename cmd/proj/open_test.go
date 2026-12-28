@@ -51,8 +51,12 @@ func TestOpenAfterTheDirectoryIsGone(t *testing.T) {
 	if err := os.Remove(w.cwd); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.open(w.p, false); err == nil || !strings.Contains(err.Error(), "--fresh") {
-		t.Errorf("err = %v, want one that points to --fresh", err)
+	err := w.open(w.p, false)
+	if err == nil || !strings.Contains(err.Error(), "--fresh") {
+		t.Fatalf("err = %v, want one that points to --fresh", err)
+	}
+	if said := onBoard(err, w.p).Error(); !strings.Contains(said, "; the R key starts a new one") || strings.Contains(said, "--fresh") {
+		t.Errorf("on the board it says %q", said)
 	}
 	if err := w.open(w.p, true); err != nil {
 		t.Fatal(err)

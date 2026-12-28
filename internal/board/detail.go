@@ -285,7 +285,7 @@ func (m model) detailKeys(s session) []span {
 	}
 	// A session of a project can start over from the checkpoint. One of no project cannot.
 	if !isNoProject(s.project) {
-		keys = append(keys, span{keyGap + freshKey, normal}, span{" fresh", dim})
+		keys = append(keys, span{keyGap + freshKey, normal}, span{" reset", dim})
 	}
 	switch {
 	case s.cleared:

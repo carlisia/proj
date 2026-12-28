@@ -97,7 +97,7 @@ func TestFrameDetailTakesTheRoomThereIs(t *testing.T) {
 		t.Errorf("a board too narrow for the detail:\n%s", ansi.Strip(narrow.render()))
 	}
 
-	keys := " " + answerButton + "  enter   " + freshKey + " fresh   " + clearKey + " clear"
+	keys := " " + answerButton + "  enter   " + freshKey + " reset   " + clearKey + " clear"
 	for _, height := range []int{30, 18, 14, 12, 10, 8, 7, 6} {
 		low := update(m, tea.WindowSizeMsg{Width: 130, Height: height})
 		detail := detailText(low)

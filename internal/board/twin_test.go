@@ -139,7 +139,7 @@ func TestKeysOnASecondTab(t *testing.T) {
 		t.Errorf("%s on a session of no project opens %+v and says %q", freshKey, opened, next.message)
 	}
 	for tab, offers := range map[string]bool{"B2": true, "C2": false} {
-		if keys := strings.Join(detailText(onTab(t, m, tab)), "\n"); strings.Contains(keys, freshKey+" fresh") != offers {
+		if keys := strings.Join(detailText(onTab(t, m, tab)), "\n"); strings.Contains(keys, freshKey+" reset") != offers {
 			t.Errorf("the detail of tab %s offers a fresh start: %v, want %v", tab, !offers, offers)
 		}
 	}

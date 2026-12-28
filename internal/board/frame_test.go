@@ -22,7 +22,7 @@ import (
 
 func TestOpen(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	if m = press(m, "F"); m.choice == nil || !m.choice.Fresh || m.choice.Project.Name != "P-001 a" {
+	if m = press(m, "R"); m.choice == nil || !m.choice.Fresh || m.choice.Project.Name != "P-001 a" {
 		t.Errorf("without Open: choice = %+v", m.choice)
 	}
 
@@ -193,7 +193,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	if m.view != sessionsView || len(m.rows) != 3 || m.selected().Session != "s2" {
 		t.Fatalf("the board opens on view %d with %d rows and %+v selected", m.view, len(m.rows), m.selected())
 	}
-	if m = press(m, "F"); m.message != "only a project can start fresh" {
+	if m = press(m, "R"); m.message != "only a project can start fresh" {
 		t.Errorf("f on a session of no project: %q", m.message)
 	}
 	// It has no card to move, and the board says how it gets one.
@@ -441,7 +441,7 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if w := lipgloss.Width(lines[27]); w != 92 {
 		t.Errorf("the selection is %d wide, want the whole 92", w)
 	}
-	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"HL move") {
+	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"enter open") {
 		t.Errorf("the keys read %q", lines[29])
 	}
 }
@@ -620,16 +620,20 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 		width       int
 		left, right string
 	}{
-		{"sessions", 150, "jk gG select   enter open   F fresh   / find   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 102, "jk gG select   enter open   F fresh   / find   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 80, "enter open   / find   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 70, "enter open   / find   n needs you   c clear", "p projects   q quit"},
+		{"sessions", 150, "jk gG select     enter open   R reset   / search   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 109, "jk gG select     enter open   R reset   / search   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 108, "jk gG select     enter open   / search   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 80, "enter open   / search   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 70, "enter open   / search   n needs you   c clear", "p projects   q quit"},
 		{"sessions", 50, "enter open   n needs you   c clear", "q quit"},
 		{"sessions", 30, "enter open", "q quit"},
 		{"sessions", 18, "", "q quit"},
-		{"projects", 190, "hjkl gG select   HL move   enter open   F fresh   / find   n needs you   c clear   f filter   m move to   x inactive", "tab category   p sessions   q quit"},
-		{"projects", 120, "hjkl gG select   enter open   / find   n needs you   c clear   f filter", "tab category   p sessions   q quit"},
-		{"projects", 80, "enter open   / find   n needs you   c clear", "tab category   p sessions   q quit"},
+		{"projects", 190, "hjkl gG select   enter open   R reset   / search   n needs you   c clear   f filter   HL move   m move to   x inactive", "tab category   p sessions   q quit"},
+		{"projects", 120, "hjkl gG select   enter open   R reset   / search   n needs you   c clear   f filter", "tab category   p sessions   q quit"},
+		{"projects", 109, "hjkl gG select   enter open   R reset   / search   n needs you   c clear", "tab category   p sessions   q quit"},
+		{"projects", 108, "hjkl gG select   enter open   / search   n needs you   c clear", "tab category   p sessions   q quit"},
+		{"projects", 82, "enter open   / search   n needs you   c clear", "tab category   p sessions   q quit"},
+		{"projects", 80, "enter open   / search   n needs you   c clear", "p sessions   q quit"},
 		{"projects", 50, "enter open   n needs you   c clear", "q quit"},
 		{"projects", 30, "enter open", "q quit"},
 		{"projects", 18, "", "q quit"},
@@ -642,11 +646,53 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 	}
 }
 
+// The first five keys are in the same columns in both views, whatever the width, the selected
+// session and the categories, and a width that has no room for one has it in neither.
+func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
+	boards := helpBoards(t)
+	boards["sessions, cleared"] = press(boards["sessions"], clearKey)
+	boards["sessions, nothing to clear"] = press(boards["sessions"], lastKey)
+	boards["projects, cleared"] = press(boards["projects"], clearKey)
+	idle := update(boards["projects"], sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "idle"}}})
+	boards["projects, nothing to clear"] = idle
+	one, _ := filedBoard(t, openIn("a"), "P-001 a")
+	boards["projects of no category"] = onProjects(update(one, one.loadSessions()()))
+	// places has the column of each of the five, by the text of the key.
+	places := func(m model) string {
+		var at []string
+		line := helpLine(m)
+		for _, key := range []string{" gG select", "enter open", "R reset", "/ search", "n needs you"} {
+			x := strings.Index(line, key)
+			if key == " gG select" && x >= 0 {
+				x = 0
+			}
+			at = append(at, fmt.Sprintf("%s %d", key, x))
+		}
+		return strings.Join(at, ", ")
+	}
+	for width := len("q quit"); width <= 200; width++ {
+		size := tea.WindowSizeMsg{Width: width, Height: 30}
+		want := places(update(boards["sessions"], size))
+		for name, board := range boards {
+			m := update(board, size)
+			if got := places(m); got != want {
+				t.Fatalf("%d columns: the %s have %s, and the sessions %s", width, name, got, want)
+			}
+			if line := helpLine(m); len(line) != width || !strings.HasSuffix(line, "q quit") {
+				t.Fatalf("%d columns: the keys of the %s do not end at the right edge: %q", width, name, line)
+			}
+		}
+	}
+	if got := places(update(boards["projects"], tea.WindowSizeMsg{Width: 150, Height: 30})); got != " gG select 0, enter open 17, R reset 30, / search 40, n needs you 51" {
+		t.Errorf("the places are %s", got)
+	}
+}
+
 // Whatever the width, the two groups stay apart, and a click on a key of the help line
 // presses the one that is drawn there.
 func TestHelpLineTakesClicksWhereItsKeysAre(t *testing.T) {
 	keys := map[string]string{
-		"enter open": openKey, "F fresh": freshKey, "/ find": findKey, "n needs you": needsYouKey, "c clear": clearKey,
+		"enter open": openKey, "R reset": freshKey, "/ search": findKey, "n needs you": needsYouKey, "c clear": clearKey,
 		"f filter": filterKey, "m move to": moveToKey, "x inactive": inactiveKey,
 		"tab group": tabKey, "tab category": tabKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey,
 	}
@@ -772,7 +818,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	if m, _ = tap(m, "c needs you again"); m.looked["s1"].cleared {
 		t.Error("c on a cleared card: it is still cleared")
 	}
-	for hint, want := range map[string]string{"enter open": "P-001 a false", "F fresh": "P-001 a true"} {
+	for hint, want := range map[string]string{"enter open": "P-001 a false", "R reset": "P-001 a true"} {
 		opened = nil
 		next, cmd := tap(m, hint)
 		if cmd == nil {
@@ -803,7 +849,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 		}
 	}
 	// While the user names a project, the line has other keys.
-	if m, _ = tap(m, "/ find"); !m.finding {
+	if m, _ = tap(m, "/ search"); !m.finding {
 		t.Fatal("/ does not start a search")
 	}
 	if next, cmd := tap(m, "arrows select"); cmd != nil || !next.finding {
@@ -812,7 +858,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	if m, _ = tap(m, "esc back to the board"); m.finding {
 		t.Error("esc does not end the search")
 	}
-	m, _ = tap(m, "/ find")
+	m, _ = tap(m, "/ search")
 	m = typed(m, "2")
 	opened = nil
 	next, cmd := tap(m, "enter open")
@@ -826,7 +872,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 		t.Error("q does not quit")
 	}
 	// A hint that a narrow terminal cuts off takes no click on what is left of it.
-	m, _ = tap(m, "/ find")
+	m, _ = tap(m, "/ search")
 	m = update(m, tea.WindowSizeMsg{Width: 16, Height: 30})
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if last := lines[len(lines)-1]; last != "enter open  a..." {

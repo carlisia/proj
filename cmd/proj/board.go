@@ -91,8 +91,7 @@ func boardCmd() *cobra.Command {
 					var out strings.Builder
 					err := open(&out, p, fresh)
 					if err != nil {
-						// On the board the command is a key.
-						err = errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the F key starts a new one"))
+						err = onBoard(err, p)
 					}
 					return strings.TrimSpace(out.String()), err
 				}
@@ -110,6 +109,11 @@ func boardCmd() *cobra.Command {
 		"shell command to run when a session starts to need you (default $PROJ_NOTIFY)")
 	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
 	return cmd
+}
+
+// onBoard returns an error of open for the board, where the command that it advises is a key.
+func onBoard(err error, p project.Project) error {
+	return errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the R key starts a new one"))
 }
 
 // withWorkers adds to each session the work that it handed to processes that Claude Code

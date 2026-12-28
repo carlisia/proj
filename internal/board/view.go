@@ -112,7 +112,7 @@ func (m model) footer(name string) string {
 		for _, h := range m.hints() {
 			help = append(help, h.press+" "+h.does)
 		}
-		return m.floorLine() + "\n" + bold.Render("find: "+m.query) + "_   " + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
+		return m.floorLine() + "\n" + bold.Render("search: "+m.query) + "_   " + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
 	}
 	lines := m.footerLines()
 	if len(lines) == 0 {
@@ -208,9 +208,8 @@ func (m model) hints() []hint {
 	hints := make([]hint, 0, len(keys))
 	x := 0
 	for _, k := range keys {
-		width := lipgloss.Width(k.press + " " + k.does)
-		hints = append(hints, hint{k, x, width})
-		x += width + len(gap)
+		hints = append(hints, hint{k, x, lipgloss.Width(k.press + " " + k.does)})
+		x += k.room() + len(gap)
 	}
 	if spare := m.width - (x - len(gap)); spare > 0 {
 		for i := range hints {
@@ -241,15 +240,18 @@ func (m model) tapped(x, y int) (tea.KeyPressMsg, bool) {
 	return tea.KeyPressMsg{}, false
 }
 
-// shownKeys returns as many keys as the help line has room for.
+// shownKeys returns as many keys as the help line has room for: those of leadKeys, and then as
+// many of the others as fit beside them.
 func (m model) shownKeys() []shortcut {
 	keys := projectsKeys
-	switch {
-	case m.view == sessionsView:
+	if m.view == sessionsView {
 		keys = listKeys
-	case m.opts.Sessions == nil:
+	}
+	beside := besideKeys
+	if m.opts.Sessions == nil {
 		// A board that does not look at sessions has no list of them to go to.
-		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == viewKey })
+		of := func(k shortcut) bool { return k.press == viewKey || k.press == clearKey }
+		keys, beside = slices.DeleteFunc(slices.Clone(keys), of), slices.DeleteFunc(slices.Clone(beside), of)
 	}
 	if m.view == projectsView && len(m.categories) < 2 {
 		// One category has no other to go to, and a vault without any has none of these keys.
@@ -261,23 +263,43 @@ func (m model) shownKeys() []shortcut {
 		keys = slices.Clone(keys)
 		keys[slices.IndexFunc(keys, func(k shortcut) bool { return k.does == "move" })].press = moveKeys
 	}
-	if does := m.clears(); does != "" {
-		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == needsYouKey }) + 1
-		keys = slices.Insert(slices.Clone(keys), at, shortcut{clearKey, does, 1})
+	most := rankThatFits(slices.Concat(leadKeys, beside), m.width)
+	lead := upTo(most, leadKeys)
+	// clearKey goes where needsYouKey does, which has the same rank.
+	if does := m.clears(); does != "" && most > 0 {
+		keys = slices.Insert(slices.Clone(keys), 0, shortcut{clearKey, does, 1})
 	}
-	for most := len(keys); ; most-- {
-		var shown []shortcut
-		width := 0
-		for _, k := range keys {
-			if k.rank <= most {
-				shown = append(shown, k)
-				width += lipgloss.Width(k.press+" "+k.does) + len(keyGap)
-			}
+	room := m.width
+	for _, k := range lead {
+		room -= k.room() + len(keyGap)
+	}
+	if m.view == sessionsView && len(lead) > 0 && lead[0].press == cardKeys {
+		lead[0].press = rowKeys
+	}
+	return append(lead, upTo(rankThatFits(keys, room), keys)...)
+}
+
+// upTo returns the keys up to a rank.
+func upTo(rank int, keys []shortcut) []shortcut {
+	return slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.rank > rank })
+}
+
+// rankThatFits returns the highest rank up to which keys fit in a width, or else lastRank.
+func rankThatFits(keys []shortcut, width int) int {
+	most := lastRank
+	for _, k := range keys {
+		most = max(most, k.rank)
+	}
+	for ; most > lastRank; most-- {
+		taken := -len(keyGap)
+		for _, k := range upTo(most, keys) {
+			taken += k.room() + len(keyGap)
 		}
-		if most == lastRank || width-len(keyGap) <= m.width {
-			return shown
+		if taken <= width {
+			break
 		}
 	}
+	return most
 }
 
 // cutMark ends a line of the footer that the terminal is too narrow for.

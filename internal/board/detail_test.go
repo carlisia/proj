@@ -25,7 +25,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	if first := detail[0]; !strings.HasPrefix(first, " P-001 Garden shed  ") || !strings.HasSuffix(first, "! asks") {
 		t.Errorf("the detail starts with %q", first)
 	}
-	if last := detail[len(detail)-1]; last != " "+answerButton+"  enter   "+freshKey+" fresh   "+clearKey+" clear" {
+	if last := detail[len(detail)-1]; last != " "+answerButton+"  enter   "+freshKey+" reset   "+clearKey+" clear" {
 		t.Errorf("the detail ends with %q", last)
 	}
 	if lacks := inOrder(detail,
@@ -58,8 +58,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	for tab, want := range map[string][]string{
 		"C1":  {" fence quote  ", "x failed", "tab C1", " Failed  API Error: 529", failedButton + "  enter"},
 		"D1":  {" recipe book  ", "$ commit ready", " Commit  feat: Add the index", commitButton + "  enter"},
-		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open   " + freshKey + " fresh"},
-		"A2":  {" P-002 Bread  ", "* working", " Doing  Read recipe.md", saidHeading, "Kneading now.", " enter open   " + freshKey + " fresh"},
+		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open   " + freshKey + " reset"},
+		"A2":  {" P-002 Bread  ", "* working", " Doing  Read recipe.md", saidHeading, "Kneading now.", " enter open   " + freshKey + " reset"},
 		"AA1": {
 			" seed list  ", "* working", "tab AA1   seeds/ @ main", " Workers  2 running, 1 waits, 1 rests",
 			"          count the seeds  waits: approve Bash: ls", "          watch the tray", "          npm run dev",
@@ -76,7 +76,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 			t.Errorf("the detail of %s lacks %q in its place:\n%s", tab, lacks, strings.Join(detail, "\n"))
 		}
 		// Only a session of a project has the key that starts a fresh one.
-		if last := detail[len(detail)-1]; strings.Contains(last, freshKey+" fresh") != strings.HasPrefix(want[0], " P-") {
+		if last := detail[len(detail)-1]; strings.Contains(last, freshKey+" reset") != strings.HasPrefix(want[0], " P-") {
 			t.Errorf("the keys of %s are %q", tab, last)
 		}
 		if has := strings.Contains(strings.Join(detail, "\n"), "Asks"); has {
@@ -86,7 +86,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
-	if lacks := inOrder(cleared, "+ unread", " "+clearedLabel+"  "+clearedMark+" Paint it green?", " enter open   "+freshKey+" fresh   "+clearKey+" needs you again"); lacks != "" {
+	if lacks := inOrder(cleared, "+ unread", " "+clearedLabel+"  "+clearedMark+" Paint it green?", " enter open   "+freshKey+" reset   "+clearKey+" needs you again"); lacks != "" {
 		t.Errorf("the detail of a cleared session lacks %q in its place:\n%s", lacks, strings.Join(cleared, "\n"))
 	}
 
@@ -474,7 +474,7 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 		}
 	}
 
-	keys := " " + answerButton + "  enter   " + freshKey + " fresh   " + clearKey + " clear"
+	keys := " " + answerButton + "  enter   " + freshKey + " reset   " + clearKey + " clear"
 	for height, want := range map[int]struct {
 		said, asks bool
 	}{23: {true, true}, 13: {true, true}, 9: {false, true}, 7: {false, true}, 5: {false, true}, 4: {false, true}, 3: {false, true}, 2: {false, false}} {

@@ -1,6 +1,9 @@
 package board
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
 
 // The keys of the board. A key has one name, on a line of its own, and an entry of its own
 // in the help line of each view that names it. What a key does is in the file of the area
@@ -29,7 +32,7 @@ const (
 	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
 
 	openKey     = "enter"     // opens the session of what is selected
-	freshKey    = "F"         // starts a new session of the project, from its checkpoint
+	freshKey    = "R"         // starts a new session of the project, from its checkpoint
 	findKey     = "/"         // starts a search
 	needsYouKey = "n"         // selects the next session that waits for the user
 	clearKey    = "c"         // clears what the selected session waits for
@@ -67,7 +70,7 @@ var keyNames = map[string]string{
 	shift + downKey:    moveDownKey,
 	shift + upKey:      moveUpKey,
 	shift + rightKey:   moveRightKey,
-	shift + "f":        freshKey,
+	shift + "r":        freshKey,
 	shift + leftArrow:  moveLeftKey,
 	shift + downArrow:  moveDownKey,
 	shift + upArrow:    moveUpKey,
@@ -90,30 +93,55 @@ type shortcut struct {
 // lastRank is the rank of the key that stays when there is no room for any other.
 const lastRank = -1
 
-// projectsKeys is the projects' help line. The highest rank goes first where there is no
-// room.
-var projectsKeys = []shortcut{
-	{leftKey + downKey + upKey + rightKey + " " + firstKey + lastKey, "select", 4},
-	{moveLeftKey + moveDownKey + moveUpKey + moveRightKey, "move", 5},
+// The keys that select a card of the projects, and a row of the list.
+const (
+	cardKeys = leftKey + downKey + upKey + rightKey + " " + firstKey + lastKey
+	rowKeys  = downKey + upKey + " " + firstKey + lastKey
+)
+
+// room is how many columns a key takes in the help line. rowKeys take as many as cardKeys, so
+// that the keys after them are in the same columns in both views.
+func (k shortcut) room() int {
+	if k.press == rowKeys {
+		k.press = cardKeys
+	}
+	return lipgloss.Width(k.press + " " + k.does)
+}
+
+// leadKeys are the first keys of the help line in both views, in the same columns. The highest
+// rank goes first where there is no room, by the width of the board alone: a view that has
+// more keys than the other loses those before any of these.
+var leadKeys = []shortcut{
+	{cardKeys, "select", 4},
 	{openKey, "open", 0},
-	{freshKey, "fresh", 6},
-	{findKey, "find", 2},
+	{freshKey, "reset", 5},
+	{findKey, "search", 2},
 	{needsYouKey, "needs you", 1},
-	{filterKey, "filter", 3},
+}
+
+// besideKeys are the keys that leadKeys leave room for, whether they show or not, each with the
+// longest name that it has in the two views. leadKeys of the rank here and above do so.
+var besideKeys = []shortcut{
+	{clearKey, "clear", 1},
+	{tabKey, "category", 4},
+	{viewKey, "sessions", 4},
+	{quitKey, "quit", lastRank},
+}
+
+// projectsKeys is the projects' help line after leadKeys. The highest rank goes first where
+// there is no room.
+var projectsKeys = []shortcut{
+	{filterKey, "filter", 4},
+	{moveLeftKey + moveDownKey + moveUpKey + moveRightKey, "move", 5},
 	{moveToKey, "move to", 5},
 	{inactiveKey, "inactive", 6},
-	{tabKey, "category", 2},
+	{tabKey, "category", 3},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", lastRank},
 }
 
-// listKeys is the help line of the list of sessions.
+// listKeys is the help line of the list of sessions after leadKeys.
 var listKeys = []shortcut{
-	{downKey + upKey + " " + firstKey + lastKey, "select", 4},
-	{openKey, "open", 0},
-	{freshKey, "fresh", 6},
-	{findKey, "find", 2},
-	{needsYouKey, "needs you", 1},
 	{tabKey, "group", 3},
 	{viewKey, "projects", 2},
 	{quitKey, "quit", lastRank},
