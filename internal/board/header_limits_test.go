@@ -281,15 +281,17 @@ func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
 	fable, hours := all, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
 	fable.Name, fable.Used = "Fable", 12
 	title, own := "Weekly limit, resets "+all.Resets.Format("Mon 3 PM"), "  resets "+clock(hours.Resets, time.Now())
+	every := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"
 	bar := func(used, later int) string {
 		return strings.Repeat("\u2501", used) + strings.Repeat("\u2504", later) + strings.Repeat("\u2500", meterWidth-used-later)
 	}
 	for _, tt := range []struct {
 		width, height int
 		limits        []usage.Limit
+		counts        string
 		right         []string // of each line of the header, with a tab where the room goes
 	}{
-		{160, 40, []usage.Limit{all, fable}, []string{
+		{160, 40, []usage.Limit{all, fable}, every, []string{
 			"",
 			title + "\t  1d 14h left",
 			"",
@@ -297,7 +299,7 @@ func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
 			"Fable       " + bar(3, 0) + "   12%  (~15% at reset)",
 			"",
 		}},
-		{160, 40, []usage.Limit{hours, all, fable}, []string{
+		{160, 40, []usage.Limit{hours, all, fable}, every, []string{
 			"5h          " + bar(9, 5) + "   42%  (~70% at reset)" + own,
 			title + "\t  1d 14h left",
 			"",
@@ -305,7 +307,7 @@ func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
 			"Fable       " + bar(3, 0) + "   12%  (~15% at reset)",
 			"",
 		}},
-		{100, 30, []usage.Limit{all, fable}, []string{
+		{100, 30, []usage.Limit{all, fable}, "8 sessions open   ! needs you 3   + unread 1", []string{
 			"",
 			title + "\t  1d 14h left",
 			"All models  " + bar(12, 4) + "   59%",
@@ -315,7 +317,7 @@ func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
 	} {
 		m := update(providersBoard(t, "Claude", toldNow(tt.limits...)), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
 		left := make([]string, len(tt.right))
-		left[m.viewRow()], left[m.viewRow()+1] = "SESSIONS 8   PROJECTS 4", ansi.Strip(row(200, nil, m.counts(), nil))
+		left[m.viewRow()], left[m.viewRow()+1] = "SESSIONS 8   PROJECTS 4", tt.counts
 		widest := 0
 		for _, right := range tt.right {
 			widest = max(widest, ansi.StringWidth(strings.Replace(right, "\t", "", 1)))
@@ -332,6 +334,99 @@ func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
 		want[len(want)-1] = "" // the one under the header is not filled
 		if got := headerText(m); !slices.Equal(got, want) {
 			t.Errorf("%dx%d: the header is\n%s\nwant\n%s", tt.width, tt.height, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+// headerFrame is a board to draw the header of.
+type headerFrame struct {
+	name   string
+	limits []usage.Limits // of Claude, Codex and Amp, or of Claude alone
+	steps  int            // how often the user presses usageKey
+	view   view
+}
+
+// headerFrames has a frame for each thing that a provider can tell. All figures are made up.
+func headerFrames() []headerFrame {
+	week, month := ofWindow("All models", 59, 7*aDay, 38*time.Hour), ofWindow("All models", 9, 30*aDay, 15*aDay+11*time.Hour)
+	fable, hours, open := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour), month
+	fable.Name, fable.Used, open.Resets = "Fable", 96, time.Time{}
+	claude, full, codex := toldNow(week, fable), toldNow(hours, week, fable), toldNow(month)
+	both := toldNow(ofWindow("All models", 31, 5*time.Hour, time.Hour), ofWindow("All models", 62, 7*aDay, 3*aDay))
+	aged, credit := codex, both
+	aged.At, credit.Balance = time.Now().Add(-26*time.Minute), "$5.00 of credit left"
+	amp := usage.Limits{Balance: "$17.46 of credit left"}
+	long := usage.Limits{Unknown: "codex app-server gave an answer that this version of proj cannot read"}
+	return []headerFrame{
+		{"Claude shown, 1 of 3", []usage.Limits{claude, codex, amp}, 0, sessionsView},
+		{"After u: Codex, one 30-day limit", []usage.Limits{claude, codex, amp}, 1, sessionsView},
+		{"After u again: Amp, a balance", []usage.Limits{claude, codex, amp}, 2, sessionsView},
+		{"Codex has stopped, with a reason", []usage.Limits{claude, {Unknown: "signed out"}, amp}, 1, sessionsView},
+		{"Codex has stopped, with a long reason", []usage.Limits{claude, long, amp}, 1, sessionsView},
+		{"Codex has stopped, no reason, or all its limits have ended", []usage.Limits{claude, {}, amp}, 1, sessionsView},
+		{"One provider alone: no name and no u", []usage.Limits{claude}, 0, sessionsView},
+		{"One provider alone, with the 5-hour window", []usage.Limits{full}, 0, sessionsView},
+		{"One provider alone that has stopped", []usage.Limits{{Unknown: "signed out"}}, 0, sessionsView},
+		{"An account that still has the 5-hour window", []usage.Limits{full, codex, amp}, 0, sessionsView},
+		{"After u from that one: Codex", []usage.Limits{full, codex, amp}, 1, sessionsView},
+		{"Codex with 5 hours and a week", []usage.Limits{claude, both, amp}, 1, sessionsView},
+		{"Codex with 5 hours, a week and a balance", []usage.Limits{claude, credit, amp}, 1, sessionsView},
+		{"Codex tells of no reset", []usage.Limits{claude, toldNow(open), amp}, 1, sessionsView},
+		{"Codex told 26 minutes ago", []usage.Limits{claude, aged, amp}, 1, sessionsView},
+		{"The projects, Codex up", []usage.Limits{claude, codex, amp}, 1, projectsView},
+		{"The projects, Codex with 5 hours and a week", []usage.Limits{claude, both, amp}, 1, projectsView},
+	}
+}
+
+// board returns the board of a frame. Every provider has told of its limits before.
+func (f headerFrame) board(t *testing.T) model {
+	t.Helper()
+	names := []string{"Claude", "Codex", "Amp"}[:len(f.limits)]
+	before := make([]usage.Limits, len(names))
+	for i := range before {
+		before[i] = weekOf("All models", 1)
+	}
+	m := tell(providersBoard(t, strings.Join(names, " "), before...), f.limits...)
+	m.show(f.view)
+	for range f.steps {
+		m = press(m, usageKey)
+	}
+	return m
+}
+
+// The limits have two spaces before them at every width, and beside them are as many of the
+// counts as fit, all of them whole.
+func TestNothingTouchesTheLimits(t *testing.T) {
+	const gap = "  "
+	for _, f := range headerFrames() {
+		drawn := f.board(t)
+		var whole []string // the counts, and then less and less of the last ones
+		for spans := drawn.counts(); len(spans) > 0; spans = spans[:max(0, len(spans)-2)] {
+			whole = append(whole, ansi.Strip(row(spanWidth(spans), nil, spans, nil)))
+		}
+		for _, height := range []int{30, 40} {
+			for width := minMetersWidth; width <= 200; width++ {
+				m := update(drawn, tea.WindowSizeMsg{Width: width, Height: height})
+				lines, meters := strings.Split(ansi.Strip(m.header()), "\n"), m.meters()
+				for i, meter := range meters {
+					if meter == nil {
+						continue
+					}
+					left := ansi.Truncate(lines[i], width-spanWidth(meter)-len(metersMargin), "")
+					if ansi.StringWidth(lines[i]) != width || !strings.HasSuffix(left, gap) {
+						t.Errorf("%s, %dx%d: line %d has no gap before the limits: %q", f.name, width, height, i, lines[i])
+					}
+					if i == m.viewRow()+1 {
+						fits := slices.IndexFunc(whole, func(s string) bool { return ansi.StringWidth(s+gap) <= ansi.StringWidth(left) })
+						if got := strings.TrimRight(left, " "); fits < 0 || got != whole[fits] {
+							t.Errorf("%s, %dx%d: the counts are not the whole ones that fit: %q", f.name, width, height, lines[i])
+						}
+					}
+					if i == m.viewRow() && !strings.HasPrefix(left, "SESSIONS 8   PROJECTS 4"+gap) {
+						t.Errorf("%s, %dx%d: a view is cut: %q", f.name, width, height, lines[i])
+					}
+				}
+			}
 		}
 	}
 }

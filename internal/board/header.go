@@ -27,7 +27,7 @@ const (
 	// titleEnd is what the title of the limits of one window ends its first part with.
 	titleEnd = " limit"
 
-	// metersMargin is between the limits of the plan and the right edge.
+	// metersMargin is between the limits and what is on each side of them.
 	metersMargin = "  "
 
 	// veryHigh is the percentage used from which a limit is red.
@@ -138,11 +138,14 @@ func (m model) header() string {
 	// else its categories are.
 	count, name := m.summaryHeight(), m.viewRow()
 	starts, ends := make([][]span, count+m.gapLines()), make([][]span, count+m.gapLines())
-	starts[name], starts[name+1] = m.title(), m.counts()
 	for i, meter := range m.meters() {
 		if meter != nil {
-			ends[i] = append(meter, span{metersMargin, normal})
+			ends[i] = append(slices.Insert(meter, 0, span{metersMargin, normal}), span{metersMargin, normal})
 		}
+	}
+	starts[name], starts[name+1] = m.title(), m.counts()
+	if ends[name+1] != nil {
+		starts[name+1] = m.wholeCounts(m.width - spanWidth(ends[name+1]))
 	}
 	if m.view == projectsView {
 		starts[m.chipRow()] = m.filters()
@@ -150,7 +153,7 @@ func (m model) header() string {
 	if m.listsCategories() {
 		at, room := m.categoryRow(), m.width
 		if ends[at] != nil {
-			room -= spanWidth(ends[at]) + len(viewGap)
+			room -= spanWidth(ends[at]) - len(metersMargin) + len(viewGap)
 		}
 		if starts[at] = m.categoryNames(room); starts[at] == nil {
 			starts[at] = m.categoryName(m.category)
@@ -164,6 +167,16 @@ func (m model) header() string {
 		return strings.Join(append(lines[:m.listHeader()-1], ""), "\n")
 	}
 	return strings.Join(append(lines, m.shares(), ""), "\n")
+}
+
+// wholeCounts is as many of the counts as there is room for beside the limits, none of them
+// cut. The last ones go first, for what needs the user comes before them.
+func (m model) wholeCounts(room int) []span {
+	counts := m.counts()
+	for len(counts) > 0 && spanWidth(counts) > room {
+		counts = counts[:max(0, len(counts)-2)] // a mark, and what it counts
+	}
+	return counts
 }
 
 // title names the views on the first line of the header, the one that is up in bold,
