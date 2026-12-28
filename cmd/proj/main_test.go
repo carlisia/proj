@@ -16,12 +16,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/carlisia/proj/internal/board"
-	"github.com/carlisia/proj/internal/claude"
-	"github.com/carlisia/proj/internal/lock"
-	"github.com/carlisia/proj/internal/project"
-	"github.com/carlisia/proj/internal/rex"
-	"github.com/carlisia/proj/internal/task"
+	"github.com/carlisia/rex-proj/internal/board"
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/task"
 )
 
 const old = "11111111-1111-1111-1111-111111111111"

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // A session that does not work itself while what it started does has the pulse before the

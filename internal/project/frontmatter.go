@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/carlisia/proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 // field is one top-level frontmatter property with a plain string value.

@@ -9,7 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/claude"
 )
 
 const (

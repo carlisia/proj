@@ -1,12 +1,17 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
 
+# The archives and the program are named after the command, not after the repository.
+project_name: proj
+
 before:
   hooks:
     - scripts/notices.sh
 
 builds:
-  - env:
+  - main: ./cmd/proj
+    binary: proj
+    env:
       - CGO_ENABLED=0
     goos: [darwin, linux]
     goarch: [amd64, arm64]

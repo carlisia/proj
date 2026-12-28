@@ -18,7 +18,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 // The environment of a worker names the session that it works for, and the worker itself.

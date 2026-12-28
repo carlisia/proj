@@ -1,6 +1,6 @@
-# proj
+# rex-proj
 
-A kanban TUI for the Rex terminal that puts two things side by side: your **projects** and every open **Claude Code session**, linked to a project or not. At a glance you can see which session needs an answer; pressing `enter` on any card jumps straight to its Rex tab, or starts a session if the project doesn't have one open.
+`proj` is a kanban TUI for the Rex terminal that puts two things side by side: your **projects** and every open **Claude Code session**, linked to a project or not. At a glance you can see which session needs an answer; pressing `enter` on any card jumps straight to its Rex tab, or starts a session if the project doesn't have one open.
 
 To turn a wip Claude Code session into a project, type this in it, once you have the [`/proj` skill](#the-proj-skill):
 
@@ -48,17 +48,17 @@ Optional:
 With Go:
 
 ```sh
-go install github.com/carlisia/proj@latest
+go install github.com/carlisia/rex-proj/cmd/proj@latest
 ```
 
-Without Go, download the archive for your computer from the [latest release](https://github.com/carlisia/proj/releases/latest). On a Mac with Apple silicon, for example:
+Without Go, download the archive for your computer from the [latest release](https://github.com/carlisia/rex-proj/releases/latest). On a Mac with Apple silicon, for example:
 
 ```sh
 mkdir -p ~/go/bin
-curl -fsSL https://github.com/carlisia/proj/releases/latest/download/proj_darwin_arm64.tar.gz | tar -xz -C ~/go/bin proj
+curl -fsSL https://github.com/carlisia/rex-proj/releases/latest/download/proj_darwin_arm64.tar.gz | tar -xz -C ~/go/bin proj
 ```
 
-From a clone of this repo, `go install .` builds what is checked out. `proj --version` says which version you have.
+From a clone of this repo, `go install ./cmd/proj` builds what is checked out. `proj --version` says which version you have.
 
 Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `VAULT_MAIN` at your Obsidian vault or any existing folder, in your shell's startup file (such as `~/.zshrc` or `~/.bashrc`):
 
@@ -147,7 +147,7 @@ The skill runs the `proj` command, so [install `proj`](#install) and set `VAULT_
 
 ```sh
 mkdir -p ~/.claude/skills/proj
-curl -fsSL https://raw.githubusercontent.com/carlisia/proj/main/skills/proj/SKILL.md -o ~/.claude/skills/proj/SKILL.md
+curl -fsSL https://raw.githubusercontent.com/carlisia/rex-proj/main/skills/proj/SKILL.md -o ~/.claude/skills/proj/SKILL.md
 ```
 
 Then type it in the session you want to keep:

@@ -9,7 +9,7 @@ The server has an active tab, and the app has a tab on its screen. They can diff
 - `rex focus` and `rex window new` change the server's active tab. The app can stay where it was.
 - `rex do session.select session_id=... window_id=...` moves the app. It exits 3 when no app is connected, and when several are, the default client is ambiguous.
 
-So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/rex` do. In `main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
+So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/rex` do. In `cmd/proj/main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
 
 ## Names of tabs
 

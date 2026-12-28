@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carlisia/proj/internal/rex"
-	"github.com/carlisia/proj/internal/task"
+	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/task"
 )
 
 // projTask runs "proj task" and returns what it prints.

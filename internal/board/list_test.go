@@ -13,9 +13,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/proj/internal/claude"
-	"github.com/carlisia/proj/internal/project"
-	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // listLook is what Rex and Claude Code tell of eight open sessions: three of projects, and

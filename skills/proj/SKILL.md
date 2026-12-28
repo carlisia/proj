@@ -13,7 +13,7 @@ They can open with a PROJECT: a number such as `26`, words from a project's titl
 
 ## 1. Check the setup
 
-- **No `proj` command:** stop and tell me to run `go install github.com/carlisia/proj@latest`.
+- **No `proj` command:** stop and tell me to run `go install github.com/carlisia/rex-proj/cmd/proj@latest`.
 - **`VAULT_MAIN` is unset, or not an absolute path:** stop, even when PROJECT is a path. Ask me to set it in my shell's startup file to the folder that will hold my projects, and to tell you the path. Then go on with `VAULT_MAIN="<path>"` in front of every `proj` command, since this session still has the old value.
 - **`$VAULT_MAIN/01 Projects` is missing:** run `mkdir -p "$VAULT_MAIN/01 Projects"`, which makes the vault too.
 

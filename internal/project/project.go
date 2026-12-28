@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/carlisia/proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 const (

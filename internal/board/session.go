@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/carlisia/proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/project"
 )
 
 // looseSessions returns a stand-in for each running session that belongs to no project, in

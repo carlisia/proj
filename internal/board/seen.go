@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/carlisia/proj/internal/lock"
-	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // finish is what the board knows of the last time a session finished.

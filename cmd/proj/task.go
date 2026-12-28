@@ -15,7 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/carlisia/proj/internal/task"
+	"github.com/carlisia/rex-proj/internal/task"
 )
 
 // aboutTasks opens the help of "proj task".

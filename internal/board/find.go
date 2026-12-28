@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/carlisia/proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/project"
 )
 
 // findKeys is the help line while the user names a project.

@@ -22,7 +22,7 @@ add() {
 modules=$(
   for os in darwin linux; do
     GOOS=$os CGO_ENABLED=0 go list -deps \
-      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' . || exit 1
+      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/proj || exit 1
   done
 )
 modules=$(printf '%s\n' "$modules" | sort -u)

@@ -22,6 +22,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ### Changed
 
+- **The project is `rex-proj`:** the repository and the Go module are `github.com/carlisia/rex-proj`, and the command is still `proj`. With Go, install it with `go install github.com/carlisia/rex-proj/cmd/proj@latest`: the path that ends in `cmd/proj` is what names the program `proj`. The archives of a release keep their names, such as `proj_darwin_arm64.tar.gz`, under the new address.
 - **Order of the cards:** `Active` and `Waiting` are in the order of activity, the latest first: that of a project's open session, or else of the last message of the session on its record, or else of its `README.md`. A card that you just moved to one of them is its first. `J` `K` reorder only `Unsorted` and `Backlog`, which stay in your order, and a card that goes back to `Backlog` is where its rank puts it. Every column used to be in the order of `rank`.
 - **Done:** the column has the ten projects that were done last, the latest first, and counts the earlier ones under them. `/` still finds every one of them and `proj open` opens it. It had every done project, in the order of `rank`.
 - **Search:** `/` also finds a card by what it says of its open session: the tab's label, the working folder, what Claude asks for or said last, and its background tasks. It looked only at the project's number and title.

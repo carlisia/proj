@@ -5,8 +5,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/carlisia/proj/internal/project"
-	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // filter picks projects by what Claude Code does in them.

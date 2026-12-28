@@ -11,8 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/proj/internal/claude"
-	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // detailText returns the detail of the selected session as text: what is past the rule on

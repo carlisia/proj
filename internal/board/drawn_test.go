@@ -3,7 +3,7 @@ package board
 import (
 	"testing"
 
-	"github.com/carlisia/proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 func TestSpinnerTurnsOnTheDrawnBoard(t *testing.T) {

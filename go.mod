@@ -1,4 +1,4 @@
-module github.com/carlisia/proj
+module github.com/carlisia/rex-proj
 
 go 1.27.5
 
