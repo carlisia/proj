@@ -19,6 +19,9 @@ var (
 
 	namePattern = regexp.MustCompile(`^(P-\d+)[\s-]*(.*)$`)
 
+	// fullNamePattern is for a name that can have the category before the number.
+	fullNamePattern = regexp.MustCompile(`^((?:[^/]+/)?P-\d+)[\s-]*(.*)$`)
+
 	// labelPattern matches a pane label that a Rex configuration put a position before,
 	// such as "A2 - ".
 	labelPattern = regexp.MustCompile(`^([A-Z]+\d+) - (.+)$`)

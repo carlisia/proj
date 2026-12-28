@@ -468,11 +468,15 @@ func (m model) renderDetail(width, height int) []string {
 	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{" for " + lasting(time.Since(since)), dim})
 	}
+	name := s.name
+	if !isNoProject(s.project) {
+		name = m.name(s.project)
+	}
 	var top []string
-	if lipgloss.Width(s.name)+2+spanWidth(state) <= text {
-		top = append(top, row(text+1, nil, []span{{" " + s.name, bold}}, state))
+	if lipgloss.Width(name)+2+spanWidth(state) <= text {
+		top = append(top, row(text+1, nil, []span{{" " + name, bold}}, state))
 	} else {
-		for _, part := range wrap(s.name, text, maxTitleLines) {
+		for _, part := range wrap(name, text, maxTitleLines) {
 			top = append(top, line([]span{{part, bold}}, nil))
 		}
 		top = append(top, line(state, nil))

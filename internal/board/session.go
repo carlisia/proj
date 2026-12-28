@@ -73,7 +73,7 @@ func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 func (s session) of(p project.Project) session {
 	s.project, s.target = p, p
 	if p.Session != s.id {
-		s.target = project.Project{Name: cmp.Or(p.Name, s.label, "Claude session"), Session: s.id}
+		s.target = project.Project{Name: cmp.Or(p.Name, s.label, "Claude session"), Category: p.Category, Session: s.id}
 	}
 	s.tab, s.name = tabOf(s.label)
 	s.title = s.name

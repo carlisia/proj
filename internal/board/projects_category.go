@@ -1,7 +1,6 @@
 package board
 
 import (
-	"cmp"
 	"fmt"
 	"image/color"
 	"maps"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -19,10 +19,34 @@ import (
 // noCategory is what the board calls the place of the projects that are in no category.
 const noCategory = "no category"
 
+// allLabel stands in the header for all categories at once.
+const allLabel = "All"
+
+// showsAll reports whether the projects view shows every category at once.
+func (m model) showsAll() bool { return m.category == project.All }
+
 // here reports whether a project is in the category that the projects view shows. The whole
-// vault is, where there are no categories.
+// vault is, where there are no categories, and where all of them are shown.
 func (m model) here(p project.Project) bool {
-	return len(m.categories) == 0 || p.Category == m.category
+	return len(m.categories) == 0 || m.showsAll() || p.Category == m.category
+}
+
+// stops returns what tabKey goes through: all categories at once, and then each of them. With
+// one category there is nothing to go through, and it is the only one.
+func (m model) stops() []string {
+	if len(m.categories) < 2 {
+		return m.categories
+	}
+	return slices.Insert(slices.Clone(m.categories), 0, project.All)
+}
+
+// name is what the footer, a message and the detail call a project. It has the category while
+// all of them are shown, as in "career/P-004 Kiln", since two projects can then have one number.
+func (m model) name(p project.Project) string {
+	if m.showsAll() {
+		return p.FullName()
+	}
+	return p.Name
 }
 
 // in says which category a project of this one is in, for after another word. It is empty in a
@@ -33,8 +57,24 @@ func (m model) in(category string) string {
 		return ""
 	case category == "":
 		return " in " + noCategory
+	case category == project.All:
+		return " in all categories"
 	}
 	return " in " + category
+}
+
+// categoryLabel is a category as the header and the headings of the columns have it. One with
+// the name that stands for all of them ends as the folder that it is.
+func categoryLabel(category string) string {
+	switch {
+	case category == "":
+		return "in " + noCategory
+	case category == project.All:
+		return allLabel
+	case strings.EqualFold(category, allLabel):
+		return category + folderMark
+	}
+	return category
 }
 
 // named tells in the header which category is up. It is nil in a vault without categories.
@@ -101,15 +141,16 @@ func entrySpans(entries []categoryEntry) []span {
 	return spans
 }
 
-// categoryEntries lists the categories in the order that tabKey goes through them, each with
+// categoryEntries lists the stops in the order that tabKey goes through them, each with
 // how many projects it has on the board. In a room that is too narrow for all of them it leaves
 // out the last ones, and as many of the first as it takes to show the one that is up, and counts
 // what it left out on each side. Such a count leads to the nearest one that it stands for. The
 // result is nil when there is no room for the one that is up beside those counts.
 func (m model) categoryEntries(room int) []categoryEntry {
-	most, up := len(m.categories), slices.Index(m.categories, m.category)
+	stops := m.stops()
+	most, up := len(stops), slices.Index(stops, m.category)
 	names := make([]categoryEntry, most)
-	for i, category := range m.categories {
+	for i, category := range stops {
 		names[i] = categoryEntry{category, m.categoryName(category)}
 	}
 	for from := range up + 1 {
@@ -136,11 +177,11 @@ func (m model) categoryEntries(room int) []categoryEntry {
 func (m model) categoryName(category string) []span {
 	count := 0
 	for _, p := range m.all {
-		if p.Category == category {
+		if category == project.All || p.Category == category {
 			count++
 		}
 	}
-	name, number := cmp.Or(category, "in "+noCategory), " "+strconv.Itoa(count)+" "
+	name, number := categoryLabel(category), " "+strconv.Itoa(count)+" "
 	if category != m.category {
 		return []span{{" " + name, normal}, {number, dim}}
 	}
@@ -195,7 +236,7 @@ func (m *model) keepCategory() bool {
 		last, err := os.ReadFile(m.opts.CategoryFile)
 		to, found = string(last), err == nil
 	}
-	if !found || !slices.Contains(m.categories, to) {
+	if !found || !slices.Contains(m.stops(), to) {
 		to = m.categories[0]
 		if i := slices.IndexFunc(m.all, func(p project.Project) bool { return key(p) == m.picked }); i >= 0 && slices.Contains(m.categories, m.all[i].Category) {
 			to = m.all[i].Category
@@ -215,12 +256,13 @@ func (m *model) keepCategory() bool {
 // nextCategory goes to the category after the one that is up (1) or before it (-1), and round
 // the ends. It does nothing where there is no other.
 func (m *model) nextCategory(by int) {
-	count := len(m.categories)
+	stops := m.stops()
+	count := len(stops)
 	if count < 2 {
 		return
 	}
-	at := slices.Index(m.categories, m.category) + by
-	m.goToCategory(m.categories[(at+count)%count])
+	at := slices.Index(stops, m.category) + by
+	m.goToCategory(stops[(at+count)%count])
 }
 
 // goToCategory puts a category up, with a card selected where it has any.
@@ -288,7 +330,7 @@ func (m model) asking() []string {
 		return nil
 	}
 	width := max(1, m.width)
-	asks, does := m.aimed.question(ansi.Truncate(p.Name, width, cutMark))
+	asks, does := m.aimed.question(ansi.Truncate(m.name(*p), width, cutMark))
 	spans := []span{{asks, bold}}
 	if _, isOpen := m.session(*p); isOpen {
 		spans = append(spans, span{" Its session is open: close it first.", normal})
@@ -346,7 +388,7 @@ type aim struct {
 }
 
 // moveTo moves the selected project to another category, or makes it inactive. The view stays,
-// with the card beside it selected, or else the first card there is.
+// with the card beside it selected where it leaves, or else the first card there is.
 func (m *model) moveTo(aimed aim) {
 	p := m.card()
 	if p == nil || key(*p) != aimed.key {
@@ -375,6 +417,9 @@ func (m *model) moveTo(aimed aim) {
 		m.edits++
 		m.place(slices.DeleteFunc(slices.Clone(m.all), func(p project.Project) bool { return p.Dir == was.Dir }))
 	} else {
+		if m.here(now) {
+			m.picked = key(now)
+		}
 		m.replace(&was, now)
 	}
 	m.leaveEmpty()

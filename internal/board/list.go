@@ -593,7 +593,7 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 	// A line above the rows counts those that have no room there. So does one below them.
 	// The rows have either line for themselves when it has none to count.
 	for folds := 0; ; {
-		from, to = window(texts, m.top, picked, height-folds)
+		from, to = window(texts, nil, m.top, picked, height-folds)
 		hidden := 0
 		if from > 0 {
 			hidden++

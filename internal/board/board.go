@@ -110,7 +110,7 @@ type model struct {
 	shown     string     // the name of the one that the user went to last, see cycle
 
 	categories []string          // as in Options.Categories
-	category   string            // the one that the projects view shows
+	category   string            // the one that the projects view shows, or project.All
 	picks      map[string]string // the picked of each category that was left
 	aimed      aim
 
@@ -143,10 +143,11 @@ type model struct {
 	was map[string]string
 
 	// held is the card under the pressed mouse button. Releasing the button there opens the
-	// card if opens is set, and moves it if the pointer has left it.
+	// card if opens is set, and moves it if the pointer has left it, to be over a column.
 	held struct {
 		key          string
 		opens, moved bool
+		over         int // -1 beside the columns
 	}
 
 	// The cards to select on the way into a filter and back out of it.
@@ -635,12 +636,12 @@ func (m *model) clear() {
 			m.told = maps.Clone(m.told)
 			m.told[m.need(s)] = true
 		}
-		m.report(p.Name+" needs you again", nil)
+		m.report(m.name(*p)+" needs you again", nil)
 	case isOpen && s.state.clearable():
 		for _, tab := range m.sharing(s) {
 			m.seen.clear(tab)
 		}
-		m.report(p.Name+" cleared until it says something new; "+clearKey+" takes that back", nil)
+		m.report(m.name(*p)+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
 		m.report("only a "+m.thing()+" that needs you can be cleared", nil)
 		return
@@ -684,7 +685,7 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		return m, nil
 	}
 	if key(*p) == m.opening {
-		m.report("opening "+p.Name+"...", nil)
+		m.report("opening "+m.name(*p)+"...", nil)
 		return m, nil
 	}
 	choice := Choice{*p, fresh}
@@ -692,7 +693,7 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		m.choice = &choice
 		return m, tea.Quit
 	}
-	m.report("opening "+p.Name+"...", nil)
+	m.report("opening "+m.name(*p)+"...", nil)
 	m.opening = key(*p)
 	open := m.opts.Open
 	return m, func() tea.Msg {

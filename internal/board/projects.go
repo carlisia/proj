@@ -58,17 +58,49 @@ func (m *model) drag(x, y int) {
 	if !m.held.moved && column == m.column && card == m.index() {
 		return
 	}
-	m.held.moved = true
+	p, at := m.card(), m.index()
+	if p == nil {
+		return
+	}
+	m.held.moved, m.held.over = true, column
+	from, to := m.group(at)
 	switch {
+	case column >= 0 && column != m.column && m.showsAll():
+		m.report("release to move to "+cmp.Or(columns[column], "unsorted")+"; it stays"+m.in(p.Category), nil)
 	case column >= 0 && column != m.column:
 		m.report("release to move to "+cmp.Or(columns[column], "unsorted"), nil)
+	case card >= 0 && (card < from || card >= to) && sorted[column] == "":
+		place, end := "first", from
+		if card >= to {
+			place, end = "last", to-1
+		}
+		says := "release to make it the "
+		if at == end {
+			says = "it is the "
+		}
+		m.report(says+place+" of the cards"+m.in(p.Category)+stays, nil)
 	default:
 		m.report("release on another card or column to move it there", nil)
 	}
 }
 
+// stays says why a card does not go past those of its category.
+const stays = "; a card stays in its category"
+
+// group returns the range of the cards in the selected column that are of the category of one
+// of them. They are all of its cards while one category is shown.
+func (m model) group(card int) (from, to int) {
+	cards := m.cards[m.column]
+	for from = card; from > 0 && cards[from-1].Category == cards[card].Category; from-- {
+	}
+	for to = card + 1; to < len(cards) && cards[to].Category == cards[card].Category; to++ {
+	}
+	return from, to
+}
+
 // place sorts the projects into columns, highest rank first, and keeps the selection on
-// the same project, following it when its status changed.
+// the same project, following it when its status changed. With all categories shown, each
+// column has the cards of one after those of another, in the order of the header.
 func (m *model) place(projects []project.Project) {
 	// A project whose folder was renamed stays selected, in either view.
 	for _, selected := range []*string{&m.picked, &m.chosen} {
@@ -117,12 +149,16 @@ func (m *model) place(projects []project.Project) {
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
+	// The cards of a single category are equal in this.
+	byCategory := func(a, b project.Project) int {
+		return cmp.Or(cmp.Compare(slices.Index(m.categories, a.Category), slices.Index(m.categories, b.Category)), cmp.Compare(a.Category, b.Category))
+	}
 	for c, cards := range m.cards {
 		byRank := func(a, b project.Project) int {
 			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
 		}
 		if sorted[c] == "" {
-			slices.SortFunc(cards, byRank)
+			slices.SortFunc(cards, func(a, b project.Project) int { return cmp.Or(byCategory(a, b), byRank(a, b)) })
 			continue
 		}
 		at := make(map[string]time.Time, len(cards))
@@ -132,23 +168,22 @@ func (m *model) place(projects []project.Project) {
 		// A project that does not tell when it was done comes after those that do. The rank
 		// orders the cards of one time, and none of them otherwise.
 		slices.SortFunc(cards, func(a, b project.Project) int {
-			return cmp.Or(b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
+			return cmp.Or(byCategory(a, b), b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
 		})
 	}
 	// The cards that are done are those of the projects that were done last. One that is
 	// selected or has an open session is a card too, and so is every one that a search finds.
 	m.older = 0
-	searching := m.view == projectsView && len(strings.Fields(m.query)) > 0
-	if cards := m.cards[done]; len(cards) > maxDone && !searching {
-		kept := cards[:maxDone:maxDone]
-		for _, p := range cards[maxDone:] {
-			if _, isOpen := m.session(p); isOpen || key(p) == m.picked {
-				kept = append(kept, p)
-				continue
+	if searching := m.view == projectsView && len(strings.Fields(m.query)) > 0; !searching {
+		each := map[string]int{} // by category
+		m.cards[done] = slices.DeleteFunc(m.cards[done], func(p project.Project) bool {
+			each[p.Category]++
+			if _, isOpen := m.session(p); each[p.Category] <= maxDone || isOpen || key(p) == m.picked {
+				return false
 			}
 			m.older++
-		}
-		m.cards[done] = kept
+			return true
+		})
 	}
 	if !m.loaded {
 		m.loaded = true
@@ -183,7 +218,7 @@ func columnOf(status string) int {
 // which is their rank.
 var sorted = map[int]string{active: "by activity", waiting: "by activity", done: "by when its projects were done"}
 
-// maxDone is how many cards the Done column has: those of the projects that were done last.
+// maxDone is how many cards a category has in the Done column: those that were done last.
 // The other projects that are done are counted under them.
 const maxDone = 10
 
@@ -337,12 +372,12 @@ func (m *model) move(by int) {
 		m.left[m.column] = near
 	}
 	m.replace(p, moved)
-	m.report(moved.Name+" -> "+cmp.Or(columns[to], "unsorted"), nil)
+	m.report(m.name(moved)+" -> "+cmp.Or(columns[to], "unsorted"), nil)
 }
 
 // reorder moves the selected card past its neighbor above (-1) or below (1), by giving it a
 // rank between those of its new neighbors. Cards of equal rank leave no room between them,
-// so the card then goes past all of them.
+// so the card then goes past all of them. It goes no further than the cards of its category do.
 func (m *model) reorder(by, past int) {
 	p := m.selected()
 	if p == nil {
@@ -355,11 +390,19 @@ func (m *model) reorder(by, past int) {
 		return
 	}
 	cards := m.cards[m.column]
-	for near := past; near >= 0 && near < len(cards); near += by {
+	start, end := m.group(m.index())
+	if past = min(max(past, start), end-1); past == m.index() {
+		if beyond := past + by; beyond >= 0 && beyond < len(cards) {
+			place := map[int]string{-1: "first", 1: "last"}[by]
+			m.report(m.name(*p)+" is the "+place+" of the cards"+m.in(p.Category)+stays, nil)
+		}
+		return
+	}
+	for near := past; near >= start && near < end; near += by {
 		// Ranks fall from top to bottom, so moving up means a higher one.
 		from := cards[near].Rank
 		rank := from - float64(by)
-		if far := near + by; far >= 0 && far < len(cards) {
+		if far := near + by; far >= start && far < end {
 			rank = (from + cards[far].Rank) / 2
 			if rank == from || rank == cards[far].Rank {
 				continue
@@ -371,7 +414,7 @@ func (m *model) reorder(by, past int) {
 			return
 		}
 		m.replace(p, moved)
-		m.report(moved.Name+" moved "+map[int]string{-1: "up", 1: "down"}[by], nil)
+		m.report(m.name(moved)+" moved "+map[int]string{-1: "up", 1: "down"}[by], nil)
 		return
 	}
 }
@@ -456,21 +499,58 @@ func (m model) heading(c int) string {
 	return style.Render(title) + dim.Render(fmt.Sprintf(" %d", len(m.cards[c])))
 }
 
-// visible renders the cards of a lane, and returns the range of them to show.
-func (m model) visible(l lane) (cards []string, from, to int) {
-	for _, p := range m.cards[l.column] {
-		cards = append(cards, m.renderCard(p, l.width-columnGap, l.column == m.column && key(p) == m.picked))
+// leads returns how many lines a card has over it for the heading of its category: one for the
+// first card of each, and else none. With one category shown that is the topmost card alone.
+func (m model) leads(column, card int) int {
+	cards := m.cards[column]
+	if card == 0 || cards[card-1].Category != cards[card].Category {
+		return 1
 	}
-	picked := -1
+	return 0
+}
+
+// groupHeading names a category over its cards in a column. While the user drags a card over
+// the column, the heading of the category that it stays in stands out.
+func (m model) groupHeading(column int, category string) string {
+	style := dim
+	if p := m.card(); m.held.key != "" && m.held.moved && m.held.over == column && p != nil && p.Category == category &&
+		(column != m.column || sorted[column] == "") {
+		style = bold.Foreground(m.ink(orange))
+	}
+	return style.Render(" " + categoryLabel(category))
+}
+
+// visible renders the cards of a lane, and returns the range of them to show, which has the
+// selected card.
+func (m model) visible(l lane) (cards []string, from, to int) {
 	if l.column == m.column {
-		picked = m.index()
+		return m.visibleWith(l, m.index())
+	}
+	return m.visibleWith(l, -1)
+}
+
+// visibleWith is visible with another card in the range, or with any if it is -1. A card that
+// is the first of its category has the heading over it, but for the topmost one: its heading is
+// on the line under that of the column, where it stays while the cards under it scroll.
+func (m model) visibleWith(l lane, picked int) (cards []string, from, to int) {
+	width := l.width - columnGap
+	leads := make([]int, len(m.cards[l.column]))
+	for i, p := range m.cards[l.column] {
+		card := m.renderCard(p, width, l.column == m.column && key(p) == m.picked)
+		if leads[i] = m.leads(l.column, i); leads[i] > 0 {
+			card = ansi.Truncate(m.groupHeading(l.column, p.Category), width, cutMark) + "\n" + card
+		}
+		cards = append(cards, card)
 	}
 	// The heading, and a line above and below the cards for the counts of hidden ones.
 	height := m.bodyHeight() - 3
 	if m.earlier(l) != "" {
 		height--
 	}
-	from, to = window(cards, m.first[l.column], picked, height)
+	from, to = window(cards, leads, m.first[l.column], picked, height)
+	if from < to && leads[from] > 0 {
+		_, cards[from], _ = strings.Cut(cards[from], "\n")
+	}
 	return cards, from, to
 }
 
@@ -488,6 +568,15 @@ func (m model) renderLane(l lane) string {
 	above, below := "", ""
 	if from > 0 {
 		above = dim.Render(fmt.Sprintf("  %d more above", from))
+	}
+	if m.showsAll() && from < to {
+		count := ""
+		if from > 0 {
+			count = fmt.Sprintf(" %d above", from)
+		}
+		room := l.width - columnGap - len(count)
+		name := ansi.Truncate(m.groupHeading(l.column, m.cards[l.column][from].Category), room, cutMark)
+		above = name + strings.Repeat(" ", max(0, room-lipgloss.Width(name))) + dim.Render(count)
 	}
 	if to < len(cards) {
 		below = dim.Render(fmt.Sprintf("  %d more below", len(cards)-to))
@@ -526,7 +615,14 @@ func (m model) at(x, y int) (column, card int, button bool) {
 		cards, from, to := m.visible(l)
 		bottom := 2 // below the heading and the line under it
 		for i := from; i < to && y >= bottom; i++ {
+			top := bottom
+			if i > from {
+				top += m.leads(l.column, i)
+			}
 			bottom += lipgloss.Height(cards[i])
+			if y < top {
+				break // on the heading of a category
+			}
 			if y < bottom {
 				// The last line of a card is the gap to the next one.
 				s, _ := m.session(m.cards[l.column][i])
@@ -577,8 +673,7 @@ func (m *model) scroll(x, y, by int) {
 	}
 	for _, l := range m.lanes() {
 		if l.column == column {
-			cards, _, _ := m.visible(l)
-			from, to := window(cards, m.first[column], -1, m.bodyHeight()-3)
+			_, from, to := m.visibleWith(l, -1)
 			m.selectCard(min(max(m.index(), from), to-1))
 		}
 	}

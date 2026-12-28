@@ -59,7 +59,9 @@ func (m model) render() string {
 	}
 	name := ""
 	if p := m.selected(); p != nil {
-		name = p.Name
+		name = m.name(*p)
+	} else if m.count(everything) == 0 && m.view == projectsView && m.showsAll() {
+		name = "no projects yet; \"proj new TITLE\" makes one"
 	} else if m.count(everything) == 0 && m.view == projectsView {
 		name = "no projects" + m.in(m.category) + " yet; \"proj new TITLE\" makes one"
 	}
@@ -76,11 +78,12 @@ func (m model) floorLine() string {
 }
 
 // selection is the line of the footer for the selected card: a band across the board, so
-// that it stands apart from the keys under it, with the card's number on a tag and its title
+// that it stands apart from the keys under it, with the card's number on a tag, after its
+// category if the name has that, and its title
 // in bold orange. After it comes a note, such as the filter.
 func (m model) selection(name, note string) string {
 	number, title := "", name
-	for _, pattern := range []*regexp.Regexp{namePattern, labelPattern} {
+	for _, pattern := range []*regexp.Regexp{fullNamePattern, labelPattern} {
 		if parts := pattern.FindStringSubmatch(name); parts != nil {
 			number, title = parts[1], parts[2]
 			break
@@ -141,9 +144,15 @@ func (m model) footer(name string) string {
 // session in the list, which has those of every category, and on a board without a header.
 func (m model) selectedIn() string {
 	if s, listed := m.chosenRow(); listed && !isNoProject(s.project) {
+		if m.name(s.project) != s.project.Name {
+			return "" // the name has it
+		}
 		return m.in(s.project.Category)
 	}
 	if m.view == projectsView && m.headerHeight() == 0 {
+		if m.showsAll() {
+			return "   all categories"
+		}
 		return m.in(m.category)
 	}
 	return ""
@@ -345,10 +354,14 @@ func (m *model) settle() {
 }
 
 // window returns the range of cards to show in a height. It starts at first, or as near to
-// it as it takes to show the picked card, if any, and to leave no room unused below.
-func window(cards []string, first, picked, height int) (from, to int) {
+// it as it takes to show the picked card, if any, and to leave no room unused below. The
+// leads are how many lines of each card do not show when it is the topmost one, nil for none.
+func window(cards []string, leads []int, first, picked, height int) (from, to int) {
 	if len(cards) == 0 {
 		return 0, 0
+	}
+	if leads == nil {
+		leads = make([]int, len(cards))
 	}
 	from = min(first, len(cards)-1)
 	if picked >= 0 {
@@ -357,15 +370,15 @@ func window(cards []string, first, picked, height int) (from, to int) {
 	used := 0
 	for to = from; to < len(cards); to++ {
 		used += lipgloss.Height(cards[to])
-		for used > height && from < picked && to <= picked {
+		for used-leads[from] > height && from < picked && to <= picked {
 			used -= lipgloss.Height(cards[from])
 			from++
 		}
-		if used > height && to > from {
+		if used-leads[from] > height && to > from {
 			return from, to
 		}
 	}
-	for from > 0 && used+lipgloss.Height(cards[from-1]) <= height {
+	for from > 0 && used+lipgloss.Height(cards[from-1])-leads[from-1] <= height {
 		from--
 		used += lipgloss.Height(cards[from])
 	}

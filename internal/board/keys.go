@@ -244,7 +244,7 @@ var explained = []struct {
 		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
 	}},
 	{"Go to", []explainer{
-		{keys: []string{tabKey}, sessions: "the next group of sessions", projects: "the next category, where there are several"},
+		{keys: []string{tabKey}, sessions: "the next group of sessions", projects: "next category or all, if there are several"},
 		{keys: []string{backTabKey}, sessions: "the group before", projects: "the category before"},
 		{keys: []string{filterKey}, projects: "the next filter, such as needs you"},
 	}},

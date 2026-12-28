@@ -536,9 +536,9 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
 			// The limits of the plan are to the right of this.
-			left := func(y int) string { return strings.TrimSpace(ansi.Truncate(lines[y], 24, "")) }
+			left := func(y int) string { return strings.TrimSpace(ansi.Truncate(lines[y], 28, "")) }
 			at, filters := m.categoryRow(), m.chipRow()
-			if left(at) != "personal 1   work 1" || filters != at+2 || !strings.HasPrefix(left(filters), "All 1   Open 1") || left(at+1) != "" {
+			if left(at) != "All 2   personal 1   work 1" || filters != at+2 || !strings.HasPrefix(left(filters), "All 1   Open 1") || left(at+1) != "" {
 				t.Errorf("%dx%d has the categories on line %d and the filters on %d:\n%s", width, height, at, filters, strings.Join(lines[:m.headerHeight()], "\n"))
 			}
 			if spread := left(at-1) == ""; spread != (height > minHeight) {
@@ -563,7 +563,7 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 	m, _ = filedBoard(t, opts, "career/P-001 a", "learning/P-001 b", "personal", "research", "side projects")
 	m = onProjects(update(update(m, m.loadSessions()()), tea.WindowSizeMsg{Width: 100, Height: 30}))
 	line := ansi.Strip(strings.Split(m.render(), "\n")[m.categoryRow()])
-	if want := " career 1   learning 1   personal 0   2 more >     "; !strings.HasPrefix(line, want) || !strings.Contains(line, " Fable ") || !strings.Contains(line, "20%") {
+	if want := " All 2   career 1   learning 1   3 more >     "; !strings.HasPrefix(line, want) || !strings.Contains(line, " Fable ") || !strings.Contains(line, "20%") {
 		t.Errorf("beside a limit the categories are %q, want %q", line, want)
 	}
 }
