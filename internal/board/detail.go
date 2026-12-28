@@ -477,7 +477,7 @@ func (m model) renderDetail(width, height int) []string {
 		where = append(where, did.Model)
 	}
 	for _, items := range flow(where, text) {
-		// The model is the last of them, in the ink that it has in the list.
+		// The model is the last of them, in full and in all of its own ink.
 		spans := []span{{items, dim}}
 		if rest, named := strings.CutSuffix(items, did.Model); named && did.Model != "" {
 			spans = []span{{rest, dim}, {did.Model, normal.Foreground(m.ink(brick))}}
