@@ -1,7 +1,9 @@
 package main
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -17,6 +19,61 @@ func skill(args ...string) (string, error) {
 	return out.String(), err
 }
 
+// skillPlace gives Claude Code an empty config folder and returns where the skill goes in it.
+func skillPlace(t *testing.T) (dir, file string) {
+	t.Helper()
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	dir = filepath.Join(config, "skills", "proj")
+	return dir, filepath.Join(dir, "SKILL.md")
+}
+
+func put(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// tree returns every path below a folder with its kind, its time and its text or its target.
+func tree(t *testing.T, root string) string {
+	t.Helper()
+	var all strings.Builder
+	err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		text := ""
+		if info.Mode()&fs.ModeSymlink != 0 {
+			text, err = os.Readlink(path)
+		} else if info.Mode().IsRegular() {
+			var data []byte
+			data, err = os.ReadFile(path)
+			text = string(data)
+		}
+		all.WriteString(strings.Join([]string{path, info.Mode().String(), info.ModTime().String(), text, ""}, "\n"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all.String()
+}
+
+func wantState(t *testing.T, state string) {
+	t.Helper()
+	if out, err := skill("status"); err != nil || !strings.HasPrefix(out, state+" ") {
+		t.Errorf("status: %q, %v; want %s", out, err, state)
+	}
+}
+
 func TestSkillShowPrintsTheFileOfTheRepository(t *testing.T) {
 	want, err := os.ReadFile("../../skills/proj/SKILL.md")
 	if err != nil {
@@ -24,5 +81,226 @@ func TestSkillShowPrintsTheFileOfTheRepository(t *testing.T) {
 	}
 	if got, err := skill("show"); err != nil || got != string(want) {
 		t.Errorf("show differs from skills/proj/SKILL.md: %v\n%s", err, got)
+	}
+}
+
+// What setup installs is the skill and one line more, under a frontmatter that is as it was.
+func TestSkillCopyIsTheSkillWithItsMark(t *testing.T) {
+	want, err := skill("show")
+	if err != nil {
+		t.Fatal(err)
+	}
+	front, rest, found := strings.Cut(skillCopy(), skillMark)
+	_, guide, ended := strings.Cut(rest, " -->\n")
+	if !found || !ended || front+guide != want {
+		t.Errorf("without its mark, the copy is not the skill:\n%s", skillCopy())
+	}
+	if !strings.HasPrefix(front, "---\nname: proj\n") || !strings.HasSuffix(front, "\n---\n") || strings.Count(front, "---\n") != 2 {
+		t.Errorf("the mark is not right under the frontmatter:\n%s", front)
+	}
+}
+
+func TestSkillSetupAndRemove(t *testing.T) {
+	dir, file := skillPlace(t)
+	other := filepath.Join(filepath.Dir(dir), "other", "SKILL.md")
+	put(t, other, "other")
+	wantState(t, "missing")
+	if out, err := skill("setup", "--dry-run"); err != nil || out != "would install: "+dir+"\n" {
+		t.Errorf("setup --dry-run: %q, %v", out, err)
+	}
+	wantState(t, "missing")
+	if out, err := skill("remove"); err != nil || out != "not installed: "+dir+"\n" {
+		t.Errorf("remove with nothing there: %q, %v", out, err)
+	}
+
+	if out, err := skill("setup"); err != nil || out != "installed: "+dir+"\n" {
+		t.Errorf("setup: %q, %v", out, err)
+	}
+	wantState(t, "current")
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Errorf("the folder of the skill has %v, %v; want SKILL.md alone", entries, err)
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("the skill is %v, %v", info, err)
+	}
+	was := tree(t, dir)
+	for _, args := range [][]string{{"setup"}, {"setup", "--force"}, {"remove", "--dry-run"}} {
+		if out, err := skill(args...); err != nil || tree(t, dir) != was {
+			t.Errorf("%v changed a current skill: %q, %v", args, out, err)
+		}
+	}
+
+	if out, err := skill("remove"); err != nil || out != "removed: "+dir+"\n" {
+		t.Errorf("remove: %q, %v", out, err)
+	}
+	wantState(t, "missing")
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Errorf("the empty folder is still there: %v", err)
+	}
+	if text, err := os.ReadFile(other); err != nil || string(text) != "other" {
+		t.Errorf("another skill is %q, %v", text, err)
+	}
+}
+
+func TestSkillSetupUpdatesAnOutdatedCopy(t *testing.T) {
+	_, file := skillPlace(t)
+	for name, text := range map[string]string{
+		"of another proj": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n",
+		"edited since":    skillCopy() + "mine\n",
+	} {
+		put(t, file, text)
+		wantState(t, "outdated")
+		if out, err := skill("setup", "--dry-run"); err != nil || !strings.HasPrefix(out, "would update: ") {
+			t.Errorf("%s: setup --dry-run: %q, %v", name, out, err)
+		}
+		wantState(t, "outdated")
+		if out, err := skill("setup"); err != nil || !strings.HasPrefix(out, "updated: ") {
+			t.Errorf("%s: setup: %q, %v", name, out, err)
+		}
+		wantState(t, "current")
+	}
+}
+
+func TestSkillLeavesAForeignFile(t *testing.T) {
+	dir, file := skillPlace(t)
+	// The file as it is in the repository has no mark: someone put it there by hand.
+	unmarked, err := skill("show")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"---\nname: proj\n---\nmine\n", unmarked} {
+		put(t, file, text)
+		wantState(t, "foreign")
+		was := tree(t, dir)
+		if out, err := skill("setup"); err == nil || !strings.Contains(err.Error(), "--force") {
+			t.Errorf("setup over a foreign skill: %q, %v", out, err)
+		}
+		if out, err := skill("setup", "--force", "--dry-run"); err != nil || !strings.HasPrefix(out, "would replace: ") {
+			t.Errorf("setup --force --dry-run: %q, %v", out, err)
+		}
+		if out, err := skill("remove"); err != nil || !strings.HasPrefix(out, "left alone") {
+			t.Errorf("remove of a foreign skill: %q, %v", out, err)
+		}
+		if tree(t, dir) != was {
+			t.Errorf("a foreign skill was changed")
+		}
+		if out, err := skill("setup", "--force"); err != nil || !strings.HasPrefix(out, "replaced: ") {
+			t.Errorf("setup --force: %q, %v", out, err)
+		}
+		wantState(t, "current")
+	}
+}
+
+func TestSkillRemoveKeepsAFolderWithOtherFiles(t *testing.T) {
+	dir, file := skillPlace(t)
+	notes := filepath.Join(dir, "notes.md")
+	put(t, notes, "mine")
+	wantState(t, "missing")
+	if _, err := skill("setup"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := skill("remove"); err != nil || !strings.Contains(out, "other files") {
+		t.Errorf("remove: %q, %v", out, err)
+	}
+	if _, err := os.Lstat(file); !os.IsNotExist(err) {
+		t.Errorf("the skill is still there: %v", err)
+	}
+	if text, err := os.ReadFile(notes); err != nil || string(text) != "mine" {
+		t.Errorf("the other file is %q, %v", text, err)
+	}
+}
+
+// Nothing goes through a link, whatever it leads to: not even to a copy that proj installed.
+func TestSkillNeverGoesThroughALink(t *testing.T) {
+	for name, text := range map[string]string{
+		"a foreign skill":  "---\nname: proj\n---\nmine\n",
+		"a current copy":   skillCopy(),
+		"an outdated copy": skillCopy() + "mine\n",
+		"nothing":          "",
+	} {
+		for _, at := range []string{"folder", "file"} {
+			t.Run(at+" to "+name, func(t *testing.T) {
+				dir, file := skillPlace(t)
+				away := filepath.Join(t.TempDir(), "proj")
+				link, target := dir, away
+				if at == "file" {
+					link, target = file, filepath.Join(away, "SKILL.md")
+				}
+				if text != "" {
+					put(t, filepath.Join(away, "SKILL.md"), text)
+				}
+				if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
+				config, behind := os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Dir(away)
+				was, wasBehind := tree(t, config), tree(t, behind)
+
+				wantState(t, "foreign")
+				if out, err := skill("status"); err != nil || !strings.Contains(out, link+" is a link to "+target) {
+					t.Errorf("status does not say where the link leads: %q, %v", out, err)
+				}
+				for _, args := range [][]string{{"setup"}, {"setup", "--force"}, {"setup", "--force", "--dry-run"}} {
+					if out, err := skill(args...); err == nil || !strings.Contains(err.Error(), "remove it by hand first") || !strings.Contains(err.Error(), target) {
+						t.Errorf("%v: %q, %v", args, out, err)
+					}
+				}
+				for _, args := range [][]string{{"remove"}, {"remove", "--dry-run"}} {
+					if out, err := skill(args...); err != nil || !strings.HasPrefix(out, "left alone") || !strings.Contains(out, target) {
+						t.Errorf("%v: %q, %v", args, out, err)
+					}
+				}
+				if tree(t, config) != was {
+					t.Error("the link was changed")
+				}
+				if tree(t, behind) != wasBehind {
+					t.Error("what is behind the link was changed")
+				}
+			})
+		}
+	}
+}
+
+// --force replaces a plain file, and nothing else that is in the way.
+func TestSkillSetupReplacesNoFolder(t *testing.T) {
+	for _, test := range []struct{ in, why string }{
+		{"", "proj is not a folder"},                  // a file where the folder goes
+		{"SKILL.md/inside", "SKILL.md is not a file"}, // a folder where the file goes
+	} {
+		dir, _ := skillPlace(t)
+		put(t, filepath.Join(dir, test.in), "mine")
+		wantState(t, "foreign")
+		was := tree(t, dir)
+		if out, err := skill("setup", "--force"); err == nil || !strings.Contains(err.Error(), test.why) {
+			t.Errorf("setup --force: %q, %v; want %s", out, err, test.why)
+		}
+		if out, err := skill("remove"); err != nil || !strings.HasPrefix(out, "left alone") {
+			t.Errorf("remove: %q, %v", out, err)
+		}
+		if tree(t, dir) != was {
+			t.Errorf("what was in the way was changed: %s", test.why)
+		}
+	}
+}
+
+func TestSkillThatCannotBeRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	_, file := skillPlace(t)
+	put(t, file, skillCopy())
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, "unreadable")
+	for _, args := range [][]string{{"setup", "--force"}, {"remove"}} {
+		if out, err := skill(args...); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("%v: %q, %v", args, out, err)
+		}
+	}
+	if info, err := os.Lstat(file); err != nil || info.Mode().Perm() != 0 {
+		t.Errorf("the file is %v, %v", info, err)
 	}
 }
