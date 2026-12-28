@@ -205,6 +205,28 @@ func TestDeactivate(t *testing.T) {
 	}
 }
 
+// A README.md that cannot be read does not make a move that was done look like one that failed.
+func TestAMoveOfAnUnreadableProject(t *testing.T) {
+	root := filed(t, "work/P-004 x")
+	readme := filepath.Join(root, "personal", "P-032 shed", "README.md")
+	write(t, readme, "---\nstatus: active\n---\n")
+	p, err := Load(filepath.Dir(readme))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(readme, 0); err != nil {
+		t.Fatal(err)
+	}
+	now, err := p.MoveTo("work")
+	if err != nil || now.FullName() != "work/P-005 shed" || now.Dir != filepath.Join(root, "work", "P-005 shed") || now.Rank != 5 {
+		t.Fatalf("MoveTo = %+v, %v", now, err)
+	}
+	away, err := now.Deactivate()
+	if err != nil || away.FullName() != "work/P-005 shed" || !away.Inactive() || !isFolder(away.Dir) {
+		t.Errorf("Deactivate = %+v, %v", away, err)
+	}
+}
+
 func TestMoveToRefuses(t *testing.T) {
 	root := filed(t, "P-001 a", "personal/P-001 b", "personal/notes", "work/sub")
 	for _, test := range []struct{ dir, to, want string }{

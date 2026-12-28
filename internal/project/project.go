@@ -324,7 +324,8 @@ func (p Project) moved(dir, category string) (Project, error) {
 	if err := os.Rename(p.Dir, dir); err != nil {
 		return p, err
 	}
-	return folder{dir: dir, category: category}.load()
+	// The move is done, so a README.md that cannot be read is no failure of it.
+	return folder{dir: dir, category: category}.found(), nil
 }
 
 // sequence returns the folder whose numbers the project's is one of: that of its category, or
@@ -415,11 +416,7 @@ func Find(root string, terms []string) ([]Project, error) {
 		if !matches(f.category, f.name(), terms) {
 			continue
 		}
-		p, err := f.load()
-		if err != nil {
-			p = Project{Name: f.name(), Dir: f.dir, Category: f.category, Rank: float64(number(f.name()))}
-		}
-		found = append(found, p)
+		found = append(found, f.found())
 	}
 	if len(found) > 0 {
 		return found, nil
@@ -777,6 +774,16 @@ func (f folder) load() (Project, error) {
 	p, err := Load(f.dir)
 	p.Category = f.category
 	return p, err
+}
+
+// found is load for a caller that needs no more than the folder: when the README.md cannot be
+// read, the project has nothing of what that holds.
+func (f folder) found() Project {
+	p, err := f.load()
+	if err != nil {
+		return Project{Name: f.name(), Dir: f.dir, Category: f.category, Rank: float64(number(f.name()))}
+	}
+	return p
 }
 
 // homes lists the folders that projects lie in: root and each category, each with its inactive
