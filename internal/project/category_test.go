@@ -57,6 +57,18 @@ func TestCategoriesAreTheOtherFolders(t *testing.T) {
 	}
 }
 
+// A category can be named as people name all of them. It is a category like any other, and
+// none can have the name that the program has for all.
+func TestNoCategoryIsAll(t *testing.T) {
+	root := filed(t, "All/P-001 a", "work/P-001 b")
+	if got, err := Categories(root); err != nil || !slices.Equal(got, []string{"All", "work"}) {
+		t.Errorf("Categories = %q, %v", got, err)
+	}
+	if name, err := NewCategory(root, All); err == nil {
+		t.Errorf("NewCategory makes %q", name)
+	}
+}
+
 // half is a vault that is half moved: some projects are filed, and some are not yet.
 func half(t *testing.T) string {
 	return filed(t, "P-001 a", "P-021 b", "P-021 c", "x_inActive/P-004 d",
@@ -340,7 +352,8 @@ func TestMoveToRefuses(t *testing.T) {
 	root := filed(t, "P-001 a", "personal/P-001 b", "personal/notes", "work/sub")
 	for _, test := range []struct{ dir, to, want string }{
 		{"P-001 a", "work", "drag its folder"},
-		{"personal/P-001 b", "personal", "already"},
+		{"personal/P-001 b", "personal", "personal/P-001 b is in personal already"},
+		{"personal/P-001 b", All, "no category"},
 		{"personal/P-001 b", "none", "no category"},
 		{"personal/P-001 b", "", "no category"},
 		{"personal/P-001 b", "work/sub", "no category"},

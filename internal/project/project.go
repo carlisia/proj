@@ -41,6 +41,11 @@ const (
 	keyFinished   = "finished"
 )
 
+// All stands for every category at once where one of them is named, such as in the file where
+// the board keeps the category that it showed last. It is no category itself: Categories does
+// not return it, and no folder can have this name.
+const All = "/"
+
 // The statuses a project moves through.
 const (
 	Backlog = "backlog"
@@ -295,13 +300,13 @@ func (p Project) CanMoveTo(category string) error {
 	to := filepath.Join(p.root(), category)
 	switch {
 	case !p.Numbered():
-		return fmt.Errorf("%s is not a numbered project", p.Name)
+		return fmt.Errorf("%s is not a numbered project", p.FullName())
 	case p.Category == "":
-		return fmt.Errorf("%s is in no category yet; drag its folder into one, which keeps its number (in a notes app that updates links, the links to its notes keep working too)", p.Name)
+		return fmt.Errorf("%s is in no category yet; drag its folder into one, which keeps its number (in a notes app that updates links, the links to its notes keep working too)", p.FullName())
 	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
 		return fmt.Errorf("there is no category %q", category)
 	case Same(to, p.sequence()):
-		return fmt.Errorf("%s is in %s already", p.Name, category)
+		return fmt.Errorf("%s is in %s already", p.FullName(), category)
 	}
 	target, err := os.Readlink(p.Dir)
 	if err != nil || filepath.IsAbs(target) {
@@ -318,7 +323,7 @@ func (p Project) CanMoveTo(category string) error {
 	}
 	// Joined as text, so that the ".." of the target go up from where the new parent really is.
 	if !Same(to+"/"+target, p.Dir) {
-		return fmt.Errorf("%s is a link that would not lead to its folder from there; move it by hand", p.Name)
+		return fmt.Errorf("%s is a link that would not lead to its folder from there; move it by hand", p.FullName())
 	}
 	return nil
 }
@@ -337,15 +342,15 @@ func (p Project) Deactivate() (Project, error) {
 func (p Project) CanDeactivate() error {
 	switch {
 	case !p.Numbered():
-		return fmt.Errorf("%s is not a numbered project", p.Name)
+		return fmt.Errorf("%s is not a numbered project", p.FullName())
 	case p.Inactive():
-		return fmt.Errorf("%s is inactive already", p.Name)
+		return fmt.Errorf("%s is inactive already", p.FullName())
 	}
 	// A link with a relative path would lead elsewhere from the inactive folder, one level down.
 	if info, err := os.Lstat(p.Dir); err != nil {
 		return err
 	} else if info.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("%s is a link; move it by hand", p.Name)
+		return fmt.Errorf("%s is a link; move it by hand", p.FullName())
 	}
 	return nil
 }

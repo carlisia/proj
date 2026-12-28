@@ -442,8 +442,8 @@ func linkedBoard(t *testing.T, target string, folders ...string) (model, string)
 // asked about it.
 func TestALinkIsRefusedWithoutAQuestion(t *testing.T) {
 	for _, tt := range []struct{ key, target, want string }{
-		{inactiveKey, "../../code/shed", "P-001 a is a link; move it by hand"},
-		{moveToKey, "shed", "P-001 a is a link that would not lead to its folder from there; move it by hand"},
+		{inactiveKey, "../../code/shed", "personal/P-001 a is a link; move it by hand"},
+		{moveToKey, "shed", "personal/P-001 a is a link that would not lead to its folder from there; move it by hand"},
 	} {
 		m, root := linkedBoard(t, tt.target, "work")
 		m = press(m, tt.key)
