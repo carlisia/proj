@@ -8,7 +8,7 @@ import (
 
 // state is what a session does, as the board tells it apart. A report of Claude Code has
 // one of them as its own word, and any other word is a state that the board does not know.
-// The tasks that a session started have the same ones.
+// The workers that a session started have the same ones.
 type state string
 
 const (

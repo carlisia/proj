@@ -29,9 +29,9 @@ func detailLook() panesMsg {
 			"s5": {Label: "A1 - tax forms", State: "idle"},
 			"s6": {
 				Label: "AA1 - seed list", State: "working",
-				Tasks: append(atWork("watch the tray", "npm run dev"),
-					rex.Task{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
-					rex.Task{Name: "sort the packets", State: "idle"}),
+				Workers: append(atWork("watch the tray", "npm run dev"),
+					rex.Worker{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					rex.Worker{Name: "sort the packets", State: "idle"}),
 			},
 			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
 			"s8": {Label: "D1 - recipe book", State: string(stateCommit), Message: "feat: Add the index"},

@@ -117,14 +117,14 @@ func TestFrameDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 }
 
-// The row of a session has the mark of its tasks while one of them works or waits, whatever
+// The row of a session has the mark of its workers while one of them works or waits, whatever
 // the detail beside it names.
-func TestFrameDetailNamesTheTasksOfASession(t *testing.T) {
+func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	resting := rex.Task{Name: "scan", State: "idle", Note: "between two batches"}
-	for name, tasks := range map[string][]rex.Task{
-		"no task":                           nil,
+	resting := rex.Worker{Name: "scan", State: "idle", Note: "between two batches"}
+	for name, workers := range map[string][]rex.Worker{
+		"no worker":                         nil,
 		"one that rests":                    {resting},
 		"one that waits":                    {{Name: "a", State: "blocked"}},
 		"one that works":                    atWork("a"),
@@ -133,7 +133,7 @@ func TestFrameDetailNamesTheTasksOfASession(t *testing.T) {
 			{Name: "bind", State: "working", Note: "page 3 of 9"}, {Name: "file them", State: "blocked"}},
 	} {
 		pane := look.panes["s5"]
-		pane.Tasks = tasks
+		pane.Workers = workers
 		look.panes["s5"] = pane
 		on := update(m, look)
 		for range on.rows {
@@ -142,7 +142,7 @@ func TestFrameDetailNamesTheTasksOfASession(t *testing.T) {
 			}
 		}
 		if row := strings.Split(listText(on), "\n")[on.headerHeight():]; chosenTab(on) != "A1" || !slices.ContainsFunc(row, func(line string) bool {
-			return strings.Contains(line, "tax forms") && strings.Contains(line, taskMark) == (pane.Count("working")+pane.Count("blocked") > 0)
+			return strings.Contains(line, "tax forms") && strings.Contains(line, workerMark) == (pane.Count("working")+pane.Count("blocked") > 0)
 		}) {
 			t.Errorf("the row of a session with %s:\n%s", name, listText(on))
 		}

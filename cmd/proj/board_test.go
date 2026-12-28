@@ -242,7 +242,7 @@ func TestOneBoardGivesTheNotices(t *testing.T) {
 func workersOn(store worker.Store, panes map[string]rex.Pane) string {
 	var all []string
 	for session, pane := range withWorkers(store, panes) {
-		for _, on := range pane.Tasks {
+		for _, on := range pane.Workers {
 			all = append(all, strings.TrimSpace(session+": "+on.Name+" "+on.State+" "+on.Note))
 		}
 	}
@@ -270,26 +270,26 @@ func TestBoardGetsReportedWorkers(t *testing.T) {
 		}
 	}
 	panes := map[string]rex.Pane{
-		"s1": {ID: "block:b1", PID: nobody, State: "done", Tasks: []rex.Task{{Name: "npm run dev", State: "working"}}},
+		"s1": {ID: "block:b1", PID: nobody, State: "done", Workers: []rex.Worker{{Name: "npm run dev", State: "working"}}},
 		"s2": {ID: "block:b2", PID: another, State: "done"},
 	}
 	got := withWorkers(store, panes)
 	// A worker has the time that it was reported at, whatever its state is. What Claude
 	// Code runs has the time that Rex gave it, which here is none.
-	want := []rex.Task{
+	want := []rex.Worker{
 		{Name: "npm run dev", State: "working"},
 		{Name: "api tests", State: "working", Since: at},
 		{Name: "fm/docs", State: "blocked", Note: "approve Bash: git push", Since: at.Add(time.Second)},
 		{Name: "fm/idle", State: "idle", Since: at.Add(2 * time.Second)},
 	}
-	same := func(a, b rex.Task) bool {
+	same := func(a, b rex.Worker) bool {
 		return a.Name == b.Name && a.State == b.State && a.Note == b.Note && a.Since.Equal(b.Since)
 	}
-	if !slices.EqualFunc(got["s1"].Tasks, want, same) {
-		t.Errorf("the session's pane has %+v, want %+v", got["s1"].Tasks, want)
+	if !slices.EqualFunc(got["s1"].Workers, want, same) {
+		t.Errorf("the session's pane has %+v, want %+v", got["s1"].Workers, want)
 	}
-	if len(got["s2"].Tasks) != 0 || len(got) != 2 {
-		t.Errorf("another session's pane has %+v, of %d panes", got["s2"].Tasks, len(got))
+	if len(got["s2"].Workers) != 0 || len(got) != 2 {
+		t.Errorf("another session's pane has %+v, of %d panes", got["s2"].Workers, len(got))
 	}
 	if got["s1"].Count("working") != 2 || got["s1"].Count("blocked") != 1 {
 		t.Errorf("%d at work and %d that wait", got["s1"].Count("working"), got["s1"].Count("blocked"))

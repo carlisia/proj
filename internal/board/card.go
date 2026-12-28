@@ -20,13 +20,13 @@ const (
 	signInButton  = " Sign in "
 	commitButton  = " Commit "
 	failedButton  = " Open "
-	taskMark      = "& " // goes before what a session runs in the background
+	workerMark    = "& " // goes before what a session runs in the background
 	cardEdge      = 1    // columns left of a card's text
 	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ " // goes before the name of a branch on a card
 	nextLabel     = "Next: "
 	clearedNote   = "cleared" // stands where the button is on a card that needs the user
-	waitsNote     = " waits"  // goes after the name of a background task that waits
+	waitsNote     = " waits"  // goes after the name of a worker that waits
 )
 
 // asked has the button of a card whose session is blocked, by what it waits for.
@@ -35,7 +35,7 @@ var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 var spinner = []string{"|", "/", "-", "\\"}
 
 // pulse is the mark of a session that rests while what it started still works: a dot that
-// goes up and comes down, before the count of its tasks. Its ink is that of taskMark, faint.
+// goes up and comes down, before the count of its workers. Its ink is that of workerMark, faint.
 // Each frame is one byte, as those of the spinner are, and lasts pulsePace turns of it.
 var pulse = []string{".", ":", "'", ":"}
 
@@ -205,7 +205,7 @@ func (m model) sessionLines(s session, width int) [][]span {
 		for _, text := range wrap(s.asks(), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		lines = append(lines, m.taskLines(s, width)...)
+		lines = append(lines, m.workerLines(s, width)...)
 		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
 		lines = append(lines, nil, []span{{s.button(), pressed}, {"  " + openKey, dim}})
 	case s.cleared:
@@ -213,7 +213,7 @@ func (m model) sessionLines(s session, width int) [][]span {
 		for _, text := range wrap(s.asks(), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		lines = append(lines, m.taskLines(s, width)...)
+		lines = append(lines, m.workerLines(s, width)...)
 		lines = append(lines, nil, []span{{clearedNote, dim}, {"  " + openKey, dim}})
 	case s.state == stateWorking:
 		// What Claude said last comes first, in words, and under it what it does now.
@@ -236,7 +236,7 @@ func (m model) sessionLines(s session, width int) [][]span {
 			doing = append([][]span{{{mark, normal.Foreground(m.ink(cyan))}, {text, dim}}}, doing...)
 		}
 		lines = append(lines, doing...)
-		lines = append(lines, m.taskLines(s, width)...)
+		lines = append(lines, m.workerLines(s, width)...)
 		frame, note := spinner[m.frame%len(spinner)], "at work"
 		if !s.busy() {
 			note = "in the background"
@@ -272,33 +272,33 @@ func (m model) sessionLines(s session, width int) [][]span {
 	return lines
 }
 
-// taskLines names what a session runs in the background, one to a line, and counts those
-// that it has no line for. A task that waits comes first and says so, and one that rests
+// workerLines names what a session runs in the background, one to a line, and counts those
+// that it has no line for. A worker that waits comes first and says so, and one that rests
 // has no line.
-func (m model) taskLines(s session, width int) [][]span {
+func (m model) workerLines(s session, width int) [][]span {
 	var names []string
-	for _, task := range s.tasks {
+	for _, worker := range s.workers {
 		switch {
-		case state(task.State) != stateAsks:
-		case task.Note == "":
-			names = append(names, task.Name+waitsNote)
+		case state(worker.State) != stateAsks:
+		case worker.Note == "":
+			names = append(names, worker.Name+waitsNote)
 		default:
-			names = append(names, task.Name+waitsNote+": "+task.Note)
+			names = append(names, worker.Name+waitsNote+": "+worker.Note)
 		}
 	}
-	for _, task := range s.tasks {
-		if state(task.State) == stateWorking {
-			names = append(names, task.Name)
+	for _, worker := range s.workers {
+		if state(worker.State) == stateWorking {
+			names = append(names, worker.Name)
 		}
 	}
 	var lines [][]span
-	mark := span{taskMark, normal.Foreground(m.ink(cyan))}
+	mark := span{workerMark, normal.Foreground(m.ink(cyan))}
 	for i, name := range names {
-		if rest := len(names) - i; i == maxTaskLines-1 && rest > 1 {
+		if rest := len(names) - i; i == maxWorkerLines-1 && rest > 1 {
 			lines = append(lines, []span{mark, {fmt.Sprintf("%d more in the background", rest), dim}})
 			break
 		}
-		lines = append(lines, []span{mark, {ansi.Truncate(name, max(1, width-lipgloss.Width(taskMark)), "..."), dim}})
+		lines = append(lines, []span{mark, {ansi.Truncate(name, max(1, width-lipgloss.Width(workerMark)), "..."), dim}})
 	}
 	return lines
 }

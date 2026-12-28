@@ -91,13 +91,13 @@ func typed(m model, text string) model {
 	return m
 }
 
-// atWork returns background tasks that run, by name.
-func atWork(names ...string) []rex.Task {
-	var tasks []rex.Task
+// atWork returns workers that run, by name.
+func atWork(names ...string) []rex.Worker {
+	var workers []rex.Worker
 	for _, name := range names {
-		tasks = append(tasks, rex.Task{Name: name, State: "working"})
+		workers = append(workers, rex.Worker{Name: name, State: "working"})
 	}
-	return tasks
+	return workers
 }
 
 // detailText returns the detail of the selected session as text: what is past the rule on
@@ -127,9 +127,9 @@ func listLook() panesMsg {
 			"s5": {Label: "A1 - tax forms", State: "idle"},
 			"s6": {
 				Label: "AA1 - seed list", State: "working",
-				Tasks: append(atWork("watch the tray", "npm run dev"),
-					rex.Task{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
-					rex.Task{Name: "sort the packets", State: "idle"}),
+				Workers: append(atWork("watch the tray", "npm run dev"),
+					rex.Worker{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					rex.Worker{Name: "sort the packets", State: "idle"}),
 			},
 			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
 			"s8": {Label: "D1 - recipe book", State: string(stateCommit), Message: "feat: Add the index"},

@@ -382,21 +382,21 @@ func (s session) noted() int {
 	return apart(lipgloss.Width(clearedNote))
 }
 
-// beside counts what a session started and that runs apart from its own turn: the tasks at
+// beside counts what a session started and that runs apart from its own turn: the workers at
 // work, as in "3 in the background", and those that wait on a prompt, as in "1 waits". A row
-// has the counts on its own line and no names. A task that rests counts for neither, and the
+// has the counts on its own line and no names. A worker that rests counts for neither, and the
 // result is nil for a session that has none at work and none that waits.
 func (m model) beside(s session, words bool) []span {
 	if s.running+s.waiting == 0 {
 		return nil
 	}
-	spans := []span{{taskMark, normal.Foreground(m.ink(cyan))}}
-	// The tasks of a session that does not work itself are the only thing of it that moves.
+	spans := []span{{workerMark, normal.Foreground(m.ink(cyan))}}
+	// The workers of a session that does not work itself are the only thing of it that moves.
 	if s.rests() {
 		spans = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, spans...)
 	}
 	if s.running > 0 {
-		// Without the words, the tasks at work are a number alone, as in "& 3, 1 waits".
+		// Without the words, the workers at work are a number alone, as in "& 3, 1 waits".
 		count := strconv.Itoa(s.running)
 		if words {
 			count += " in the background"

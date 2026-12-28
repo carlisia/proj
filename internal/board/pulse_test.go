@@ -9,19 +9,19 @@ import (
 )
 
 // A session that does not work itself while what it started does has the pulse before the
-// count of its tasks, on its row and in its detail. Its own mark stays, and so does its group.
+// count of its workers, on its row and in its detail. Its own mark stays, and so does its group.
 // A session at work has the spinner and no pulse.
 func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	for session, tasks := range map[string][]rex.Task{
+	for session, workers := range map[string][]rex.Worker{
 		"s1": atWork("measure"),                  // needs you
 		"s4": atWork("glaze", "fire"),            // its turn is over
 		"s5": {{Name: "scan", State: "blocked"}}, // idle, and nothing of it works
 	} {
 		pane := look.panes[session]
-		if pane.Tasks = tasks; session == "s4" {
-			pane.State, pane.Kind = "working", background
+		if pane.Workers = workers; session == "s4" {
+			pane.State, pane.Kind = "working", onlyWorkers
 		}
 		look.panes[session] = pane
 	}
@@ -44,21 +44,21 @@ func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 		t.Fatalf("the pulse has %q, one every %d turns; the spinner has %q", pulse, pulsePace, spinner)
 	}
 	for turn := range 4 * pulsePace * len(pulse) {
-		beat := pulse[turn/pulsePace%len(pulse)] + " " + taskMark
+		beat := pulse[turn/pulsePace%len(pulse)] + " " + workerMark
 		for name, want := range map[string]struct{ starts, has string }{
 			"P-001 Garden shed": {"! B1", beat + "1"},
 			"P-004 Kiln":        {"* A10", beat + "2"},
-			"seed list":         {spinner[turn%len(spinner)] + " AA1", "  " + taskMark + "2"},
+			"seed list":         {spinner[turn%len(spinner)] + " AA1", "  " + workerMark + "2"},
 			"P-002 Bread":       {spinner[turn%len(spinner)] + " A2", ""},
-			"tax forms":         {"o A1", "  " + taskMark + "1 waits"},
+			"tax forms":         {"o A1", "  " + workerMark + "1 waits"},
 		} {
 			if line := row(m, name); !strings.HasPrefix(line, want.starts) || !strings.Contains(line, want.has) ||
-				strings.Contains(line, taskMark) != strings.Contains(want.has, taskMark) || strings.Contains(line, beat) != strings.Contains(want.has, beat) {
+				strings.Contains(line, workerMark) != strings.Contains(want.has, workerMark) || strings.Contains(line, beat) != strings.Contains(want.has, beat) {
 				t.Fatalf("turn %d: the row of %s is %q, want it to start with %q and to have %q", turn, name, line, want.starts, want.has)
 			}
 		}
 		// The selected session is the one that needs the user, and its detail has the pulse too.
-		if detail, want := detailText(m), " "+tasksLabel+"  "+strings.TrimSuffix(beat, taskMark)+"1 running"; !slices.Contains(detail, want) {
+		if detail, want := detailText(m), " "+workersLabel+"  "+strings.TrimSuffix(beat, workerMark)+"1 running"; !slices.Contains(detail, want) {
 			t.Fatalf("turn %d: the detail has no line %q:\n%s", turn, want, strings.Join(detail, "\n"))
 		}
 		if got, want := m.View().Content, m.render(); got != want {
@@ -70,12 +70,12 @@ func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 		m = update(m, spinMsg{})
 	}
 
-	// The pulse moves while no session works itself, and nothing moves once the tasks are over.
+	// The pulse moves while no session works itself, and nothing moves once the workers are over.
 	for _, session := range []string{"s2", "s4", "s6"} {
 		look.panes[session] = rex.Pane{Label: look.panes[session].Label, State: "idle"}
 	}
 	if m = update(m, look); !m.moves() || !m.spinning {
-		t.Errorf("with one task at work and no session: moves %v, spinning %v", m.moves(), m.spinning)
+		t.Errorf("with one worker at work and no session: moves %v, spinning %v", m.moves(), m.spinning)
 	}
 	before := m.frame
 	if m = update(m, spinMsg{}); m.frame != before+1 || !m.spinning {

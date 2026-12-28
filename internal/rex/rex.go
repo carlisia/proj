@@ -56,46 +56,46 @@ type Pane struct {
 
 	Since time.Time // when the state was reported
 
-	// Tasks is what the session has running apart from its own turn, such as a server that it
+	// Workers is what the session has running apart from its own turn, such as a server that it
 	// started. They can outlast its turn.
-	Tasks []Task
+	Workers []Worker
 }
 
-// Task is something that a session started and that runs apart from the session's own turn.
-type Task struct {
+// Worker is something that a session started and that runs apart from the session's own turn.
+type Worker struct {
 	Name string
 
-	// State is "working" for a task that runs, "blocked" for one that waits for an answer,
+	// State is "working" for a worker that runs, "blocked" for one that waits for an answer,
 	// and "idle" for one that rests between two turns of its own.
 	State string
 
-	// Note goes with the state. For a blocked task it is what the task waits for, when it
+	// Note goes with the state. For a blocked worker it is what the worker waits for, when it
 	// tells.
 	Note string
 
-	// Model is the model that the task runs on, such as "Opus 5.6". It is empty when no
+	// Model is the model that the worker runs on, such as "Opus 5.6". It is empty when no
 	// record tells.
 	Model string
 
-	// Since is when the task began, as its record tells. A task that Claude Code reports to
+	// Since is when the worker began, as its record tells. A worker that Claude Code reports to
 	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
 	// zero when no record tells.
 	Since time.Time
 }
 
-// Count returns how many of the session's tasks are in a state.
+// Count returns how many of the session's workers are in a state.
 func (p Pane) Count(state string) int {
 	n := 0
-	for _, task := range p.Tasks {
-		if task.State == state {
+	for _, worker := range p.Workers {
+		if worker.State == state {
 			n++
 		}
 	}
 	return n
 }
 
-// unnamed is the name of a background task that reports none.
-const unnamed = "background task"
+// unnamed is the name of a worker that reports none.
+const unnamed = "worker"
 
 // panesScript collects the panes that run Claude Code. A session or pane that closed after it
 // was listed has nothing to report, and any other failure ends the script with an error. One
@@ -253,10 +253,10 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			case r.ID != "":
 				switch r.State {
 				case "working":
-					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Since: r.Updated})
+					pane.Workers = append(pane.Workers, Worker{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Since: r.Updated})
 				case "blocked":
-					// The message of a task that waits is what it waits for, and so not its name.
-					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Since: r.Updated})
+					// The message of a worker that waits is what it waits for, and so not its name.
+					pane.Workers = append(pane.Workers, Worker{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Since: r.Updated})
 				}
 			case !own:
 				own = true

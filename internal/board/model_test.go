@@ -116,11 +116,11 @@ func TestListHasAColumnOfModels(t *testing.T) {
 			" o A1   tax forms    sonnet 5.6   taxes/ @ returns-of-2026    5m ",
 			" " + spinner[0] + " A2   P-002 Bread  opus 5.6                                 5m ",
 			" ! B1   P-001 Garden shed                        fable 5.2    5m ",
-			" " + spinner[0] + " AA1  seed list                  " + taskMark + "2, 1 waits  haiku 5.5    5m ",
+			" " + spinner[0] + " AA1  seed list                  " + workerMark + "2, 1 waits  haiku 5.5    5m ",
 		},
 		48: {
 			" ! B1   P-001 Garden shed       fable 5.2    5m ",
-			" " + spinner[0] + " AA1  seed list             " + taskMark + "2, 1 waits   5m ",
+			" " + spinner[0] + " AA1  seed list             " + workerMark + "2, 1 waits   5m ",
 		},
 		40: {
 			" " + spinner[0] + " A2   P-002 Bread     opus 5.6     5m ",

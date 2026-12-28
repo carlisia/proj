@@ -101,12 +101,12 @@ func TestListRows(t *testing.T) {
 	// What a session started is a count on its row's own line, and no names.
 	seeds := row("seed list")
 	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list  ") ||
-		!strings.HasSuffix(seeds[0], "  "+taskMark+"2 in the background, 1 waits   seeds/ @ main") {
+		!strings.HasSuffix(seeds[0], "  "+workerMark+"2 in the background, 1 waits   seeds/ @ main") {
 		t.Errorf("the row of the seed list:\n%s", strings.Join(seeds, "\n"))
 	}
 	// The count is a number alone where the list has no room for the words with the folder.
 	narrow := listText(update(m, tea.WindowSizeMsg{Width: 56, Height: 30}))
-	if !strings.Contains(narrow, spinner[0]+" AA1  seed list  ") || !strings.Contains(narrow, "  "+taskMark+"2, 1 waits   seeds/ @ main\n") {
+	if !strings.Contains(narrow, spinner[0]+" AA1  seed list  ") || !strings.Contains(narrow, "  "+workerMark+"2, 1 waits   seeds/ @ main\n") {
 		t.Errorf("the row of the seed list in a list with no room for the words:\n%s", narrow)
 	}
 	for _, name := range []string{"watch the tray", "npm run dev", "count the seeds", "approve Bash: ls", "sort the packets"} {
@@ -114,38 +114,38 @@ func TestListRows(t *testing.T) {
 			t.Errorf("the list names %q", name)
 		}
 	}
-	// The counts go by the state of each task: one that rests is in neither.
-	waiting, resting := rex.Task{Name: "w", State: "blocked"}, rex.Task{Name: "r", State: "idle"}
+	// The counts go by the state of each worker: one that rests is in neither.
+	waiting, resting := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
 	beat := pulse[0] + " "
-	for tasks, want := range map[*rex.Pane]string{
-		{}:                                     "",
-		{State: "working", Tasks: atWork("a")}: taskMark + "1 in the background",
-		{State: "working", Tasks: atWork("a", "b", "c")}:                      taskMark + "3 in the background",
-		{State: "working", Tasks: append(atWork("a", "b"), waiting, resting)}: taskMark + "2 in the background, 1 waits",
-		{Tasks: []rex.Task{waiting, waiting}}:                                 taskMark + "2 wait",
-		{Tasks: []rex.Task{resting, waiting}}:                                 taskMark + "1 waits",
-		{Tasks: []rex.Task{resting}}:                                          "",
-		// A session that does not work itself has the pulse before the tasks that do.
-		{State: "idle", Tasks: atWork("a")}:                          beat + taskMark + "1 in the background",
-		{State: "working", Kind: background, Tasks: atWork("a")}:     beat + taskMark + "1 in the background",
-		{State: "blocked", Tasks: append(atWork("a", "b"), waiting)}: beat + taskMark + "2 in the background, 1 waits",
-		{State: "done", Tasks: []rex.Task{waiting, resting}}:         taskMark + "1 waits",
+	for workers, want := range map[*rex.Pane]string{
+		{}:                                       "",
+		{State: "working", Workers: atWork("a")}: workerMark + "1 in the background",
+		{State: "working", Workers: atWork("a", "b", "c")}:                      workerMark + "3 in the background",
+		{State: "working", Workers: append(atWork("a", "b"), waiting, resting)}: workerMark + "2 in the background, 1 waits",
+		{Workers: []rex.Worker{waiting, waiting}}:                               workerMark + "2 wait",
+		{Workers: []rex.Worker{resting, waiting}}:                               workerMark + "1 waits",
+		{Workers: []rex.Worker{resting}}:                                        "",
+		// A session that does not work itself has the pulse before the workers that do.
+		{State: "idle", Workers: atWork("a")}:                          beat + workerMark + "1 in the background",
+		{State: "working", Kind: onlyWorkers, Workers: atWork("a")}:    beat + workerMark + "1 in the background",
+		{State: "blocked", Workers: append(atWork("a", "b"), waiting)}: beat + workerMark + "2 in the background, 1 waits",
+		{State: "done", Workers: []rex.Worker{waiting, resting}}:       workerMark + "1 waits",
 	} {
 		var got, short string
-		for _, s := range m.beside(newSession("s1", *tasks, claude.Activity{}), true) {
+		for _, s := range m.beside(newSession("s1", *workers, claude.Activity{}), true) {
 			got += s.text
 		}
-		for _, s := range m.beside(newSession("s1", *tasks, claude.Activity{}), false) {
+		for _, s := range m.beside(newSession("s1", *workers, claude.Activity{}), false) {
 			short += s.text
 		}
 		if got != want || short != strings.Replace(want, " in the background", "", 1) {
-			t.Errorf("%+v reads %q and in short %q, want %q", *tasks, got, short, want)
+			t.Errorf("%+v reads %q and in short %q, want %q", *workers, got, short, want)
 		}
 	}
 	// The words give way to the name of the session in a list too narrow for both.
 	for _, s := range m.rows {
 		if s.id == "s6" {
-			if got := ansi.Strip(m.rowLines(s, 40, m.widths(40), false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
+			if got := ansi.Strip(m.rowLines(s, 40, m.widths(40), false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, workerMark+"2, 1 waits ") {
 				t.Errorf("the row of the seed list in 40 columns: %q", got)
 			}
 		}
@@ -189,7 +189,7 @@ func TestListRowColumns(t *testing.T) {
 	for session, want := range map[string]struct{ start, chip, time string }{
 		"s5": {" o A1   tax forms  ", "   taxes/ @ 2026 ", "    5m "},
 		"s2": {" " + spinner[0] + " A2   P-002 Bread  " + doingMark + "Read recipe.md  ", "", "   14h "},
-		"s6": {" " + spinner[0] + " AA1  seed list  ", "  " + taskMark + "2, 1 waits   seeds/ @ main ", "   40s "},
+		"s6": {" " + spinner[0] + " AA1  seed list  ", "  " + workerMark + "2, 1 waits   seeds/ @ main ", "   40s "},
 		"s9": {" ? E1   old notes  no report  ", "", "       "},
 	} {
 		got := rowOf(session, 60)
@@ -219,24 +219,24 @@ func TestListRowColumns(t *testing.T) {
 	}
 }
 
-// A task that waits on a prompt of its own is on the row of its session whatever the session
+// A worker that waits on a prompt of its own is on the row of its session whatever the session
 // does itself, and leaves the session in its group: it is not the session that asks.
-func TestListTellsOfATaskThatWaits(t *testing.T) {
+func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	for session, tasks := range map[string][]rex.Task{
+	for session, workers := range map[string][]rex.Worker{
 		"s4": {{Name: "glaze", State: "blocked", Note: "approve Bash: kiln on"}},                               // unread
 		"s5": {{Name: "sort the receipts", State: "blocked"}, {Name: "scan", State: "blocked"}},                // idle
 		"s9": {{Name: "ocr", State: "idle"}},                                                                   // no report
 		"s1": {{Name: "measure", State: "blocked", Note: "approve Bash: tape"}, {Name: "x", State: "working"}}, // needs you
 	} {
 		pane := look.panes[session]
-		pane.Tasks = tasks
+		pane.Workers = workers
 		look.panes[session] = pane
 	}
 	m = update(m, look)
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
-		t.Errorf("rows %s, want %s: a task that waits moved its session", got, want)
+		t.Errorf("rows %s, want %s: a worker that waits moved its session", got, want)
 	}
 	if counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; !strings.Contains(ansi.Strip(m.render()), counts) {
 		t.Errorf("the header lacks %q:\n%s", counts, ansi.Strip(m.render()))
@@ -244,9 +244,9 @@ func TestListTellsOfATaskThatWaits(t *testing.T) {
 	out := listText(m)
 	lines := strings.Split(out, "\n")
 	for name, want := range map[string]string{
-		"P-004 Kiln":        taskMark + "1 waits",
-		"tax forms":         taskMark + "2 wait",
-		"P-001 Garden shed": taskMark + "1 in the background, 1 waits",
+		"P-004 Kiln":        workerMark + "1 waits",
+		"tax forms":         workerMark + "2 wait",
+		"P-001 Garden shed": workerMark + "1 in the background, 1 waits",
 		"old notes":         "",
 	} {
 		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
@@ -254,7 +254,7 @@ func TestListTellsOfATaskThatWaits(t *testing.T) {
 			t.Fatalf("no row of %s:\n%s", name, out)
 		}
 		line := strings.TrimSpace(lines[at])
-		if _, count, _ := strings.Cut(line, taskMark); want == "" && strings.Contains(line, taskMark) || want != "" && !strings.HasPrefix(taskMark+count, want) {
+		if _, count, _ := strings.Cut(line, workerMark); want == "" && strings.Contains(line, workerMark) || want != "" && !strings.HasPrefix(workerMark+count, want) {
 			t.Errorf("the row of %s is %q, want %q on it", name, line, want)
 		}
 	}
@@ -692,25 +692,25 @@ func TestFindInList(t *testing.T) {
 	}
 }
 
-// The row of a session has the mark of its tasks exactly while one of them works or waits,
+// The row of a session has the mark of its workers exactly while one of them works or waits,
 // for any number of each kind.
-func TestListRowMarksItsTasks(t *testing.T) {
+func TestListRowMarksItsWorkers(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
 	for _, running := range []int{0, 1, 2, 3, 8} {
 		for waits := range 3 {
 			for rests := range 3 {
 				pane := look.panes["s5"]
-				pane.Tasks = nil
+				pane.Workers = nil
 				for state, n := range map[string]int{"working": running, "blocked": waits, "idle": rests} {
 					for i := range n {
-						pane.Tasks = append(pane.Tasks, rex.Task{Name: fmt.Sprint(state, i), State: state, Note: strings.Repeat("approve Bash: paint ", 12)})
+						pane.Workers = append(pane.Workers, rex.Worker{Name: fmt.Sprint(state, i), State: state, Note: strings.Repeat("approve Bash: paint ", 12)})
 					}
 				}
 				look.panes["s5"] = pane
 				lines := strings.Split(listText(update(m, look)), "\n")
 				at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "tax forms") })
-				if at < 0 || strings.Contains(lines[at], taskMark) != (running+waits > 0) {
+				if at < 0 || strings.Contains(lines[at], workerMark) != (running+waits > 0) {
 					t.Errorf("the row of a session with %d at work, %d that wait and %d that rest:\n%s", running, waits, rests, strings.Join(lines, "\n"))
 				}
 			}

@@ -36,7 +36,7 @@ const (
 	maxAskLines    = 5
 	maxSaidLines   = 3
 	maxDoingLines  = 2 // of what a session at work does now
-	maxTaskLines   = 2 // of what a session runs in the background
+	maxWorkerLines = 2 // of what a session runs in the background
 	maxAboutLines  = 2 // of what a session is about, by its recap
 	maxNextLines   = 2 // of the next step that a recap names, or of what Claude said since
 

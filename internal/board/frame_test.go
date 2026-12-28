@@ -795,8 +795,8 @@ func TestPointerEndsFind(t *testing.T) {
 
 // A session whose turn is over is at work while something that it started still runs, unless
 // it waits for the user.
-func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
-	tasks := atWork("npm run dev", "go test ./...", "watch the log")
+func TestWorkersKeepASessionAtWork(t *testing.T) {
+	workers := atWork("npm run dev", "go test ./...", "watch the log")
 	said := claude.Activity{Text: "The server is up.", Steps: []claude.Step{{Text: "Edit old.go"}, {Said: true, Text: "The server is up."}}}
 	asks, commits := said, said
 	asks.Asks = true
@@ -806,20 +806,20 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 		did   claude.Activity
 		want  string
 	}{
-		"finished":               {"done", said, "working"},
-		"idle":                   {"idle", said, "working"},
-		"no report":              {"", said, "working"},
-		"at work":                {"working", said, "working"},
-		"failed":                 {"error", said, "error"},
-		"asks for an approval":   {"blocked", said, "blocked"},
-		"asks in plain text":     {"done", asks, "blocked"},
-		"has a commit to make":   {"done", commits, string(stateCommit)},
-		"finished, with no task": {"done", said, "done"},
+		"finished":                 {"done", said, "working"},
+		"idle":                     {"idle", said, "working"},
+		"no report":                {"", said, "working"},
+		"at work":                  {"working", said, "working"},
+		"failed":                   {"error", said, "error"},
+		"asks for an approval":     {"blocked", said, "blocked"},
+		"asks in plain text":       {"done", asks, "blocked"},
+		"has a commit to make":     {"done", commits, string(stateCommit)},
+		"finished, with no worker": {"done", said, "done"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pane := rex.Pane{State: tt.state, Tasks: tasks}
-			if name == "finished, with no task" {
-				pane.Tasks = nil
+			pane := rex.Pane{State: tt.state, Workers: workers}
+			if name == "finished, with no worker" {
+				pane.Workers = nil
 			}
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
 				Panes:    func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": pane}, nil },
@@ -832,20 +832,20 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 				t.Fatalf("state %q, want %q", got, tt.want)
 			}
 			card := ansi.Strip(m.render())
-			if pane.Tasks == nil {
-				if strings.Contains(card, taskMark) {
-					t.Errorf("a task on a card that has none:\n%s", card)
+			if pane.Workers == nil {
+				if strings.Contains(card, workerMark) {
+					t.Errorf("a worker on a card that has none:\n%s", card)
 				}
 				return
 			}
-			// Two lines at most: the first task, and a count of the rest.
-			for _, want := range []string{taskMark + "npm run dev", taskMark + "2 more in the background"} {
+			// Two lines at most: the first worker, and a count of the rest.
+			for _, want := range []string{workerMark + "npm run dev", workerMark + "2 more in the background"} {
 				if !strings.Contains(card, want) {
 					t.Errorf("no %q on the card:\n%s", want, card)
 				}
 			}
 			if strings.Contains(card, "go test ./...") {
-				t.Errorf("a third line of tasks:\n%s", card)
+				t.Errorf("a third line of workers:\n%s", card)
 			}
 			if tt.want != "working" {
 				return
@@ -864,10 +864,10 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working", Tasks: tasks[:2]}}})
+	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working", Workers: workers[:2]}}})
 	card := ansi.Strip(m.render())
-	if !strings.Contains(card, taskMark+"npm run dev") || !strings.Contains(card, taskMark+"go test ./...") {
-		t.Errorf("two tasks have a line each:\n%s", card)
+	if !strings.Contains(card, workerMark+"npm run dev") || !strings.Contains(card, workerMark+"go test ./...") {
+		t.Errorf("two workers have a line each:\n%s", card)
 	}
 	if m.count(working) != 1 || m.count(finished) != 0 {
 		t.Errorf("working %d, finished %d", m.count(working), m.count(finished))
@@ -889,7 +889,7 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 		panes: map[string]rex.Pane{
 			"s1":    {State: "done", Label: "K1 - Newsletter form"},
 			"s2":    {State: "blocked", Message: "approve Bash: go test ./oven"},
-			"s3":    {State: "working", Tasks: atWork("npm run dev")},
+			"s3":    {State: "working", Workers: atWork("npm run dev")},
 			"loose": {State: "done", Label: "scratch"},
 		},
 		did: map[string]claude.Activity{

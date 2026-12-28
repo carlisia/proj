@@ -97,9 +97,9 @@ func TestFindPanes(t *testing.T) {
 	want := Pane{ID: "claude", Claude: "id1", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
-	// A task has the time of its record, and none where Rex tells none.
+	// A worker has the time of its record, and none where Rex tells none.
 	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
-	seen.Tasks = []Task{
+	seen.Workers = []Worker{
 		{Name: "npm run dev", State: "working", Since: began}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"},
 		{Name: "review the diff", State: "blocked", Note: "approve Bash", Since: began.Add(30 * time.Minute)},
 	}
@@ -164,7 +164,7 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	want.State, want.Kind, want.Message = "blocked", "permission", "approve it"
 	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
-	want.Tasks = []Task{
+	want.Workers = []Worker{
 		{Name: "npm run dev", State: "working", Since: began}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"},
 		{Name: "review the diff", State: "blocked", Note: "approve Bash", Since: began.Add(30 * time.Minute)},
 	}
@@ -471,24 +471,24 @@ func TestReadPanes(t *testing.T) {
 	own := func(state, more string) string {
 		return `{"effective_app":"claude-code","state":"` + state + `"` + more + `}`
 	}
-	task := func(id, state, title string) string {
+	worker := func(id, state, title string) string {
 		return `{"id":"` + id + `","effective_app":"claude-code","state":"` + state + `","title":"` + title + `"}`
 	}
 	for name, tt := range map[string]struct {
 		records string
 		want    Pane
 	}{
-		"only the session":           {own("done", ""), Pane{State: "done"}},
-		"a task before the session":  {task("a", "working", "serve") + "," + own("done", ""), Pane{State: "done", Tasks: []Task{{Name: "serve", State: "working"}}}},
-		"a task after the session":   {own("idle", "") + "," + task("a", "working", "serve"), Pane{State: "idle", Tasks: []Task{{Name: "serve", State: "working"}}}},
-		"a task that ended":          {own("done", "") + "," + task("a", "done", "serve") + "," + task("b", "error", "x"), Pane{State: "done"}},
-		"a task without the session": {task("a", "working", "serve"), Pane{Tasks: []Task{{Name: "serve", State: "working"}}}},
-		"a task that waits":          {own("working", "") + "," + task("a", "blocked", "review"), Pane{State: "working", Tasks: []Task{{Name: "review", State: "blocked"}}}},
-		"a task that waits unnamed":  {`{"id":"a","effective_app":"claude-code","state":"blocked","msg":"approve Bash"},` + own("idle", ""), Pane{State: "idle", Tasks: []Task{{Name: unnamed, State: "blocked", Note: "approve Bash"}}}},
-		"a question":                 {own("blocked", `,"kind":"question","msg":"Which one?"`), Pane{State: "blocked", Kind: "question", Message: "Which one?"}},
-		"a kind left on a report":    {own("working", `,"kind":"permission"`), Pane{State: "working"}},
-		"another program's report":   {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), Pane{State: "working"}},
-		"no report":                  {"", Pane{}},
+		"only the session":             {own("done", ""), Pane{State: "done"}},
+		"a worker before the session":  {worker("a", "working", "serve") + "," + own("done", ""), Pane{State: "done", Workers: []Worker{{Name: "serve", State: "working"}}}},
+		"a worker after the session":   {own("idle", "") + "," + worker("a", "working", "serve"), Pane{State: "idle", Workers: []Worker{{Name: "serve", State: "working"}}}},
+		"a worker that ended":          {own("done", "") + "," + worker("a", "done", "serve") + "," + worker("b", "error", "x"), Pane{State: "done"}},
+		"a worker without the session": {worker("a", "working", "serve"), Pane{Workers: []Worker{{Name: "serve", State: "working"}}}},
+		"a worker that waits":          {own("working", "") + "," + worker("a", "blocked", "review"), Pane{State: "working", Workers: []Worker{{Name: "review", State: "blocked"}}}},
+		"a worker that waits unnamed":  {`{"id":"a","effective_app":"claude-code","state":"blocked","msg":"approve Bash"},` + own("idle", ""), Pane{State: "idle", Workers: []Worker{{Name: unnamed, State: "blocked", Note: "approve Bash"}}}},
+		"a question":                   {own("blocked", `,"kind":"question","msg":"Which one?"`), Pane{State: "blocked", Kind: "question", Message: "Which one?"}},
+		"a kind left on a report":      {own("working", `,"kind":"permission"`), Pane{State: "working"}},
+		"another program's report":     {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), Pane{State: "working"}},
+		"no report":                    {"", Pane{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tt.want.Claude = "id1"
@@ -551,10 +551,10 @@ func TestOneLine(t *testing.T) {
 }
 
 func TestCount(t *testing.T) {
-	pane := Pane{Tasks: []Task{{Name: "a", State: "working"}, {Name: "b", State: "blocked"}, {Name: "c", State: "working"}}}
+	pane := Pane{Workers: []Worker{{Name: "a", State: "working"}, {Name: "b", State: "blocked"}, {Name: "c", State: "working"}}}
 	for state, want := range map[string]int{"working": 2, "blocked": 1, "idle": 0} {
 		if got := pane.Count(state); got != want {
-			t.Errorf("%d tasks are %s, want %d", got, state, want)
+			t.Errorf("%d workers are %s, want %d", got, state, want)
 		}
 	}
 }

@@ -540,11 +540,11 @@ func TestMovingBackToUnsortedRestoresTheStatus(t *testing.T) {
 	}
 }
 
-// A background task that waits is named before the ones at work and says what it waits for.
+// A worker that waits is named before the ones at work and says what it waits for.
 // One that rests has no line. Neither keeps a session at work, and neither makes it wait.
-func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
-	waiting := rex.Task{Name: "beta", State: "blocked", Note: "approve push"}
-	resting := rex.Task{Name: "gamma", State: "idle"}
+func TestWorkersThatWaitOrRest(t *testing.T) {
+	waiting := rex.Worker{Name: "beta", State: "blocked", Note: "approve push"}
+	resting := rex.Worker{Name: "gamma", State: "idle"}
 	show := func(pane rex.Pane) (model, string) {
 		t.Helper()
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
@@ -556,40 +556,40 @@ func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
 		return m, ansi.Strip(m.render())
 	}
 
-	m, card := show(rex.Pane{State: "done", Tasks: []rex.Task{waiting, resting}})
+	m, card := show(rex.Pane{State: "done", Workers: []rex.Worker{waiting, resting}})
 	if got := m.looked["s1"].state; got != "done" {
-		t.Errorf("a session whose tasks wait or rest has the state %q, want done:\n%s", got, card)
+		t.Errorf("a session whose workers wait or rest has the state %q, want done:\n%s", got, card)
 	}
 	if m.count(working) != 0 || m.count(blocked) != 0 {
 		t.Errorf("working %d, needs you %d, want neither", m.count(working), m.count(blocked))
 	}
 
-	tasks := append(atWork("alpha", "delta"), resting, waiting)
-	m, card = show(rex.Pane{State: "done", Tasks: tasks})
-	if got := m.looked["s1"]; got.state != "working" || got.kind != background {
-		t.Errorf("a session with tasks at work has the state %q of the kind %q", got.state, got.kind)
+	workers := append(atWork("alpha", "delta"), resting, waiting)
+	m, card = show(rex.Pane{State: "done", Workers: workers})
+	if got := m.looked["s1"]; got.state != "working" || got.kind != onlyWorkers {
+		t.Errorf("a session with workers at work has the state %q of the kind %q", got.state, got.kind)
 	}
-	for _, want := range []string{taskMark + "beta" + waitsNote + ": approve push", taskMark + "2 more in the background"} {
+	for _, want := range []string{workerMark + "beta" + waitsNote + ": approve push", workerMark + "2 more in the background"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("no %q on the card:\n%s", want, card)
 		}
 	}
 	if strings.Contains(card, "gamma") {
-		t.Errorf("a task that rests has a line:\n%s", card)
+		t.Errorf("a worker that rests has a line:\n%s", card)
 	}
 
 	waiting.Note = ""
-	_, card = show(rex.Pane{State: "working", Tasks: []rex.Task{resting, waiting}})
-	if !strings.Contains(card, taskMark+"beta"+waitsNote+"\n") && !strings.Contains(card, taskMark+"beta"+waitsNote+" ") {
-		t.Errorf("no task that waits on the card:\n%s", card)
+	_, card = show(rex.Pane{State: "working", Workers: []rex.Worker{resting, waiting}})
+	if !strings.Contains(card, workerMark+"beta"+waitsNote+"\n") && !strings.Contains(card, workerMark+"beta"+waitsNote+" ") {
+		t.Errorf("no worker that waits on the card:\n%s", card)
 	}
 	if strings.Contains(card, "in the background") {
-		t.Errorf("a count of tasks where one has a line:\n%s", card)
+		t.Errorf("a count of workers where one has a line:\n%s", card)
 	}
 
-	// A query finds a card by any of its tasks.
+	// A query finds a card by any of its workers.
 	if said := m.looked["s1"].says(); !strings.Contains(said, "gamma") || !strings.Contains(said, "beta") {
-		t.Errorf("the card says %q, without its tasks that wait or rest", said)
+		t.Errorf("the card says %q, without its workers that wait or rest", said)
 	}
 }
 
@@ -622,7 +622,7 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 	if got := (session{state: "error", kind: "permission"}).button(); got != failedButton {
 		t.Errorf("a failed session has the button %q", got)
 	}
-	if got := (session{state: "working", kind: background}).button(); got != "" {
+	if got := (session{state: "working", kind: onlyWorkers}).button(); got != "" {
 		t.Errorf("a session at work has the button %q", got)
 	}
 }

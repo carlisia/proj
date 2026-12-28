@@ -109,8 +109,8 @@ func (m model) found(p project.Project, s session) bool {
 // number does.
 func (s session) says() string {
 	said := []string{s.label, s.location(""), s.message, s.did.Text, s.did.About, s.did.Next}
-	for _, task := range s.tasks {
-		said = append(said, task.Name, task.Note)
+	for _, worker := range s.workers {
+		said = append(said, worker.Name, worker.Note)
 	}
 	return strings.Join(said, "\n")
 }

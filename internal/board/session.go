@@ -25,12 +25,12 @@ type session struct {
 	state    state // the same, but for what the user has seen and cleared, see seen
 	cleared  bool  // whether the user cleared what it waits for, see clearKey
 
-	kind, message string // go with the state, as in rex.Pane, see background
+	kind, message string // go with the state, as in rex.Pane, see onlyWorkers
 	since         time.Time
 	active, front bool // whether its tab is up, as in rex.Pane
 
-	tasks            []rex.Task // what it started and that runs apart from its own turn
-	running, waiting int        // how many of those are at work, and how many wait
+	workers          []rex.Worker // what it started and that runs apart from its own turn
+	running, waiting int          // how many of those are at work, and how many wait
 
 	did claude.Activity
 
@@ -41,9 +41,12 @@ type session struct {
 	target  project.Project // what a key that opens the session opens, see of
 }
 
-// background is the kind of a session at work whose own turn is over: only what it started
+// onlyWorkers is the kind of a session at work whose own turn is over: only what it started
 // in the background still runs.
-const background = "background"
+//
+// The hashes of the seen file have its text in them, so another text would make every session
+// that was cleared while its workers ran an unread one.
+const onlyWorkers = "background"
 
 // claudeSession returns the ID of the Claude Code session in a pane that a look has under an
 // ID. A pane that names no session goes by that one.
@@ -55,7 +58,7 @@ func newSession(id string, pane rex.Pane, did claude.Activity) session {
 		id: id, claude: claudeSession(id, pane),
 		reported: state(pane.State), state: state(pane.State), kind: pane.Kind, message: pane.Message,
 		since: pane.Since, active: pane.Active, front: pane.Front, label: pane.Label,
-		tasks: pane.Tasks, running: pane.Count(string(stateWorking)), waiting: pane.Count(string(stateAsks)),
+		workers: pane.Workers, running: pane.Count(string(stateWorking)), waiting: pane.Count(string(stateAsks)),
 		did: did,
 	}
 }
@@ -135,10 +138,10 @@ func key(p project.Project) string { return cmp.Or(p.Dir, p.Session) }
 func (s session) asks() string { return cmp.Or(strings.TrimPrefix(s.message, "answer: "), s.did.Text) }
 
 // busy reports whether the session's own turn is at work, and not only what it started.
-func (s session) busy() bool { return s.state == stateWorking && s.kind != background }
+func (s session) busy() bool { return s.state == stateWorking && s.kind != onlyWorkers }
 
 // rests reports whether a session has the pulse: its own turn is over, or waits, and at
-// least one of the tasks that it started is at work.
+// least one of the workers that it started is at work.
 func (s session) rests() bool { return s.running > 0 && !s.busy() }
 
 // button returns the button of a session's card, or nothing for a session that does not wait.

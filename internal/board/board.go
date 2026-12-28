@@ -265,7 +265,7 @@ func (m model) loadPanes() tea.Cmd {
 		// runs. What it waits for from the user counts for more, and is settled above.
 		for id, pane := range panes {
 			if state(pane.State).isOver() && pane.Count(string(stateWorking)) > 0 {
-				pane.State, pane.Kind = string(stateWorking), background
+				pane.State, pane.Kind = string(stateWorking), onlyWorkers
 				panes[id] = pane
 			}
 		}

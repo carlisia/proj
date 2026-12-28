@@ -29,18 +29,18 @@ const (
 	maxDetailText = 100
 
 	// The rows of the detail that are to spare go to what it runs in the background until all
-	// of that shows, and then to its latest message, which has none before each of the tasks
+	// of that shows, and then to its latest message, which has none before each of the workers
 	// is named. minDetailSaid is how many rows the message has under its heading at least, or
 	// it is left out. A message that needs fewer has those.
 	minDetailSaid = 3
 
-	maxTaskRows  = 2  // rows that a task takes at most, with its note
-	maxTaskModel = 20 // columns that the name of a task's model takes at most
+	maxWorkerRows  = 2  // rows that a worker takes at most, with its note
+	maxWorkerModel = 20 // columns that the name of a worker's model takes at most
 
 	maxDoingRows = 4 // rows that the step it is at takes at most
 
 	saidHeading = "Last message"
-	restsNote   = " rests" // goes after the name of a background task that rests
+	restsNote   = " rests" // goes after the name of a worker that rests
 
 	// The labels of what a recap tells of a session: what its work is, the step to take
 	// next, and what it waits on. Their texts start labelGap past the longest of them.
@@ -53,7 +53,7 @@ const (
 
 	// The labels of the step that a session is at while it works, and of what it started
 	// and that runs apart from its own turn. They are in the column of the other labels.
-	doingLabel, tasksLabel = "Doing", "Workers"
+	doingLabel, workersLabel = "Doing", "Workers"
 
 	// clearedLabel is the label of what a session asked before the user cleared it, and
 	// clearedMark goes before that, in its text.
@@ -318,9 +318,9 @@ func doing(did claude.Activity) string {
 	return ""
 }
 
-// taskRank orders what a session started in its detail: what waits, what works, what rests.
-func taskRank(task rex.Task) int {
-	switch state(task.State) {
+// workerRank orders what a session started in its detail: what waits, what works, what rests.
+func workerRank(worker rex.Worker) int {
+	switch state(worker.State) {
 	case stateAsks:
 		return 0
 	case stateWorking:
@@ -329,18 +329,18 @@ func taskRank(task rex.Task) int {
 	return 2
 }
 
-// taskDetail has what a session started and that runs apart from its own turn, as rows of a
+// workerDetail has what a session started and that runs apart from its own turn, as rows of a
 // width: how many are at work, wait and rest, in words, after the pulse of a session that
-// rests, and then each task by name with its note. Those that wait come first and say why.
+// rests, and then each worker by name with its note. Those that wait come first and say why.
 //
-// Before its name a task has how long ago it began, where its record tells: in a column as
+// Before its name a worker has how long ago it began, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
-// task tells has no such column. The model that a task runs on has a column like it, next.
+// worker tells has no such column. The model that a worker runs on has a column like it, next.
 //
-// It takes no more rows than most. Each task has one before any has a second for its note,
-// and where not every task has one, the last row says how many are left out.
-func (m model) taskDetail(s session, width, most int) [][]span {
-	if len(s.tasks) == 0 || most <= 0 {
+// It takes no more rows than most. Each worker has one before any has a second for its note,
+// and where not every worker has one, the last row says how many are left out.
+func (m model) workerDetail(s session, width, most int) [][]span {
+	if len(s.workers) == 0 || most <= 0 {
 		return nil
 	}
 	var count []span
@@ -351,7 +351,7 @@ func (m model) taskDetail(s session, width, most int) [][]span {
 	}{
 		{s.running, "running", "running", normal},
 		{s.waiting, "waits", "wait", bold.Foreground(m.ink(yellow))},
-		{len(s.tasks) - s.running - s.waiting, "rests", "rest", dim},
+		{len(s.workers) - s.running - s.waiting, "rests", "rest", dim},
 	} {
 		if of.n == 0 {
 			continue
@@ -366,23 +366,23 @@ func (m model) taskDetail(s session, width, most int) [][]span {
 		count = append(count, span{strconv.Itoa(of.n) + " " + word, of.style})
 	}
 	if s.rests() {
-		// The tasks of a session that does not work itself are the only thing of it that moves.
+		// The workers of a session that does not work itself are the only thing of it that moves.
 		count = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, count...)
 	}
-	tasks := slices.Clone(s.tasks)
-	slices.SortStableFunc(tasks, func(a, b rex.Task) int { return taskRank(a) - taskRank(b) })
+	workers := slices.Clone(s.workers)
+	slices.SortStableFunc(workers, func(a, b rex.Worker) int { return workerRank(a) - workerRank(b) })
 	lines := [][]span{count}
-	now, times, column := time.Now(), make([]string, len(tasks)), 0
-	models, named := make([]string, len(tasks)), 0
-	for i, task := range tasks {
-		if !task.Since.IsZero() {
-			times[i] = age(now.Sub(task.Since))
+	now, times, column := time.Now(), make([]string, len(workers)), 0
+	models, named := make([]string, len(workers)), 0
+	for i, worker := range workers {
+		if !worker.Since.IsZero() {
+			times[i] = age(now.Sub(worker.Since))
 			column = max(column, lipgloss.Width(times[i]))
 		}
-		models[i] = ansi.Truncate(modelText(task.Model), maxTaskModel, "...")
+		models[i] = ansi.Truncate(modelText(worker.Model), maxWorkerModel, "...")
 		named = max(named, lipgloss.Width(models[i]))
 	}
-	// led puts a time and a model before the first of a task's rows, and their widths before
+	// led puts a time and a model before the first of a worker's rows, and their widths before
 	// the others.
 	led := func(at, model string, rows [][]span) [][]span {
 		for i, row := range rows {
@@ -400,27 +400,27 @@ func (m model) taskDetail(s session, width, most int) [][]span {
 		return rows
 	}
 	width -= apart(column) + apart(named)
-	for i, task := range tasks {
-		rest, left := len(tasks)-i, most-len(lines)
+	for i, worker := range workers {
+		rest, left := len(workers)-i, most-len(lines)
 		if rest > left && left <= 1 {
 			if left == 1 {
 				lines = append(lines, led("", "", [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
 			}
 			break
 		}
-		spans, ink := []span{{task.Name, dim}}, dim
-		switch taskRank(task) {
+		spans, ink := []span{{worker.Name, dim}}, dim
+		switch workerRank(worker) {
 		case 0:
 			ink = normal.Foreground(m.ink(yellow))
-			spans = []span{{task.Name, normal}, {" " + waitsNote, bold.Foreground(m.ink(yellow))}}
+			spans = []span{{worker.Name, normal}, {" " + waitsNote, bold.Foreground(m.ink(yellow))}}
 		case 2:
 			spans = append(spans, span{" " + restsNote, dim})
 		}
-		if task.Note != "" {
-			spans = append(spans, span{": " + task.Note, ink})
+		if worker.Note != "" {
+			spans = append(spans, span{": " + worker.Note, ink})
 		}
-		// The tasks under this one have a row each before it has a second.
-		rows := min(maxTaskRows, max(1, left-rest+1))
+		// The workers under this one have a row each before it has a second.
+		rows := min(maxWorkerRows, max(1, left-rest+1))
 		lines = append(lines, led(times[i], models[i], capped(wrapSpans(spans, width), rows, width))...)
 	}
 	return lines
@@ -431,7 +431,7 @@ func (m model) taskDetail(s session, width, most int) [][]span {
 // it and what it asks, each under a label, and the end of its latest message, in the rows
 // that the rest leaves to it. On the last line of all it has the keys that act on the session.
 //
-// It has empty rows above the keys only once there is no more to tell: every task that the
+// It has empty rows above the keys only once there is no more to tell: every worker that the
 // session started is named, and its message is whole.
 func (m model) renderDetail(width, height int) []string {
 	s, isUp := m.chosenRow()
@@ -487,7 +487,7 @@ func (m model) renderDetail(width, height int) []string {
 		step, wait = claude.SplitNext(did.StaleNext)
 		stepNote, waitNote = staleStep, staleWait
 	}
-	taskRows := math.MaxInt // that what it runs may take
+	workerRows := math.MaxInt // that what it runs may take
 	sections := []section{
 		{goalLabel, told("", goal(did.About), normal, 0)},
 		{stepLabel, told(stepNote, step, normal, 0)},
@@ -496,8 +496,8 @@ func (m model) renderDetail(width, height int) []string {
 	if s.busy() {
 		sections = append(sections, section{doingLabel, told("", doing(did), normal, maxDoingRows)})
 	}
-	if len(s.tasks) > 0 {
-		sections = append(sections, section{tasksLabel, func(width int) [][]span { return m.taskDetail(s, width, taskRows) }})
+	if len(s.workers) > 0 {
+		sections = append(sections, section{workersLabel, func(width int) [][]span { return m.workerDetail(s, width, workerRows) }})
 	}
 
 	// What it asks comes under that, and the keys are on the last line of all.
@@ -532,15 +532,15 @@ func (m model) renderDetail(width, height int) []string {
 	}
 	// The labels share a column, and an empty line parts two of them. What the session
 	// asks is the last of them, and is set apart: it stays when the others have to go.
-	var texts, tasks, asked [][]span
+	var texts, workers, asked [][]span
 	layOut := func() {
 		blocks := labelled(sections, text)
-		texts, tasks, asked = nil, nil, nil
+		texts, workers, asked = nil, nil, nil
 		if last := len(blocks) - 1; asks != "" {
 			blocks, asked = blocks[:last], blocks[last]
 		}
-		if last := len(blocks) - 1; len(s.tasks) > 0 {
-			blocks, tasks = blocks[:last], blocks[last]
+		if last := len(blocks) - 1; len(s.workers) > 0 {
+			blocks, workers = blocks[:last], blocks[last]
 		}
 		for i, block := range blocks {
 			if i > 0 {
@@ -568,20 +568,20 @@ func (m model) renderDetail(width, height int) []string {
 		least++
 	}
 	least = 1 + min(least, minDetailSaid) // with its heading
-	// One that is the question alone is said once, and none is said before each task has a row
+	// One that is the question alone is said once, and none is said before each worker has a row
 	// for its name, under the count of them.
-	isSaid := len(message) > 0 && free >= least+parted(tasks[:min(len(tasks), 1+len(s.tasks))])
-	if len(tasks) > 0 {
+	isSaid := len(message) > 0 && free >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
+	if len(workers) > 0 {
 		room := free
 		if isSaid {
 			room -= least + 1
 		}
 		// The count of what it runs stays, also where the texts above it are cut for it.
-		if room = max(1, room); len(tasks) > room {
-			taskRows = room
+		if room = max(1, room); len(workers) > room {
+			workerRows = room
 			layOut()
 		}
-		free -= parted(tasks)
+		free -= parted(workers)
 	}
 	// A detail too low for all of it gives up its latest message first, then the names of
 	// what it runs, then what the work is, and then the lines from the top that are left over.
@@ -593,7 +593,7 @@ func (m model) renderDetail(width, height int) []string {
 	}
 
 	lines := top
-	for _, part := range [][][]span{texts, tasks} {
+	for _, part := range [][][]span{texts, workers} {
 		for _, spans := range part {
 			lines = append(lines, line(spans, nil))
 		}

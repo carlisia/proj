@@ -199,7 +199,7 @@ func TestWorkerModelReachesTheBoard(t *testing.T) {
 		}
 	}
 	panes := withWorkers(store, map[string]rex.Pane{"s1": {ID: "block:b1", PID: nobody}})
-	if got := panes["s1"].Tasks; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
+	if got := panes["s1"].Workers; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
 		t.Errorf("the pane of the session has %+v", got)
 	}
 }
