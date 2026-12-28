@@ -24,16 +24,16 @@ const (
 	tabKey     = "tab"          // the next filter of the projects, or group of the list
 	backTabKey = shift + tabKey // the one before
 
-	openKey    = "enter"     // opens the session of what is selected
-	freshKey   = "F"         // starts a new session of the project, from its checkpoint
-	findKey    = "/"         // starts a search
-	waitingKey = "n"         // selects the next session that waits for the user
-	clearKey   = "c"         // clears what the selected card's session waits for
-	viewKey    = "p"         // goes from one view to the other
-	quitKey    = "q"         // quits the board
-	escKey     = "esc"       // quits the board too, and ends a search
-	stopKey    = "ctrl+c"    // quits the board, in a search as well
-	eraseKey   = "backspace" // takes the last letter off a search
+	openKey     = "enter"     // opens the session of what is selected
+	freshKey    = "F"         // starts a new session of the project, from its checkpoint
+	findKey     = "/"         // starts a search
+	needsYouKey = "n"         // selects the next session that waits for the user
+	clearKey    = "c"         // clears what the selected session waits for
+	viewKey     = "p"         // goes from one view to the other
+	quitKey     = "q"         // quits the board
+	escKey      = "esc"       // quits the board too, and ends a search
+	stopKey     = "ctrl+c"    // quits the board, in a search as well
+	eraseKey    = "backspace" // takes the last letter off a search
 
 	// The arrows, and the keys beside them. A search selects with the arrows, since a
 	// letter there is part of what it looks for.
@@ -91,7 +91,7 @@ var projectsKeys = []shortcut{
 	{openKey, "open", 0},
 	{freshKey, "fresh", 6},
 	{findKey, "find", 2},
-	{waitingKey, "needs you", 1},
+	{needsYouKey, "needs you", 1},
 	{tabKey, "filter", 3},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", 0},
@@ -103,7 +103,7 @@ var listKeys = []shortcut{
 	{openKey, "open", 0},
 	{freshKey, "fresh", 6},
 	{findKey, "find", 2},
-	{waitingKey, "needs you", 1},
+	{needsYouKey, "needs you", 1},
 	{tabKey, "group", 3},
 	{viewKey, "projects", 2},
 	{quitKey, "quit", 0},
@@ -123,15 +123,15 @@ const moveKeys = moveLeftKey + moveRightKey
 // taps has the key that a click on a hint presses. A hint that names several keys, such as
 // the ones that select, is not in it: a click cannot tell which of them is meant.
 var taps = map[string]tea.KeyPressMsg{
-	openKey:    {Code: tea.KeyEnter},
-	escKey:     {Code: tea.KeyEscape},
-	tabKey:     {Code: tea.KeyTab},
-	freshKey:   {Code: rune(freshKey[0]), Text: freshKey},
-	findKey:    {Code: rune(findKey[0]), Text: findKey},
-	waitingKey: {Code: rune(waitingKey[0]), Text: waitingKey},
-	quitKey:    {Code: rune(quitKey[0]), Text: quitKey},
-	clearKey:   {Code: rune(clearKey[0]), Text: clearKey},
-	viewKey:    {Code: rune(viewKey[0]), Text: viewKey},
+	openKey:     {Code: tea.KeyEnter},
+	escKey:      {Code: tea.KeyEscape},
+	tabKey:      {Code: tea.KeyTab},
+	freshKey:    {Code: rune(freshKey[0]), Text: freshKey},
+	findKey:     {Code: rune(findKey[0]), Text: findKey},
+	needsYouKey: {Code: rune(needsYouKey[0]), Text: needsYouKey},
+	quitKey:     {Code: rune(quitKey[0]), Text: quitKey},
+	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
+	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
 }
 
 // press takes a key on the board, as the terminal tells of it. The area that owns the view
@@ -148,8 +148,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		return m, tea.Quit
 	case findKey:
 		m.finding, m.query = true, ""
-	case waitingKey:
-		m.nextWaiting()
+	case needsYouKey:
+		m.nextNeedsYou()
 	case clearKey:
 		m.clear()
 	case viewKey:

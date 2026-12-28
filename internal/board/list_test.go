@@ -85,7 +85,7 @@ func TestListRows(t *testing.T) {
 		}
 	}
 
-	// A row of one line says neither what its session is about nor what it said last: the
+	// A row of one line says neither the goal of its session nor what it said last: the
 	// detail of the session does. That goes for a session at work that has taken no step too.
 	for _, said := range []string{"We filed the forms.", "Kneading now."} {
 		if strings.Contains(strings.Join(lines, "\n"), said) {
@@ -93,7 +93,7 @@ func TestListRows(t *testing.T) {
 		}
 	}
 	thinking := listLook()
-	thinking.did["s2"] = claude.Activity{Text: "Kneading now.", About: "We bake bread."}
+	thinking.did["s2"] = claude.Activity{Text: "Kneading now.", Goal: "We bake bread."}
 	if out := listText(update(m, thinking)); !strings.Contains(out, spinner[0]+" A2   P-002 Bread\n") || strings.Contains(out, "Kneading") || strings.Contains(out, "We bake") {
 		t.Errorf("the row of a session at work with no step:\n%s", out)
 	}
@@ -167,7 +167,7 @@ func TestListRowColumns(t *testing.T) {
 		look.sessions[session] = open
 	}
 	look.sessions["s3"] = rex.OpenSession{Label: "F1 - a long name of a session that runs on", State: "idle", Since: now.Add(-3 * 24 * time.Hour)}
-	look.did["s5"] = claude.Activity{About: "We filed the forms.", Dir: "/home/taxes", Branch: "2026"}
+	look.did["s5"] = claude.Activity{Goal: "We filed the forms.", Dir: "/home/taxes", Branch: "2026"}
 	look.did["s3"] = claude.Activity{Dir: "/home/taxes", Branch: "2026"}
 	m = update(m, look)
 	rowOf := func(session string, width int) string {

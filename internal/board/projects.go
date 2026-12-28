@@ -37,7 +37,7 @@ const (
 	maxSaidLines   = 3
 	maxDoingLines  = 2 // of what a session at work does now
 	maxWorkerLines = 2 // of what a session runs in the background
-	maxAboutLines  = 2 // of what a session is about, by its recap
+	maxGoalLines   = 2 // of a session's goal
 	maxNextLines   = 2 // of the next step that a recap names, or of what Claude said since
 
 	// doingMark goes before a thing that a session at work does.

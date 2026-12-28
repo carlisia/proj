@@ -35,9 +35,9 @@ func twinBoard(t *testing.T, opened *[]project.Project) model {
 			return map[string]claude.Activity{
 				"s1": {
 					Model: "Fable 5.2", Dir: "/code/lumber", Branch: "main", Text: "The posts are in.",
-					About: "Goal: We're building the shed.", Next: "Order the roof.", Said: []string{"The posts are in."},
+					Goal: "Goal: We're building the shed.", Next: "Order the roof.", Said: []string{"The posts are in."},
 				},
-				"s3": {Model: "Haiku 5.5", About: "We count the seeds.", Text: "Forty so far.", Said: []string{"Forty so far."}},
+				"s3": {Model: "Haiku 5.5", Goal: "We count the seeds.", Text: "Forty so far.", Said: []string{"Forty so far."}},
 			}[session]
 		},
 		Open: func(p project.Project, fresh bool) (string, error) {
@@ -90,7 +90,7 @@ func TestSecondTabTellsOfItsSession(t *testing.T) {
 		}
 	}
 	for tab, want := range map[string][]string{
-		"B2": {"P-001 Garden shed", "tab B2   lumber/ @ main   fable 5.2", goalLabel + "  We're building the shed.", stepLabel + "  Order the roof.", saidHeading, "The posts are in."},
+		"B2": {"P-001 Garden shed", "tab B2   lumber/ @ main   fable 5.2", goalLabel + "  We're building the shed.", nextLabel + "  Order the roof.", saidHeading, "The posts are in."},
 		"C2": {"seeds again", "tab C2   haiku 5.5", goalLabel + "  We count the seeds.", saidHeading, "Forty so far."},
 	} {
 		detail := strings.Join(detailText(onTab(t, m, tab)), "\n")
@@ -243,16 +243,16 @@ func TestClearingGoesForEachTab(t *testing.T) {
 	m = update(m, m.loadSessions()())
 	for _, tab := range []string{"B1", "B2"} {
 		cleared := press(onTab(t, m, tab), clearKey)
-		if n := cleared.running(blocked); n != 0 {
+		if n := cleared.countOpen(needsYou); n != 0 {
 			t.Errorf("cleared on %s, %d tabs still need you", tab, n)
 		}
-		if n := press(onTab(t, cleared, tab), clearKey).running(blocked); n != 2 {
+		if n := press(onTab(t, cleared, tab), clearKey).countOpen(needsYou); n != 2 {
 			t.Errorf("taken back on %s, %d tabs need you, want both", tab, n)
 		}
 	}
 	second.State, second.Kind, second.Message = "blocked", "permission", "approve Bash: ls"
 	m = press(onTab(t, update(m, m.loadSessions()()), "B1"), clearKey)
-	if m.looked["s1"].state.waits() || !m.looked["b2"].state.waits() {
+	if m.looked["s1"].state.needsYou() || !m.looked["b2"].state.needsYou() {
 		t.Errorf("the question is cleared: %v, and the approval of the other tab: %v", m.looked["s1"].cleared, m.looked["b2"].cleared)
 	}
 }

@@ -145,7 +145,7 @@ func TestCommitReady(t *testing.T) {
 	if got := m.looked["s2"].state; got != "blocked" {
 		t.Errorf("a question with a commit: state %q", got)
 	}
-	if n := m.count(blocked); n != 2 {
+	if n := m.count(needsYou); n != 2 {
 		t.Errorf("%d cards need the user, want 2", n)
 	}
 	m = press(m, "g")
@@ -235,15 +235,15 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Errorf("rendered %dx%d in %dx%d", w, h, m.width, m.height)
 	}
 	// The filters go by the cards, and so pass by what only such a session is.
-	if m = press(m, "tab", "tab"); m.filter != finished {
+	if m = press(m, "tab", "tab"); m.filter != unread {
 		t.Errorf("two filters on from all cards is filter %d", m.filter)
 	}
 	if m = press(m, "tab"); m.filter != everything {
 		t.Errorf("the filter after that of what is unread is %d", m.filter)
 	}
 	// The board still counts that session, and tells its tab of it.
-	if m.running(blocked) != 1 || m.running(open) != 3 || !strings.Contains(m.statusReport(), "state=blocked") {
-		t.Errorf("%d of %d sessions need you, and the board reports %q", m.running(blocked), m.running(open), m.statusReport())
+	if m.countOpen(needsYou) != 1 || m.countOpen(open) != 3 || !strings.Contains(m.statusReport(), "state=blocked") {
+		t.Errorf("%d of %d sessions need you, and the board reports %q", m.countOpen(needsYou), m.countOpen(open), m.statusReport())
 	}
 	// A card moves as it did, also to the first column.
 	m = press(m, "H", "H", "H", "H")
@@ -254,8 +254,8 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	// A project that takes the session has it on its card.
 	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-002 b" })].Session = "s2"
 	m = update(m, sessionsMsg{sessions: sessions})
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "A2  P-002  b") || !strings.Contains(out, "approve Bash: ls") || m.count(blocked) != 1 {
-		t.Errorf("the card of the project that took the session, of %d that need you:\n%s", m.count(blocked), out)
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "A2  P-002  b") || !strings.Contains(out, "approve Bash: ls") || m.count(needsYou) != 1 {
+		t.Errorf("the card of the project that took the session, of %d that need you:\n%s", m.count(needsYou), out)
 	}
 	if m = update(m, sessionsMsg{}); len(m.rows) != 0 || len(slices.Concat(m.cards...)) != 2 {
 		t.Errorf("with the sessions closed there are %d rows and %d cards", len(m.rows), len(slices.Concat(m.cards...)))
@@ -360,24 +360,24 @@ func TestOpensOnTheSessions(t *testing.T) {
 
 	// The board that floats opens on the unread session, and closes when it opens it. The next
 	// one is a new board, which finds that session at rest with the other four.
-	unread := func(tabUp bool) sessionsMsg {
+	look := func(tabUp bool) sessionsMsg {
 		return at(map[string]rex.OpenSession{"s3": {State: "done", Since: since, Active: tabUp}})
 	}
 	file := filepath.Join(t.TempDir(), "seen.json")
-	m = update(board(file, true), unread(false))
+	m = update(board(file, true), look(false))
 	if out := ansi.Strip(m.render()); !up(m, "P-003 c") || !strings.Contains(out, "+ unread 1") {
 		t.Fatalf("one unread: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	if _, closed := enter(m); !closed {
 		t.Fatal("Once: the board stays after it opened the session")
 	}
-	m = update(board(file, true), unread(true))
+	m = update(board(file, true), look(true))
 	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || strings.Contains(out, "+ unread") || !strings.Contains(out, "o idle 5") {
 		t.Errorf("a new board after the session was opened: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	// A board that stays keeps the session selected, among those at rest.
-	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), unread(false)))
-	if m = update(m, unread(true)); closed || !up(m, "P-003 c") || strings.Contains(ansi.Strip(m.render()), "+ unread") {
+	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), look(false)))
+	if m = update(m, look(true)); closed || !up(m, "P-003 c") || strings.Contains(ansi.Strip(m.render()), "+ unread") {
 		t.Errorf("a board that stays: closed %v, view %d, %+v selected:\n%s", closed, m.view, m.selected(), ansi.Strip(m.render()))
 	}
 }
@@ -812,19 +812,19 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 		did   claude.Activity
 		want  string
 	}{
-		"finished":                 {"done", said, "working"},
-		"idle":                     {"idle", said, "working"},
-		"no report":                {"", said, "working"},
-		"at work":                  {"working", said, "working"},
-		"failed":                   {"error", said, "error"},
-		"asks for an approval":     {"blocked", said, "blocked"},
-		"asks in plain text":       {"done", asks, "blocked"},
-		"has a commit to make":     {"done", commits, string(stateCommit)},
-		"finished, with no worker": {"done", said, "done"},
+		"unread":                 {"done", said, "working"},
+		"idle":                   {"idle", said, "working"},
+		"no report":              {"", said, "working"},
+		"at work":                {"working", said, "working"},
+		"failed":                 {"error", said, "error"},
+		"asks for an approval":   {"blocked", said, "blocked"},
+		"asks in plain text":     {"done", asks, "blocked"},
+		"has a commit to make":   {"done", commits, string(stateCommit)},
+		"unread, with no worker": {"done", said, "done"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			session := rex.OpenSession{State: tt.state, Workers: workers}
-			if name == "finished, with no worker" {
+			if name == "unread, with no worker" {
 				session.Workers = nil
 			}
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
@@ -875,8 +875,8 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 	if !strings.Contains(card, workerMark+"npm run dev") || !strings.Contains(card, workerMark+"go test ./...") {
 		t.Errorf("two workers have a line each:\n%s", card)
 	}
-	if m.count(working) != 1 || m.count(finished) != 0 {
-		t.Errorf("working %d, finished %d", m.count(working), m.count(finished))
+	if m.count(working) != 1 || m.count(unread) != 0 {
+		t.Errorf("working %d, unread %d", m.count(working), m.count(unread))
 	}
 }
 
@@ -893,16 +893,16 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 	}
 	m = update(m, sessionsMsg{
 		sessions: map[string]rex.OpenSession{
-			"s1":    {State: "done", Label: "K1 - Newsletter form"},
-			"s2":    {State: "blocked", Message: "approve Bash: go test ./oven"},
-			"s3":    {State: "working", Workers: atWork("npm run dev")},
-			"loose": {State: "done", Label: "scratch"},
+			"s1":   {State: "done", Label: "K1 - Newsletter form"},
+			"s2":   {State: "blocked", Message: "approve Bash: go test ./oven"},
+			"s3":   {State: "working", Workers: atWork("npm run dev")},
+			"none": {State: "done", Label: "scratch"},
 		},
 		did: map[string]claude.Activity{
-			"s1":    {Text: "The subscribe page is live."},
-			"s3":    {Text: "Planting the tomatoes.", Dir: "/work/Greenhouse", Branch: "raised-beds"},
-			"s4":    {Text: "Nobody sees this: the session is not open."},
-			"loose": {Text: "Counted the spoons.", Dir: "/work/Kitchen"},
+			"s1":   {Text: "The subscribe page is live."},
+			"s3":   {Text: "Planting the tomatoes.", Dir: "/work/Greenhouse", Branch: "raised-beds"},
+			"s4":   {Text: "Nobody sees this: the session is not open."},
+			"none": {Text: "Counted the spoons.", Dir: "/work/Kitchen"},
 		},
 	})
 	for query, want := range map[string]string{
@@ -1032,7 +1032,7 @@ func TestViewsShareTheSelection(t *testing.T) {
 		t.Fatal("a session that needs you is among those at work")
 	}
 	m = press(m, viewKey, "g")
-	if m = press(m, viewKey); m.filter != blocked || m.selected().Name != "P-001 Garden shed" {
+	if m = press(m, viewKey); m.filter != needsYou || m.selected().Name != "P-001 Garden shed" {
 		t.Errorf("the projects come up on %s under filter %d", m.selected().Name, m.filter)
 	}
 	// The filter goes with its card while the list is up too, so the card is there on the way back.
@@ -1073,7 +1073,7 @@ func TestNeedsYouKeyLeadsToTheList(t *testing.T) {
 		}
 	}
 	// The way back has the card of that session, under a filter that shows it.
-	if m = press(m, viewKey); m.selected().Name != "P-001 Garden shed" || m.filter != blocked {
+	if m = press(m, viewKey); m.selected().Name != "P-001 Garden shed" || m.filter != needsYou {
 		t.Errorf("back on the projects: %s selected under filter %d", m.selected().Name, m.filter)
 	}
 

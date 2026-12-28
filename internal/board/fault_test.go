@@ -20,7 +20,7 @@ func TestFailedLookKeepsSessions(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
 		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 	})
-	sessions := map[string]rex.OpenSession{"s": {Pane: "b", Label: "loose", State: "working"}}
+	sessions := map[string]rex.OpenSession{"s": {Pane: "b", Label: "no project", State: "working"}}
 	m = update(m, sessionsMsg{sessions: sessions})
 	m = update(m, sessionsMsg{err: errors.New("rex ls: timed out")})
 	if len(m.sessions) != 1 || !m.failed {
@@ -96,7 +96,7 @@ func TestFailedSessionNeedsYou(t *testing.T) {
 		cmd()
 	}
 	// Update gave the notice already, as a command that this test has not run.
-	if n := m.count(blocked); n != 1 {
+	if n := m.count(needsYou); n != 1 {
 		t.Errorf("%d sessions need you, want the one that failed", n)
 	}
 	if !m.told["s1/error"] {

@@ -97,7 +97,7 @@ func TestActivityHasNothingForATerminal(t *testing.T) {
 	} {
 		writeTranscript(t, strings.Join([]string{recap, steps, line(map[string]any{"type": "text", "text": message})}, "\n"))
 		did := new(Reader).Activity("s1")
-		if did.About == "" || did.StaleNext == "" || did.Branch == "" || len(did.Steps) < 4 || did.Asks == (did.Commit.Title != "") {
+		if did.Goal == "" || did.StaleNext == "" || did.Branch == "" || len(did.Steps) < 4 || did.Asks == (did.Commit.Title != "") {
 			t.Fatalf("%s: the transcript is not read as meant: %+v", name, did)
 		}
 		walk(name, reflect.ValueOf(did))

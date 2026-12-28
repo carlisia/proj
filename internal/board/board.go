@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	refreshEvery = 3 * time.Second
-	spinEvery    = 150 * time.Millisecond
+	lookEvery = 3 * time.Second
+	spinEvery = 150 * time.Millisecond
 )
 
 // Options connects the board to the projects and to Rex.
@@ -157,8 +157,8 @@ type model struct {
 	message string
 	failed  bool
 
-	// The last error of each kind of refresh. It leaves the status bar when the next refresh
-	// of that kind succeeds.
+	// The last error of reading the projects, and of a look. It leaves the status bar when the
+	// next one of its kind succeeds.
 	loadError, sessionsError string
 
 	// opening is the key of the card that is being opened, until that has succeeded or failed.
@@ -293,7 +293,7 @@ func (m model) moves() bool {
 }
 
 func after(msg tea.Msg) tea.Cmd {
-	return tea.Tick(refreshEvery, func(time.Time) tea.Msg { return msg })
+	return tea.Tick(lookEvery, func(time.Time) tea.Msg { return msg })
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -333,7 +333,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case loadSessionsMsg:
 		return m, m.loadSessions()
 	case projectsMsg:
-		m.refreshed(&m.loadError, msg.err)
+		m.outcome(&m.loadError, msg.err)
 		if len(msg.said) > 0 {
 			said := make(map[string]time.Time, len(m.said)+len(msg.said))
 			maps.Copy(said, m.said)
@@ -345,7 +345,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:
-		m.refreshed(&m.sessionsError, msg.err)
+		m.outcome(&m.sessionsError, msg.err)
 		m.limits = msg.limits
 		if msg.err == nil {
 			var was session
@@ -427,10 +427,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
 	m.held.key = ""
-	if y == m.tabRow() && !m.short() && m.headerHeight() > 0 {
-		for _, tab := range m.viewTabs() {
-			if x >= tab.x && x < tab.x+lipgloss.Width(tab.text) {
-				m.show(tab.view)
+	if y == m.viewRow() && !m.short() && m.headerHeight() > 0 {
+		for _, name := range m.viewNames() {
+			if x >= name.x && x < name.x+lipgloss.Width(name.text) {
+				m.show(name.view)
 				return m, nil
 			}
 		}
@@ -535,7 +535,7 @@ func (m *model) look() {
 }
 
 // follows are the filters that the view goes to with the selected card, the narrowest first.
-var follows = []filter{working, finished, blocked, open}
+var follows = []filter{working, unread, needsYou, open}
 
 // follow keeps the selected card in view when a look finds its session in another state than
 // it was in, or open when it was not, and the filter no longer lets the card through: the
@@ -570,7 +570,7 @@ func (m *model) goWith(p project.Project) {
 	}
 }
 
-// clear clears what the selected card's session waits for: the card stays, and shows what
+// clear clears what the session that is selected waits for: the card stays, and shows what
 // is asked, but no longer counts as one that needs the user. On a card that was cleared, it
 // takes that back. Either goes for each tab that waits for the same.
 func (m *model) clear() {
@@ -633,7 +633,7 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		// Another tab of a project's session starts that project fresh.
 		p = &s.project
 	}
-	if fresh && isLoose(*p) {
+	if fresh && isNoProject(*p) {
 		m.report("only a project can start fresh", nil)
 		return m, nil
 	}
@@ -664,8 +664,8 @@ func (m *model) report(text string, err error) {
 	m.message = claude.Shown(strings.Join(strings.Fields(text), " "))
 }
 
-// refreshed shows the error of a refresh, or takes down the last one of its kind.
-func (m *model) refreshed(last *string, err error) {
+// outcome shows the error of a reading, or takes down the last one of its kind.
+func (m *model) outcome(last *string, err error) {
 	if err != nil {
 		m.report("", err)
 		*last = m.message

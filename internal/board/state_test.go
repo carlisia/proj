@@ -7,7 +7,7 @@ import "testing"
 func TestEveryStateHasItsTraits(t *testing.T) {
 	marks := map[string]state{}
 	for s, has := range states {
-		if waits := s.waits(); (has.button != "") != waits || (has.label != "") != waits {
+		if waits := s.needsYou(); (has.button != "") != waits || (has.label != "") != waits {
 			t.Errorf("%q waits for the user: %v, and has the button %q and the label %q", s, waits, has.button, has.label)
 		}
 		if other, taken := marks[has.mark]; taken || has.mark == "" || has.word == "" {

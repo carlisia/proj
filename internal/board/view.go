@@ -221,7 +221,7 @@ func (m model) shownKeys() []shortcut {
 		keys[slices.IndexFunc(keys, func(k shortcut) bool { return k.does == "move" })].press = moveKeys
 	}
 	if does := m.clears(); does != "" {
-		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == waitingKey }) + 1
+		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == needsYouKey }) + 1
 		keys = slices.Insert(slices.Clone(keys), at, shortcut{clearKey, does, 1})
 	}
 	for most := len(keys); ; most-- {

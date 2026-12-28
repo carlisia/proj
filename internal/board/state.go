@@ -68,7 +68,7 @@ type traits struct {
 
 // states has every state that the board knows. A state is told apart in no other table.
 var states = map[state]traits{
-	stateAsks:    {"!", "needs you", yellow, 1, groupNeedsYou, answerButton, "Asks"},
+	stateAsks:    {"!", "asks", yellow, 1, groupNeedsYou, answerButton, "Asks"},
 	stateCommit:  {"$", "commit ready", purple, 1, groupNeedsYou, commitButton, "Commit"},
 	stateFailed:  {"x", "failed", red, 1, groupNeedsYou, failedButton, "Failed"},
 	stateUnread:  {"+", "unread", green, 0.42, groupUnread, "", ""},
@@ -92,8 +92,8 @@ func (s state) traits() traits {
 // approval, but not a commit to make or a failure.
 func (s state) clearable() bool { return s == stateAsks }
 
-// waits reports whether a state means that the session can go no further without the user.
-func (s state) waits() bool { return s.traits().group == groupNeedsYou }
+// needsYou reports whether a state means that the session can go no further without the user.
+func (s state) needsYou() bool { return s.traits().group == groupNeedsYou }
 
 // isOver reports whether a state means that Claude's turn has ended.
 func (s state) isOver() bool { return s == stateUnread || s == stateIdle || s == stateUnknown }

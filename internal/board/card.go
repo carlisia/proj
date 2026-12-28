@@ -24,12 +24,12 @@ const (
 	cardEdge      = 1    // columns left of a card's text
 	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ " // goes before the name of a branch on a card
-	nextLabel     = "Next: "
+	nextLead      = "Next: "
 	clearedNote   = "cleared" // stands where the button is on a card that needs the user
 	waitsNote     = " waits"  // goes after the name of a worker that waits
 )
 
-// asked has the button of a card whose session is blocked, by what it waits for.
+// asked has the button of a card whose session asks, by what it waits for.
 var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 
 var spinner = []string{"|", "/", "-", "\\"}
@@ -201,7 +201,7 @@ func (m model) sessionLines(s session, width int) [][]span {
 	did, tint := s.did, m.ink(s.state.traits().hue)
 	var lines [][]span
 	switch {
-	case s.state.waits():
+	case s.state.needsYou():
 		for _, text := range wrap(s.asks(), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
@@ -242,17 +242,17 @@ func (m model) sessionLines(s session, width int) [][]span {
 			note = "in the background"
 		}
 		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {note, dim}})
-	case s.state.isOver() && did.About+did.Next != "":
-		// What the session is about comes first, from its recap. Under it goes the next
+	case s.state.isOver() && did.Goal+did.Next != "":
+		// The goal of the session comes first, from its recap. Under it goes the next
 		// step that the recap names, or else what Claude said last, which is newer then.
-		if did.About != "" {
-			for _, text := range wrap(did.About, width, maxAboutLines) {
+		if did.Goal != "" {
+			for _, text := range wrap(did.Goal, width, maxGoalLines) {
 				lines = append(lines, []span{{text, normal}})
 			}
 		}
 		under := did.Text
 		if did.Next != "" {
-			under = nextLabel + did.Next
+			under = nextLead + did.Next
 		}
 		for i, text := range wrap(under, width, maxNextLines) {
 			label, rest, cut := strings.Cut(text, " ")

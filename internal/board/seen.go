@@ -12,9 +12,9 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 )
 
-// finish is what the board knows of the last time a session finished.
-type finish struct {
-	Since time.Time `json:"since"`          // when it finished
+// lastTurn is what the board knows of the end of a session's last turn.
+type lastTurn struct {
+	Since time.Time `json:"since"`          // when it ended
 	Left  bool      `json:"left,omitempty"` // its tab was not the one that is up, at a look since
 	Seen  bool      `json:"seen,omitempty"` // the user has been to its tab since
 
@@ -36,22 +36,22 @@ func waitOf(s session) string {
 // file, every board on this computer shares it, and it outlasts them.
 type seen struct {
 	file string
-	all  map[string]finish
+	all  map[string]lastTurn
 }
 
-// look takes in the open sessions, and turns each finished session that the user has seen
+// look takes in the open sessions, and turns each unread session that the user has seen
 // into an idle one. A session is seen when its tab is the one that is up after it was not:
-// one that finishes in front of the user may do so while they are away. One that offered a
+// one whose turn ends in front of the user may do so while they are away. One that offered a
 // commit is seen as well, by the time that commit is made.
 //
 // A session whose wait the user cleared gets the state unread, for as long as it waits for
-// that same thing, and is marked as cleared. It is seen like a finished one, from when
+// that same thing, and is marked as cleared. It is seen like any unread one, from when
 // it was cleared: not while its tab has been the one that is up ever since.
 func (s *seen) look(sessions map[string]session) {
 	if s == nil {
 		return
 	}
-	s.change(func(all map[string]finish) (changed bool) {
+	s.change(func(all map[string]lastTurn) (changed bool) {
 		for id, was := range all {
 			now, open := sessions[id]
 			if was.Cleared != "" {
@@ -74,7 +74,7 @@ func (s *seen) look(sessions map[string]session) {
 				continue
 			}
 			was, known := all[id]
-			now := finish{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active, Cleared: was.Cleared}
+			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active, Cleared: was.Cleared}
 			// Whoever makes the commit that a session offers has read the offer.
 			if one.state == stateCommit {
 				now.Seen = true
@@ -96,8 +96,8 @@ func (s *seen) clear(what session) {
 	if s == nil {
 		return
 	}
-	s.change(func(all map[string]finish) bool {
-		all[what.id] = finish{Since: what.since, Cleared: waitOf(what)}
+	s.change(func(all map[string]lastTurn) bool {
+		all[what.id] = lastTurn{Since: what.since, Cleared: waitOf(what)}
 		return true
 	})
 }
@@ -107,7 +107,7 @@ func (s *seen) restore(id string) {
 	if s == nil {
 		return
 	}
-	s.change(func(all map[string]finish) bool {
+	s.change(func(all map[string]lastTurn) bool {
 		if all[id].Cleared == "" {
 			return false
 		}
@@ -121,7 +121,7 @@ func (s *seen) opened(id string) {
 	if s == nil {
 		return
 	}
-	s.change(func(all map[string]finish) bool {
+	s.change(func(all map[string]lastTurn) bool {
 		was, known := all[id]
 		if !known || was.Seen {
 			return false
@@ -135,9 +135,9 @@ func (s *seen) opened(id string) {
 // change lets a function change the records, and saves them when it reports that it did.
 // Boards take turns. A file that cannot be read or written leaves this board with what it
 // knows itself, since a badge is not worth an error.
-func (s *seen) change(with func(all map[string]finish) bool) {
+func (s *seen) change(with func(all map[string]lastTurn) bool) {
 	if s.all == nil {
-		s.all = map[string]finish{}
+		s.all = map[string]lastTurn{}
 	}
 	if s.file == "" {
 		with(s.all)
@@ -151,7 +151,7 @@ func (s *seen) change(with func(all map[string]finish) bool) {
 	}
 	defer turn.Close()
 	if data, err := os.ReadFile(s.file); err == nil {
-		saved := map[string]finish{}
+		saved := map[string]lastTurn{}
 		if json.Unmarshal(data, &saved) == nil {
 			s.all = saved
 		}

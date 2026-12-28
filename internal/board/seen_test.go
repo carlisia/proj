@@ -15,7 +15,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// A session that finished has news until the user has gone to its tab, and none after.
+// A session whose turn is over has news until the user has gone to its tab, and none after.
 func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
 	board := func() model {
@@ -43,12 +43,12 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 		since  time.Time
 		want   string
 	}{
-		{"it finished in the tab that is up", "done", true, at, "+ unread"},
+		{"its turn ended in the tab that is up", "done", true, at, "+ unread"},
 		{"the user went elsewhere", "done", false, at, "+ unread"},
 		{"and came to its tab", "done", true, at, "o idle"},
 		{"and left again", "done", false, at, "o idle"},
 		{"it works again", "working", false, at.Add(time.Minute), "* working"},
-		{"and finished once more", "done", false, at.Add(2 * time.Minute), "+ unread"},
+		{"and its turn ended once more", "done", false, at.Add(2 * time.Minute), "+ unread"},
 	}
 	for _, step := range steps {
 		var got string
@@ -65,7 +65,7 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 	}
 }
 
-// Opening a finished session from the board is a way to see it.
+// Opening an unread session from the board is a way to see it.
 func TestOpeningFromTheBoardSeesIt(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
@@ -79,14 +79,14 @@ func TestOpeningFromTheBoardSeesIt(t *testing.T) {
 	}
 }
 
-// The finished filter has the sessions with news, and not the ones that only rest.
+// The filter of what is unread has the sessions with news, and not the ones that only rest.
 func TestFinishedFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 news": "active", "P-002 rests": "active", "P-003 closed": "active"}, Options{})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done"}, "s2": {State: "idle"}}})
-	m.setFilter(finished)
+	m.setFilter(unread)
 	out := ansi.Strip(m.render())
 	if !strings.Contains(out, " 1 unread ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
 		t.Errorf("the filter shows:\n%s", out)
@@ -161,8 +161,8 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 		if strings.Contains(out, approveButton) {
 			t.Errorf("%s: the cleared card has a button:\n%s", what, out)
 		}
-		if _, waits := m.waiting()["s1/blocked"]; waits || m.count(blocked) != 1 {
-			t.Errorf("%s: %d need you, with notices for %v", what, m.count(blocked), m.waiting())
+		if _, waits := m.needing()["s1/blocked"]; waits || m.count(needsYou) != 1 {
+			t.Errorf("%s: %d need you, with notices for %v", what, m.count(needsYou), m.needing())
 		}
 		if !strings.Contains(m.statusReport(), base64.StdEncoding.EncodeToString([]byte("1 need you"))) {
 			t.Errorf("%s: the board reports %q", what, m.statusReport())
@@ -201,10 +201,10 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 			next = press(next, clearKey)
 		}
 		rests("before "+what, next)
-		if next = look(next, now); next.count(blocked) != 2 || next.looked["s1"].cleared {
-			t.Errorf("after %s, %d need you", what, next.count(blocked))
+		if next = look(next, now); next.count(needsYou) != 2 || next.looked["s1"].cleared {
+			t.Errorf("after %s, %d need you", what, next.count(needsYou))
 		}
-		if _, waits := next.waiting()["s1/blocked"]; !waits {
+		if _, waits := next.needing()["s1/blocked"]; !waits {
 			t.Errorf("after %s, no notice is due", what)
 		}
 		m = next
@@ -212,8 +212,8 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	// A turn in between ends it too, even when the session then asks the same thing.
 	m = press(pick(look(m, asks), "P-001 a"), clearKey)
 	m = look(m, rex.OpenSession{State: "working", Since: at})
-	if m = look(m, asks); m.count(blocked) != 2 {
-		t.Errorf("after a turn, %d need you", m.count(blocked))
+	if m = look(m, asks); m.count(needsYou) != 2 {
+		t.Errorf("after a turn, %d need you", m.count(needsYou))
 	}
 }
 
@@ -228,7 +228,7 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 	m = pick(update(m, look), "P-001 a")
 	for _, step := range []struct{ badge, said string }{
 		{"+ unread", "cleared"},
-		{"! needs you", "needs you again"},
+		{"! asks", "needs you again"},
 		{"+ unread", "cleared"},
 	} {
 		m = update(m, tea.KeyPressMsg{Code: 'c', Text: "c"})
@@ -282,13 +282,13 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 	m, pick := clearBoard(t, opts)
 	m = pick(update(m, m.loadSessions()()), "P-001 a")
-	if m.count(blocked) != 1 {
-		t.Fatalf("%d need you", m.count(blocked))
+	if m.count(needsYou) != 1 {
+		t.Fatalf("%d need you", m.count(needsYou))
 	}
 	m = press(m, clearKey)
 	m = update(m, m.loadSessions()())
-	if out := ansi.Strip(m.render()); m.count(blocked) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
-		t.Errorf("cleared, %d need you:\n%s", m.count(blocked), out)
+	if out := ansi.Strip(m.render()); m.count(needsYou) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
+		t.Errorf("cleared, %d need you:\n%s", m.count(needsYou), out)
 	}
 	next, cmd := m.press("enter")
 	if cmd == nil {
@@ -299,8 +299,8 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 		t.Errorf("enter opened %v", opened)
 	}
 	m = update(m, m.loadSessions()())
-	if !m.looked["s1"].cleared || m.count(blocked) != 0 {
-		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.looked["s1"].cleared, m.count(blocked))
+	if !m.looked["s1"].cleared || m.count(needsYou) != 0 {
+		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.looked["s1"].cleared, m.count(needsYou))
 	}
 	// Opening it from the board is a way to see it, as for any unread card.
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
@@ -308,8 +308,8 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 	// What Claude says next is new.
 	said = claude.Activity{Text: "And the tests?", Asks: true}
-	if m = update(m, m.loadSessions()()); m.count(blocked) != 1 {
-		t.Errorf("after a new question, %d need you", m.count(blocked))
+	if m = update(m, m.loadSessions()()); m.count(needsYou) != 1 {
+		t.Errorf("after a new question, %d need you", m.count(needsYou))
 	}
 }
 
@@ -328,7 +328,7 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 	}
 	badge := func(m model) string {
 		out := ansi.Strip(m.render())
-		for _, badge := range []string{"+ unread", "o idle", "! needs you"} {
+		for _, badge := range []string{"+ unread", "o idle", "! asks"} {
 			if strings.Contains(out, badge+" ") {
 				return badge
 			}
@@ -350,8 +350,8 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 		{"and came to its tab", true, "o idle"},
 		{"and left again", false, "o idle"},
 	} {
-		if m = look(m, step.active); badge(m) != step.want || !m.looked["s1"].cleared || m.count(blocked) != 0 {
-			t.Errorf("%s: %s, want %s; cleared %v, %d need you", step.what, badge(m), step.want, m.looked["s1"].cleared, m.count(blocked))
+		if m = look(m, step.active); badge(m) != step.want || !m.looked["s1"].cleared || m.count(needsYou) != 0 {
+			t.Errorf("%s: %s, want %s; cleared %v, %d need you", step.what, badge(m), step.want, m.looked["s1"].cleared, m.count(needsYou))
 		}
 		if out := ansi.Strip(m.render()); !strings.Contains(out, "approve Bash: ls") || !strings.Contains(out, clearedNote) {
 			t.Errorf("%s: the card lacks what it asks:\n%s", step.what, out)

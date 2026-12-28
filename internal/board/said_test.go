@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/claude"
 )
 
 // What a message emphasises is slanted, without the marks that say so. A mark that sets
@@ -250,4 +252,13 @@ func TestSaidHangingIndent(t *testing.T) {
 	if want := strings.Split(ansi.Wrap(deep, 40, ""), "\n"); !slices.Equal(got, want) || len(got) < 2 {
 		t.Errorf("a line far in: got %q, want %q", got, want)
 	}
+}
+
+// undressed is a line without the marks that dress its words.
+func undressed(line string) string {
+	var text strings.Builder
+	for _, run := range claude.Inline(line) {
+		text.WriteString(run.Text)
+	}
+	return text.String()
 }

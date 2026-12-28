@@ -54,7 +54,7 @@ var (
 )
 
 // recap is what a recap says, as readRecap reads it. The zero value is no recap.
-type recap struct{ about, next string }
+type recap struct{ goal, next string }
 
 // searched is how far a transcript was searched for its recaps: up to a byte that starts a
 // line, with the newest recap before it. The zero value is a transcript not searched at all.
@@ -84,8 +84,8 @@ func recapBefore(f io.ReaderAt, start, end int64) recap {
 			return recap{}
 		}
 		for at := lastMark(block); at >= 0; at = lastMark(block[:at]) {
-			if about, next := readRecap(lineAt(f, from+int64(at))); about != "" || next != "" {
-				return recap{about, next}
+			if goal, next := readRecap(lineAt(f, from+int64(at))); goal != "" || next != "" {
+				return recap{goal, next}
 			}
 		}
 		if from == start {
@@ -125,28 +125,28 @@ func lineAt(f io.ReaderAt, at int64) []byte {
 
 // lastRecap reads the newest recap in the lines of a transcript, as readRecap does. Both
 // results are empty when the lines hold none.
-func lastRecap(lines []byte) (about, next string) {
+func lastRecap(lines []byte) (goal, next string) {
 	for at := lastMark(lines); at >= 0; at = lastMark(lines[:at]) {
 		from := bytes.LastIndexByte(lines[:at], '\n') + 1
 		to := len(lines)
 		if end := bytes.IndexByte(lines[at:], '\n'); end >= 0 {
 			to = at + end
 		}
-		if about, next = readRecap(lines[from:to]); about != "" || next != "" {
-			return about, next
+		if goal, next = readRecap(lines[from:to]); goal != "" || next != "" {
+			return goal, next
 		}
 	}
 	return "", ""
 }
 
-// readRecap reads the line of a transcript that holds a recap: what the session is about,
+// readRecap reads the line of a transcript that holds a recap: the goal of the session,
 // in the recap's first sentence, and the next step that it names. Both are empty for any
 // other line.
 //
 // A recap is the one that Claude Code writes by itself, and the one that /recap printed: the
 // line of a command names it, and has what it printed between two tags. What another
 // command printed is no recap, nor is what a line that names no command holds.
-func readRecap(line []byte) (about, next string) {
+func readRecap(line []byte) (goal, next string) {
 	var entry struct {
 		Type      string `json:"type"`
 		Subtype   string `json:"subtype"`
@@ -169,17 +169,17 @@ func readRecap(line []byte) (about, next string) {
 	} else if entry.Subtype != "away_summary" {
 		return "", ""
 	}
-	about, next = splitRecap(text)
-	if first := sentences(about); len(first) > 0 {
-		about = first[0]
+	goal, next = splitRecap(text)
+	if first := sentences(goal); len(first) > 0 {
+		goal = first[0]
 	}
-	return about, next
+	return goal, next
 }
 
 // splitRecap splits "What this is. Next: what is left to do." in two. A recap can name the
 // next step in other words, such as "Next I check ...", "Your next step is to ..." or
 // "...; next, ...". The next step is empty when the recap names none.
-func splitRecap(recap string) (about, next string) {
+func splitRecap(recap string) (goal, next string) {
 	text := recapNote.ReplaceAllString(plain(recap), "")
 	at := nextStep.FindStringIndex(text)
 	if at == nil {

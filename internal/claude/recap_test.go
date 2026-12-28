@@ -26,8 +26,8 @@ func TestSplitRecap(t *testing.T) {
 		"The annexe is painted. Nextcloud is up.":                         {"The annexe is painted. Nextcloud is up.", ""},
 		"": {"", ""},
 	} {
-		if about, next := splitRecap(recap); about != want[0] || next != want[1] {
-			t.Errorf("%q: got %q and %q, want %q and %q", recap, about, next, want[0], want[1])
+		if goal, next := splitRecap(recap); goal != want[0] || next != want[1] {
+			t.Errorf("%q: got %q and %q, want %q and %q", recap, goal, next, want[0], want[1])
 		}
 	}
 }
@@ -57,8 +57,8 @@ func TestActivityRecap(t *testing.T) {
 	failed := localCommand(t, "recap", "<local-command-stderr>No recap. Next: try again.</local-command-stderr>")
 	const mast, hoist = "Rigging the mast.", "Hoist the sail."
 	for name, tt := range map[string]struct {
-		lines              []string
-		about, next, stale string
+		lines             []string
+		goal, next, stale string
 	}{
 		"after the last message":    {[]string{hello, said}, boat, sail, ""},
 		"the newest of two":         {[]string{older, hello, said}, boat, sail, ""},
@@ -96,8 +96,8 @@ func TestActivityRecap(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
 			got := new(Reader).Activity("s1")
-			if got.About != tt.about || got.Next != tt.next || got.StaleNext != tt.stale {
-				t.Errorf("about %q, next %q, stale %q; want %q, %q and %q", got.About, got.Next, got.StaleNext, tt.about, tt.next, tt.stale)
+			if got.Goal != tt.goal || got.Next != tt.next || got.StaleNext != tt.stale {
+				t.Errorf("goal %q, next %q, stale %q; want %q, %q and %q", got.Goal, got.Next, got.StaleNext, tt.goal, tt.next, tt.stale)
 			}
 		})
 	}

@@ -77,7 +77,7 @@ func (s session) of(p project.Project) session {
 	}
 	s.tab, s.name = tabOf(s.label)
 	s.title = s.name
-	if !isLoose(p) {
+	if !isNoProject(p) {
 		s.name, s.title = p.Name, p.Name
 		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
 			s.title = parts[2]
@@ -127,8 +127,8 @@ func (m model) sessionAt(at string) (s session, isOpen bool) {
 	return session{}, false
 }
 
-// isLoose reports whether a project is the zero one or a stand-in, see session.of.
-func isLoose(p project.Project) bool { return p.Dir == "" }
+// isNoProject reports whether a project is the zero one or a stand-in, see session.of.
+func isNoProject(p project.Project) bool { return p.Dir == "" }
 
 // key tells cards apart.
 func key(p project.Project) string { return cmp.Or(p.Dir, p.Session) }

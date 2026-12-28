@@ -37,8 +37,8 @@ const (
 	// way to the name. The count beside a session is in words where the whole name has room.
 	minNameWidth = 16
 
-	// tabGap is between the names of the views in the header.
-	tabGap = "   "
+	// viewGap is between the names of the views in the header.
+	viewGap = "   "
 
 	// The list beside the detail takes listShare of the board's width, within these two.
 	listShare                  = 0.52
@@ -131,7 +131,7 @@ func (m *model) show(v view) {
 	was := m.current()
 	moved := was != m.came
 	// The card of a session in a second tab is that of its project, as for the first.
-	if s, isOpen := m.sessionAt(was); isOpen && !isLoose(s.project) {
+	if s, isOpen := m.sessionAt(was); isOpen && !isNoProject(s.project) {
 		was = key(s.project)
 	}
 	is := func(p project.Project) bool { return key(p) == was }
@@ -190,7 +190,7 @@ func (m *model) listKey(key string) bool {
 		m.nextGroup(-1)
 	case leftKey, rightKey:
 	case moveLeftKey, moveRightKey, moveUpKey, moveDownKey:
-		if s, isUp := m.chosenRow(); isUp && isLoose(s.project) {
+		if s, isUp := m.chosenRow(); isUp && isNoProject(s.project) {
 			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
 			break
 		}
@@ -222,9 +222,9 @@ func (m *model) nextGroup(by int) {
 // groupAt returns the group of a row of the list.
 func (m model) groupAt(row int) group { return m.rows[row].state.traits().group }
 
-// nextWaiting selects the next session that waits for the user: down the list from the
+// nextNeedsYou selects the next session that needs the user: down the list from the
 // selected one, and on from the top. The list stays as it is.
-func (m *model) nextWaiting() {
+func (m *model) nextNeedsYou() {
 	from := m.row() + 1
 	// From the projects it is the first of them, with the list put up: only the list has the
 	// sessions of no project.
@@ -233,7 +233,7 @@ func (m *model) nextWaiting() {
 	}
 	for i := range m.rows {
 		at := (from + i) % len(m.rows)
-		if m.opts.Sessions != nil && m.rows[at].passes(blocked) {
+		if m.opts.Sessions != nil && m.rows[at].passes(needsYou) {
 			m.show(sessionsView)
 			m.choose(at)
 			return
@@ -286,7 +286,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	}
 	// The name of a session that calls for a look stands out: one that waits, or is unread.
 	named := normal
-	if s.state.waits() || s.state == stateUnread {
+	if s.state.needsYou() || s.state == stateUnread {
 		named = bold
 	}
 	left := []span{{" ", normal}, {sign + " ", bold.Foreground(m.ink(badge.hue))}}
@@ -341,12 +341,12 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	asks := s.asks()
 	var under [][]span
 	switch {
-	case s.state.waits():
+	case s.state.needsYou():
 		if asks != "" {
 			under = append(under, []span{{asks, normal}})
 		}
-		if about := cmp.Or(did.About, did.Text); about != "" && about != asks {
-			under = append(under, []span{{about, dim}})
+		if said := cmp.Or(did.Goal, did.Text); said != "" && said != asks {
+			under = append(under, []span{{said, dim}})
 		}
 	case s.cleared:
 		// A cleared session has that one word after its name, which is cut to fit it.
@@ -355,7 +355,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 			left = append(left, span{"  " + clearedNote, dim})
 		}
 	case s.state == stateUnread:
-		if said := cmp.Or(did.Text, did.About); said != "" {
+		if said := cmp.Or(did.Text, did.Goal); said != "" {
 			under = append(under, []span{{said, dim}})
 		}
 	default:
@@ -376,7 +376,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 // word down to minNameWidth, and the columns of the row count it with what stands beside
 // the name. The detail has what the session asks.
 func (s session) noted() int {
-	if s.state.waits() || !s.cleared {
+	if s.state.needsYou() || !s.cleared {
 		return 0
 	}
 	return apart(lipgloss.Width(clearedNote))
@@ -620,20 +620,20 @@ func (m model) foldLine(from, to int, where string) string {
 	if from >= to {
 		return ""
 	}
-	waiting := 0
+	needing := 0
 	for _, s := range m.rows[from:to] {
-		if s.passes(blocked) {
-			waiting++
+		if s.passes(needsYou) {
+			needing++
 		}
 	}
 	line := dim.Render(fmt.Sprintf("  %d more %s", to-from, where))
 	calls := bold.Foreground(m.ink(yellow))
-	switch waiting {
+	switch needing {
 	case 0:
 	case 1:
 		line += dim.Render(", ") + calls.Render("1 needs you")
 	default:
-		line += dim.Render(", ") + calls.Render(fmt.Sprintf("%d need you", waiting))
+		line += dim.Render(", ") + calls.Render(fmt.Sprintf("%d need you", needing))
 	}
 	return line
 }
@@ -751,29 +751,29 @@ func (m *model) wheel(x, y, by int) {
 	}
 }
 
-// viewTab is the name of a view in the header. A click on it puts that view up.
-type viewTab struct {
+// viewName is the name of a view in the header. A click on it puts that view up.
+type viewName struct {
 	view view
 	x    int
 	text string
 }
 
-// viewTabs lays out the names of the two views, each with how many it has. There are none on
+// viewNames lays out the names of the two views, each with how many it has. There are none on
 // a board that does not look at sessions, which has the projects alone.
-func (m model) viewTabs() []viewTab {
+func (m model) viewNames() []viewName {
 	if m.opts.Sessions == nil {
 		return nil
 	}
-	tabs := []viewTab{
-		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.running(open))},
+	names := []viewName{
+		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.countOpen(open))},
 		{view: projectsView, text: fmt.Sprintf("PROJECTS %d", len(m.all))},
 	}
 	x := 0
-	for i := range tabs {
-		tabs[i].x = x
-		x += lipgloss.Width(tabs[i].text) + len(tabGap)
+	for i := range names {
+		names[i].x = x
+		x += lipgloss.Width(names[i].text) + len(viewGap)
 	}
-	return tabs
+	return names
 }
 
 // counts sums up the open sessions: how many there are, and how many each group of the list
@@ -784,7 +784,7 @@ func (m model) counts() []span {
 	for _, s := range m.sessions {
 		each[s.state.traits().group]++
 	}
-	each[groupNeedsYou] = len(m.waiting())
+	each[groupNeedsYou] = len(m.needing())
 	open := len(m.sessions)
 	summary := fmt.Sprintf("%d sessions open", open)
 	if open == 1 {

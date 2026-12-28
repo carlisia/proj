@@ -57,10 +57,10 @@ type Activity struct {
 	// names none, as it does outside a repository.
 	Branch string
 
-	// About says what the session is about: the first sentence of the newest recap that
+	// Goal is what the session's work is: the first sentence of the newest recap that
 	// Claude Code wrote of it, however far back. It is empty when the transcript holds
 	// no recap at all.
-	About string
+	Goal string
 
 	// Next is the next step that the recap names. It is empty when the recap names none,
 	// and when Claude has said or done something since: the step may be taken by then.
@@ -79,7 +79,7 @@ type Activity struct {
 // then are those that come after the recap: with any, the step that the recap names may be
 // taken.
 func (a *Activity) recapped(r recap) {
-	if a.About = r.about; len(a.Steps) == 0 {
+	if a.Goal = r.goal; len(a.Steps) == 0 {
 		a.Next = r.next
 		return
 	}
@@ -314,7 +314,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 			lines, line = nil, lines
 		}
 		if newest == (recap{}) && lastMark(line) >= 0 {
-			newest.about, newest.next = readRecap(line)
+			newest.goal, newest.next = readRecap(line)
 			activity.recapped(newest)
 			continue
 		}
@@ -345,7 +345,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	}
 	if newest == (recap{}) {
 		// A recap from before the steps: what it says is next may be done by now.
-		newest.about, newest.next = lastRecap(lines)
+		newest.goal, newest.next = lastRecap(lines)
 		activity.recapped(newest)
 	}
 	slices.Reverse(activity.Steps)

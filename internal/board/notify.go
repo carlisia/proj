@@ -9,13 +9,13 @@ import (
 // Notice tells that a session started to need the user.
 type Notice struct {
 	Name  string // of the project, or of the session when it belongs to none
-	State string // "needs you", "commit ready" or "failed"
+	State string // "needs you" for one that asks, "commit ready" or "failed"
 	Text  string // what Claude asks for, or the title of the commit; it can be empty
 	Count int    // how many sessions need the user now, this one included
 }
 
 type notifiedMsg struct {
-	key string // of the notice, as in waiting
+	key string // of the notice, as in needing
 	err error
 }
 
@@ -41,18 +41,23 @@ type attempt struct {
 func (m model) need(s session) string {
 	id := s.id
 	told := s.reported == stateCommit || s.reported == stateAsks && s.did.Asks && s.message == s.did.Text
-	if first := m.looked[s.claude]; told && (!first.reported.waits() || first.message == s.message) {
+	if first := m.looked[s.claude]; told && (!first.reported.needsYou() || first.message == s.message) {
 		id = s.claude
 	}
 	return id + "/" + string(s.reported)
 }
 
-// waiting returns what the open sessions need the user for, each under its name, see need.
-func (m model) waiting() map[string]Notice {
+// needing returns what the open sessions need the user for, each under its name, see need.
+func (m model) needing() map[string]Notice {
 	found := map[string]Notice{}
 	for _, s := range m.sessions {
-		if _, known := found[m.need(s)]; s.state.waits() && !known {
-			found[m.need(s)] = Notice{Name: s.target.Name, State: s.state.traits().word, Text: s.asks()}
+		if _, known := found[m.need(s)]; s.state.needsYou() && !known {
+			word := s.state.traits().word
+			// The user's command gets this word, and can compare it, so it is not the badge's.
+			if s.state == stateAsks {
+				word = "needs you"
+			}
+			found[m.need(s)] = Notice{Name: s.target.Name, State: word, Text: s.asks()}
 		}
 	}
 	for key, notice := range found {
@@ -70,7 +75,7 @@ func (m *model) notify() tea.Cmd {
 	if m.opts.Notify == nil || m.looked == nil || !m.loaded {
 		return nil
 	}
-	now, before := m.waiting(), m.told
+	now, before := m.needing(), m.told
 	// The user looks at a session whose tab is in front, so it is no news to them. It gets
 	// its notice when it leaves the front and still needs them, unless it had one before.
 	front := map[string]bool{}

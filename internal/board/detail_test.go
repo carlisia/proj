@@ -22,7 +22,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	if len(detail) != detailTall {
 		t.Fatalf("the detail has %d lines in a height of %d", len(detail), detailTall)
 	}
-	if first := detail[0]; !strings.HasPrefix(first, " P-001 Garden shed  ") || !strings.HasSuffix(first, "! needs you") {
+	if first := detail[0]; !strings.HasPrefix(first, " P-001 Garden shed  ") || !strings.HasSuffix(first, "! asks") {
 		t.Errorf("the detail starts with %q", first)
 	}
 	if last := detail[len(detail)-1]; last != " "+answerButton+"  enter   "+freshKey+" fresh   "+clearKey+" clear" {
@@ -95,7 +95,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	waiting := look.sessions["s1"]
 	waiting.Since = time.Now().Add(-9*time.Minute - 5*time.Second)
 	look.sessions["s1"] = waiting
-	if first := detailLines(update(m, look), detailWide, detailTall)[0]; !strings.HasSuffix(first, "! needs you for 9 minutes") {
+	if first := detailLines(update(m, look), detailWide, detailTall)[0]; !strings.HasSuffix(first, "! asks for 9 minutes") {
 		t.Errorf("the detail starts with %q", first)
 	}
 	for d, want := range map[time.Duration]string{
@@ -118,7 +118,7 @@ func TestDetailAsksInADimmerHue(t *testing.T) {
 		hue        hue
 		mark, asks string
 	}{
-		"B1":          {m, yellow, "! needs you", "Paint it green?"},
+		"B1":          {m, yellow, "! asks", "Paint it green?"},
 		"C1":          {m, red, "x failed", "API Error: 529"},
 		"D1":          {m, purple, "$ commit ready", "feat: Add the index"},
 		"B1, cleared": {cleared, green, "+ unread", "Paint it green?"},
@@ -319,7 +319,7 @@ func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 		open         rex.OpenSession
 		want         string
 	}{
-		"that waits":   {"s1", "B1", rex.OpenSession{Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?", Since: reported}, "! needs you for 6 minutes"},
+		"that waits":   {"s1", "B1", rex.OpenSession{Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?", Since: reported}, "! asks for 6 minutes"},
 		"that rests":   {"s5", "A1", rex.OpenSession{Label: "A1 - tax forms", State: "idle", Since: reported}, "o idle for 6 minutes"},
 		"that is done": {"s4", "A10", rex.OpenSession{Label: "A10 - P-004 Kiln", State: "done", Since: reported}, "+ unread for 6 minutes"},
 	} {
@@ -589,7 +589,7 @@ func TestDetailSpareRows(t *testing.T) {
 	// Texts too long for the detail are cut for the count of the workers, not the count for them.
 	look = spareLook(3, 40, 0)
 	did := look.did["s1"]
-	did.About = strings.Repeat("We're building the shed from the kit. ", 20)
+	did.Goal = strings.Repeat("We're building the shed from the kit. ", 20)
 	look.did["s1"] = did
 	if detail := detailLines(update(m, look), detailWide, 14); inOrder(detail, " Goal", " "+workersLabel+"  "+pulse[0]+" 3 running", " Asks", answerButton) != "" {
 		t.Errorf("under a long goal the detail has:\n%s", strings.Join(detail, "\n"))
@@ -707,7 +707,7 @@ func TestDetailLabels(t *testing.T) {
 		return lines
 	}
 	got := read(labelled([]section{
-		{goalLabel, told("", "Craft the first issue.", normal, 0)}, {stepLabel, told("", plan, normal, 0)},
+		{goalLabel, told("", "Craft the first issue.", normal, 0)}, {nextLabel, told("", plan, normal, 0)},
 		{doingLabel, nil}, {waitLabel, told("", "Your answers.", normal, 0)},
 	}, 40))
 	want := []string{
@@ -724,11 +724,11 @@ func TestDetailLabels(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	// The column is as wide as the labels that have a text.
-	short := read(labelled([]section{{goalLabel, told("", "Craft it.", normal, 0)}, {stepLabel, told("", "", normal, 0)}, {waitLabel, nil}}, 40))
+	short := read(labelled([]section{{goalLabel, told("", "Craft it.", normal, 0)}, {nextLabel, told("", "", normal, 0)}, {waitLabel, nil}}, 40))
 	if !slices.Equal(short, []string{"*Goal  *Craft it."}) {
 		t.Errorf("with a goal alone: %q", short)
 	}
-	if none := labelled([]section{{goalLabel, told("", "", normal, 0)}, {stepLabel, nil}}, 40); none != nil {
+	if none := labelled([]section{{goalLabel, told("", "", normal, 0)}, {nextLabel, nil}}, 40); none != nil {
 		t.Errorf("with no text: %v", none)
 	}
 	// A text goes after its note, which is dim, and is cut off after the most rows it may take.
@@ -760,7 +760,7 @@ func TestDetailLabels(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", name, got, tt.want)
 		}
 	}
-	for about, want := range map[string]string{
+	for said, want := range map[string]string{
 		"Goal: craft the first issue.":      "Craft the first issue.",
 		"goal:  Craft it.":                  "Craft it.",
 		"We're building the shed.":          "We're building the shed.",
@@ -769,16 +769,16 @@ func TestDetailLabels(t *testing.T) {
 		"":                                  "",
 		"Goal: \u00e9crire le num\u00e9ro.": "\u00c9crire le num\u00e9ro.",
 	} {
-		if got := goal(about); got != want {
-			t.Errorf("the goal of %q is %q, want %q", about, got, want)
+		if got := goal(said); got != want {
+			t.Errorf("the goal of %q is %q, want %q", said, got, want)
 		}
 	}
 
-	// In the detail: the recap's waiting is apart from its next step, and whole.
+	// In the detail: what the recap waits on is apart from its next step, and whole.
 	m := detailBoard(t)
 	look := detailLook()
 	did := look.did["s1"]
-	did.About = "Goal: craft the first issue; a plan for the notes is also ready."
+	did.Goal = "Goal: craft the first issue; a plan for the notes is also ready."
 	did.Next = "Quit the editor, then run the plan. Awaiting your answers, asked in chat: the claim of the issue in one sentence, " +
 		"and what the mayor said about the bridge that summer."
 	look.did["s1"] = did
@@ -798,7 +798,7 @@ func TestDetailLabels(t *testing.T) {
 		" Asks        Paint it green?",
 		"",
 		saidHeading,
-	); lacks != "" || strings.Contains(text, "...") || strings.Contains(text, "Awaiting") || strings.Contains(text, nextLabel) {
+	); lacks != "" || strings.Contains(text, "...") || strings.Contains(text, "Awaiting") || strings.Contains(text, nextLead) {
 		t.Errorf("the detail lacks %q in its place, or cuts a line off:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// One empty row parts two labels, and none comes twice.
@@ -815,7 +815,7 @@ func TestDetailNextMayBeDone(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
 	did := look.did["s1"]
-	did.About, did.Next = "Crafting the first issue.", ""
+	did.Goal, did.Next = "Crafting the first issue.", ""
 	did.StaleNext = "Quit the editor, then run the plan. Awaiting your answers, asked in chat."
 	look.did["s1"] = did
 	stale := update(m, look)
@@ -832,7 +832,7 @@ func TestDetailNextMayBeDone(t *testing.T) {
 	); lacks != "" {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
-	for _, want := range []string{"\x1b[2m" + staleStep + " \x1b[mQuit the editor, then run the", "\x1b[2m" + staleWait + " \x1b[mYour answers, asked in chat."} {
+	for _, want := range []string{"\x1b[2m" + staleNext + " \x1b[mQuit the editor, then run the", "\x1b[2m" + staleWait + " \x1b[mYour answers, asked in chat."} {
 		if drawn := detailDrawn(stale, detailWide, detailHigh); !strings.Contains(drawn, want) {
 			t.Errorf("the detail lacks %q:\n%q", want, drawn)
 		}
@@ -840,14 +840,14 @@ func TestDetailNextMayBeDone(t *testing.T) {
 	// A step that is next for all the board knows has no note.
 	did.Next, did.StaleNext = did.StaleNext, ""
 	look.did["s1"] = did
-	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, staleStep) || strings.Contains(text, staleWait) ||
+	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, staleNext) || strings.Contains(text, staleWait) ||
 		!strings.Contains(text, " Next        Quit the editor, then run the plan.") {
 		t.Errorf("the detail of a session whose recap is its latest:\n%s", text)
 	}
 	// A recap that names no step has neither label.
 	did.Next = ""
 	look.did["s1"] = did
-	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, " "+stepLabel+" ") || strings.Contains(text, waitLabel) {
+	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, " "+nextLabel+" ") || strings.Contains(text, waitLabel) {
 		t.Errorf("the detail of a session whose recap names no step:\n%s", text)
 	}
 }
@@ -922,7 +922,7 @@ func TestDetailHeadings(t *testing.T) {
 		t.Errorf("the detail lacks the line %q:\n%s", want, strings.Join(detail, "\n"))
 	}
 	// How long the session has waited is on its first line, and what it asks has no age of its own.
-	if text := strings.Join(detail, "\n"); !strings.HasSuffix(detail[0], "! needs you for 3 hours") || strings.Count(text, "3 hours") != 1 {
+	if text := strings.Join(detail, "\n"); !strings.HasSuffix(detail[0], "! asks for 3 hours") || strings.Count(text, "3 hours") != 1 {
 		t.Errorf("how long the session has waited:\n%s", text)
 	}
 	// A heading and a label are in bold, which its text is not.

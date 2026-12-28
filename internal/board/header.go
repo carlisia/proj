@@ -70,7 +70,7 @@ func (m model) summaryHeight() int {
 // one that says something, be it the counts or a limit of the plan, and an empty one. Then
 // the list starts, and the detail beside it.
 func (m model) listHeader() int {
-	count, last := m.summaryHeight(), m.tabRow()+1
+	count, last := m.summaryHeight(), m.viewRow()+1
 	meters := m.meters()
 	for i, meter := range meters {
 		if at := limitRow(count, len(meters), i); meter != nil && at < count {
@@ -84,8 +84,8 @@ func (m model) listHeader() int {
 // the lines that the header has.
 func limitRow(count, limits, i int) int { return (count-limits)/2 + i }
 
-// tabRow is the line of the names of the views. A roomy header has an empty line above it.
-func (m model) tabRow() int {
+// viewRow is the line of the names of the views. A roomy header has an empty line above it.
+func (m model) viewRow() int {
 	if m.summaryHeight() == roomyLines {
 		return 1
 	}
@@ -122,7 +122,7 @@ func (m model) header() string {
 		return row(m.width, nil, m.filters(), nil)
 	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit.
-	count, name := m.summaryHeight(), m.tabRow()
+	count, name := m.summaryHeight(), m.viewRow()
 	starts, ends := make([][]span, count), make([][]span, count)
 	starts[name], starts[name+1] = m.title(), m.counts()
 	if m.view == projectsView {
@@ -147,18 +147,18 @@ func (m model) header() string {
 // title names the views on the first line of the header, the one that is up in bold. A board
 // that does not look at sessions has the projects alone.
 func (m model) title() []span {
-	tabs := m.viewTabs()
-	if len(tabs) == 0 {
+	views := m.viewNames()
+	if len(views) == 0 {
 		return []span{{"PROJECTS", dim}}
 	}
 	var spans []span
-	for i, tab := range tabs {
+	for i, v := range views {
 		if i > 0 {
-			spans = append(spans, span{tabGap, normal})
+			spans = append(spans, span{viewGap, normal})
 		}
-		name, count, _ := strings.Cut(tab.text, " ")
+		name, count, _ := strings.Cut(v.text, " ")
 		style := dim
-		if tab.view == m.view {
+		if v.view == m.view {
 			style = bold.Underline(true)
 		}
 		spans = append(spans, span{name, style}, span{" " + count, dim})
@@ -350,7 +350,7 @@ func (m model) filters() []span {
 			continue
 		}
 		style := dim.Background(m.mix(m.ink(gray), 0.2))
-		calls := c.filter == blocked && m.count(blocked) > 0
+		calls := c.filter == needsYou && m.count(needsYou) > 0
 		switch {
 		case c.filter == m.filter && calls:
 			style = bold.Foreground(m.ink(solid)).Background(m.ink(yellow))

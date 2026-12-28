@@ -17,8 +17,8 @@ const (
 	everything filter = iota
 	open
 	working
-	finished
-	blocked
+	unread
+	needsYou
 	filters // how many there are
 )
 
@@ -27,9 +27,9 @@ func (s session) passes(f filter) bool {
 	switch f {
 	case working:
 		return s.state == stateWorking
-	case blocked:
-		return s.state.waits()
-	case finished:
+	case needsYou:
+		return s.state.needsYou()
+	case unread:
 		return s.state == stateUnread
 	}
 	return true
@@ -51,8 +51,8 @@ func (m model) count(f filter) int {
 	return n
 }
 
-// running returns how many open sessions a filter lets through, those of no project too.
-func (m model) running(f filter) int {
+// countOpen returns how many open sessions a filter lets through, those of no project too.
+func (m model) countOpen(f filter) int {
 	n := 0
 	for _, s := range m.sessions {
 		if s.passes(f) {
@@ -128,7 +128,7 @@ func (m model) chips() []chip {
 				texts[f] = ""
 			}
 		}
-		for f := open; f < blocked && width() > m.width; f++ {
+		for f := open; f < needsYou && width() > m.width; f++ {
 			if f != m.filter {
 				texts[f] = ""
 			}

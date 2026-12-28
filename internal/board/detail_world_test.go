@@ -38,14 +38,14 @@ func detailLook() sessionsMsg {
 			"s9": {Label: "E1 - old notes"},
 		},
 		did: map[string]claude.Activity{
-			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit.", Said: []string{
+			"s1": {Text: "Paint it green?", Goal: "We're building the shed from the kit.", Said: []string{
 				"## The shed", "", "The kit has two paints:", "", "| paint | coats |", "| green | 2 |", "",
 				"```", "paint --color green --coats 2 --surface the-whole-shed-inside-and-out-and-then-the-door", "```", "",
 				"Paint it green?",
 			}},
 			"s2": {Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
 			"s4": {Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
-			"s5": {About: "We filed the forms."},
+			"s5": {Goal: "We filed the forms."},
 			"s6": {Dir: "/code/seeds", Branch: "main"},
 		},
 	}

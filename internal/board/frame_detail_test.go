@@ -168,12 +168,12 @@ func TestFrameDetailLabels(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
 	did := look.did["s1"]
-	did.About = "Goal: craft the first issue; a plan for the notes is also ready."
+	did.Goal = "Goal: craft the first issue; a plan for the notes is also ready."
 	did.Next = "Quit the editor, then run the plan. Awaiting your answers, asked in chat: the claim of the issue in one sentence, " +
 		"and what the mayor said about the bridge that summer."
 	look.did["s1"] = did
-	look.did["s4"] = claude.Activity{About: did.About, Next: "Run the plan. Awaiting your answer."}
-	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLabel+"Run the plan. Awaiting your") {
+	look.did["s4"] = claude.Activity{Goal: did.Goal, Next: "Run the plan. Awaiting your answer."}
+	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLead+"Run the plan. Awaiting your") {
 		t.Errorf("the card of a session with a recap:\n%s", cards)
 	}
 }
@@ -184,9 +184,9 @@ func TestFrameDetailNextMayBeDone(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
 	did := look.did["s1"]
-	did.About, did.Next = "Crafting the first issue.", ""
+	did.Goal, did.Next = "Crafting the first issue.", ""
 	look.did["s1"] = did
-	look.did["s4"] = claude.Activity{Text: "The plan has run.", About: did.About, StaleNext: "Run the plan."}
+	look.did["s4"] = claude.Activity{Text: "The plan has run.", Goal: did.Goal, StaleNext: "Run the plan."}
 	cards := press(update(m, look), viewKey)
 	if text := ansi.Strip(cards.render()); strings.Contains(text, "Run the plan.") || !strings.Contains(text, "The plan has run.") {
 		t.Errorf("the card of a session that went on after its recap:\n%s", text)

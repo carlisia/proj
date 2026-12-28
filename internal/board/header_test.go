@@ -31,7 +31,7 @@ func TestFilter(t *testing.T) {
 		t.Fatalf("tab: filter %d shows %d", m.filter, shown())
 	}
 	m = press(m, "H") // moves a card while others are hidden
-	if m = press(m, "tab"); m.filter != blocked || shown() != 1 || m.selected().Name != "P-001 a" {
+	if m = press(m, "tab"); m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
 		t.Fatalf("skipping an empty filter: %d shows %d", m.filter, shown())
 	}
 	if len(m.all) != 3 {
@@ -59,11 +59,11 @@ func TestNeedsYouFilter(t *testing.T) {
 		return sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: string(stateCommit)}}}
 	}
 	m = update(m, at("blocked"))
-	if m.setFilter(blocked); m.filter != blocked || order(m) != "c a" {
+	if m.setFilter(needsYou); m.filter != needsYou || order(m) != "c a" {
 		t.Fatalf("filter %d shows %q", m.filter, order(m))
 	}
 	m = press(m, "g")
-	if m = update(m, at("working")); m.filter != blocked || order(m) != "c" {
+	if m = update(m, at("working")); m.filter != needsYou || order(m) != "c" {
 		t.Errorf("after an answer: filter %d shows %q", m.filter, order(m))
 	}
 	gone := at("working")
@@ -103,11 +103,11 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		filter filter
 		shows  string
 	}{
-		{"its turn is over", "done", finished, "a"},
-		{"nothing changed", "done", finished, "a"},
-		{"it asks", "blocked", blocked, "c a"},
-		{"it offers a commit, which the filter has too", string(stateCommit), blocked, "c a"},
-		{"it fails, which the filter has too", "error", blocked, "c a"},
+		{"its turn is over", "done", unread, "a"},
+		{"nothing changed", "done", unread, "a"},
+		{"it asks", "blocked", needsYou, "c a"},
+		{"it offers a commit, which the filter has too", string(stateCommit), needsYou, "c a"},
+		{"it fails, which the filter has too", "error", needsYou, "c a"},
 		{"it works", "working", working, "b a"},
 		{"it rests, which only the open ones have", "idle", open, "c b a"},
 		{"Rex has no report of it", "", open, "c b a"},
@@ -176,14 +176,14 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	}
 	look := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
 	m = update(m, look)
-	m.setFilter(blocked)
+	m.setFilter(needsYou)
 	m.picked = key(m.all[0])
-	if m.filter != blocked || m.selected().Name != "P-001 a" {
+	if m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Fatalf("filter %d, selected %s", m.filter, m.selected().Name)
 	}
 	m = press(m, clearKey)
 	for _, what := range []string{"right after", "at the next look", "and the one after"} {
-		if m.filter != blocked || m.selected().Name != "P-001 a" || !m.looked["s1"].cleared || order(m) != "b a" {
+		if m.filter != needsYou || m.selected().Name != "P-001 a" || !m.looked["s1"].cleared || order(m) != "b a" {
 			t.Errorf("%s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
 		}
 		m = update(m, look)
@@ -195,20 +195,20 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	// The last one that needs you: the view goes with it to what is unread.
 	m = press(m, clearKey)
 	for _, what := range []string{"right after", "at the next look"} {
-		if m.filter != finished || m.selected().Name != "P-002 b" || order(m) != "b a" || m.count(blocked) != 0 {
+		if m.filter != unread || m.selected().Name != "P-002 b" || order(m) != "b a" || m.count(needsYou) != 0 {
 			t.Errorf("the last one cleared, %s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
 		}
 		m = update(m, look)
 	}
 	// Taking one back there leaves the view with the other unread card.
-	if m = press(m, clearKey); m.filter != finished || m.selected().Name != "P-002 b" || m.count(blocked) != 1 {
-		t.Errorf("one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(blocked))
+	if m = press(m, clearKey); m.filter != unread || m.selected().Name != "P-002 b" || m.count(needsYou) != 1 {
+		t.Errorf("one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(needsYou))
 	}
 	// Taking back the last unread one takes the view along, to what needs you.
-	m.setFilter(finished)
+	m.setFilter(unread)
 	m = press(m, clearKey)
-	if m.filter != blocked || m.selected().Name != "P-001 a" || m.count(blocked) != 2 {
-		t.Errorf("the last one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(blocked))
+	if m.filter != needsYou || m.selected().Name != "P-001 a" || m.count(needsYou) != 2 {
+		t.Errorf("the last one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(needsYou))
 	}
 }
 
@@ -228,7 +228,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 			return sessionsMsg{sessions: sessions}
 		}
 		m = update(m, at(states))
-		m.setFilter(blocked)
+		m.setFilter(needsYou)
 		return m, at
 	}
 	pick := func(m model, name string) model {
@@ -245,7 +245,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	// One session in each state, under the filter of the one that needs you. Each step
 	// closes the session of the selected card, which no filter then has, so nothing follows.
 	m, at := board(map[string]string{"s1": "blocked", "s2": "done", "s3": "working", "s4": "idle"})
-	if m.filter != blocked || m.selected().Name != "P-001 a" {
+	if m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Fatalf("starts with filter %d, %s selected", m.filter, m.selected().Name)
 	}
 	for _, step := range []struct {
@@ -254,7 +254,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		filter   filter
 		selected string
 	}{
-		{"needs you empties", map[string]string{"s2": "done", "s3": "working", "s4": "idle"}, finished, "P-002 b"},
+		{"needs you empties", map[string]string{"s2": "done", "s3": "working", "s4": "idle"}, unread, "P-002 b"},
 		{"unread empties", map[string]string{"s3": "working", "s4": "idle"}, working, "P-003 c"},
 		{"working empties", map[string]string{"s4": "idle"}, open, "P-004 d"},
 		{"open empties", map[string]string{}, everything, "P-004 d"},
@@ -272,10 +272,10 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	// was cleared, and is unread, when the last other one that needs you is answered.
 	m, at = board(map[string]string{"s1": "blocked", "s2": "blocked", "s3": "done"})
 	m = press(pick(m, "P-001 a"), clearKey)
-	if m.filter != blocked || m.selected().Name != "P-001 a" {
+	if m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Fatalf("cleared with another left: filter %d, %s selected", m.filter, m.selected().Name)
 	}
-	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != finished || m.selected().Name != "P-001 a" || order(m) != "c a" {
+	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != unread || m.selected().Name != "P-001 a" || order(m) != "c a" {
 		t.Errorf("the other one was answered: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
 	}
 	// Following the selected card comes first: it goes to where the card is, past what is unread.
@@ -285,7 +285,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	}
 	// A filter that the user picks while it has nothing gives way the same.
 	m, _ = board(map[string]string{"s1": "blocked", "s3": "working"})
-	if m.setFilter(finished); m.filter != working {
+	if m.setFilter(unread); m.filter != working {
 		t.Errorf("picking what is unread, with nothing unread: filter %d", m.filter)
 	}
 }
@@ -300,7 +300,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	}
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
 	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}}))
-	m.setFilter(blocked)
+	m.setFilter(needsYou)
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if len(lines) != 20 {
 		t.Fatalf("rendered %d lines in 20", len(lines))
@@ -323,7 +323,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if m = tap(m, "Working"); m.filter != working || len(slices.Concat(m.cards...)) != 2 {
 		t.Errorf("a click on Working: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
 	}
-	if m = tap(m, "needs you"); m.filter != blocked || len(slices.Concat(m.cards...)) != 1 {
+	if m = tap(m, "needs you"); m.filter != needsYou || len(slices.Concat(m.cards...)) != 1 {
 		t.Errorf("a click on needs you: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
 	}
 	// A card is where it is drawn, under the filters.
@@ -338,7 +338,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3   1 needs you" {
 		t.Errorf("in 30 columns the first line reads %q", got)
 	}
-	if m = tap(m, "needs you"); m.filter != blocked {
+	if m = tap(m, "needs you"); m.filter != needsYou {
 		t.Errorf("a click on needs you in 30 columns: filter %d", m.filter)
 	}
 	// With a little more room, the chips nearest to those come back first.

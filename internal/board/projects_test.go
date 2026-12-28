@@ -319,7 +319,7 @@ func TestColumnsStayUnderThePointer(t *testing.T) {
 		statuses[fmt.Sprintf("P-%03d a project", i+1)] = []string{"", "backlog", "active", "waiting", "done"}[i%5]
 	}
 	m, _ := newBoard(t, statuses, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
-	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"loose": {Label: "notes"}}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"none": {Label: "notes"}}}))
 	for _, width := range []int{60, 92, 110} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
 		for start := range columns {
@@ -560,8 +560,8 @@ func TestWorkersThatWaitOrRest(t *testing.T) {
 	if got := m.looked["s1"].state; got != "done" {
 		t.Errorf("a session whose workers wait or rest has the state %q, want done:\n%s", got, card)
 	}
-	if m.count(working) != 0 || m.count(blocked) != 0 {
-		t.Errorf("working %d, needs you %d, want neither", m.count(working), m.count(blocked))
+	if m.count(working) != 0 || m.count(needsYou) != 0 {
+		t.Errorf("working %d, needs you %d, want neither", m.count(working), m.count(needsYou))
 	}
 
 	workers := append(atWork("alpha", "delta"), resting, waiting)
@@ -630,23 +630,23 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 // A recap is shown on the card of a session whose turn is over, and changes nothing else:
 // what it says is next never makes a session need the user.
 func TestRecapIsOnlyShown(t *testing.T) {
-	about, next, said := "Painting the boat for the regatta.", "Tell me which colour you want?", "The hull is dry."
-	recapped := claude.Activity{Text: said, About: about, Next: next}
-	stale := claude.Activity{Text: said, About: about}
+	goal, next, said := "Painting the boat for the regatta.", "Tell me which colour you want?", "The hull is dry."
+	recapped := claude.Activity{Text: said, Goal: goal, Next: next}
+	stale := claude.Activity{Text: said, Goal: goal}
 	for name, tt := range map[string]struct {
 		state      string
 		did        claude.Activity
 		want, lack []string
 	}{
-		"finished":                 {"done", recapped, []string{about, nextLabel + next}, []string{said}},
-		"idle":                     {"idle", recapped, []string{about, nextLabel + next}, []string{said}},
-		"no report":                {"", recapped, []string{about, nextLabel + next}, []string{said}},
-		"finished, said since":     {"done", stale, []string{about, said}, []string{nextLabel}},
-		"finished, only a step":    {"done", claude.Activity{Text: said, Next: next}, []string{nextLabel + next}, []string{said}},
-		"finished, without recaps": {"done", claude.Activity{Text: said}, []string{said}, []string{nextLabel}},
-		"at work":                  {"working", recapped, []string{said}, []string{about, nextLabel}},
-		"asks for an approval":     {"blocked", recapped, nil, []string{about, nextLabel}},
-		"failed":                   {"error", recapped, nil, []string{about, nextLabel}},
+		"unread":                 {"done", recapped, []string{goal, nextLead + next}, []string{said}},
+		"idle":                   {"idle", recapped, []string{goal, nextLead + next}, []string{said}},
+		"no report":              {"", recapped, []string{goal, nextLead + next}, []string{said}},
+		"unread, said since":     {"done", stale, []string{goal, said}, []string{nextLead}},
+		"unread, only a step":    {"done", claude.Activity{Text: said, Next: next}, []string{nextLead + next}, []string{said}},
+		"unread, without recaps": {"done", claude.Activity{Text: said}, []string{said}, []string{nextLead}},
+		"at work":                {"working", recapped, []string{said}, []string{goal, nextLead}},
+		"asks for an approval":   {"blocked", recapped, nil, []string{goal, nextLead}},
+		"failed":                 {"error", recapped, nil, []string{goal, nextLead}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			notices := 0
@@ -663,8 +663,8 @@ func TestRecapIsOnlyShown(t *testing.T) {
 			if got := m.looked["s1"].state; got != state(tt.state) {
 				t.Errorf("state %q, want it left at %q", got, tt.state)
 			}
-			if state(tt.state).isOver() && (m.count(blocked) != 0 || notices != 0) {
-				t.Errorf("a recap made a session need the user: %d counted, %d notices", m.count(blocked), notices)
+			if state(tt.state).isOver() && (m.count(needsYou) != 0 || notices != 0) {
+				t.Errorf("a recap made a session need the user: %d counted, %d notices", m.count(needsYou), notices)
 			}
 			card := ansi.Strip(onProjects(m).render())
 			for _, want := range tt.want {
@@ -681,7 +681,7 @@ func TestRecapIsOnlyShown(t *testing.T) {
 	}
 }
 
-// A long recap takes two lines for what the session is about and two for the next step.
+// A long recap takes two lines for the goal of the session and two for the next step.
 func TestRecapIsCutOff(t *testing.T) {
 	long := strings.TrimSpace(strings.Repeat("word ", 60))
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
@@ -689,20 +689,20 @@ func TestRecapIsCutOff(t *testing.T) {
 	m.place(m.all)
 	m = update(m, sessionsMsg{
 		sessions: map[string]rex.OpenSession{"s1": {State: "done"}},
-		did:      map[string]claude.Activity{"s1": {Text: "said", About: long, Next: long}},
+		did:      map[string]claude.Activity{"s1": {Text: "said", Goal: long, Next: long}},
 	})
 	m.setFilter(everything)
-	about, next := 0, 0
+	goal, next := 0, 0
 	for _, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		switch {
 		case !strings.Contains(line, "word"):
-		case next > 0 || strings.Contains(line, nextLabel):
+		case next > 0 || strings.Contains(line, nextLead):
 			next++
 		default:
-			about++
+			goal++
 		}
 	}
-	if about != maxAboutLines || next != maxNextLines {
-		t.Errorf("%d lines of what it is about and %d of the next step", about, next)
+	if goal != maxGoalLines || next != maxNextLines {
+		t.Errorf("%d lines of the goal and %d of the next step", goal, next)
 	}
 }

@@ -41,7 +41,7 @@ Requirements:
   - Claude Code, to open projects; other coding agents are not supported
 
 Optional:
-  - Rex, for live sessions, alerts and plan usage
+  - Rex, for open sessions, alerts and plan usage
   - Git, to clear "commit ready" on the board once you commit
 
 Environment:

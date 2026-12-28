@@ -44,12 +44,12 @@ const (
 
 	// The labels of what a recap tells of a session: what its work is, the step to take
 	// next, and what it waits on. Their texts start labelGap past the longest of them.
-	goalLabel, stepLabel, waitLabel = "Goal", "Next", "Waiting on"
+	goalLabel, nextLabel, waitLabel = "Goal", "Next", "Waiting on"
 	labelGap                        = 2
 
-	// staleStep and staleWait go before a next step and before what a session waits on,
+	// staleNext and staleWait go before a next step and before what a session waits on,
 	// where the session has said or done something since the recap that names them.
-	staleStep, staleWait = "(may be done)", "(may be over)"
+	staleNext, staleWait = "(may be done)", "(may be over)"
 
 	// The labels of the step that a session is at while it works, and of what it started
 	// and that runs apart from its own turn. They are in the column of the other labels.
@@ -120,16 +120,16 @@ func flow(items []string, width int) []string {
 	return lines
 }
 
-// goal is what a session is about without the label that its recap may give it, which the
+// goal is the goal that a recap names, without the label that it may have there, which the
 // detail has its own for.
-func goal(about string) string {
+func goal(said string) string {
 	lead := goalLabel + ":"
-	if len(about) <= len(lead) || !strings.EqualFold(about[:len(lead)], lead) {
-		return about
+	if len(said) <= len(lead) || !strings.EqualFold(said[:len(lead)], lead) {
+		return said
 	}
-	about = strings.TrimSpace(about[len(lead):])
-	first, size := utf8.DecodeRuneInString(about)
-	return string(unicode.ToUpper(first)) + about[size:]
+	said = strings.TrimSpace(said[len(lead):])
+	first, size := utf8.DecodeRuneInString(said)
+	return string(unicode.ToUpper(first)) + said[size:]
 }
 
 // labelled lays sections out, each as rows of its own: the labels in bold, in a column of
@@ -256,7 +256,7 @@ func counted(earlier int) []span {
 // does not wait.
 func (m model) detailButton() (x, y, width int) {
 	s, isUp := m.chosenRow()
-	if !isUp || m.detailWidth() == 0 || !s.state.waits() {
+	if !isUp || m.detailWidth() == 0 || !s.state.needsYou() {
 		return 0, 0, 0
 	}
 	return m.listWidth() + ruleWidth + 1, m.headerHeight() + m.bodyHeight() - 1, lipgloss.Width(s.button())
@@ -277,14 +277,14 @@ func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
 // that waits has the button of its card first, which enter presses.
 func (m model) detailKeys(s session) []span {
 	var keys []span
-	if s.state.waits() {
+	if s.state.needsYou() {
 		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(m.ink(s.state.traits().hue))
 		keys = []span{{s.button(), pressed}, {"  " + openKey, dim}}
 	} else {
 		keys = []span{{openKey, normal}, {" open", dim}}
 	}
 	// A session of a project can start over from the checkpoint. One of no project cannot.
-	if !isLoose(s.project) {
+	if !isNoProject(s.project) {
 		keys = append(keys, span{keyGap + freshKey, normal}, span{" fresh", dim})
 	}
 	switch {
@@ -481,16 +481,16 @@ func (m model) renderDetail(width, height int) []string {
 	top = append(top, "")
 
 	// What its work is, what it does now, and what it runs beside that.
-	step, wait := claude.SplitNext(did.Next)
-	stepNote, waitNote := "", ""
+	next, wait := claude.SplitNext(did.Next)
+	nextNote, waitNote := "", ""
 	if did.Next == "" {
-		step, wait = claude.SplitNext(did.StaleNext)
-		stepNote, waitNote = staleStep, staleWait
+		next, wait = claude.SplitNext(did.StaleNext)
+		nextNote, waitNote = staleNext, staleWait
 	}
 	workerRows := math.MaxInt // that what it runs may take
 	sections := []section{
-		{goalLabel, told("", goal(did.About), normal, 0)},
-		{stepLabel, told(stepNote, step, normal, 0)},
+		{goalLabel, told("", goal(did.Goal), normal, 0)},
+		{nextLabel, told(nextNote, next, normal, 0)},
 		{waitLabel, told(waitNote, wait, normal, 0)},
 	}
 	if s.busy() {
@@ -502,7 +502,7 @@ func (m model) renderDetail(width, height int) []string {
 
 	// What it asks comes under that, and the keys are on the last line of all.
 	asks := ""
-	if s.state.waits() || s.cleared {
+	if s.state.needsYou() || s.cleared {
 		asks = s.asks()
 	}
 	// The detail says nothing twice. Where the message ends with what the session asks, and

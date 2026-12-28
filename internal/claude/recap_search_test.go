@@ -24,8 +24,8 @@ func TestActivityRecapFarBack(t *testing.T) {
 	picture := `{"type":"user","message":{"content":[{"type":"image","source":{"data":"` + strings.Repeat("iVBOR", 60_000) + `"}}]}}`
 	steps := strings.TrimSuffix(strings.Repeat(bash+"\n", maxSteps+2), "\n")
 	for name, tt := range map[string]struct {
-		lines        []string
-		about, stale string
+		lines       []string
+		goal, stale string
 	}{
 		"behind a picture":             {[]string{said, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
 		"behind two pictures":          {[]string{said, picture, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
@@ -41,9 +41,9 @@ func TestActivityRecapFarBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
 			// The step that a recap so far back names may be taken by now.
-			if got := new(Reader).Activity("s1"); got.About != tt.about || got.Next != "" || got.StaleNext != tt.stale || len(got.Steps) != maxSteps {
-				t.Errorf("about %q, next %q, stale %q, %d steps; want %q, no next step, %q and %d steps",
-					got.About, got.Next, got.StaleNext, len(got.Steps), tt.about, tt.stale, maxSteps)
+			if got := new(Reader).Activity("s1"); got.Goal != tt.goal || got.Next != "" || got.StaleNext != tt.stale || len(got.Steps) != maxSteps {
+				t.Errorf("goal %q, next %q, stale %q, %d steps; want %q, no next step, %q and %d steps",
+					got.Goal, got.Next, got.StaleNext, len(got.Steps), tt.goal, tt.stale, maxSteps)
 			}
 		})
 	}
@@ -61,21 +61,21 @@ func TestActivityRecapFarBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	about := func(r *Reader, want string) {
+	goal := func(r *Reader, want string) {
 		t.Helper()
-		if got := r.Activity("s1"); got.About != want || len(got.Steps) != maxSteps {
-			t.Errorf("about %q with %d steps, want %q with %d", got.About, len(got.Steps), want, maxSteps)
+		if got := r.Activity("s1"); got.Goal != want || len(got.Steps) != maxSteps {
+			t.Errorf("goal %q with %d steps, want %q with %d", got.Goal, len(got.Steps), want, maxSteps)
 		}
 	}
 	path := writeTranscript(t, strings.Join([]string{older, picture, hello, steps}, "\n"))
 	reader := new(Reader)
-	about(reader, "Building the shed.")
+	goal(reader, "Building the shed.")
 	more(path, "", picture, hello, steps)
-	about(reader, "Building the shed.")
+	goal(reader, "Building the shed.")
 	more(path, "", said, picture, hello, steps)
-	about(reader, "Painting the boat.")
+	goal(reader, "Painting the boat.")
 	more(path, "", picture, recap("Rigging the mast."), bash, hello, steps)
-	about(reader, "Rigging the mast.")
+	goal(reader, "Rigging the mast.")
 
 	// A step that was next when the reader first read it may be done once more is written.
 	path = writeTranscript(t, strings.Join([]string{hello, said}, "\n"))
@@ -85,8 +85,8 @@ func TestActivityRecapFarBack(t *testing.T) {
 	}
 	for _, grown := range [][]string{{"", bash}, {"", picture, hello, steps}} {
 		more(path, grown...)
-		if got := reader.Activity("s1"); got.About != "Painting the boat." || got.Next != "" || got.StaleNext != "Buy a sail." {
-			t.Errorf("after more steps the session is about %q, with next %q and stale %q", got.About, got.Next, got.StaleNext)
+		if got := reader.Activity("s1"); got.Goal != "Painting the boat." || got.Next != "" || got.StaleNext != "Buy a sail." {
+			t.Errorf("after more steps the session has the goal %q, with next %q and stale %q", got.Goal, got.Next, got.StaleNext)
 		}
 	}
 
@@ -94,7 +94,7 @@ func TestActivityRecapFarBack(t *testing.T) {
 	// to it, and a reader that starts on the transcript finds none.
 	path = writeTranscript(t, strings.Join([]string{said, picture, hello, steps}, "\n"))
 	reader = new(Reader)
-	about(reader, "Painting the boat.")
+	goal(reader, "Painting the boat.")
 	whole, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -104,22 +104,22 @@ func TestActivityRecapFarBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	more(path, "", bash)
-	about(reader, "Painting the boat.")
-	about(new(Reader), "")
+	goal(reader, "Painting the boat.")
+	goal(new(Reader), "")
 
 	// A line that is half written when the transcript is read is searched when it is whole.
 	half := strings.Index(said, string(recapMark)) + len(recapMark)
 	path = writeTranscript(t, strings.Join([]string{hello, steps, said[:half]}, "\n"))
 	reader = new(Reader)
-	about(reader, "")
+	goal(reader, "")
 	more(path, said[half:], picture, hello, steps)
-	about(reader, "Painting the boat.")
+	goal(reader, "Painting the boat.")
 
 	// A transcript that got shorter is another one, and has the recaps that it holds.
 	if err := os.WriteFile(path, []byte(strings.Join([]string{picture, hello, steps}, "\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	about(reader, "")
+	goal(reader, "")
 }
 
 // The search for a recap reads a transcript in blocks, back from where its end was read. A

@@ -136,15 +136,6 @@ func dressed(line string, style lipgloss.Style, band color.Color) []span {
 	return spans
 }
 
-// undressed is a line without the marks that dress its words.
-func undressed(line string) string {
-	var text strings.Builder
-	for _, run := range claude.Inline(line) {
-		text.WriteString(run.Text)
-	}
-	return text.String()
-}
-
 // wrapSpans breaks a line of spans into lines of a width, at the places where ansi.Wrap
 // breaks its text.
 func wrapSpans(spans []span, width int) [][]span {
