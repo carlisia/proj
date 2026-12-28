@@ -258,3 +258,30 @@ func TestRecordInACategory(t *testing.T) {
 		}
 	}
 }
+
+func TestTallies(t *testing.T) {
+	root := half(t)
+	// A README.md that cannot be read leaves its project a project.
+	if err := os.MkdirAll(filepath.Join(root, "work", "P-001 g", "README.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Tallies(root)
+	want := []Tally{{"", 3, 1}, {"empty", 0, 0}, {"personal", 1, 1}, {"work", 1, 0}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Tallies = %v, %v; want %v", got, err, want)
+	}
+	got, err = Tallies(filed(t, "x_inActive/P-001 a", "work"))
+	if err != nil || !slices.Equal(got, []Tally{{"", 0, 1}, {"work", 0, 0}}) {
+		t.Errorf("with inactive ones alone in none: %v, %v", got, err)
+	}
+	if got, err := Tallies(filed(t, "P-001 a")); err != nil || got != nil {
+		t.Errorf("of a flat vault: %v, %v", got, err)
+	}
+	if err := os.Chmod(filepath.Join(root, "work"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "work"), 0o755) })
+	if got, err := Tallies(root); err == nil || got != nil || !strings.Contains(err.Error(), "work") {
+		t.Errorf("with one that cannot be read: %v, %v", got, err)
+	}
+}

@@ -139,6 +139,47 @@ func Categories(root string) ([]string, error) {
 	return names, err
 }
 
+// Tally is how many projects a category has.
+type Tally struct {
+	Category string // as in Project
+
+	Projects int // without the inactive ones
+	Inactive int
+}
+
+// Tallies counts the projects of each category in root, in the order of Categories. The ones in
+// none are there too when all of them are inactive, which Categories leaves out. It fails when a
+// category cannot be read, since its count would then be too low.
+func Tallies(root string) ([]Tally, error) {
+	names, err := Categories(root)
+	if err != nil {
+		return nil, err
+	}
+	all, err := folders(root)
+	if err != nil {
+		return nil, err
+	}
+	loose := slices.ContainsFunc(all, func(f folder) bool { return f.category == "" })
+	if loose && len(names) > 0 && names[0] != "" {
+		names = slices.Insert(names, 0, "")
+	}
+	var tallies []Tally
+	for _, name := range names {
+		tally := Tally{Category: name}
+		for _, f := range all {
+			switch {
+			case f.category != name:
+			case f.inactive:
+				tally.Inactive++
+			default:
+				tally.Projects++
+			}
+		}
+		tallies = append(tallies, tally)
+	}
+	return tallies, nil
+}
+
 // categories returns the names of the categories in root, and whether root has projects that
 // are in none.
 func categories(root string) (names []string, loose bool, err error) {

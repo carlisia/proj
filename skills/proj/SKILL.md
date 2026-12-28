@@ -26,7 +26,7 @@ Projects are the folders named `P-<number> <title>` in `$VAULT_MAIN/01 Projects`
 - **PROJECT is a number or title words:** that project, when its title and `README.md` fit this work. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. Create it if it is missing.
 - **No PROJECT, but one covers this work:** that project.
-- **None does:** run `proj new "<short title>"` and use the folder it prints. `proj` picks the number, since other sessions may be making projects too. Where there are categories, run `proj new --category <name> "<short title>"`, and ask me which one unless I said it or the work leaves no doubt. Make a category only when I ask for one, with `mkdir`.
+- **None does:** run `proj new "<short title>"` and use the folder it prints. `proj` picks the number, since other sessions may be making projects too. Where there are categories, which `proj categories` lists, run `proj new --category <name> "<short title>"`, and ask me which one unless I said it or the work leaves no doubt. Make a category only when I ask for one, with `mkdir`.
 
 **Ask me first when the project is ambiguous**, before you make or write anything: the opening words fit several titles, the project I named is about other work, or several projects could cover this work. Name the candidates, with a new project as one of them.
 

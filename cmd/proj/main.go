@@ -24,7 +24,7 @@ func main() {
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
 	})
-	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), boardCmd(), workerCmd())
+	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd())
 	if root.Execute() != nil {
 		os.Exit(1)
 	}

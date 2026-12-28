@@ -194,3 +194,40 @@ func TestMoveNeedsCategories(t *testing.T) {
 		t.Errorf("out = %q, %v", out, err)
 	}
 }
+
+func TestCategoriesCommand(t *testing.T) {
+	w := newWorld(t) // with P-001 x in no category
+	w.filed("side projects", "career/P-001 a", "career/P-002 b", "career/x_inActive/P-003 c", "empty", "side projects/P-001 d")
+	want := "CATEGORY        PROJECTS  INACTIVE  SEEN\n" +
+		"in no category  1         0         -\n" +
+		"career          2         1         -\n" +
+		"empty           0         0         -\n" +
+		"side projects   1         0         last\n"
+	if out, notes, err := ran(categoriesCmd()); err != nil || out != want || notes != "" {
+		t.Errorf("notes = %q, %v, out =\n%s\nwant\n%s", notes, err, out, want)
+	}
+	// With the last one gone, a bare number is looked for in the first, and the mark is there.
+	w.showed("gone")
+	if out, _, err := ran(categoriesCmd()); err != nil || !strings.Contains(out, "in no category  1         0         last\n") || strings.Count(out, "last") != 1 {
+		t.Errorf("with the last one gone: %v\n%s", err, out)
+	}
+}
+
+func TestCategoriesCountsInactiveProjectsInNone(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("", "x_inActive", "work/P-001 a")
+	if err := os.Rename(w.p.Dir, filepath.Join(root, "x_inActive", "P-001 x")); err != nil {
+		t.Fatal(err)
+	}
+	want := "CATEGORY        PROJECTS  INACTIVE  SEEN\nin no category  0         1         -\nwork            1         0         last\n"
+	if out, _, err := ran(categoriesCmd()); err != nil || out != want {
+		t.Errorf("%v, out =\n%s\nwant\n%s", err, out, want)
+	}
+}
+
+func TestCategoriesOfAFlatVault(t *testing.T) {
+	newWorld(t)
+	if out, notes, err := ran(categoriesCmd()); err != nil || out != "" || !strings.Contains(notes, "no categories") {
+		t.Errorf("out = %q, notes = %q, %v", out, notes, err)
+	}
+}
