@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -34,7 +33,7 @@ func newCmd() *cobra.Command {
 				return err
 			}
 			// Looked for once the folder is there, so that of two runs at once, one sees the other.
-			if twin, err := project.Titled(root, title, filepath.Base(dir)); err != nil {
+			if twin, err := project.Titled(root, title, dir); err != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not look for the same title: %v\n", err)
 			} else if twin != "" {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s has the same title\n", twin)

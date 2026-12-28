@@ -32,6 +32,10 @@ _Avoid_: live session, running session
 A numbered folder of work whose notes carry its status.
 _Avoid_: card
 
+**Category**:
+A folder, named by the user, that projects are filed under. It has project numbers of its own, so a project's full name has both, as in `personal/P-026`. A project that lies beside the categories is in no category.
+_Avoid_: group (the list has those), tag, area
+
 **Session of no project**:
 An open session that belongs to no project. It has a row and no card.
 _Avoid_: loose session

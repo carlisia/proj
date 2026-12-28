@@ -1,5 +1,9 @@
 // Package project reads and writes project folders: numbered directories whose README.md
 // frontmatter holds the project's status and the Claude Code session that works on it.
+//
+// They lie in one folder, the root, or in the categories there. A category is any folder right
+// in the root that is not a project, not the inactive folder and not hidden. Each category has
+// numbers and an inactive folder of its own, and so has the root for the projects in none.
 package project
 
 import (
@@ -11,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +29,7 @@ const (
 	maxRank = 1e15
 
 	readmeName  = "README.md"
+	projectsDir = "01 Projects"
 	inactiveDir = "x_inActive"
 
 	keyStatus     = "status"
@@ -57,6 +63,12 @@ type Project struct {
 	Name string // folder name, such as "P-026 Gaps skill"
 	Dir  string // absolute path
 
+	Category string // the name of its category, empty for a project in none
+
+	// folder is what the disk told of Dir, which stays the same when the folder is moved or
+	// renamed. It is nil when that was not read.
+	folder fs.FileInfo
+
 	Status string // empty when the project has none
 
 	// Rank orders projects, highest first. It is the project's number unless the README.md
@@ -87,7 +99,7 @@ func Root() (string, error) {
 	if vault == "" {
 		return "", errors.New(`VAULT_MAIN is not set; it must name the directory that holds all your projects, as in: export VAULT_MAIN="$HOME/path/to/vault"`)
 	}
-	root, err := filepath.Abs(filepath.Join(vault, "01 Projects"))
+	root, err := filepath.Abs(filepath.Join(vault, projectsDir))
 	if err != nil {
 		return "", err
 	}
@@ -104,20 +116,63 @@ func Root() (string, error) {
 	return root, nil
 }
 
-// Titled returns the name of a project with this title, whatever its case, or "" if none has
-// it. The project named but does not count.
+// Titled returns the full name of a project with this title, whatever its case, or "" if none
+// has it. The folder but does not count.
 func Titled(root, title, but string) (string, error) {
-	dirs, err := folders(root)
-	if err != nil {
-		return "", err
-	}
-	for _, dir := range dirs {
-		name := filepath.Base(dir)
-		if _, its, _ := strings.Cut(name, " "); name != but && strings.EqualFold(strings.TrimSpace(its), strings.TrimSpace(title)) {
-			return name, nil
+	all, err := folders(root)
+	for _, f := range all {
+		if _, its, _ := strings.Cut(f.name(), " "); f.dir != but && strings.EqualFold(strings.TrimSpace(its), strings.TrimSpace(title)) {
+			return Project{Name: f.name(), Category: f.category}.FullName(), nil
 		}
 	}
-	return "", nil
+	return "", err
+}
+
+// Categories returns the names of the categories in root, in the order of the alphabet. When
+// root itself has projects too, "" comes before them, for those. The result is empty for a
+// root without a category.
+func Categories(root string) ([]string, error) {
+	names, loose, err := categories(root)
+	if loose && len(names) > 0 {
+		names = slices.Insert(names, 0, "")
+	}
+	return names, err
+}
+
+// categories returns the names of the categories in root, and whether root has projects that
+// are in none.
+func categories(root string) (names []string, loose bool, err error) {
+	entries, err := os.ReadDir(root)
+	for _, e := range entries {
+		switch {
+		case !isCategory(e.Name()) && !numberPattern.MatchString(e.Name()), !isDir(root, e):
+		case isCategory(e.Name()):
+			names = append(names, e.Name())
+		default:
+			loose = true
+		}
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return names, loose, err
+}
+
+// isCategory reports whether a folder with this name, right in the root, is a category.
+func isCategory(name string) bool {
+	return !strings.HasPrefix(name, ".") && !strings.EqualFold(name, inactiveDir) && !numberPattern.MatchString(strings.ToUpper(name))
+}
+
+// NewCategory makes a category in root, and returns its name. One that is there already does
+// as well.
+func NewCategory(root, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.Contains(name, "/") || strings.ContainsFunc(name, unicode.IsControl) || !isCategory(name) {
+		return "", fmt.Errorf("%q cannot name a category: that takes one line without '/' that does not start with a dot or as a project does", name)
+	}
+	dir := filepath.Join(root, name)
+	if err := os.Mkdir(dir, 0o755); err != nil && !isFolder(dir) {
+		return "", err
+	}
+	return name, nil
 }
 
 // NewRoot is Root for making a project: it first makes the projects folder in a vault that has
@@ -125,7 +180,7 @@ func Titled(root, title, but string) (string, error) {
 func NewRoot() (string, error) {
 	vault := os.Getenv("VAULT_MAIN")
 	if info, err := os.Stat(vault); err == nil && info.IsDir() {
-		root := filepath.Join(vault, "01 Projects")
+		root := filepath.Join(vault, projectsDir)
 		if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", err
 		} else if _, gone := os.Stat(root); err != nil && errors.Is(gone, fs.ErrNotExist) {
@@ -135,8 +190,8 @@ func NewRoot() (string, error) {
 	return Root()
 }
 
-// Create makes the next numbered folder in root and returns its path. A lock on root covers
-// both picking the number and making the folder, so concurrent calls get different numbers.
+// Create makes the next numbered folder in root, or a category, and returns its path. A lock
+// covers both picking the number and making the folder, so concurrent calls get different ones.
 func Create(root, title string) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || strings.Contains(title, "/") || strings.ContainsFunc(title, unicode.IsControl) {
@@ -148,6 +203,17 @@ func Create(root, title string) (string, error) {
 	}
 	defer held.Close()
 
+	name, err := nextName(root, title)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, name)
+	return dir, os.Mkdir(dir, 0o755)
+}
+
+// nextName returns the name of a project folder with this title and the next free number in
+// root. The caller holds the lock on root.
+func nextName(root, title string) (string, error) {
 	highest, err := highestNumber(root)
 	if err != nil {
 		return "", err
@@ -155,8 +221,74 @@ func Create(root, title string) (string, error) {
 	if highest == math.MaxInt {
 		return "", fmt.Errorf("no number is left after P-%d; give that folder a lower one", highest)
 	}
-	dir := filepath.Join(root, fmt.Sprintf("P-%03d %s", highest+1, title))
-	return dir, os.Mkdir(dir, 0o755)
+	return strings.TrimSpace(fmt.Sprintf("P-%03d %s", highest+1, title)), nil
+}
+
+// MoveTo files the project under another category, and returns it as it is there: with the next
+// free number of that category, and inactive if it was. A project in no category yet is left
+// for the user to drag into one, which keeps its number.
+func (p Project) MoveTo(category string) (Project, error) {
+	to := filepath.Join(p.root(), category)
+	switch {
+	case !p.Numbered():
+		return p, fmt.Errorf("%s is not a numbered project", p.Name)
+	case p.Category == "":
+		return p, fmt.Errorf("%s is in no category yet; drag its folder into one in Obsidian, which keeps its number and the links to its notes", p.Name)
+	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
+		return p, fmt.Errorf("there is no category %q", category)
+	case Same(to, p.sequence()):
+		return p, fmt.Errorf("%s is in %s already", p.Name, category)
+	}
+	// The board moves a project between two keys, so a lock that is held is not waited out.
+	held, err := lock.OnBriefly(to)
+	if err != nil {
+		return p, err
+	}
+	defer held.Close()
+	name, err := nextName(to, title(p.Name))
+	if err != nil {
+		return p, err
+	}
+	if p.Inactive() {
+		to = filepath.Join(to, inactiveDir)
+	}
+	return p.moved(filepath.Join(to, name), category)
+}
+
+// moved gives the project's folder another path, which is in a category. It makes the parent of
+// that path when it is missing.
+func (p Project) moved(dir, category string) (Project, error) {
+	// Whoever writes the README.md holds this lock, and is done with it first.
+	held, err := lock.OnBriefly(p.Dir)
+	if err != nil {
+		return p, err
+	}
+	defer held.Close()
+	if err := os.Mkdir(filepath.Dir(dir), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return p, err
+	}
+	// This never goes over a folder that is there.
+	if err := os.Rename(p.Dir, dir); err != nil {
+		return p, err
+	}
+	return folder{dir: dir, category: category}.load()
+}
+
+// sequence returns the folder whose numbers the project's is one of: that of its category, or
+// the root.
+func (p Project) sequence() string {
+	if p.Inactive() {
+		return filepath.Dir(filepath.Dir(p.Dir))
+	}
+	return filepath.Dir(p.Dir)
+}
+
+// root returns the folder that has the project's category, or the project when it is in none.
+func (p Project) root() string {
+	if p.Category == "" {
+		return p.sequence()
+	}
+	return filepath.Dir(p.sequence())
 }
 
 // highestNumber returns the highest number of a folder in root or its inactive folder. A link
@@ -195,20 +327,20 @@ func highestNumber(root string) (int, error) {
 // afterReading runs when highestNumber has read a folder, for a test to move a project then.
 var afterReading = func(dir string) {}
 
-// Current returns the projects in root, leaving out the inactive folder. The error names
-// projects that cannot be read, and the others are returned all the same.
+// Current returns the projects in root and in its categories, without the inactive ones. The
+// error names what cannot be read, and the projects that can be are returned all the same.
 func Current(root string) ([]Project, error) {
-	dirs, err := folders(root)
-	if err != nil {
+	all, err := folders(root)
+	if err != nil && all == nil {
 		return nil, err
 	}
 	var found []Project
-	var unreadable []error
-	for _, dir := range dirs {
-		if filepath.Dir(dir) != root {
+	unreadable := []error{err}
+	for _, f := range all {
+		if f.inactive {
 			continue
 		}
-		if p, err := Load(dir); err != nil {
+		if p, err := f.load(); err != nil {
 			unreadable = append(unreadable, err)
 		} else {
 			found = append(found, p)
@@ -219,42 +351,63 @@ func Current(root string) ([]Project, error) {
 
 // Find returns the projects that match every term. A term such as "26" or "P-026" matches
 // the project number, and any other term matches part of the folder name, ignoring case.
+// A term with a category before it, such as "work/26", matches in that category alone, and one
+// that is only that, such as "work/", matches all of it.
 // A project whose README.md cannot be read is found all the same, as its folder alone, with
 // nothing of what the README.md holds: Load gives the error to whoever goes on to read it.
 func Find(root string, terms []string) ([]Project, error) {
-	dirs, err := folders(root)
-	if err != nil {
-		return nil, err
-	}
+	all, err := folders(root)
 	var found []Project
-	for _, dir := range dirs {
-		name := filepath.Base(dir)
-		if !matches(name, terms) {
+	for _, f := range all {
+		if !matches(f.category, f.name(), terms) {
 			continue
 		}
-		p, err := Load(dir)
+		p, err := f.load()
 		if err != nil {
-			p = Project{Name: name, Dir: dir, Rank: float64(number(name))}
+			p = Project{Name: f.name(), Dir: f.dir, Category: f.category, Rank: float64(number(f.name()))}
 		}
 		found = append(found, p)
 	}
-	return found, nil
+	if len(found) > 0 {
+		return found, nil
+	}
+	return nil, err
+}
+
+// FullName returns the project's name with its category before it, as in "work/P-026 Gaps
+// skill", which tells it from one with the same number in another category. A project in no
+// category has its name alone.
+func (p Project) FullName() string {
+	if p.Category == "" {
+		return p.Name
+	}
+	return p.Category + "/" + p.Name
 }
 
 // Numbered reports whether this is a numbered project, and not some other folder.
 func (p Project) Numbered() bool { return p.Dir != "" && number(p.Name) > 0 }
 
 // Renamed returns the project that a folder has become, when it is gone and just one other in
-// its place has the same number.
+// the root can be that project.
 func (p Project) Renamed() (Project, bool) {
 	if _, err := os.Stat(p.Dir); !p.Numbered() || !errors.Is(err, fs.ErrNotExist) {
 		return p, false
 	}
-	found, err := Find(filepath.Dir(p.Dir), []string{strconv.Itoa(number(p.Name))})
-	if err != nil || len(found) != 1 {
+	all, _ := folders(p.root())
+	// The folder itself tells, whatever its name is now and wherever it lies.
+	is := func(f folder) bool {
+		info, err := os.Stat(f.dir)
+		return err == nil && p.folder != nil && os.SameFile(info, p.folder)
+	}
+	if !slices.ContainsFunc(all, is) {
+		is = func(f folder) bool { return f.category == p.Category && number(f.name()) == number(p.Name) }
+	}
+	all = slices.DeleteFunc(all, func(f folder) bool { return !is(f) })
+	if len(all) != 1 {
 		return p, false
 	}
-	return found[0], true
+	now, err := all[0].load()
+	return now, err == nil
 }
 
 // Where returns where a directory of one of the project's sessions is now. That is the same
@@ -282,7 +435,7 @@ func (p Project) Where(dir string) string {
 }
 
 // Matches reports whether a project matches every term, as in Find.
-func (p Project) Matches(terms []string) bool { return matches(p.Name, terms) }
+func (p Project) Matches(terms []string) bool { return matches(p.Category, p.Name, terms) }
 
 // Inactive reports whether a project is in the folder for inactive ones.
 func (p Project) Inactive() bool { return filepath.Base(filepath.Dir(p.Dir)) == inactiveDir }
@@ -293,7 +446,8 @@ func Load(dir string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	p := Project{Name: filepath.Base(dir), Dir: dir}
+	p := Project{Name: filepath.Base(dir), Dir: dir, Category: categoryOf(dir)}
+	p.folder, _ = os.Stat(dir)
 	p.Rank = float64(number(p.Name))
 	readme := filepath.Join(dir, readmeName)
 	data, err := os.ReadFile(readme)
@@ -484,9 +638,10 @@ func changed(path string) time.Time {
 // when there is none, and where dir lies in it, "." for the folder itself. The project has
 // its name as the disk spells it, also when dir is typed in another letter case.
 func owner(root, dir string) (home, within string) {
+	places := homes(root)
 	for d := dir; ; d = filepath.Dir(d) {
 		parent := filepath.Dir(d)
-		if Same(parent, root) || Same(parent, filepath.Join(root, inactiveDir)) {
+		if slices.ContainsFunc(places, func(f folder) bool { return Same(parent, f.dir) }) {
 			if name := spelled(parent, d); number(name) > 0 {
 				if within, err := filepath.Rel(d, dir); err == nil {
 					return filepath.Join(parent, name), within
@@ -557,24 +712,65 @@ func isDir(parent string, e fs.DirEntry) bool {
 	return isFolder(filepath.Join(parent, e.Name()))
 }
 
-// folders lists the numbered project folders in root and its inactive folder.
-func folders(root string) ([]string, error) {
-	var dirs []string
-	for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
-		entries, err := os.ReadDir(parent)
-		if errors.Is(err, fs.ErrNotExist) && parent != root {
+// folder is a folder in the root, with what its place there tells.
+type folder struct {
+	dir, category string
+	inactive      bool // whether it is an inactive folder, or in one
+}
+
+func (f folder) name() string { return filepath.Base(f.dir) }
+
+func (f folder) load() (Project, error) {
+	p, err := Load(f.dir)
+	p.Category = f.category
+	return p, err
+}
+
+// homes lists the folders that projects lie in: root and each category, each with its inactive
+// folder, which need not be there. A root that cannot be read has only its own two.
+func homes(root string) []folder {
+	names, _, _ := categories(root)
+	var all []folder
+	for _, category := range append([]string{""}, names...) {
+		dir := filepath.Join(root, category)
+		all = append(all, folder{dir, category, false}, folder{filepath.Join(dir, inactiveDir), category, true})
+	}
+	return all
+}
+
+// folders lists the numbered project folders in root and its inactive folder, and in those of
+// each category. The error names a category that cannot be read, and the folders of the others
+// are returned all the same.
+func folders(root string) ([]folder, error) {
+	var all []folder
+	var unreadable []error
+	for _, home := range homes(root) {
+		entries, err := os.ReadDir(home.dir)
+		if errors.Is(err, fs.ErrNotExist) && home.dir != root {
 			continue
 		}
-		if err != nil {
+		if err != nil && home.category == "" {
 			return nil, err
 		}
+		if err != nil {
+			unreadable = append(unreadable, err)
+		}
 		for _, e := range entries {
-			if isDir(parent, e) && numberPattern.MatchString(e.Name()) {
-				dirs = append(dirs, filepath.Join(parent, e.Name()))
+			if isDir(home.dir, e) && numberPattern.MatchString(e.Name()) {
+				all = append(all, folder{filepath.Join(home.dir, e.Name()), home.category, home.inactive})
 			}
 		}
 	}
-	return dirs, nil
+	return all, errors.Join(unreadable...)
+}
+
+// categoryOf returns the category of the numbered project in dir, which its path tells, or "".
+func categoryOf(dir string) string {
+	home := Project{Dir: dir}.sequence()
+	if name := filepath.Base(home); number(filepath.Base(dir)) > 0 && isCategory(name) && filepath.Base(filepath.Dir(home)) == projectsDir {
+		return name
+	}
+	return ""
 }
 
 // number returns the number in a project folder's name, or 0 when it has none.
@@ -595,8 +791,16 @@ func title(name string) string {
 	return strings.TrimLeft(strings.TrimPrefix(name, numberPattern.FindString(name)), " -")
 }
 
-func matches(name string, terms []string) bool {
+func matches(category, name string, terms []string) bool {
 	for _, term := range terms {
+		if in, rest, filed := strings.Cut(term, "/"); filed && in != "" {
+			if !strings.EqualFold(in, category) {
+				return false
+			}
+			if term = rest; term == "" {
+				continue
+			}
+		}
 		digits := strings.TrimPrefix(strings.ToUpper(term), "P-")
 		if n, err := strconv.Atoi(digits); err == nil {
 			if number(name) != n {

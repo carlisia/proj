@@ -1,0 +1,230 @@
+package project
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// filed makes a vault with these folders in its projects folder, and returns that folder.
+func filed(t *testing.T, folders ...string) string {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "01 Projects")
+	for _, folder := range folders {
+		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// fullNames returns the full names of projects, sorted, with a mark on the inactive ones.
+func fullNames(projects []Project) string {
+	var names []string
+	for _, p := range projects {
+		name := p.FullName()
+		if p.Inactive() {
+			name += " (inactive)"
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
+}
+
+func TestCategoriesAreTheOtherFolders(t *testing.T) {
+	root := filed(t, "work", "Personal", "side gigs", "2026", ".obsidian", "x_inActive", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
+	write(t, filepath.Join(root, "PROJECTS.base"), "")
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Categories(root)
+	if want := []string{"", "2026", "linked", "Personal", "side gigs", "work"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Categories = %q, %v; want %q", got, err, want)
+	}
+	// With no project beside them, there is no place for those in none.
+	if got, err := Categories(filed(t, "work", "personal", "x_inActive/P-001 a")); err != nil || !slices.Equal(got, []string{"personal", "work"}) {
+		t.Errorf("without projects beside them: %q, %v", got, err)
+	}
+	for _, flat := range [][]string{{"P-001 a", "x_inActive/P-002 b"}, {"x_inActive"}, {".trash"}} {
+		if got, err := Categories(filed(t, flat...)); err != nil || len(got) != 0 {
+			t.Errorf("%q has the categories %q, %v", flat, got, err)
+		}
+	}
+}
+
+// half is a vault that is half moved: some projects are filed, and some are not yet.
+func half(t *testing.T) string {
+	return filed(t, "P-001 a", "P-021 b", "P-021 c", "x_inActive/P-004 d",
+		"personal/P-002 e", "personal/x_inActive/P-003 f", "personal/notes/P-009 no project", "work/P-001 g", "empty")
+}
+
+func TestAHalfMovedVaultLosesNoProject(t *testing.T) {
+	root := half(t)
+	current, err := Current(root)
+	if got := fullNames(current); err != nil || got != "P-001 a, P-021 b, P-021 c, personal/P-002 e, work/P-001 g" {
+		t.Errorf("Current = %s, %v", got, err)
+	}
+	for query, want := range map[string]string{
+		"":           "P-001 a, P-004 d (inactive), P-021 b, P-021 c, personal/P-002 e, personal/P-003 f (inactive), work/P-001 g",
+		"1":          "P-001 a, work/P-001 g",
+		"work/1":     "work/P-001 g",
+		"Work/p-001": "work/P-001 g",
+		"work/":      "work/P-001 g",
+		"work/2":     "",
+		"personal/f": "personal/P-003 f (inactive)",
+		"empty/":     "",
+		"none/1":     "",
+	} {
+		found, err := Find(root, strings.Fields(query))
+		if got := fullNames(found); err != nil || got != want {
+			t.Errorf("Find(%q) = %s, %v; want %s", query, got, err, want)
+		}
+	}
+	// Loading a project by its folder alone tells its category too.
+	for dir, want := range map[string]string{"P-001 a": "", "personal/P-002 e": "personal", "personal/x_inActive/P-003 f": "personal", "x_inActive/P-004 d": "", "personal/notes/P-009 no project": "", "empty": ""} {
+		if p, err := Load(filepath.Join(root, dir)); err != nil || p.Category != want {
+			t.Errorf("Load(%q) is in %q, %v; want %q", dir, p.Category, err, want)
+		}
+	}
+}
+
+// A category that cannot be read is told of, and hides no other project.
+func TestAnUnreadableCategoryHidesNoOther(t *testing.T) {
+	root := filed(t, "P-001 a", "locked", "work/P-001 g")
+	locked := filepath.Join(root, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	current, err := Current(root)
+	if got := fullNames(current); got != "P-001 a, work/P-001 g" || err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("Current = %s, %v", got, err)
+	}
+	if found, err := Find(root, []string{"work/1"}); err != nil || len(found) != 1 {
+		t.Errorf("Find = %+v, %v", found, err)
+	}
+	if found, err := Find(root, []string{"7"}); err == nil {
+		t.Errorf("Find found %+v, and does not say what it could not read", found)
+	}
+}
+
+func TestNumbersRunPerCategory(t *testing.T) {
+	root := half(t)
+	for in, want := range map[string]string{"": "P-022 t", "personal": "P-004 t", "work": "P-002 t", "empty": "P-001 t"} {
+		if dir, err := Create(filepath.Join(root, in), "t"); err != nil || dir != filepath.Join(root, in, want) {
+			t.Errorf("in %q: Create = %q, %v; want %s", in, dir, err, want)
+		}
+	}
+	if twin, err := Titled(root, "G", ""); err != nil || twin != "work/P-001 g" {
+		t.Errorf("Titled = %q, %v", twin, err)
+	}
+	if twin, err := Titled(root, "g", filepath.Join(root, "work", "P-001 g")); err != nil || twin != "" {
+		t.Errorf("Titled but itself = %q, %v", twin, err)
+	}
+}
+
+func TestNewCategory(t *testing.T) {
+	root := filed(t, "work")
+	for _, name := range []string{" side gigs ", "work"} {
+		if got, err := NewCategory(root, name); err != nil || got != strings.TrimSpace(name) || !isFolder(filepath.Join(root, got)) {
+			t.Errorf("NewCategory(%q) = %q, %v", name, got, err)
+		}
+	}
+	write(t, filepath.Join(root, "a file"), "")
+	for _, name := range []string{"", " ", "a/b", "..", ".hidden", "P-7", "p-7 x", "X_inactive", "a\nb", "a file"} {
+		if got, err := NewCategory(root, name); err == nil {
+			t.Errorf("NewCategory(%q) = %q", name, got)
+		}
+	}
+}
+
+// A project takes the next free number of the category that it moves to, and keeps its title,
+// all that is in it and whether it is active.
+func TestMoveTo(t *testing.T) {
+	root := filed(t, "personal/P-032-Garden shed", "personal/x_inActive/P-031 old", "work/P-004 x", "work/x_inActive/P-006 y", "empty")
+	note := "---\nstatus: active\nclaude_session: " + idA + "\nclaude_cwd: " + filepath.Join(root, "personal", "P-032-Garden shed") + "\ncheckpoint: sub\n---\n# X\n"
+	write(t, filepath.Join(root, "personal", "P-032-Garden shed", "README.md"), note)
+	p, err := Load(filepath.Join(root, "personal", "P-032-Garden shed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := p.MoveTo("work")
+	dir := filepath.Join(root, "work", "P-007 Garden shed")
+	if err != nil || now.Dir != dir || now.FullName() != "work/P-007 Garden shed" {
+		t.Fatalf("MoveTo = %+v, %v", now, err)
+	}
+	if now.Session != idA || now.Cwd != dir || now.Checkpoint != filepath.Join(dir, "sub", "README.md") || now.Status != Active {
+		t.Errorf("it is now %+v", now)
+	}
+	if got := read(t, filepath.Join(dir, "README.md")); got != note {
+		t.Errorf("its README.md became %q", got)
+	}
+	if found, ok := p.Renamed(); !ok || found.Dir != dir {
+		t.Errorf("it is found again as %+v, %v", found, ok)
+	}
+
+	old, err := Load(filepath.Join(root, "personal", "x_inActive", "P-031 old"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, err := old.MoveTo("empty"); err != nil || now.Dir != filepath.Join(root, "empty", "x_inActive", "P-001 old") {
+		t.Errorf("an inactive one: %+v, %v", now, err)
+	}
+}
+
+func TestMoveToRefuses(t *testing.T) {
+	root := filed(t, "P-001 a", "personal/P-001 b", "personal/notes", "work/sub")
+	for _, test := range []struct{ dir, to, want string }{
+		{"P-001 a", "work", "drag its folder"},
+		{"personal/P-001 b", "personal", "already"},
+		{"personal/P-001 b", "none", "no category"},
+		{"personal/P-001 b", "", "no category"},
+		{"personal/P-001 b", "work/sub", "no category"},
+		{"personal/P-001 b", "..", "no category"},
+		{"personal/notes", "work", "not a numbered project"},
+	} {
+		p, err := Load(filepath.Join(root, test.dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now, err := p.MoveTo(test.to); err == nil || !strings.Contains(err.Error(), test.want) || !isFolder(p.Dir) {
+			t.Errorf("%s to %q: %+v, %v", test.dir, test.to, now, err)
+		}
+	}
+}
+
+// A project that the user drags into a category is known there, though another one with its
+// number stays behind.
+func TestRenamedFollowsADraggedProject(t *testing.T) {
+	root := half(t)
+	p, err := Load(filepath.Join(root, "P-021 b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "personal", "P-021 b")
+	if err := os.Rename(p.Dir, dir); err != nil {
+		t.Fatal(err)
+	}
+	if now, ok := p.Renamed(); !ok || now.Dir != dir || now.Category != "personal" {
+		t.Errorf("Renamed = %+v, %v; want the one in %s", now, ok, dir)
+	}
+}
+
+// A path inside a project of a category leads to that project.
+func TestRecordInACategory(t *testing.T) {
+	root := filed(t, "personal/P-002 e", "work/x_inActive/P-001 g")
+	for _, dir := range []string{"personal/P-002 e", "work/x_inActive/P-001 g"} {
+		dir = filepath.Join(root, dir)
+		write(t, filepath.Join(dir, "sub", "README.md"), "# X\n")
+		readme, err := Record(root, filepath.Join(dir, "sub"), idA, "/w", never)
+		if err != nil || readme != filepath.Join(dir, "README.md") {
+			t.Errorf("Record = %q, %v", readme, err)
+		}
+		if p, err := SetCheckpoint(root, dir); err != nil || p.Dir != dir {
+			t.Errorf("SetCheckpoint = %+v, %v", p, err)
+		}
+	}
+}
