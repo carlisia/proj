@@ -20,7 +20,7 @@ To turn a wip Claude Code session into a project, type this in it, once you have
 | **Actions**      | Create, search, move, and reorder                               | Jump to tab, filter by state, link to a project, trigger alerts when attention is needed |
 | **Works in**     | Any terminal                                                    | Rex (also tracks Claude plan usage and pace until reset)                                 |
 
-- **Plain folders, one metadata file:** `proj` only writes YAML frontmatter to `<project>/README.md` (status, rank, linked session, and checkpoint). An Obsidian vault works well, though nothing requires Obsidian.
+- **Plain folders, one metadata file:** `proj` only writes YAML frontmatter to `<project>/README.md` (status, rank, linked session, checkpoint, and when it was done). An Obsidian vault works well, though nothing requires Obsidian.
 - **Loose coupling:** Each project remembers one session (`proj open` resumes it or starts the first one). Open sessions in Rex don't need a project; `proj record` can link one later.
 - **Outside Rex:** Project management and the kanban board work in any terminal without live session tracking or plan usage, and `proj open` runs Claude Code in the current terminal.
 
@@ -348,6 +348,7 @@ fi
 | `claude_cwd`      | Directory where that session was started.                                                                       |
 | `claude_previous` | Prior session ID; `proj open` falls back to it if the current session has no transcript.                        |
 | `checkpoint`      | Relative folder whose `README.md` a new session reads first (defaults to `.` if text exists below frontmatter). |
+| `finished`        | When the project was moved to `done`: set by that move, blanked when it leaves. A day by hand is read too.      |
 
 <details>
 <summary>Legacy session fallback and transcript cleanup</summary>

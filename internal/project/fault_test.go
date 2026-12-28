@@ -149,10 +149,10 @@ func TestWriteReplacesALeftoverItMayNotWrite(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, ".proj-tmp"), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&Project{Dir: dir}).SetStatus(Done); err != nil {
+	if err := (&Project{Dir: dir}).SetStatus(Waiting); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: done\n---\n" {
+	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: waiting\n---\n" {
 		t.Errorf("got %q", got)
 	}
 }

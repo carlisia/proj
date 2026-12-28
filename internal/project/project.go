@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/carlisia/proj/internal/lock"
@@ -31,6 +32,7 @@ const (
 	keyCwd        = "claude_cwd"
 	keyPrevious   = "claude_previous"
 	keyCheckpoint = "checkpoint"
+	keyFinished   = "finished"
 )
 
 // The statuses a project moves through.
@@ -70,6 +72,13 @@ type Project struct {
 
 	// Checkpoint is the README a new session starts from. It is empty when there is none.
 	Checkpoint string
+
+	// Finished is when the project became done. It is zero for a project that is not done,
+	// and for one that was done before its README.md said when.
+	Finished time.Time
+
+	// Changed is when the project's README.md was last written. It is zero without one.
+	Changed time.Time
 }
 
 // Root returns the folder that holds the projects, below the vault that VAULT_MAIN names.
@@ -253,8 +262,12 @@ func Load(dir string) (Project, error) {
 		return Project{}, err
 	}
 
+	p.Changed = changed(readme)
 	lines, body, _ := splitFrontmatter(string(data))
 	p.Status = getField(lines, keyStatus)
+	if strings.EqualFold(p.Status, Done) {
+		p.Finished = moment(getField(lines, keyFinished))
+	}
 	// A rank that is no number, or so large that adding one to it changes nothing, would go
 	// into the note of every card that is moved next to this one.
 	if rank, err := strconv.ParseFloat(getField(lines, keyRank), 64); err == nil && math.Abs(rank) < maxRank {
@@ -361,22 +374,67 @@ func recorded(lines []string, body string) string {
 func (p *Project) SetRank(rank float64) error {
 	value := strconv.FormatFloat(rank, 'f', -1, 64)
 	// The board writes this between two keys, so a lock that is held is not waited out.
-	if err := writeFieldsUnder(lock.OnBriefly, filepath.Join(p.Dir, readmeName), only(field{keyRank, value})); err != nil {
+	readme := filepath.Join(p.Dir, readmeName)
+	if err := writeFieldsUnder(lock.OnBriefly, readme, only(field{keyRank, value})); err != nil {
 		return err
 	}
-	p.Rank = rank
+	p.Rank, p.Changed = rank, changed(readme)
 	return nil
 }
 
 // SetStatus writes a project's status to its README.md, creating the file when the project
 // has none. An empty status leaves the property blank.
+//
+// A project that becomes done gets the time of that as its finished property, and one that
+// leaves done has that property blanked. The property of any other project stays as it is,
+// so a project that never was done has none.
 func (p *Project) SetStatus(status string) error {
+	var finished time.Time
+	readme := filepath.Join(p.Dir, readmeName)
 	// The board writes this between two keys, so a lock that is held is not waited out.
-	if err := writeFieldsUnder(lock.OnBriefly, filepath.Join(p.Dir, readmeName), only(field{keyStatus, status})); err != nil {
+	err := writeFieldsUnder(lock.OnBriefly, readme, func(lines []string, _ string) []field {
+		fields := []field{{keyStatus, status}}
+		noted := getField(lines, keyFinished)
+		switch finished = moment(noted); {
+		case !strings.EqualFold(status, Done):
+			if finished = (time.Time{}); noted != "" {
+				fields = append(fields, field{keyFinished, ""})
+			}
+		case finished.IsZero() || !strings.EqualFold(getField(lines, keyStatus), Done):
+			finished = time.Now().Truncate(time.Second)
+			fields = append(fields, field{keyFinished, finished.Format(time.RFC3339)})
+		}
+		return fields
+	})
+	if err != nil {
 		return err
 	}
-	p.Status = status
+	p.Status, p.Finished, p.Changed = status, finished, changed(readme)
 	return nil
+}
+
+// moments are the ways a time can be written in a README.md: as SetStatus writes it, and as
+// a hand would, down to a day alone.
+var moments = []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04", time.DateOnly}
+
+// moment reads a time of a README.md. One that names no zone is taken as local time. It is
+// the zero time for a text that is none.
+func moment(text string) time.Time {
+	for _, layout := range moments {
+		if at, err := time.ParseInLocation(layout, text, time.Local); err == nil {
+			return at
+		}
+	}
+	return time.Time{}
+}
+
+// changed returns when a file was last written, or the zero time when it cannot be told.
+func changed(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 // owner returns the numbered project folder below root that contains dir, or dir itself

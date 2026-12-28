@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const (
@@ -182,8 +183,76 @@ func TestSetStatus(t *testing.T) {
 	if err := p.SetStatus(Done); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: done\nup: x\n---\n\n# X\n" {
+	if got := read(t, filepath.Join(dir, "README.md")); got != "---\nstatus: done\nup: x\nfinished: "+p.Finished.Format(time.RFC3339)+"\n---\n\n# X\n" {
 		t.Errorf("updated to %q", got)
+	}
+}
+
+// A project that becomes done has the time of that in its README.md, until it leaves done.
+// No other project gets the property, and a time that a hand wrote is read too.
+func TestSetStatusNotesWhenAProjectIsDone(t *testing.T) {
+	dir := t.TempDir()
+	readme := filepath.Join(dir, "README.md")
+	write(t, readme, "---\nstatus: backlog\n---\n")
+	p, err := Load(dir)
+	if err != nil || !p.Finished.IsZero() || time.Since(p.Changed) > time.Minute {
+		t.Fatalf("loaded %+v, %v", p, err)
+	}
+	// A move between two other columns writes no such property.
+	if err := p.SetStatus(Active); err != nil || !p.Finished.IsZero() || read(t, readme) != "---\nstatus: active\n---\n" {
+		t.Fatalf("to active: %v, finished %v, in %q", err, p.Finished, read(t, readme))
+	}
+	before := time.Now().Truncate(time.Second)
+	if err := p.SetStatus(Done); err != nil {
+		t.Fatal(err)
+	}
+	if p.Finished.Before(before) || time.Since(p.Finished) > time.Minute ||
+		read(t, readme) != "---\nstatus: done\nfinished: "+p.Finished.Format(time.RFC3339)+"\n---\n" {
+		t.Errorf("to done at %v: finished %v, in %q", before, p.Finished, read(t, readme))
+	}
+	if loaded, err := Load(dir); err != nil || !loaded.Finished.Equal(p.Finished) || loaded.Changed.IsZero() || !loaded.Changed.Equal(p.Changed) {
+		t.Errorf("loaded finished %v and changed %v, %v; want %v and %v", loaded.Finished, loaded.Changed, err, p.Finished, p.Changed)
+	}
+	// A project that is done keeps the time it has.
+	write(t, readme, "---\nstatus: done\nfinished: 2026-03-04T15:30:00+01:00\n---\n")
+	if p, _ = Load(dir); p.SetStatus(Done) != nil || !p.Finished.Equal(time.Date(2026, 3, 4, 14, 30, 0, 0, time.UTC)) ||
+		read(t, readme) != "---\nstatus: done\nfinished: 2026-03-04T15:30:00+01:00\n---\n" {
+		t.Errorf("done again: finished %v, in %q", p.Finished, read(t, readme))
+	}
+	// One that leaves done has the property blanked, where it stands.
+	if err := p.SetStatus(Waiting); err != nil || !p.Finished.IsZero() || read(t, readme) != "---\nstatus: waiting\nfinished:\n---\n" {
+		t.Errorf("to waiting: %v, finished %v, in %q", err, p.Finished, read(t, readme))
+	}
+	if loaded, _ := Load(dir); !loaded.Finished.IsZero() {
+		t.Errorf("loaded finished %v after it left done", loaded.Finished)
+	}
+	// And gets a new time when it is done again.
+	if err := p.SetStatus(Done); err != nil || time.Since(p.Finished) > time.Minute ||
+		read(t, readme) != "---\nstatus: done\nfinished: "+p.Finished.Format(time.RFC3339)+"\n---\n" {
+		t.Errorf("done once more: %v, finished %v, in %q", err, p.Finished, read(t, readme))
+	}
+
+	for text, want := range map[string]time.Time{
+		"2026-03-04":               time.Date(2026, 3, 4, 0, 0, 0, 0, time.Local),
+		"2026-03-04 15:30":         time.Date(2026, 3, 4, 15, 30, 0, 0, time.Local),
+		"2026-03-04T15:30:05":      time.Date(2026, 3, 4, 15, 30, 5, 0, time.Local),
+		"\"2026-03-04T15:30:05Z\"": time.Date(2026, 3, 4, 15, 30, 5, 0, time.UTC),
+		"last spring":              {},
+		"":                         {},
+	} {
+		write(t, readme, "---\nstatus: done\nfinished: "+text+"\n---\n")
+		if loaded, err := Load(dir); err != nil || !loaded.Finished.Equal(want) {
+			t.Errorf("finished: %s is read as %v, %v; want %v", text, loaded.Finished, err, want)
+		}
+	}
+	// Only a project that is done has such a time.
+	write(t, readme, "---\nstatus: active\nfinished: 2026-03-04\n---\n")
+	if loaded, err := Load(dir); err != nil || !loaded.Finished.IsZero() {
+		t.Errorf("an active project is read as finished at %v, %v", loaded.Finished, err)
+	}
+	// A folder without a README.md has neither time.
+	if bare, err := Load(t.TempDir()); err != nil || !bare.Finished.IsZero() || !bare.Changed.IsZero() {
+		t.Errorf("without a README.md: %+v, %v", bare, err)
 	}
 }
 
