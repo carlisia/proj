@@ -3,6 +3,7 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"regexp"
 	"strings"
 	"unicode"
@@ -33,6 +34,76 @@ var (
 	// waitsOn is how a sentence of a recap starts that says what the session waits on.
 	waitsOn = regexp.MustCompile(`^(?i)(?:still |now |currently )?(?:awaiting|waiting (?:on|for))\s+`)
 )
+
+// recap is what a recap says, as readRecap reads it. The zero value is no recap.
+type recap struct{ about, next string }
+
+// searched is how far a transcript was searched for its recaps: up to a byte that starts a
+// line, with the newest recap before it. The zero value is a transcript not searched at all.
+type searched struct {
+	to     int64
+	newest recap
+}
+
+// recapBlock is how much of a transcript recapBefore reads at a time, and lineBlock how much
+// lineAt does.
+const (
+	recapBlock = 1 << 20
+	lineBlock  = 1 << 16
+)
+
+// recapBefore reads the newest recap of a transcript whose mark is in the bytes from start
+// to end, where end is the start of a line. It reads back from end and stops at the first
+// one that it finds. The result is zero when there is none, and when start is not before end.
+func recapBefore(f io.ReaderAt, start, end int64) recap {
+	// A mark that the edge of a block cuts in two is whole in the next block.
+	overlap := int64(len(recapMark) - 1)
+	read := make([]byte, recapBlock)
+	for to := end; to > start; {
+		from := max(start, to-recapBlock)
+		block := read[:to-from]
+		if _, err := f.ReadAt(block, from); err != nil && err != io.EOF {
+			return recap{}
+		}
+		for at := bytes.LastIndex(block, recapMark); at >= 0; at = bytes.LastIndex(block[:at], recapMark) {
+			if about, next := readRecap(lineAt(f, from+int64(at))); about != "" || next != "" {
+				return recap{about, next}
+			}
+		}
+		if from == start {
+			break
+		}
+		to = from + overlap
+	}
+	return recap{}
+}
+
+// lineAt returns the line of a transcript that has the byte at a place, however long it is.
+func lineAt(f io.ReaderAt, at int64) []byte {
+	var line []byte
+	for from := at; from > 0; {
+		begin := max(0, from-lineBlock)
+		part := make([]byte, from-begin)
+		if _, err := f.ReadAt(part, begin); err != nil && err != io.EOF {
+			return nil
+		}
+		if i := bytes.LastIndexByte(part, '\n'); i >= 0 {
+			line = append(part[i+1:], line...)
+			break
+		}
+		line, from = append(part, line...), begin
+	}
+	for to := at; ; {
+		part := make([]byte, lineBlock)
+		n, err := f.ReadAt(part, to)
+		if i := bytes.IndexByte(part[:n], '\n'); i >= 0 {
+			return append(line, part[:i]...)
+		}
+		if line, to = append(line, part[:n]...), to+int64(n); err != nil || n == 0 {
+			return line
+		}
+	}
+}
 
 // lastRecap reads the newest recap in the lines of a transcript, as readRecap does. Both
 // results are empty when the lines hold none.

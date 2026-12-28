@@ -57,8 +57,8 @@ type Activity struct {
 	Branch string
 
 	// About says what the session is about: the first sentence of the newest recap that
-	// Claude Code wrote of it. It is empty when the transcript holds no recap as far back
-	// as it is read.
+	// Claude Code wrote of it, however far back. It is empty when the transcript holds
+	// no recap at all.
 	About string
 
 	// Next is the next step that the recap names. It is empty when the recap names none,
@@ -99,6 +99,7 @@ type reading struct {
 	size     int64
 	modified time.Time
 	activity Activity
+	recaps   searched
 }
 
 // Activity returns what Claude did last in a session. It is empty when nothing can be read.
@@ -119,8 +120,16 @@ func (r *Reader) Activity(session string) Activity {
 	if known && info.Size() == last.size && info.ModTime().Equal(last.modified) {
 		return last.activity
 	}
+	if info.Size() < last.size {
+		// A transcript only grows. A shorter one is another, with recaps of its own.
+		last.recaps = searched{}
+	}
+	read := false
+	if last.activity, last.recaps, read = readActivity(last.path, info.Size(), last.recaps); !read {
+		delete(r.seen, session)
+		return Activity{}
+	}
 	last.size, last.modified = info.Size(), info.ModTime()
-	last.activity = readActivity(last.path, last.size)
 	if r.seen == nil {
 		r.seen = map[string]reading{}
 	}
@@ -131,10 +140,16 @@ func (r *Reader) Activity(session string) Activity {
 // readActivity reads a transcript from its end, because transcripts grow to tens of
 // megabytes. It goes back until it has a message and all that goes with it, and gives up
 // on the older steps, but not on the message, after maxTail.
-func readActivity(path string, size int64) Activity {
+//
+// The newest recap can be further back than any of that: what a session writes after one
+// can be of any size. So a transcript whose end holds no recap is searched for one, and
+// only once: before is what an earlier read found, and what the transcript has grown by
+// since is all that is searched. What this read found goes with what Claude did, and read
+// is false when the transcript cannot be read.
+func readActivity(path string, size int64, before searched) (activity Activity, now searched, read bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return Activity{}
+		return Activity{}, before, false
 	}
 	defer f.Close()
 
@@ -142,23 +157,37 @@ func readActivity(path string, size int64) Activity {
 		start := max(0, size-length)
 		tail := make([]byte, size-start)
 		if _, err := f.ReadAt(tail, start); err != nil && err != io.EOF {
-			return Activity{}
+			return Activity{}, before, false
 		}
+		// A last line that does not end may be half of one: it is searched again.
+		now.to = start + int64(bytes.LastIndexByte(tail, '\n')+1)
 		if start > 0 {
 			// The first line is most likely cut.
+			whole := len(tail)
 			_, tail, _ = bytes.Cut(tail, []byte("\n"))
+			start += int64(whole - len(tail))
 		}
-		activity, reached := parse(tail)
-		if start == 0 || activity.Text != "" && (reached || length >= maxTail) {
-			return activity
+		reached := false
+		activity, now.newest, reached = parse(tail)
+		if start > 0 && (activity.Text == "" || !reached && length < maxTail) {
+			continue
 		}
+		if now.newest == (recap{}) {
+			// What it says is next may be done by now, as for one from before the steps.
+			if now.newest = recapBefore(f, before.to, start); now.newest == (recap{}) {
+				now.newest = before.newest
+			}
+			activity.About = now.newest.about
+		}
+		return activity, now, true
 	}
 }
 
 // parse reads the end of a transcript, and reports whether it goes back maxSteps, and to
 // History before the commit it offers.
-func parse(lines []byte) (activity Activity, reached bool) {
-	recapped := false // whether the newest recap is read
+//
+// newest is the newest recap in what it reads, and is zero where that holds none.
+func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
 		if i := bytes.LastIndexByte(lines, '\n'); i >= 0 {
@@ -166,11 +195,10 @@ func parse(lines []byte) (activity Activity, reached bool) {
 		} else {
 			lines, line = nil, lines
 		}
-		if !recapped && bytes.Contains(line, recapMark) {
-			about, next := readRecap(line)
-			recapped = about != "" || next != ""
-			if activity.About = about; len(activity.Steps) == 0 {
-				activity.Next = next
+		if newest == (recap{}) && bytes.Contains(line, recapMark) {
+			newest.about, newest.next = readRecap(line)
+			if activity.About = newest.about; len(activity.Steps) == 0 {
+				activity.Next = newest.next
 			}
 			continue
 		}
@@ -234,12 +262,13 @@ func parse(lines []byte) (activity Activity, reached bool) {
 			}
 		}
 	}
-	if !recapped {
+	if newest == (recap{}) {
 		// A recap from before the steps: what it says is next may be done by now.
-		activity.About, _ = lastRecap(lines)
+		newest.about, newest.next = lastRecap(lines)
+		activity.About = newest.about
 	}
 	slices.Reverse(activity.Steps)
-	return activity, reached
+	return activity, newest, reached
 }
 
 type content struct {
