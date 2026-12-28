@@ -170,6 +170,7 @@ func TestActivityIsReadOncePerSession(t *testing.T) {
 func TestTwoTabsNeedYouOnce(t *testing.T) {
 	question := claude.Activity{Text: "Paint it green?", Asks: true}
 	commit := claude.Activity{Commit: claude.Commit{Title: "feat: Add the shed"}}
+	both := claude.Activity{Text: question.Text, Asks: true, Commit: commit.Commit}
 	idle, works := rex.OpenSession{State: "idle"}, rex.OpenSession{State: "working"}
 	approval := rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}
 	front := rex.OpenSession{State: "idle", Active: true, Front: true}
@@ -181,6 +182,7 @@ func TestTwoTabsNeedYouOnce(t *testing.T) {
 	}{
 		"a question in plain text":              {question, idle, idle, 1, []string{"P-001 a needs you 1"}},
 		"a commit to make":                      {commit, idle, idle, 1, []string{"P-001 a commit ready 1"}},
+		"a commit to make and a question":       {both, idle, idle, 1, []string{"P-001 a commit ready 1"}},
 		"a question, with the first in front":   {question, front, idle, 1, nil},
 		"a question, with the second in front":  {question, idle, front, 1, nil},
 		"an approval in each":                   {claude.Activity{}, approval, approval, 2, []string{"P-001 a needs you 2", "P-001 a needs you 2"}},

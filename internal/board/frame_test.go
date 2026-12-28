@@ -142,7 +142,7 @@ func TestCommitReady(t *testing.T) {
 	}
 	m.place(m.all)
 	m = update(m, m.loadSessions()())
-	if got := m.looked["s2"].state; got != "blocked" {
+	if got := m.looked["s2"].state; got != stateCommit {
 		t.Errorf("a question with a commit: state %q", got)
 	}
 	if n := m.count(needsYou); n != 2 {
@@ -171,6 +171,75 @@ func TestCommitReady(t *testing.T) {
 	}
 	if !opened {
 		t.Error("the button did not open the project")
+	}
+}
+
+// A message that gives a commit to make and asks something shows the commit until it is made,
+// and then what it asks. Each is one thing that needs the user, with a notice of its own.
+func TestCommitGoesBeforeTheQuestion(t *testing.T) {
+	const title, question = "feat: Dig the bed", "Shall I plant the roses?"
+	state, made, did := "working", false, claude.Activity{}
+	var notices []string
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Sessions: func() (map[string]rex.OpenSession, error) {
+			return map[string]rex.OpenSession{"s1": {State: state, Label: "B1 - P-001 a"}}, nil
+		},
+		Activity:  func(string) claude.Activity { return did },
+		Committed: func(claude.Commit) bool { return made },
+		Notify: func(n Notice) error {
+			notices = append(notices, fmt.Sprintf("%s: %s, %d", n.State, n.Text, n.Count))
+			return nil
+		},
+	})
+	m.all[0].Session = "s1"
+	m.place(m.all)
+	look := func() {
+		found := m.loadSessions()().(sessionsMsg)
+		m.meet(found.sessions, found.did)
+		if cmd := m.notify(); cmd != nil {
+			cmd()
+		}
+		m = update(m, found)
+	}
+	look()
+	state = "done"
+	did = claude.Activity{Text: question, Asks: true, Commit: claude.Commit{Title: title}, Said: []string{
+		"The bed is dug.", "", question, "", "```", "git commit -m '" + title + "'", "```",
+	}}
+	for _, step := range []struct {
+		made          bool
+		state         string
+		needs         int // once c is pressed
+		detail, never string
+	}{
+		{false, "$ commit ready", 1, " Commit  " + title, " Asks "},
+		{true, "! asks", 0, " Asks  " + question, " Commit "},
+	} {
+		made = step.made
+		look()
+		detail := detailText(m)
+		if lacks := inOrder(detail, step.state, step.detail, saidHeading, question); lacks != "" || strings.Contains(strings.Join(detail, "\n"), step.never) {
+			t.Errorf("made %v: the detail lacks %q, or has %q:\n%s", made, lacks, step.never, strings.Join(detail, "\n"))
+		}
+		if n := m.countOpen(needsYou); n != 1 {
+			t.Errorf("made %v: %d sessions need the user, want 1", made, n)
+		}
+		if n := press(m, clearKey).countOpen(needsYou); n != step.needs {
+			t.Errorf("made %v: %d sessions need the user after %s, want %d", made, n, clearKey, step.needs)
+		}
+	}
+	if want := []string{"commit ready: " + title + ", 1", "needs you: " + question + ", 1"}; !slices.Equal(notices, want) {
+		t.Errorf("notices %q, want %q", notices, want)
+	}
+
+	// With nothing to tell whether the commit is made, it stays until the next turn.
+	m.opts.Committed = nil
+	if look(); m.looked["s1"].state != stateCommit {
+		t.Errorf("with no way to tell: state %q", m.looked["s1"].state)
+	}
+	did.Commit = claude.Commit{}
+	if look(); m.looked["s1"].state != stateAsks {
+		t.Errorf("after a turn that only asks: state %q", m.looked["s1"].state)
 	}
 }
 

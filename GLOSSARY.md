@@ -102,6 +102,10 @@ _Avoid_: blocked, waiting, needing attention, and "needs you" for the one state 
 The state of a session that waits for what only the user can give: an answer, an approval or a sign-in. What it asks is told under the same word.
 _Avoid_: needs you, blocked, prompt
 
+**Commit ready**:
+The state of a session whose last message gives the command for a commit that has not been made. When that message asks something too, the session asks once the commit is made.
+_Avoid_: uncommitted, needs a commit
+
 **Unread**:
 A session whose turn is over and that the user has not looked at since.
 _Avoid_: done, finished

@@ -277,15 +277,15 @@ func (m model) loadSessions() tea.Cmd {
 					did[session] = read(session)
 				}
 				// A question or a command in plain text ends the turn, so Rex only knows
-				// that the turn is over. The question goes first: its answer can change
-				// what there is to commit.
+				// that the turn is over. The commit goes first: it is known only until the
+				// next turn, which an answer starts, and the question outlasts the commit.
+				commit := did[session].Commit
 				switch {
 				case !state(open.State).isOver():
+				case commit.Title != "" && (committed == nil || !committed(commit)):
+					open.State, open.Message = string(stateCommit), commit.Title
 				case did[session].Asks:
 					open.State, open.Kind, open.Message = string(stateAsks), "question", did[session].Text
-				case did[session].Commit.Title == "":
-				case committed == nil || !committed(did[session].Commit):
-					open.State, open.Message = string(stateCommit), did[session].Commit.Title
 				}
 				sessions[id] = open
 			}
