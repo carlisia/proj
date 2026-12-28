@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/usage"
 )
 
 // allModels names the limit of the week, which counts the use of every model.
@@ -21,23 +22,13 @@ const (
 	week      = 7 * 24 * time.Hour
 )
 
-// Limits is how much of the user's plan is used.
-type Limits struct {
-	Each []Limit
-	At   time.Time // about when Claude Code learned of them
-
-	// Looked is when Claude Code last looked at all limits. It is before At when Each comes
-	// from the status line command, which gets no limit of a single model.
-	Looked time.Time
-}
-
-// Limit is what is used of the plan's allowance for one window of time.
-type Limit struct {
-	Name   string
-	Used   int // percent
-	Resets time.Time
-	Window time.Duration // up to Resets
-}
+// Limits and Limit are those that the reader of every provider returns. At is about when
+// Claude Code learned of the limits. Looked is before it when Each comes from the status line
+// command, which gets no limit of a single model.
+type (
+	Limits = usage.Limits
+	Limit  = usage.Limit
+)
 
 // ReadLimits returns the limits of the plan, from what Claude Code keeps of its last look at
 // them. While that is missing or old, the limits that the user's status line command saved
