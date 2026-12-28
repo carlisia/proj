@@ -82,6 +82,72 @@ func TestABareNumberMeansTheCategoryShownLast(t *testing.T) {
 	}
 }
 
+// After a board that showed all categories, a bare number is looked for in every one of them.
+func TestABareNumberAfterAllCategories(t *testing.T) {
+	w := newWorld(t) // with P-001 x in no category
+	w.filed(project.All, "career/P-004 kiln", "career/P-007 only here", "research/P-004 clay", "research/x_inActive/P-005 old", "All/P-009 named so", "All/P-007 too")
+	t.Chdir(t.TempDir())
+	for arg, want := range map[string]string{
+		"5":          "research/P-005 old",
+		"9":          "All/P-009 named so",
+		"1":          "P-001 x",
+		"clay":       "research/P-004 clay",
+		"career/4":   "career/P-004 kiln",
+		"research/4": "research/P-004 clay",
+		"all/7":      "All/P-007 too",
+	} {
+		var notes strings.Builder
+		if p, err := choose(strings.NewReader(""), &notes, []string{arg}); err != nil || p.FullName() != want || notes.Len() != 0 {
+			t.Errorf("%q is %q, %v, with the notes %q; want %q", arg, p.FullName(), err, notes.String(), want)
+		}
+	}
+	// Several that have it are listed, each with its category, and none of them is taken.
+	const list = "2 projects match \"4\":\n  1) career/P-004 kiln\n  2) research/P-004 clay\n"
+	for name, test := range map[string]struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		"open":   {openCmd(), []string{"4"}},
+		"record": {recordCmd(), []string{"4", "--session", old}},
+		"move":   {moveCmd(), []string{"4", "All"}},
+	} {
+		if out, notes, err := ran(test.cmd, test.args...); err == nil || out != "" || notes != list {
+			t.Errorf("%s: out = %q, notes = %q, %v; want the notes %q", name, out, notes, err, list)
+		}
+	}
+	// A board that showed the category of that name last showed no other.
+	w.showed("All")
+	if p, err := choose(strings.NewReader(""), io.Discard, []string{"7"}); err != nil || p.FullName() != "All/P-007 too" {
+		t.Errorf("in the category All: %q, %v", p.FullName(), err)
+	}
+}
+
+// The board shows all categories only where there are several.
+func TestOneCategoryIsNotAll(t *testing.T) {
+	for _, categories := range [][]string{nil, {"work"}} {
+		w := newWorld(t)
+		w.showed(project.All)
+		if got, want := lastCategory(categories), strings.Join(categories, ""); got != want {
+			t.Errorf("with %q the last one is %q, want %q", categories, got, want)
+		}
+	}
+}
+
+func TestOpenSaysWhichCategory(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed(project.All, "career", "research/P-001 clay")
+	p := w.load(filepath.Join(root, "research", "P-001 clay"))
+	w.write(filepath.Join(p.Dir, "README.md"), "---\nclaude_session: "+old+"\nclaude_cwd: "+w.cwd+"\n---\n")
+	for _, want := range []string{"opened research/P-001 clay in a new tab\n", "research/P-001 clay was just opened; switched to its tab\n"} {
+		var out strings.Builder
+		if err := open(&out, p, false); err != nil || out.String() != want {
+			t.Errorf("it says %q, %v; want %q", out.String(), err, want)
+		}
+		// The process that rex.FocusRunning looks for.
+		w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+	}
+}
+
 func TestAMatchInAnotherCategoryIsTold(t *testing.T) {
 	const parser = "note: work/P-026 parser matches too\n"
 	for name, test := range map[string]struct {
@@ -327,6 +393,11 @@ func TestCategoriesCommand(t *testing.T) {
 		"side projects   1         0         last\n"
 	if out, notes, err := ran(categoriesCmd()); err != nil || out != want || notes != "" {
 		t.Errorf("notes = %q, %v, out =\n%s\nwant\n%s", notes, err, out, want)
+	}
+	// After all of them, a bare number is looked for in each, and each has the mark.
+	w.showed(project.All)
+	if out, _, err := ran(categoriesCmd()); err != nil || strings.Count(out, "last\n") != 4 {
+		t.Errorf("after all of them: %v\n%s", err, out)
 	}
 	// With the last one gone, a bare number is looked for in the first, and the mark is there.
 	w.showed("gone")

@@ -16,17 +16,20 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// categoryFile is where the board notes the category that it showed last.
+// categoryFile is where the board notes the category that it showed last, or project.All.
 func categoryFile() (string, error) {
 	cache, err := os.UserCacheDir()
 	return filepath.Join(cache, "proj", "category"), err
 }
 
-// lastCategory returns the one of these categories that the board showed last. When it showed
-// none of them, that is the first, which is also where the board then comes up.
+// lastCategory returns the one of these categories that the board showed last, or project.All
+// when it showed all of them, which it does with two or more. When it showed none of them, that
+// is the first, which is also where the board then comes up.
 func lastCategory(categories []string) string {
 	if path, err := categoryFile(); err == nil {
-		if last, err := os.ReadFile(path); err == nil && slices.Contains(categories, string(last)) {
+		last, err := os.ReadFile(path)
+		known := slices.Contains(categories, string(last)) || string(last) == project.All && len(categories) > 1
+		if err == nil && known {
 			return string(last)
 		}
 	}
@@ -61,7 +64,7 @@ func spelled(categories []string, name string) (string, bool) {
 
 // find returns the projects that match every term, as project.Find does. Terms that name no
 // category look in the one that the board showed last, and among the projects in none: what
-// matches in the other categories is elsewhere.
+// matches in the other categories is elsewhere. When the board showed all of them, nothing is.
 func find(root string, terms []string) (found, elsewhere []project.Project, err error) {
 	all, err := project.Find(root, terms)
 	if err != nil {
@@ -74,7 +77,7 @@ func find(root string, terms []string) (found, elsewhere []project.Project, err 
 	named := slices.ContainsFunc(terms, func(term string) bool { return strings.Index(term, "/") > 0 })
 	last := lastCategory(categories)
 	for _, p := range all {
-		if named || p.Category == "" || p.Category == last {
+		if named || last == project.All || p.Category == "" || p.Category == last {
 			found = append(found, p)
 		} else {
 			elsewhere = append(elsewhere, p)

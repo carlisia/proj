@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -17,8 +18,9 @@ func categoriesCmd() *cobra.Command {
 		Long: "List the categories, with how many projects each has.\n\n" +
 			"PROJECTS counts the ones on the board, and INACTIVE those in the category's\n" +
 			"x_inActive. SEEN says \"last\" for the category that the board showed last,\n" +
-			"where a bare number such as 26 is looked for. When it has shown none of them,\n" +
-			"that is the first. Projects beside the categories are \"in no category\".",
+			"where a bare number such as 26 is looked for, and for each of them when it\n" +
+			"showed all. When it has shown none of them, that is the first. Projects beside\n" +
+			"the categories are \"in no category\".",
 		Example: "  proj categories\n" +
 			"  proj categories | awk -F '  +' 'NR > 1 { print $1 }'    # the names alone",
 		Args: cobra.NoArgs,
@@ -47,7 +49,7 @@ func categoriesCmd() *cobra.Command {
 			fmt.Fprintln(table, "CATEGORY\tPROJECTS\tINACTIVE\tSEEN")
 			for _, t := range tallies {
 				seen := "-"
-				if t.Category == last {
+				if t.Category == last || last == project.All && slices.Contains(names, t.Category) {
 					seen = "last"
 				}
 				fmt.Fprintf(table, "%s\t%d\t%d\t%s\n", cmp.Or(t.Category, "in no category"), t.Projects, t.Inactive, seen)

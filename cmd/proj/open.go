@@ -100,9 +100,9 @@ func switchToStarting(out io.Writer, p project.Project, fresh bool) (bool, error
 	pane, wasFresh := strings.CutPrefix(note, freshNote)
 	if !fresh || wasFresh {
 		if switched, err := rex.FocusRunning(pane); err != nil {
-			return false, fmt.Errorf("%s was just opened, but its tab could not be shown: %w", p.Name, err)
+			return false, fmt.Errorf("%s was just opened, but its tab could not be shown: %w", p.FullName(), err)
 		} else if switched {
-			fmt.Fprintf(out, "%s was just opened; switched to its tab\n", p.Name)
+			fmt.Fprintf(out, "%s was just opened; switched to its tab\n", p.FullName())
 			return true, nil
 		}
 	}
@@ -119,7 +119,7 @@ func resume(out io.Writer, p project.Project) error {
 	if p.Session == "" {
 		// Any other folder, such as a repository, gets no session and no frontmatter unasked.
 		if !p.Numbered() {
-			return fmt.Errorf("%s is not a numbered project and has no recorded session", p.Name)
+			return fmt.Errorf("%s is not a numbered project and has no recorded session", p.FullName())
 		}
 		if err := startFresh(out, p, ""); err != nil {
 			return err
@@ -137,7 +137,7 @@ func resume(out io.Writer, p project.Project) error {
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
 		return fmt.Errorf("%s: the transcript of session %s is gone; %s",
-			p.Name, p.Session, freshAdvice(p))
+			p.FullName(), p.Session, freshAdvice(p))
 	}
 	return err
 }
@@ -153,7 +153,7 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 		if on, open := sessions[session]; open {
 			err := rex.Focus(on)
 			if err == nil {
-				fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.Name)
+				fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
 				if note != "" {
 					fmt.Fprintln(out, note)
 				}
@@ -185,7 +185,7 @@ func freshAdvice(p project.Project) string {
 // start then fails, "proj open" goes back to the session before it.
 func startFresh(out io.Writer, p project.Project, note string) error {
 	if p.Checkpoint == "" && !p.Numbered() {
-		return fmt.Errorf("%s is not a numbered project and has no checkpoint to start from", p.Name)
+		return fmt.Errorf("%s is not a numbered project and has no checkpoint to start from", p.FullName())
 	}
 	if p.Checkpoint != "" {
 		if _, err := os.Stat(p.Checkpoint); err != nil {
@@ -240,7 +240,7 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		err := lock.Claim(claimName(p), startup)
 		if taken, ok := errors.AsType[lock.Taken](err); ok {
 			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
-				p.Name, taken.Ago.Seconds(), math.Ceil(taken.Left.Seconds()))
+				p.FullName(), taken.Ago.Seconds(), math.Ceil(taken.Left.Seconds()))
 		}
 		if err != nil {
 			return err
@@ -263,9 +263,9 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		// Without the note, opening the project again has to wait until the claim ends.
 		_ = lock.Note(claimName(p), claim)
 		if err := rex.Show(pane); err != nil {
-			return fmt.Errorf("opened %s in a new tab; %w", p.Name, err)
+			return fmt.Errorf("opened %s in a new tab; %w", p.FullName(), err)
 		}
-		fmt.Fprintf(out, "opened %s in a new tab\n", p.Name)
+		fmt.Fprintf(out, "opened %s in a new tab\n", p.FullName())
 		if note != "" {
 			fmt.Fprintln(out, note)
 		}
