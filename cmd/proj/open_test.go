@@ -1,0 +1,360 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestOpenFailsWhenItCannotLook(t *testing.T) {
+	t.Run("failed answer", func(t *testing.T) {
+		w := newWorld(t)
+		w.write(filepath.Join(w.fake, "fail"), "do --json")
+		if err := w.open(w.p, false); err == nil || len(w.tabs()) != 0 {
+			t.Errorf("err = %v, tabs = %q", err, w.tabs())
+		}
+	})
+	t.Run("empty answer", func(t *testing.T) {
+		w := newWorld(t)
+		w.write(filepath.Join(w.fake, "empty"), "")
+		if err := w.open(w.p, false); err == nil || len(w.tabs()) != 0 {
+			t.Errorf("err = %v, tabs = %q", err, w.tabs())
+		}
+	})
+}
+
+func TestOpenTwiceMakesOneTab(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		w := newWorld(t)
+		w.write(filepath.Join(w.fake, "silent"), "")
+		if err := w.open(w.p, fresh); err == nil || !strings.Contains(err.Error(), "no tab appeared") {
+			t.Fatalf("err = %v, though Rex named no tab", err)
+		}
+		if err := w.open(w.p, fresh); err == nil || len(w.tabs()) != 1 {
+			t.Errorf("fresh %v: err = %v, tabs = %q", fresh, err, w.tabs())
+		}
+		w.later()
+		if err := os.Remove(filepath.Join(w.fake, "silent")); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.open(w.p, fresh); err != nil {
+			t.Errorf("fresh %v, later: %v", fresh, err)
+		}
+	}
+}
+
+func TestOpenAfterTheDirectoryIsGone(t *testing.T) {
+	w := newWorld(t)
+	if err := os.Remove(w.cwd); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.open(w.p, false); err == nil || !strings.Contains(err.Error(), "--fresh") {
+		t.Errorf("err = %v, want one that points to --fresh", err)
+	}
+	if err := w.open(w.p, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.load(w.p.Dir); got.Cwd != w.p.Dir {
+		t.Errorf("Cwd = %q", got.Cwd)
+	}
+}
+
+// A fresh session that never started must not hide the one before it, however often.
+func TestOpenGoesBackAfterFailedStarts(t *testing.T) {
+	w := newWorld(t)
+	for range 2 {
+		if err := w.open(w.p, true); err != nil {
+			t.Fatal(err)
+		}
+		w.later()
+	}
+	if err := w.open(w.load(w.p.Dir), false); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := w.tabs(); !strings.HasSuffix(tabs[len(tabs)-1], " "+old) {
+		t.Errorf("tabs = %q, want the last one to resume %s", tabs, old)
+	}
+}
+
+func TestFreshSessionIsRecordedBeforeItRuns(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+	if err := os.Chmod(w.p.Dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	err := w.open(w.p, true)
+	if err := os.Chmod(w.p.Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err == nil || len(w.tabs()) != 0 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+	if err := w.open(w.p, true); err != nil {
+		t.Errorf("again: %v", err)
+	}
+}
+
+func TestOpenReadsTheProjectAgain(t *testing.T) {
+	w := newWorld(t)
+	stale := w.p
+	stale.Session = "22222222-2222-2222-2222-222222222222"
+	if err := w.open(stale, false); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
+		t.Errorf("tabs = %q", tabs)
+	}
+}
+
+func TestOpenSwitchesToAnOpenSession(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "panes", old), "")
+	if err := w.open(w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	if active := w.read("active"); active != "w-"+old || len(w.tabs()) != 0 {
+		t.Errorf("%q has the focus, tabs = %q", active, w.tabs())
+	}
+}
+
+func TestOpenAgainRightAway(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		tab           string // what runs in the tab that was opened first; "" when it is closed
+		first, second bool   // whether each one is fresh
+		tabs          int
+	}{
+		{"still starting", "/bin/sh", false, false, 1},
+		{"fresh and still starting", "/bin/sh", true, true, 1},
+		{"resume while a fresh one starts", "/bin/sh", true, false, 1},
+		{"fresh beside a resumed one", "/bin/sh", false, true, 2},
+		{"Claude Code ended", "/bin/fish", false, false, 2},
+		{"closed", "", false, false, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := newWorld(t)
+			if test.tab != "" {
+				w.write(filepath.Join(w.fake, "tab"), test.tab)
+			}
+			if err := w.open(w.p, test.first); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.open(w.p, test.second); err != nil {
+				t.Fatal(err)
+			}
+			want := fmt.Sprintf("w-tab%d", test.tabs)
+			if tabs := w.tabs(); len(tabs) != test.tabs || w.read("active") != want {
+				t.Errorf("%q has the focus, want %q; tabs = %q", w.read("active"), want, tabs)
+			}
+		})
+	}
+}
+
+func TestOpenAgainWhenTheTabCannotBeSeen(t *testing.T) {
+	w := newWorld(t)
+	if err := w.open(w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(w.fake, "fail"), "process")
+	if err := w.open(w.p, false); err == nil || len(w.tabs()) != 1 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+}
+
+func TestOpenLeavesOtherFoldersAlone(t *testing.T) {
+	w := newWorld(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	readme := filepath.Join(repo, "README.md")
+	w.write(readme, "# Repo\n")
+	if err := w.open(w.load(repo), false); err == nil || len(w.tabs()) != 0 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+	if text, _ := os.ReadFile(readme); string(text) != "# Repo\n" {
+		t.Errorf("README.md = %q", text)
+	}
+}
+
+func TestOpenStartsTheFirstSession(t *testing.T) {
+	for name, readme := range map[string]string{"no README": "", "a README": "# X\n", "a lost session": "---\nclaude_session: lost\n---\n"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			path := filepath.Join(w.p.Dir, "README.md")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if readme != "" {
+				w.write(path, readme)
+			}
+			if err := w.open(w.load(w.p.Dir), false); err != nil {
+				t.Fatal(err)
+			}
+			p, tabs := w.load(w.p.Dir), w.tabs()
+			if p.Session == "" || p.Session == "lost" || len(tabs) != 1 || tabs[0] != w.p.Dir+" "+p.Session {
+				t.Errorf("session = %q, tabs = %q", p.Session, tabs)
+			}
+		})
+	}
+}
+
+func TestOpenInsideAProject(t *testing.T) {
+	w := newWorld(t)
+	sub := filepath.Join(w.p.Dir, "2026-12-01")
+	w.write(filepath.Join(sub, "README.md"), "# Checkpoint\n")
+	run := func(args ...string) {
+		t.Helper()
+		cmd := openCmd()
+		cmd.SetArgs(args)
+		cmd.SetOut(io.Discard)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(sub)
+	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
+		t.Errorf("tabs = %q", tabs)
+	}
+	w.later()
+	run(sub, "--fresh")
+	if p := w.load(w.p.Dir); p.Checkpoint != filepath.Join(sub, "README.md") {
+		t.Errorf("a fresh session from a checkpoint: Checkpoint = %q", p.Checkpoint)
+	}
+}
+
+func TestFreshSaysHowToGoBack(t *testing.T) {
+	w := newWorld(t)
+	var out strings.Builder
+	cmd := openCmd()
+	cmd.SetArgs([]string{"1", "--fresh"})
+	cmd.SetOut(&out)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "proj record \"P-001 x\" --session "+old) {
+		t.Fatalf("out = %q", out.String())
+	}
+	back := recordCmd()
+	back.SetArgs([]string{"P-001 x", "--session", old})
+	back.SetOut(io.Discard)
+	if err := back.Execute(); err != nil || w.load(w.p.Dir).Session != old {
+		t.Errorf("err = %v, session = %q", err, w.load(w.p.Dir).Session)
+	}
+}
+
+func TestNewTabSaysWhyItIsAnotherSession(t *testing.T) {
+	const gone = "44444444-4444-4444-4444-444444444444"
+	for name, c := range map[string]struct{ readme, want string }{
+		"new":      {"---\nclaude_session: " + gone + "\n---\n", "This is a new session, because session " + gone},
+		"previous": {"---\nclaude_session: " + gone + "\nclaude_previous: " + old + "\n---\n", "This is the session before " + gone},
+		"folder":   {"---\nclaude_session: " + gone + "\nclaude_cwd: /not/there\n---\n", "/not/there is gone"},
+		"usual":    {"---\nclaude_session: " + old + "\n---\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.p.Dir, "README.md"), c.readme)
+			var out strings.Builder
+			if err := open(&out, w.p, false); err != nil {
+				t.Fatal(err)
+			}
+			note, err := os.ReadFile(filepath.Join(w.fake, "note"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(note), c.want) || !strings.Contains(out.String(), c.want) {
+				t.Errorf("note = %q, out = %q; want %q in both", note, out.String(), c.want)
+			}
+			if c.want == "" && len(note) > 0 {
+				t.Errorf("a note without a reason: %q", note)
+			}
+		})
+	}
+}
+
+func TestOpenFollowsARenamedFolder(t *testing.T) {
+	w := newWorld(t)
+	stale := w.p
+	if err := os.Rename(w.p.Dir, filepath.Join(filepath.Dir(w.p.Dir), "P-001 y")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.open(stale, false); err != nil || len(w.tabs()) != 1 {
+		t.Errorf("err = %v, tabs = %q", err, w.tabs())
+	}
+}
+
+func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: lost\n---\n# X\n")
+	if err := w.open(w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	note, _ := os.ReadFile(filepath.Join(w.fake, "note"))
+	if p := w.load(w.p.Dir); p.Session == "lost" || len(w.tabs()) != 1 || !strings.Contains(string(note), "session lost has no transcript") {
+		t.Errorf("p = %+v, tabs = %q, note = %q", p, w.tabs(), note)
+	}
+}
+
+// The Rex app can stay on another tab when only the server changes tabs.
+func TestOpenShowsTheTabInTheApp(t *testing.T) {
+	for name, c := range map[string]struct{ file, text, screen, err string }{
+		"app":         {screen: "w-" + old},
+		"no app":      {file: "no app"},
+		"app refuses": {file: "fail", text: "session.select", err: "the Rex app may still show another tab"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "panes", old), "")
+			if c.file != "" {
+				w.write(filepath.Join(w.fake, c.file), c.text)
+			}
+			err := w.open(w.p, false)
+			if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+				t.Errorf("got error %v; want %q", err, c.err)
+			}
+			if active, screen := w.read("active"), w.read("screen"); active != "w-"+old || screen != c.screen {
+				t.Errorf("%q has the focus and the app shows %q; want %q", active, screen, c.screen)
+			}
+		})
+	}
+}
+
+func TestOpenShowsANewTabInTheApp(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fresh %v", fresh), func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+			if err := w.open(w.p, fresh); err != nil || w.read("screen") != "w-tab1" {
+				t.Errorf("err = %v, the app shows %q", err, w.read("screen"))
+			}
+		})
+		t.Run(fmt.Sprintf("fresh %v, app refuses", fresh), func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+			w.write(filepath.Join(w.fake, "fail"), "session.select")
+			err := w.open(w.p, fresh)
+			if err == nil || !strings.Contains(err.Error(), "in a new tab; the tab is focused, but the Rex app may still show another") {
+				t.Errorf("err = %v", err)
+			}
+			if err := os.Remove(filepath.Join(w.fake, "fail")); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.open(w.p, fresh); err != nil || w.read("screen") != "w-tab1" || len(w.tabs()) != 1 {
+				t.Errorf("again: err = %v, the app shows %q, tabs = %q", err, w.read("screen"), w.tabs())
+			}
+		})
+	}
+}
+
+// A tab can close between the look that lists it and the focus on it.
+func TestOpenResumesWhenTheTabClosedMeanwhile(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "panes", old), "")
+	w.write(filepath.Join(w.fake, "closed"), "")
+	if err := w.open(w.p, false); err != nil {
+		t.Fatal(err)
+	}
+	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
+		t.Errorf("tabs = %q, want one that resumes the session", tabs)
+	}
+}

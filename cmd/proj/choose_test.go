@@ -1,0 +1,107 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/carlisia/rex-proj/internal/project"
+)
+
+func TestPick(t *testing.T) {
+	many := []project.Project{}
+	for i := range 20 {
+		many = append(many, project.Project{Name: fmt.Sprintf("P-%03d Note %d", i+5, i+5)})
+	}
+	two := []project.Project{{Name: "P-021 Nvim config"}, {Name: "P-021 Tmux setup"}}
+	for _, test := range []struct {
+		found  []project.Project
+		answer string
+		want   string // the names, joined
+	}{
+		{two, "2", "P-021 Tmux setup"},
+		{two, "nvim", "P-021 Nvim config"},
+		{two, "21", "P-021 Nvim config,P-021 Tmux setup"},
+		{two, "21 tmux", "P-021 Tmux setup"},
+		{two, "3", ""},
+		{two, "0", ""},
+		{two, "", ""},
+		{many, "7", "P-007 Note 7"}, // a number that is a place too, among too many for places
+	} {
+		names := []string{}
+		for _, p := range pick(test.found, strings.Fields(test.answer)) {
+			names = append(names, p.Name)
+		}
+		if got := strings.Join(names, ","); got != test.want {
+			t.Errorf("pick(%q) = %q, want %q", test.answer, got, test.want)
+		}
+	}
+}
+
+func TestOpenSaysHowToGoOn(t *testing.T) {
+	w := newWorld(t)
+	if _, err := choose(strings.NewReader(""), io.Discard, []string{"62"}); err == nil || !strings.Contains(err.Error(), `"proj open" lists them`) {
+		t.Errorf("no match: %v", err)
+	}
+	if err := os.RemoveAll(w.p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := choose(strings.NewReader(""), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "proj new") {
+		t.Errorf("empty vault: %v", err)
+	}
+}
+
+func TestCompleteProject(t *testing.T) {
+	w := newWorld(t)
+	for _, name := range []string{"P-007 y", "P-007 z"} {
+		if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_inActive", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct {
+		args  []string
+		typed string
+		want  string
+	}{
+		{nil, "", "P-001 x"},
+		{[]string{"1"}, "", ""},
+		{[]string{"7"}, "", "y,z"},
+		{[]string{"2"}, "", ""},
+		{nil, "./", ""},
+	} {
+		if got, _ := completeProject(nil, test.args, test.typed); strings.Join(got, ",") != test.want {
+			t.Errorf("completeProject(%q, %q) = %q, want %q", test.args, test.typed, got, test.want)
+		}
+	}
+}
+
+func TestCompleteProjectStartsWithTheNewest(t *testing.T) {
+	w := newWorld(t)
+	for _, name := range []string{"P-002 y", "P-010 z"} {
+		if err := os.Mkdir(filepath.Join(filepath.Dir(w.p.Dir), name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, directive := completeProject(nil, nil, "")
+	if strings.Join(got, ",") != "P-010 z,P-002 y,P-001 x" || directive&cobra.ShellCompDirectiveKeepOrder == 0 {
+		t.Errorf("offers = %q, directive = %v", got, directive)
+	}
+}
+
+func TestCompleteProjectFindsAnInactiveOne(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_inActive", "P-002 old thing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for typed, want := range map[string]bool{"": false, "0": false, "X": false, "old": true} {
+		if got, _ := completeProject(nil, nil, typed); slices.Contains(got, "P-002 old thing") != want || !slices.Contains(got, "P-001 x") {
+			t.Errorf("%q offers %q", typed, got)
+		}
+	}
+}

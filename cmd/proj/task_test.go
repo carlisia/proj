@@ -15,6 +15,35 @@ import (
 	"github.com/carlisia/rex-proj/internal/task"
 )
 
+// Process IDs that no system gives out, for a Claude Code that the tests do not run.
+const (
+	nobody  = 99999999
+	another = 99999998
+)
+
+// tasksOf gives a test a task store of its own, and the environment of a Claude Code session
+// in a Rex pane. An empty session is an environment that names none.
+func tasksOf(t *testing.T, session string) task.Store {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv(task.ParentEnv, "")
+	t.Setenv(task.IDEnv, "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", session)
+	t.Setenv("REX_BLOCK", "")
+	t.Setenv("CLAUDE_PID", "")
+	if session != "" {
+		t.Setenv("REX_BLOCK", "block:b1")
+		t.Setenv("CLAUDE_PID", strconv.Itoa(nobody))
+	}
+	store, err := task.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
 // projTask runs "proj task" and returns what it prints.
 func projTask(args ...string) (string, error) {
 	cmd := taskCmd()

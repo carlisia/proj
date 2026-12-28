@@ -1,0 +1,297 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/carlisia/rex-proj/internal/board"
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/task"
+)
+
+func TestFloatTwiceMakesOnePane(t *testing.T) {
+	w := newWorld(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if err := rex.Float("Projects", []string{"proj"}, nil); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if layers, _ := os.ReadDir(filepath.Join(w.fake, "layers")); len(layers) != 1 {
+		t.Errorf("%d panes", len(layers))
+	}
+}
+
+func TestCommitted(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git command")
+	}
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		args = append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "fix: The  old one", "--date=2020-01-01T00:00:00Z")
+	offered := time.Now().Add(-time.Minute)
+	elsewhere := t.TempDir()
+	for name, tt := range map[string]struct {
+		commit claude.Commit
+		want   bool
+	}{
+		"made since":       {claude.Commit{Title: "fix: The old one", Dir: repo, At: offered}, true},
+		"another title":    {claude.Commit{Title: "feat: A new one", Dir: repo, At: offered}, false},
+		"no title":         {claude.Commit{Title: claude.Untitled, Dir: repo, At: offered}, true},
+		"made before":      {claude.Commit{Title: "fix: The old one", Dir: repo, At: time.Now().Add(time.Hour)}, false},
+		"not a repository": {claude.Commit{Title: "fix: The old one", Dir: t.TempDir(), At: offered}, false},
+		"no directory":     {claude.Commit{Title: "fix: The old one", At: offered}, false},
+		"another repository": {claude.Commit{Title: "fix: The old one", Dir: elsewhere,
+			Worked: []string{elsewhere, filepath.Join(repo, "a", "b")}, At: offered}, true},
+		"no title, another repository": {claude.Commit{Title: claude.Untitled, Dir: elsewhere,
+			Worked: []string{repo}, At: offered}, false},
+		"a directory that is gone": {claude.Commit{Title: "fix: The old one",
+			Dir: filepath.Join(repo, "worktrees", "gone"), At: offered}, true},
+		"no time": {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
+	} {
+		if got := committed(tt.commit); got != tt.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
+// git is asked about an offer once, and again when the repository's history has moved.
+func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.com"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "the first")
+	asked := 0
+	k := &commits{ask: func(repo string, c claude.Commit) bool { asked++; return committedIn(repo, c) }}
+	offered := claude.Commit{Title: "fix: The one", Dir: repo, At: time.Now().Add(-time.Minute)}
+	for range 3 {
+		if k.committed(offered) {
+			t.Fatal("committed before the commit")
+		}
+	}
+	if asked != 1 {
+		t.Errorf("git was asked %d times about a repository that stayed as it was", asked)
+	}
+	git("commit", "-q", "--allow-empty", "-m", "fix: The one")
+	for range 3 {
+		if !k.committed(offered) {
+			t.Fatal("not committed after the commit")
+		}
+	}
+	if asked != 2 {
+		t.Errorf("git was asked %d times in all, and the history moved once", asked)
+	}
+
+	// A worktree has a history of its own, and no log means no answer is kept.
+	tree := filepath.Join(t.TempDir(), "tree")
+	git("worktree", "add", "-q", tree)
+	if log := headLog(tree); log == nil {
+		t.Error("no log of HEAD for a worktree")
+	}
+	bare := t.TempDir()
+	if log := headLog(bare); log != nil {
+		t.Error("a log of HEAD where there is no repository")
+	}
+	asked = 0
+	for range 2 {
+		k.committedIn(bare, offered)
+	}
+	if asked != 2 {
+		t.Errorf("git was asked %d times of 2 where there is no log to go by", asked)
+	}
+}
+
+func TestBoardCompletesNoFiles(t *testing.T) {
+	if f := boardCmd().ValidArgsFunction; f == nil {
+		t.Fatal("Tab offers files")
+	} else if _, directive := f(nil, nil, ""); directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("directive = %v", directive)
+	}
+}
+
+func TestRunNotify(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	t.Setenv("OUT", out)
+	notice := board.Notice{Name: "P-001 a; touch /nope", State: "needs you", Text: `approve "ls" $(id)`, Count: 2}
+	command := `printf '%s|%s|%s|%s' "$PROJ_NOTIFY_NAME" "$PROJ_NOTIFY_STATE" "$PROJ_NOTIFY_TEXT" "$PROJ_NOTIFY_COUNT" > "$OUT"`
+	if err := runNotify(command, notice); err != nil {
+		t.Fatal(err)
+	}
+	// The words of a session arrive as they are, and the shell runs none of them.
+	got, err := os.ReadFile(out)
+	if want := `P-001 a; touch /nope|needs you|approve "ls" $(id)|2`; err != nil || string(got) != want {
+		t.Errorf("the command got %q, %v, want %q", got, err, want)
+	}
+	if err := runNotify("echo no such service >&2; exit 3", notice); err == nil || !strings.Contains(err.Error(), "notify: exit status 3: no such service") {
+		t.Errorf("a failing command: %v", err)
+	}
+}
+
+// The limit holds for a command that starts programs of its own, which outlive its shell.
+func TestNotifyEndsWhatItsCommandStarted(t *testing.T) {
+	start := time.Now()
+	err := notifyWithin(300*time.Millisecond, "sleep 30; true", board.Notice{})
+	if err == nil || !strings.Contains(err.Error(), "notify: no answer in") {
+		t.Errorf("a command that hangs: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("it took %s to give up", took.Round(time.Second))
+	}
+}
+
+func TestOneBoardGivesTheNotices(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	given := map[string]int{}
+	board1 := oneNotifier(func(board.Notice) error { given["first"]++; return nil })
+	board2 := oneNotifier(func(board.Notice) error { given["second"]++; return nil })
+	for range 2 {
+		for _, give := range []func(board.Notice) error{board1, board2} {
+			if err := give(board.Notice{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if given["first"] != 2 || given["second"] != 0 {
+		t.Errorf("two boards gave %v, want every notice from the first alone", given)
+	}
+}
+
+// tasksOn says what the board is given: each pane's tasks as "session: name state note".
+func tasksOn(store task.Store, panes map[string]rex.Pane) string {
+	var all []string
+	for session, pane := range withTasks(store, panes) {
+		for _, on := range pane.Tasks {
+			all = append(all, strings.TrimSpace(session+": "+on.Name+" "+on.State+" "+on.Note))
+		}
+	}
+	slices.Sort(all)
+	return strings.Join(all, ", ")
+}
+
+// A session's card gets the workers that were reported for it, each with its state, after
+// what Claude Code itself runs. Workers of a session that is not open are on no card.
+func TestBoardGetsReportedTasks(t *testing.T) {
+	store := tasksOf(t, "")
+	mine := task.Parent{Session: "s1", Block: "b1", PID: nobody}
+	at := time.Now()
+	for i, reported := range []task.Task{
+		{ID: "fm/api", Title: "api tests", State: task.Working, Parent: mine},
+		{ID: "fm/docs", State: task.Blocked, Note: "approve Bash: git push", Parent: mine},
+		{ID: "fm/idle", State: task.Idle, Parent: mine},
+		{ID: "fm/over", State: task.Working, Parent: mine, PID: nobody},
+		{ID: "fm/late", State: task.Working, Parent: mine, Until: at.Add(-time.Minute)},
+		{ID: "closed", State: task.Working, Parent: task.Parent{Session: "s9", Block: "b9", PID: another}},
+	} {
+		reported.Since = at.Add(time.Duration(i) * time.Second)
+		if err := store.Put(reported); err != nil {
+			t.Fatal(err)
+		}
+	}
+	panes := map[string]rex.Pane{
+		"s1": {ID: "block:b1", PID: nobody, State: "done", Tasks: []rex.Task{{Name: "npm run dev", State: "working"}}},
+		"s2": {ID: "block:b2", PID: another, State: "done"},
+	}
+	got := withTasks(store, panes)
+	// A worker has the time that it was reported at, whatever its state is. What Claude
+	// Code runs has the time that Rex gave it, which here is none.
+	want := []rex.Task{
+		{Name: "npm run dev", State: "working"},
+		{Name: "api tests", State: "working", Since: at},
+		{Name: "fm/docs", State: "blocked", Note: "approve Bash: git push", Since: at.Add(time.Second)},
+		{Name: "fm/idle", State: "idle", Since: at.Add(2 * time.Second)},
+	}
+	same := func(a, b rex.Task) bool {
+		return a.Name == b.Name && a.State == b.State && a.Note == b.Note && a.Since.Equal(b.Since)
+	}
+	if !slices.EqualFunc(got["s1"].Tasks, want, same) {
+		t.Errorf("the session's pane has %+v, want %+v", got["s1"].Tasks, want)
+	}
+	if len(got["s2"].Tasks) != 0 || len(got) != 2 {
+		t.Errorf("another session's pane has %+v, of %d panes", got["s2"].Tasks, len(got))
+	}
+	if got["s1"].Count("working") != 2 || got["s1"].Count("blocked") != 1 {
+		t.Errorf("%d at work and %d that wait", got["s1"].Count("working"), got["s1"].Count("blocked"))
+	}
+	// The worker of the closed session stays on record for when the session is back.
+	if on := tasksOn(store, map[string]rex.Pane{"s9": {ID: "block:b7", PID: nobody}}); on != "s9: closed working" {
+		t.Errorf("after its session was resumed: %s", on)
+	}
+	if on := tasksOn(store, nil); on != "" {
+		t.Errorf("with no pane: %s", on)
+	}
+}
+
+// A worker stays on its session's card when a clear gives the session another ID, and when
+// the session is closed and resumed in another pane, in whatever order.
+func TestBoardKeepsTasksThroughClearAndResume(t *testing.T) {
+	store := tasksOf(t, "")
+	put := func(id string, parent task.Parent) {
+		t.Helper()
+		if err := store.Put(task.Task{ID: id, State: task.Working, Parent: parent, Since: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pane := func(block string, pid int) rex.Pane { return rex.Pane{ID: "block:" + block, PID: pid, State: "done"} }
+	put("w", task.Parent{Session: "s1", Block: "b1", PID: nobody})
+	for _, step := range []struct {
+		name  string
+		panes map[string]rex.Pane
+		want  string
+	}{
+		{"reported", map[string]rex.Pane{"s1": pane("b1", nobody)}, "s1: w working"},
+		{"cleared: another session ID", map[string]rex.Pane{"s2": pane("b1", nobody)}, "s2: w working"},
+		{"closed", map[string]rex.Pane{"s8": pane("b8", 1)}, ""},
+		{"resumed in another pane, and a new session in the old one",
+			map[string]rex.Pane{"s2": pane("b2", another), "s9": pane("b1", 1)}, "s2: w working"},
+		{"cleared again", map[string]rex.Pane{"s3": pane("b2", another)}, "s3: w working"},
+		{"the session from before the clear is resumed beside it",
+			map[string]rex.Pane{"s3": pane("b2", another), "s2": pane("b5", 1)}, "s3: w working"},
+		{"resumed where Rex does not tell the process", map[string]rex.Pane{"s3": pane("b6", 0)}, "s3: w working"},
+	} {
+		if got := tasksOn(store, step.panes); got != step.want {
+			t.Fatalf("%s: %q, want %q", step.name, got, step.want)
+		}
+	}
+	tasks, err := store.List()
+	if err != nil || len(tasks) != 1 || tasks[0].Parent != (task.Parent{Session: "s3", Block: "b2", PID: another}) {
+		t.Errorf("on record at the end: %+v, %v", tasks, err)
+	}
+
+	// The process counts for more than the session ID: the Claude Code that reported the
+	// worker keeps it when the session it had before is open in another pane.
+	put("x", task.Parent{Session: "s1", Block: "b1", PID: nobody})
+	if got := tasksOn(store, map[string]rex.Pane{"s2": pane("b1", nobody), "s1": pane("b4", 1)}); got != "s2: x working" {
+		t.Errorf("with the old session open elsewhere: %s", got)
+	}
+	// A pane of another Claude Code that got the same process ID is not the parent.
+	me := os.Getpid()
+	put("y", task.Parent{Session: "gone", Block: "b3", PID: me, Born: "1.000000"})
+	if got := tasksOn(store, map[string]rex.Pane{"s7": pane("b3", me)}); got != "" {
+		t.Errorf("with a later process under the parent's ID: %s", got)
+	}
+}
