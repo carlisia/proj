@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -433,9 +434,97 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"! needs you 1   + unread 2", "+ B1   P-001 Garden shed", clearedNote + ": Paint it green?", clearKey + " needs you again"} {
+	for _, want := range []string{"! needs you 1   + unread 2", "+ B1   P-001 Garden shed  " + clearedNote + " ", clearKey + " needs you again"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
+		}
+	}
+	// A cleared row is one line: its name, and after it the one word that says so, in dim.
+	// What it asks is in the detail, under its label, and no longer on the row.
+	rows := strings.Split(listText(m), "\n")
+	at := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, "P-001 Garden shed") })
+	if at < 0 || !strings.HasPrefix(rows[at], " + B1   P-001 Garden shed  "+clearedNote) || strings.TrimSpace(rows[at+1]) != "" {
+		t.Errorf("the cleared row and the one under it are:\n%s", strings.Join(rows[max(at, 0):], "\n"))
+	}
+	if list := strings.Join(rows[m.headerHeight():m.headerHeight()+m.bodyHeight()], "\n"); strings.Contains(list, "Paint it green?") || strings.Count(list, clearedNote) != 1 {
+		t.Errorf("the list has what the cleared session asks, or says %q more than once:\n%s", clearedNote, list)
+	}
+	if detail := detailText(m); !slices.Contains(detail, " "+clearedLabel+"  "+clearedMark+" Paint it green?") {
+		t.Errorf("the detail of the cleared session lacks what it asked:\n%s", strings.Join(detail, "\n"))
+	}
+	if drawn := press(m, "j").render(); !strings.Contains(drawn, dim.Render("  "+clearedNote)) {
+		t.Errorf("the word of a cleared row is not in dim:\n%q", drawn)
+	}
+	// The word is there whole or not at all, and a name gives way to it as it does to the
+	// columns: down to minNameWidth. The row has 8 columns before its name of 17, and one
+	// after: with 16 of the name and the word, 34. A narrower row is as it is without the word.
+	shed := *m.selected()
+	plain := m
+	plain.set = nil
+	const start, whole, word = " + B1   ", "P-001 Garden shed", "  " + clearedNote
+	for width := 20; width <= 120; width++ {
+		lines := m.rowLines(shed, width, m.widths(width), false)
+		text := ansi.Strip(lines[0])
+		if len(lines) != 1 || lipgloss.Width(lines[0]) != width {
+			t.Fatalf("in %d columns the cleared row has %d lines, the first %d wide:\n%s", width, len(lines), lipgloss.Width(lines[0]), text)
+		}
+		bare := ansi.Strip(plain.rowLines(shed, width, plain.widths(width), false)[0])
+		before, _, has := strings.Cut(text, word)
+		name, cut := strings.CutSuffix(strings.TrimPrefix(before, start), "...")
+		switch {
+		case has != (width >= 34), !has && text != bare:
+			t.Errorf("in %d columns the cleared row is\n%q\nand without the clearing\n%q", width, text, bare)
+		case has && !strings.HasPrefix(before, start), has && !cut && name != whole,
+			has && cut && (!strings.HasPrefix(whole, name) || len(name)+3 < minNameWidth):
+			t.Errorf("in %d columns the cleared row has the name %q before its word:\n%q", width, name, text)
+		}
+	}
+	// A name that the columns cut keeps the word: it is cut further, and the row keeps the
+	// columns that it has room for beside minNameWidth of its name.
+	forms := look.panes["s5"]
+	forms.Label += " for the year and all of the receipts"
+	look.panes["s5"] = forms
+	look.did["s5"] = claude.Activity{Model: "Fable 5.2", Dir: "/code/taxes", Branch: "main"}
+	long := update(m, look)
+	long.set = map[string]bool{"s5": true}
+	for _, p := range long.rows {
+		for width, columns := range map[int]string{57: "  fable 5.2 ", 70: "   taxes/ @ main  ", 87: "   taxes/ @ main  "} {
+			if p.Session != "s5" {
+				continue
+			}
+			text := ansi.Strip(long.rowLines(p, width, long.widths(width), false)[0])
+			if !strings.Contains(text, "..."+word+"  ") || !strings.HasSuffix(text, columns) || lipgloss.Width(text) != width {
+				t.Errorf("in %d columns the cleared row of a long name is\n%q", width, text)
+			}
+		}
+		if p.Session != "s5" {
+			continue
+		}
+		// Where the list has a column of folders that this row has no room for beside its
+		// word, the row leaves the folder out and keeps the word.
+		cols := long.widths(87)
+		if text := ansi.Strip(long.rowLines(p, 57, cols, false)[0]); cols.chip == 0 || !strings.HasSuffix(text, "..."+word+"  fable 5.2 ") {
+			t.Errorf("in 57 columns, with a column of folders %d wide, the cleared row is\n%q", cols.chip, text)
+		}
+		// A session that waits again has no word, and its row keeps no room for one.
+		again, bare := long, long
+		again.panes, bare.set = maps.Clone(long.panes), nil
+		forms.State = "blocked"
+		again.panes["s5"] = forms
+		bare.panes = again.panes
+		if with, without := again.rowLines(p, 57, cols, false), bare.rowLines(p, 57, cols, false); !slices.Equal(with, without) || !strings.Contains(with[0], "taxes/ @ main") {
+			t.Errorf("a row that waits again, cleared before and not:\n%q\n%q", with, without)
+		}
+	}
+	// A cleared session that was seen since rests among the idle ones, with the word as well.
+	seen := m
+	seen.set = map[string]bool{"s5": true}
+	for _, p := range seen.rows {
+		if pane, _ := seen.pane(p); strings.Contains(pane.Label, "tax forms") {
+			lines := seen.rowLines(p, 87, seen.widths(87), false)
+			if text := ansi.Strip(lines[0]); len(lines) != 1 || !strings.HasPrefix(text, " o A1   tax forms  "+clearedNote+" ") {
+				t.Errorf("the row of an idle session that was cleared has %d lines:\n%q", len(lines), text)
+			}
 		}
 	}
 	if m = press(m, clearKey); chosenTab(m) != "B1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {

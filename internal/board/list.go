@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/proj/internal/project"
 	"github.com/carlisia/proj/internal/rex"
@@ -342,9 +343,9 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 		end = []span{{fmt.Sprintf("   %*s ", cols.age, since), dim}}
 	}
 	// What the session runs beside it is counted before the columns of the row, and set apart.
-	count := m.beside(pane, false)
+	count, note := m.beside(pane, false), m.noted(p, pane)
 	indent, room, whole := cols.indent(), width-cols.indent()-cols.end(), lipgloss.Width(name)
-	model, where, wide := cols.of(room, whole, apart(spanWidth(count)), modelText(did.Model), m.location(p, title))
+	model, where, wide := cols.of(room, whole, apart(spanWidth(count))+note, modelText(did.Model), m.location(p, title))
 	var cells []span
 	if wide > 0 && cols.model > 0 {
 		// A session whose model is not known leaves its place in the column empty.
@@ -367,7 +368,7 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 			cells = append(cells, span{chip, style})
 		}
 	}
-	if words := m.beside(pane, true); whole+apart(spanWidth(words))+spanWidth(cells) <= room {
+	if words := m.beside(pane, true); whole+apart(spanWidth(words))+note+spanWidth(cells) <= room {
 		count = words
 	}
 	var right []span
@@ -386,8 +387,11 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 			under = append(under, []span{{about, dim}})
 		}
 	case m.set[p.Session]:
-		// What a cleared session asks stays on its row, for the user to answer later.
-		under = append(under, []span{{clearedNote + ": ", dim}, {asks, normal}})
+		// A cleared session has that one word after its name, which is cut to fit it.
+		if free := width - spanWidth(left) + whole - spanWidth(right) - note; free >= min(whole, minNameWidth) {
+			left[len(left)-1].text = ansi.Truncate(name, free, "...")
+			left = append(left, span{"  " + clearedNote, dim})
+		}
 	case pane.State == "done":
 		if said := cmp.Or(did.Text, did.About); said != "" {
 			under = append(under, []span{{said, dim}})
@@ -403,6 +407,17 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 		lines = append(lines, paint(width, on, start, []span{{" ", normal}}))
 	}
 	return lines
+}
+
+// noted is how wide the word of a cleared session is after its name, with the space before
+// it, and 0 for a session that is not cleared or that waits again. A name gives way to the
+// word down to minNameWidth, and the columns of the row count it with what stands beside
+// the name. The detail has what the session asks.
+func (m model) noted(p project.Project, pane rex.Pane) int {
+	if waits(pane.State) || !m.set[p.Session] {
+		return 0
+	}
+	return apart(lipgloss.Width(clearedNote))
 }
 
 // beside counts what a session started and that runs apart from its own turn: the tasks at
@@ -492,7 +507,7 @@ func apart(width int) int {
 
 // of returns what a row has of the columns, in the room between its tab and its time: its
 // model and its folder and branch, each empty where the row has none of it, and how wide
-// its part of the columns is. name and count are the widths of its name and of the count
+// its part of the columns is. name and count are the widths of its name and of what is
 // beside it.
 //
 // For its folder and branch, the name of a row gives way down to minNameWidth. A row
@@ -541,7 +556,7 @@ func (m model) widths(width int) widths {
 		if !pane.Since.IsZero() {
 			c.age = max(c.age, len(age(time.Since(pane.Since))))
 		}
-		row := whole{lipgloss.Width(name), apart(spanWidth(m.beside(pane, false))), modelText(m.did[p.Session].Model), m.location(p, title)}
+		row := whole{lipgloss.Width(name), apart(spanWidth(m.beside(pane, false))) + m.noted(p, pane), modelText(m.did[p.Session].Model), m.location(p, title)}
 		c.model = max(c.model, lipgloss.Width(row.model))
 		rows = append(rows, row)
 	}
