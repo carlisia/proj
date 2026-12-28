@@ -172,6 +172,8 @@ mkdir -p ~/.claude/skills/proj
 curl -fsSL https://raw.githubusercontent.com/carlisia/rex-proj/main/skills/proj/SKILL.md -o ~/.claude/skills/proj/SKILL.md
 ```
 
+The skill is in no plugin marketplace, because it is part of the program: `proj skill setup` installs the one that matches the `proj` you have. A marketplace would serve the skill from this repository, apart from the program, and the two could then disagree.
+
 Then type it in the session you want to keep:
 
 | Input                     | What Claude does                                        |
