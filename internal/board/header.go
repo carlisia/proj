@@ -177,8 +177,8 @@ func (m model) header() string {
 	return strings.Join(append(lines, m.shares(), ""), "\n")
 }
 
-// title names the views on the first line of the header, the one that is up in bold. A board
-// that does not look at sessions has the projects alone.
+// title names the views on the first line of the header, the one that is up in bold,
+// over a line. A board that does not look at sessions has the projects alone.
 func (m model) title() []span {
 	// The projects come last, and with them the category that is up, unless the line of the
 	// categories tells it.
@@ -199,19 +199,14 @@ func (m model) title() []span {
 		if i > 0 {
 			spans = append(spans, span{viewGap, normal})
 		}
+		style := dim
+		if v.view == m.view {
+			style = bold.Underline(true)
+		}
 		name, count, _ := strings.Cut(v.text, " ")
-		spans = append(spans, tally(name, count, v.view == m.view)...)
+		spans = append(spans, span{name, style}, span{" " + count, dim})
 	}
 	return append(spans, category...)
-}
-
-// tally is a name in the header with how many it has. The one that is up is in bold, over a line.
-func tally(name, count string, up bool) []span {
-	style := dim
-	if up {
-		style = bold.Underline(true)
-	}
-	return []span{{name, style}, {" " + count, dim}}
 }
 
 // refreshLimits looks for new limits when the last look at all of them is too old. One that
