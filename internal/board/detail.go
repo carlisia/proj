@@ -25,10 +25,6 @@ const (
 	// list, with the rule between the two. A board too narrow for both has the list alone.
 	minDetailWidth = 50
 
-	// The list beside the detail takes listShare of the board's width, within these two.
-	listShare                  = 0.52
-	minListWidth, maxListWidth = 68, 96
-
 	// maxDetailText is how wide the text of the detail runs on a wide board.
 	maxDetailText = 100
 

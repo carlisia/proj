@@ -43,6 +43,10 @@ const (
 
 	// tabGap is between the names of the views in the header.
 	tabGap = "   "
+
+	// The list beside the detail takes listShare of the board's width, within these two.
+	listShare                  = 0.52
+	minListWidth, maxListWidth = 68, 96
 )
 
 // group is a part of the list of sessions: those in one kind of state.

@@ -3,7 +3,6 @@ package board
 import (
 	"cmp"
 	"fmt"
-	"image/color"
 	"path/filepath"
 	"strings"
 	"time"
@@ -62,80 +61,6 @@ func (m model) beat() string { return pulse[m.frame/pulsePace%len(pulse)] }
 // least one of the tasks that it started is at work.
 func rests(pane rex.Pane) bool {
 	return pane.Count("working") > 0 && (pane.State != "working" || pane.Kind == background)
-}
-
-// span is a piece of text in one style.
-type span struct {
-	text  string
-	style lipgloss.Style
-}
-
-func spanWidth(spans []span) int {
-	width := 0
-	for _, s := range spans {
-		width += lipgloss.Width(s.text)
-	}
-	return width
-}
-
-// row lays out one line of a width: text on the left, cut off to leave room for the text on
-// the right. The ground, when there is one, fills the whole line.
-func row(width int, ground color.Color, left, right []span) string {
-	return paint(width, over(ground), left, right)
-}
-
-// over puts styles that have no background on a ground.
-func over(ground color.Color) func(lipgloss.Style) lipgloss.Style {
-	return func(s lipgloss.Style) lipgloss.Style {
-		if ground != nil && !hasBackground(s) {
-			return s.Background(ground)
-		}
-		return s
-	}
-}
-
-// invert swaps the colors of text and background, so that plain text gets the terminal's own
-// two, which contrast in any theme, and colored text becomes a block of its color. What has
-// a background already, such as a button, stays as it is.
-func invert(s lipgloss.Style) lipgloss.Style {
-	if hasBackground(s) {
-		return s
-	}
-	return s.Faint(false).Reverse(true)
-}
-
-func hasBackground(s lipgloss.Style) bool {
-	_, none := s.GetBackground().(lipgloss.NoColor)
-	return !none
-}
-
-// paint lays out a line like row, and passes every style in it through on.
-func paint(width int, on func(lipgloss.Style) lipgloss.Style, left, right []span) string {
-	draw := func(spans []span) string {
-		var b strings.Builder
-		for _, s := range spans {
-			b.WriteString(on(s.style).Render(s.text))
-		}
-		return b.String()
-	}
-	end := ansi.Truncate(draw(right), width, "")
-	room := width - lipgloss.Width(end)
-	start := ansi.Truncate(draw(left), room, "...")
-	gap := on(normal).Render(strings.Repeat(" ", max(0, room-lipgloss.Width(start))))
-	return start + gap + end
-}
-
-// mix puts a share of a color into the terminal's background. It is nil while that is
-// unknown, which leaves a fill out.
-func (m model) mix(with color.RGBA, share float64) color.Color {
-	if m.background == nil {
-		return nil
-	}
-	r, g, b, _ := m.background.RGBA()
-	part := func(from uint32, to uint8) uint8 {
-		return uint8(float64(from>>8)*(1-share) + float64(to)*share)
-	}
-	return color.RGBA{part(r, with.R), part(g, with.G), part(b, with.B), 0xff}
 }
 
 // renderCard draws a card, and an empty line below it. The picked one is inverted,
@@ -397,17 +322,4 @@ func (m model) taskLines(pane rex.Pane, width int) [][]span {
 		lines = append(lines, []span{mark, {ansi.Truncate(name, max(1, width-lipgloss.Width(taskMark)), "..."), dim}})
 	}
 	return lines
-}
-
-// age is a duration in its largest unit.
-func age(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", max(0, int(d.Seconds())))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }

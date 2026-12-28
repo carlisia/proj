@@ -2,10 +2,8 @@
 package board
 
 import (
-	"cmp"
 	"image/color"
 	"maps"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,20 +20,6 @@ const (
 	refreshEvery = 3 * time.Second
 	spinEvery    = 150 * time.Millisecond
 )
-
-// The columns from left to right.
-const (
-	unsorted = iota // projects whose status is missing or is not one of the others
-	backlog
-	active
-	waiting
-	done
-)
-
-// columns holds the status that goes with each column.
-var columns = []string{
-	backlog: project.Backlog, active: project.Active, waiting: project.Waiting, done: project.Done,
-}
 
 // Options connects the board to the projects and to Rex.
 type Options struct {
@@ -554,24 +538,6 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	return m, nil
 }
 
-// drag notes that the pointer has left the held card, and says where a release would put it.
-func (m *model) drag(x, y int) {
-	if m.held.key == "" || m.held.key != m.picked || m.view != projectsView {
-		return
-	}
-	column, card, _ := m.at(x, y)
-	if !m.held.moved && column == m.column && card == m.index() {
-		return
-	}
-	m.held.moved = true
-	switch {
-	case column >= 0 && column != m.column:
-		m.report("release to move to "+cmp.Or(columns[column], "unsorted"), nil)
-	default:
-		m.report("release on another card or column to move it there", nil)
-	}
-}
-
 // release ends what click and drag began with a card.
 func (m model) release(x, y int) (model, tea.Cmd) {
 	held := m.held
@@ -728,184 +694,6 @@ func (m *model) refreshed(last *string, err error) {
 	*last = ""
 }
 
-// place sorts the projects into columns, highest rank first, and keeps the selection on
-// the same project, following it when its status changed.
-func (m *model) place(projects []project.Project) {
-	// A project whose folder was renamed stays selected, in either view.
-	for _, selected := range []*string{&m.picked, &m.chosen} {
-		is := func(p project.Project) bool { return key(p) == *selected }
-		if i := slices.IndexFunc(m.all, is); i >= 0 && !slices.ContainsFunc(projects, is) {
-			if now, ok := m.all[i].Renamed(); ok {
-				*selected = key(now)
-			}
-		}
-	}
-	m.all = projects
-	m.loose = m.looseSessions()
-	// The selected row of the list stays so wherever its session now is in it. When the
-	// session has closed, the row that took its place is selected.
-	at := m.row()
-	m.rows = m.listed()
-	if !slices.ContainsFunc(m.rows, func(p project.Project) bool { return key(p) == m.chosen }) {
-		m.choose(at)
-	}
-	before := m.filter
-	if !m.started && m.panes != nil {
-		m.started = true
-		// The board comes up on the sessions when any of them is open, with the first row of
-		// their list selected: a session that needs the user, when one does.
-		if m.opts.Panes != nil && len(m.rows) > 0 {
-			m.view = sessionsView
-			m.choose(0)
-		}
-	}
-	// A filter that lets nothing through gives way to the nearest one before it that does,
-	// in the order of the chips. All cards come first, so the way ends there.
-	for m.filter > everything && m.count(m.filter) == 0 {
-		m.filter--
-	}
-	// The selected card stays when its session changes, so that no other one takes its place
-	// right before a key opens it. It leaves with the selection.
-	shows := func(p project.Project) bool {
-		return m.shows(p) || m.query == "" && m.filter == before && key(p) == m.picked
-	}
-	m.cards = make([][]project.Project, len(columns))
-	for _, p := range projects {
-		if !shows(p) {
-			continue
-		}
-		c := columnOf(p.Status)
-		m.cards[c] = append(m.cards[c], p)
-	}
-	for c, cards := range m.cards {
-		byRank := func(a, b project.Project) int {
-			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
-		}
-		if sorted[c] == "" {
-			slices.SortFunc(cards, byRank)
-			continue
-		}
-		at := make(map[string]time.Time, len(cards))
-		for _, p := range cards {
-			at[key(p)] = m.activity(p)
-		}
-		// A project that does not tell when it was done comes after those that do. The rank
-		// orders the cards of one time, and none of them otherwise.
-		slices.SortFunc(cards, func(a, b project.Project) int {
-			return cmp.Or(b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
-		})
-	}
-	// The cards that are done are those of the projects that were done last. One that is
-	// selected or has an open session is a card too, and so is every one that a search finds.
-	m.older = 0
-	searching := m.view == projectsView && len(strings.Fields(m.query)) > 0
-	if cards := m.cards[done]; len(cards) > maxDone && !searching {
-		kept := cards[:maxDone:maxDone]
-		for _, p := range cards[maxDone:] {
-			if _, isOpen := m.pane(p); isOpen || key(p) == m.picked {
-				kept = append(kept, p)
-				continue
-			}
-			m.older++
-		}
-		m.cards[done] = kept
-	}
-	if !m.loaded {
-		m.loaded = true
-		// Start on a column that has something in it.
-		if len(m.cards[m.column]) == 0 {
-			m.column = m.firstFull()
-		}
-	}
-	for c, cards := range m.cards {
-		if slices.ContainsFunc(cards, func(p project.Project) bool { return key(p) == m.picked }) {
-			m.column = c
-			return
-		}
-	}
-	if len(m.cards[m.column]) == 0 && (m.filter != everything || m.query != "") {
-		m.column = m.firstFull()
-	}
-	m.selectCard(0)
-}
-
-// firstFull returns the first column that has cards.
-func (m model) firstFull() int {
-	return max(0, slices.IndexFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 }))
-}
-
-func columnOf(status string) int {
-	return max(unsorted, slices.Index(columns, strings.ToLower(status)))
-}
-
-// sorted says how the cards of a column are in order, for each column that the board keeps
-// in order itself. The cards of the other columns are in the order that the user gives them,
-// which is their rank.
-var sorted = map[int]string{active: "by activity", waiting: "by activity", done: "by when its projects were done"}
-
-// maxDone is how many cards the Done column has: those of the projects that were done last.
-// The other projects that are done are counted under them.
-const maxDone = 10
-
-// movesCount is whether a move to another column counts as activity of a project, so that
-// its card comes first where it is moved to. No time of a move is kept: a move writes the
-// project's README.md, and so does every other change of that file, by the board or by hand.
-const movesCount = true
-
-// byActivity reports whether a project's card is in the order of what activity returns.
-func byActivity(p project.Project) bool {
-	return sorted[columnOf(p.Status)] != "" && p.Finished.IsZero()
-}
-
-// activity returns when a project was last active: when its open session last reported, or
-// else when the session that it has on record said its last message, or else when its
-// README.md was last written. With movesCount, a README.md that was written later than the
-// session tells counts for more. It is the zero time for a project that tells none of them.
-func (m model) activity(p project.Project) time.Time {
-	at := m.said[p.Session]
-	if pane, isOpen := m.pane(p); isOpen && !pane.Since.IsZero() {
-		at = pane.Since
-	}
-	if at.IsZero() || movesCount && p.Changed.After(at) {
-		at = p.Changed
-	}
-	return at
-}
-
-// selectColumn goes to the next column that has cards, to the left (-1) or right (1). It
-// selects the card that was selected there last, or else the one beside the current one.
-func (m *model) selectColumn(by int) {
-	c := m.column + by
-	for c >= 0 && c < len(columns) && len(m.cards[c]) == 0 {
-		c += by
-	}
-	if c < 0 || c >= len(columns) {
-		return
-	}
-	row := m.index()
-	m.left = slices.Clone(m.left)
-	m.left[m.column] = m.picked
-	if i := slices.IndexFunc(m.cards[c], func(p project.Project) bool { return key(p) == m.left[c] }); i >= 0 {
-		row = i
-	}
-	m.column = c
-	m.selectCard(row)
-}
-
-// selectCard selects a card of the current column, or the nearest one there is.
-func (m *model) selectCard(i int) {
-	cards := m.cards[m.column]
-	if len(cards) == 0 {
-		m.picked = ""
-		return
-	}
-	m.picked = key(cards[min(max(i, 0), len(cards)-1)])
-}
-
-func (m model) index() int {
-	return max(0, slices.IndexFunc(m.cards[m.column], func(p project.Project) bool { return key(p) == m.picked }))
-}
-
 // selected returns what is selected in the view that is up: a card of the projects, or the
 // session of a row of the list, which is a card too. It is nil when that view has nothing.
 func (m model) selected() *project.Project {
@@ -916,92 +704,6 @@ func (m model) selected() *project.Project {
 		return &m.rows[m.row()]
 	}
 	return m.card()
-}
-
-// card returns the selected card of the projects, whichever view is up.
-func (m model) card() *project.Project {
-	cards := m.cards[m.column]
-	if len(cards) == 0 {
-		return nil
-	}
-	return &cards[m.index()]
-}
-
-// move changes the selected project's status to that of a neighboring column.
-func (m *model) move(by int) {
-	p, to := m.selected(), m.column+by
-	if p == nil || to < 0 || to >= len(columns) {
-		return
-	}
-	status := columns[to]
-	if to == unsorted {
-		status = m.was[key(*p)]
-	} else if m.column == unsorted {
-		m.was = maps.Clone(m.was)
-		if m.was == nil {
-			m.was = map[string]string{}
-		}
-		m.was[key(*p)] = p.Status
-	}
-	moved := *p
-	if err := moved.SetStatus(status); err != nil {
-		m.report("", err)
-		return
-	}
-	// Coming back to this column then selects the card after the moved one.
-	if cards, i := m.cards[m.column], m.index(); len(cards) > 1 {
-		if i++; i == len(cards) {
-			i -= 2
-		}
-		m.left = slices.Clone(m.left)
-		m.left[m.column] = key(cards[i])
-	}
-	m.replace(p, moved)
-	m.report(moved.Name+" -> "+cmp.Or(columns[to], "unsorted"), nil)
-}
-
-// reorder moves the selected card past its neighbor above (-1) or below (1), by giving it a
-// rank between those of its new neighbors. Cards of equal rank leave no room between them,
-// so the card then goes past all of them.
-func (m *model) reorder(by, past int) {
-	p := m.selected()
-	if p == nil {
-		return
-	}
-	// The cards of such a column have no place but the one that the board gives them.
-	if order := sorted[m.column]; order != "" {
-		name := columns[m.column]
-		m.report(strings.ToUpper(name[:1])+name[1:]+" is sorted "+order+"; "+moveKeys+" move a card", nil)
-		return
-	}
-	cards := m.cards[m.column]
-	for near := past; near >= 0 && near < len(cards); near += by {
-		// Ranks fall from top to bottom, so moving up means a higher one.
-		from := cards[near].Rank
-		rank := from - float64(by)
-		if far := near + by; far >= 0 && far < len(cards) {
-			rank = (from + cards[far].Rank) / 2
-			if rank == from || rank == cards[far].Rank {
-				continue
-			}
-		}
-		moved := *p
-		if err := moved.SetRank(rank); err != nil {
-			m.report("", err)
-			return
-		}
-		m.replace(p, moved)
-		m.report(moved.Name+" moved "+map[int]string{-1: "up", 1: "down"}[by], nil)
-		return
-	}
-}
-
-// replace swaps a card for its edited version and puts it where it now belongs.
-func (m *model) replace(card *project.Project, edited project.Project) {
-	m.edits++
-	projects := slices.Clone(m.all)
-	projects[slices.IndexFunc(projects, func(p project.Project) bool { return p.Dir == card.Dir })] = edited
-	m.place(projects)
 }
 
 // commitReady is the state of a session whose turn ended with a command that commits its
