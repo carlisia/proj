@@ -206,6 +206,17 @@ func (m *model) aimInactive() {
 	}
 }
 
+// asking returns the lines that ask the user about aimed. It is nil while nothing is asked,
+// and when another card than the one that was asked about is selected: openKey moves no other.
+func (m model) asking() []string {
+	p := m.card()
+	if p == nil || key(*p) != m.aimed.key {
+		return nil
+	}
+	asks, does := m.aimed.question(p.Name)
+	return []string{bold.Render(asks) + dim.Render(does)}
+}
+
 // question is what the board asks of a move, with what the move does.
 func (a aim) question(name string) (asks, does string) {
 	if a.to == "" {

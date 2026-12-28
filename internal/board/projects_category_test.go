@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -254,9 +255,55 @@ func TestAMoveIsOfTheCardThatWasAskedAbout(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "personal", asked)); err != nil {
 		t.Fatal(err)
 	}
-	m = press(reload(m), openKey)
+	m = reload(m)
+	if said := overKeys(t, m); strings.Contains(said, "move ") {
+		t.Errorf("with %s gone the board asks %q", asked, said)
+	}
+	m = press(m, openKey)
 	if !strings.Contains(m.message, "nothing was moved") || m.count(everything) != 1 {
 		t.Errorf("%q, and %q is left", m.message, cards(m))
+	}
+}
+
+// overKeys returns what the footer says over the keys as one line of text, however many lines
+// it takes, and fails the test when the board is not drawn in its size.
+func overKeys(t *testing.T, m model) string {
+	t.Helper()
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	if len(lines) != m.height || slices.ContainsFunc(lines, func(l string) bool { return ansi.StringWidth(l) > m.width }) {
+		t.Fatalf("%dx%d is drawn in another size:\n%s", m.width, m.height, strings.Join(lines, "\n"))
+	}
+	said := lines[m.headerHeight()+m.bodyHeight()+1 : len(lines)-2]
+	return strings.Join(strings.Fields(strings.Join(said, " ")), " ")
+}
+
+// What enter will do stays on screen, whatever goes wrong meanwhile, and what went wrong is
+// told once the question is answered.
+func TestAnErrorDoesNotHideAQuestion(t *testing.T) {
+	const unread = "no folder that this board can read, "
+	faults := map[string]func(model) model{
+		"a load": func(m model) model {
+			return update(m, projectsMsg{projects: m.all, categories: m.categories, edits: m.edits, err: errors.New(strings.Repeat(unread, 9))})
+		},
+		"an opening": func(m model) model { return update(m, openedMsg{err: errors.New(strings.Repeat(unread, 9))}) },
+	}
+	for what, fail := range faults {
+		for key, asks := range map[string]string{moveToKey: "move P-002 b to side?", inactiveKey: "make P-002 b inactive?"} {
+			m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "side")
+			m = fail(press(m, key))
+			if said := overKeys(t, m); !strings.HasPrefix(said, asks) || strings.Contains(said, unread) {
+				t.Errorf("%s that failed: the board asks %q, want %q", what, said, asks)
+			}
+			click := tea.MouseClickMsg{X: 60, Y: 20, Button: tea.MouseLeft}
+			for how, left := range map[string]model{"esc": press(m, escKey), "a click": update(m, click)} {
+				if said := overKeys(t, left); !strings.HasPrefix(said, unread) {
+					t.Errorf("%s that failed: after %s the board says %q", what, how, said)
+				}
+			}
+			if said := overKeys(t, press(m, escKey, upKey)); strings.Contains(said, unread) {
+				t.Errorf("%s that failed: a key later the board still says %q", what, said)
+			}
+		}
 	}
 }
 

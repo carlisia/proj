@@ -168,7 +168,7 @@ var taps = map[string]tea.KeyPressMsg{
 // that is up has it first, by its name, and a key that means the same in both views is done
 // here.
 func (m model) press(key string) (model, tea.Cmd) {
-	m.report("", nil)
+	m.hush()
 	key = keyName(key)
 	if m.aimKey(key) || m.areaKey(key) {
 		return m, nil

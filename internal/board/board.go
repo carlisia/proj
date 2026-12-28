@@ -448,7 +448,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 
 // click selects what is under the pointer. A card selected before opens on the release.
 func (m model) click(x, y int) (model, tea.Cmd) {
-	m.report("", nil)
+	m.hush()
 	m.held.key, m.aimed = "", aim{}
 	if y == m.viewRow() && !m.short() && m.headerHeight() > 0 {
 		for _, name := range m.viewNames() {
@@ -685,6 +685,14 @@ func (m *model) report(text string, err error) {
 	}
 	// An error can name a folder that a transcript tells of.
 	m.message = claude.Shown(strings.Join(strings.Fields(text), " "))
+}
+
+// hush takes down the message, which the user has seen. One that came during a question was
+// not on screen, so it stays, and shows once that is answered.
+func (m *model) hush() {
+	if m.aimed.key == "" {
+		m.report("", nil)
+	}
 }
 
 // outcome shows the error of a reading, or takes down the last one of its kind.

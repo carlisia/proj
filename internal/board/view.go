@@ -98,8 +98,8 @@ func (m model) selection(name, note string) string {
 	return row(m.width, m.mix(m.ink(gray), 0.22), spans, nil)
 }
 
-// footer is a line that closes the columns off, a line for the selection, or the latest
-// message, and, after an empty line, a line of keys.
+// footer is a line that closes the columns off, a line for the selection, or the footerLines
+// in its place, and, after an empty line, a line of keys.
 func (m model) footer(name string) string {
 	if m.finding {
 		found := name
@@ -114,16 +114,8 @@ func (m model) footer(name string) string {
 		}
 		return m.floorLine() + "\n" + bold.Render("find: "+m.query) + "_   " + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
 	}
-	style := normal
-	if m.failed {
-		style = normal.Foreground(m.ink(red))
-	}
-	var lines []string
-	if m.message != "" {
-		for _, line := range m.messageLines() {
-			lines = append(lines, style.Render(line))
-		}
-	} else {
+	lines := m.footerLines()
+	if len(lines) == 0 {
 		note := ""
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   only%s (%s)", strings.TrimRight(m.chips()[m.filter].text, " "), tabKey)
@@ -132,10 +124,6 @@ func (m model) footer(name string) string {
 		line := name + dim.Render(note)
 		if m.selected() != nil {
 			line = m.selection(name, note)
-		}
-		if m.aimed.key != "" {
-			asks, does := m.aimed.question(name)
-			line = bold.Render(asks) + dim.Render(does)
 		}
 		lines = []string{line}
 	}
@@ -161,9 +149,26 @@ func (m model) selectedIn() string {
 	return ""
 }
 
-func (m model) messageLines() []string {
-	return wrap(m.message, max(1, m.width), min(maxMessageLines, max(1, m.height-8)))
+// footerLines are what the footer has in place of the selection: what the board asks, or else
+// the latest message. A question goes first, since openKey answers it whatever else is told.
+// There are none while the board has neither.
+func (m model) footerLines() []string {
+	if asked := m.asking(); asked != nil || m.message == "" {
+		return asked
+	}
+	style := normal
+	if m.failed {
+		style = normal.Foreground(m.ink(red))
+	}
+	lines := wrap(m.message, max(1, m.width), m.mostLines())
+	for i := range lines {
+		lines[i] = style.Render(lines[i])
+	}
+	return lines
 }
+
+// mostLines is how many footerLines there can be.
+func (m model) mostLines() int { return min(maxMessageLines, max(1, m.height-8)) }
 
 // clears says what clearKey does to the selected card: it clears one that needs the user,
 // and takes that back on one that was cleared. It is empty for any other card.
@@ -287,11 +292,8 @@ func (m model) clip(text string) string {
 }
 
 func (m model) bodyHeight() int {
-	footer := 4
-	if m.message != "" {
-		footer = 3 + len(m.messageLines())
-	}
-	return m.height - footer - m.headerHeight()
+	// The footer has three more lines: the floor, an empty one and the keys.
+	return m.height - 3 - max(1, len(m.footerLines())) - m.headerHeight()
 }
 
 // settle keeps each view scrolled to where it is shown.
