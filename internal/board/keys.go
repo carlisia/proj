@@ -5,8 +5,8 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// The keys of the board. A key has one name, on a line of its own, and an entry of its own
-// in the help line of each view that names it. What a key does is in the file of the area
+// The keys of the board. A key has one name, on a line of its own, and an entry in leadKeys
+// or in the help line of each view that names it. What it does is in the file of the area
 // that owns the view that is up: listKey for the list of sessions, projectsKey for the
 // projects, and press for a key that means the same in both.
 const (
