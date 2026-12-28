@@ -75,42 +75,6 @@ func (m model) ink(h hue) color.RGBA {
 	return h.dark
 }
 
-// badges describes what Claude Code is doing in a project's open session. The fill is the
-// share of the hue in the title bar of a card: the more a state calls for the user, the more.
-// A card whose fill is 0 has no bar.
-var badges = map[string]struct {
-	text string
-	hue  hue
-	fill float64
-}{
-	"working":   {"* working", cyan, 0.42},
-	"blocked":   {"! needs you", yellow, 1},
-	commitReady: {"$ commit ready", purple, 1},
-	"error":     {"x failed", red, 1},
-	"done":      {"+ unread", green, 0.42},
-	"idle":      {"o idle", gray, 0.3},
-	noReport:    {"? no report", gray, 0},
-}
-
-// noReport is the state of a session that Rex has no report of. What it does is not known:
-// it can be at work, or need the user.
-const noReport = ""
-
-// badgeOf returns the badge of a state. One that the board does not know has its own name
-// on the badge, as in "? paused", since it may be one that needs the user.
-func badgeOf(state string) struct {
-	text string
-	hue  hue
-	fill float64
-} {
-	if badge, known := badges[state]; known {
-		return badge
-	}
-	badge := badges[noReport]
-	badge.text = "? " + ansi.Truncate(strings.Join(strings.Fields(ansi.Strip(state)), " "), 16, "...")
-	return badge
-}
-
 // span is a piece of text in one style.
 type span struct {
 	text  string

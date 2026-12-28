@@ -91,15 +91,16 @@ type model struct {
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
 	all    []project.Project
-	loose  []project.Project // stand-ins for sessions of no project, see looseSessions
 	filter filter
-	cards  [][]project.Project        // those the filter lets through, one slice per column
-	older  int                        // how many more are done, and not among the cards, see maxDone
-	panes  map[string]rex.Pane        // by Claude Code session ID
-	raw    map[string]rex.Pane        // the same, as they were before seen changed their states
-	set    map[string]bool            // the sessions whose wait the user cleared, see clearKey
-	did    map[string]claude.Activity // the same
+	cards  [][]project.Project // those the filter lets through, one slice per column
+	older  int                 // how many more are done, and not among the cards, see maxDone
 	limits claude.Limits
+
+	// The open sessions as the last look found them, by their IDs, and with their projects, see
+	// joined. The first are nil before that look, and the second while no project is loaded.
+	// What draws a session takes it from the second.
+	looked   map[string]session
+	sessions []session
 
 	// said is when the last message of each session on record was said, by its ID. It is the
 	// zero time for a session that does not tell. It has the sessions of the cards that
@@ -116,11 +117,11 @@ type model struct {
 	picked string   // key of the selected card, empty in an empty column
 	left   []string // key of the card that was selected last in each column
 
-	view   view              // the one that is up
-	came   string            // key of what was selected in that view when it came up
-	rows   []project.Project // the open sessions, in the order of the list, see listed
-	chosen string            // key of the selected row of the list, empty in an empty list
-	top    int               // topmost visible row of the list
+	view   view      // the one that is up
+	came   string    // key of what was selected in that view when it came up
+	rows   []session // the open sessions, in the order of the list, see listed
+	chosen string    // key of the selected row of the list, empty in an empty list
+	top    int       // topmost visible row of the list
 
 	// was holds the status of each card that was moved out of Unsorted, by its key, for when
 	// it is moved back.
@@ -174,8 +175,8 @@ type (
 		said     map[string]time.Time // see model.said
 	}
 	panesMsg struct {
-		panes  map[string]rex.Pane
-		did    map[string]claude.Activity
+		panes  map[string]rex.Pane        // as in Options.Panes
+		did    map[string]claude.Activity // by Claude Code session ID
 		limits claude.Limits
 		err    error
 	}
@@ -199,7 +200,7 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) loadProjects() tea.Cmd {
-	load, edits, read, known, open := m.opts.Load, m.edits, m.reader(), m.said, m.raw
+	load, edits, read, known, open := m.opts.Load, m.edits, m.reader(), m.said, m.looked
 	return func() tea.Msg {
 		projects, err := load()
 		said := map[string]time.Time{}
@@ -241,29 +242,31 @@ func (m model) loadPanes() tea.Cmd {
 		panes, err := find()
 		did := map[string]claude.Activity{}
 		if read != nil {
-			for session := range panes {
-				did[session] = read(session)
-				pane := panes[session]
+			for id, pane := range panes {
+				session := claudeSession(id, pane)
+				if _, known := did[session]; !known {
+					did[session] = read(session)
+				}
 				// A question or a command in plain text ends the turn, so Rex only knows
 				// that the turn is over. The question goes first: its answer can change
 				// what there is to commit.
 				switch {
-				case !isOver(pane.State):
+				case !state(pane.State).isOver():
 				case did[session].Asks:
-					pane.State, pane.Kind, pane.Message = "blocked", "question", did[session].Text
+					pane.State, pane.Kind, pane.Message = string(stateAsks), "question", did[session].Text
 				case did[session].Commit.Title == "":
 				case committed == nil || !committed(did[session].Commit):
-					pane.State, pane.Message = commitReady, did[session].Commit.Title
+					pane.State, pane.Message = string(stateCommit), did[session].Commit.Title
 				}
-				panes[session] = pane
+				panes[id] = pane
 			}
 		}
 		// A session whose turn is over is still at work while something that it started
 		// runs. What it waits for from the user counts for more, and is settled above.
-		for session, pane := range panes {
-			if isOver(pane.State) && pane.Count("working") > 0 {
-				pane.State, pane.Kind = "working", background
-				panes[session] = pane
+		for id, pane := range panes {
+			if state(pane.State).isOver() && pane.Count(string(stateWorking)) > 0 {
+				pane.State, pane.Kind = string(stateWorking), background
+				panes[id] = pane
 			}
 		}
 		var limits claude.Limits
@@ -281,11 +284,8 @@ func spin() tea.Cmd {
 // moves reports whether a mark of the board moves: the spinner of a session at work, or the
 // pulse of one that rests while what it started works.
 func (m model) moves() bool {
-	if m.running(working) > 0 {
-		return true
-	}
-	for _, pane := range m.panes {
-		if rests(pane) {
+	for _, s := range m.looked {
+		if s.rests() || m.loaded && s.state == stateWorking {
 			return true
 		}
 	}
@@ -352,14 +352,13 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.refreshed(&m.panesError, msg.err)
 		m.limits = msg.limits
 		if msg.err == nil {
-			var was rex.Pane
+			var was session
 			var wasOpen bool
 			if p := m.card(); p != nil {
-				was, wasOpen = m.pane(*p)
+				was, wasOpen = m.session(*p)
 			}
-			m.raw, m.did = msg.panes, msg.did
-			m.look()
-			m.follow(was.State, wasOpen)
+			m.meet(msg.panes, msg.did)
+			m.follow(was.state, wasOpen)
 		}
 		if m.loaded {
 			m.place(m.all)
@@ -387,12 +386,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.opening = ""
 		}
 		m.report(msg.text, msg.err)
-		if msg.err == nil {
-			for _, p := range m.everyone() {
-				if key(p) == msg.key {
-					m.seen.opened(p.Session)
-				}
-			}
+		if s, isOpen := m.sessionAt(msg.key); isOpen && msg.err == nil {
+			m.seen.opened(s.id)
 		}
 		if msg.err == nil && m.opts.Once {
 			return m, tea.Quit
@@ -517,11 +512,30 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 	return m, nil
 }
 
-// look takes in the panes as they were read, with what the user has seen and cleared.
+// meet takes in what a look found: the panes, and what Claude did in their sessions.
+func (m *model) meet(panes map[string]rex.Pane, did map[string]claude.Activity) {
+	m.looked = nil
+	if panes != nil {
+		m.looked = make(map[string]session, len(panes))
+	}
+	for id, pane := range panes {
+		m.looked[id] = newSession(id, pane, did[claudeSession(id, pane)])
+	}
+	m.look()
+}
+
+// look takes in the sessions as the last look found them, with what the user has seen and
+// cleared.
 func (m *model) look() {
-	panes := maps.Clone(m.raw)
-	m.set = m.seen.look(panes)
-	m.panes = panes
+	m.looked = maps.Clone(m.looked)
+	for id, s := range m.looked {
+		s.state, s.cleared = s.reported, false
+		m.looked[id] = s
+	}
+	m.seen.look(m.looked)
+	if m.loaded {
+		m.sessions = m.joined()
+	}
 }
 
 // follows are the filters that the view goes to with the selected card, the narrowest first.
@@ -532,13 +546,13 @@ var follows = []filter{working, finished, blocked, open}
 // filter becomes the narrowest one that does, and the card stays selected. With no such
 // filter, as for a session that closed, the filter stays. So it does while all cards show,
 // and during a search, which goes by its words.
-func (m *model) follow(was string, wasOpen bool) {
+func (m *model) follow(was state, wasOpen bool) {
 	p := m.card()
 	if p == nil || m.filter == everything || m.finding || m.query != "" {
 		return
 	}
-	pane, isOpen := m.pane(*p)
-	if isOpen == wasOpen && pane.State == was || m.passes(*p, m.filter) {
+	s, isOpen := m.session(*p)
+	if isOpen == wasOpen && s.state == was || m.passes(*p, m.filter) {
 		return
 	}
 	m.goWith(*p)
@@ -568,18 +582,18 @@ func (m *model) clear() {
 	if p == nil {
 		return
 	}
-	pane, isOpen := m.pane(*p)
+	s, isOpen := m.session(*p)
 	switch {
-	case isOpen && m.set[p.Session]:
-		m.seen.restore(p.Session)
+	case isOpen && s.cleared:
+		m.seen.restore(s.id)
 		// The user sees it on the board, so it is not news to give a notice of.
 		if m.told != nil {
 			m.told = maps.Clone(m.told)
-			m.told[p.Session+"/"+m.raw[p.Session].State] = true
+			m.told[noticeKey(s.id, s.reported)] = true
 		}
 		m.report(p.Name+" needs you again", nil)
-	case isOpen && clearable(pane.State):
-		m.seen.clear(p.Session, pane)
+	case isOpen && s.state.clearable():
+		m.seen.clear(s)
 		m.report(p.Name+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
 		m.report("only a "+m.thing()+" that needs you can be cleared", nil)
@@ -602,6 +616,10 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 	p := m.selected()
 	if p == nil {
 		return m, nil
+	}
+	if s, listed := m.chosenRow(); fresh && listed {
+		// Another tab of a project's session starts that project fresh.
+		p = &s.project
 	}
 	if fresh && isLoose(*p) {
 		m.report("only a project can start fresh", nil)
@@ -653,28 +671,7 @@ func (m model) selected() *project.Project {
 		if len(m.rows) == 0 {
 			return nil
 		}
-		return &m.rows[m.row()]
+		return &m.rows[m.row()].target
 	}
 	return m.card()
 }
-
-// commitReady is the state of a session whose turn ended with a command that commits its
-// work, for the user to run. Rex has no such state: the board tells it from the transcript.
-const commitReady = "commit"
-
-// background is the kind of a session at work whose own turn is over: only what it started
-// in the background still runs.
-const background = "background"
-
-// cleared is the state that a session shows while the user has cleared what it waits for.
-const cleared = "done"
-
-// clearable reports whether a state is a wait that the user can clear: for an answer or an
-// approval, but not a commit to make or a failure.
-func clearable(state string) bool { return state == "blocked" }
-
-// waits reports whether a state means that the session can go no further without the user.
-func waits(state string) bool { return state == "blocked" || state == commitReady || state == "error" }
-
-// isOver reports whether a state means that Claude's turn has ended.
-func isOver(state string) bool { return state == "done" || state == "idle" || state == "" }

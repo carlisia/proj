@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
-	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // finish is what the board knows of the last time a session finished.
@@ -27,8 +26,8 @@ type finish struct {
 
 // waitOf names what a session waits for, so that a later wait of the same session has
 // another name: one with another state, kind or message, or reported at another time.
-func waitOf(pane rex.Pane) string {
-	said := []string{pane.State, pane.Kind, pane.Message, pane.Since.UTC().Format(time.RFC3339Nano)}
+func waitOf(s session) string {
+	said := []string{string(s.reported), s.kind, s.message, s.since.UTC().Format(time.RFC3339Nano)}
 	sum := sha256.Sum256([]byte(strings.Join(said, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }
@@ -40,98 +39,95 @@ type seen struct {
 	all  map[string]finish
 }
 
-// look takes in a look at the panes, and turns each finished session that the user has seen
+// look takes in the open sessions, and turns each finished session that the user has seen
 // into an idle one. A session is seen when its tab is the one that is up after it was not:
 // one that finishes in front of the user may do so while they are away. One that offered a
 // commit is seen as well, by the time that commit is made.
 //
-// A session whose wait the user cleared gets the state cleared, for as long as it waits for
-// that same thing. Those sessions are returned. One is seen like a finished one, from when
+// A session whose wait the user cleared gets the state unread, for as long as it waits for
+// that same thing, and is marked as cleared. It is seen like a finished one, from when
 // it was cleared: not while its tab has been the one that is up ever since.
-func (s *seen) look(panes map[string]rex.Pane) (set map[string]bool) {
+func (s *seen) look(sessions map[string]session) {
 	if s == nil {
-		return nil
+		return
 	}
-	set = map[string]bool{}
 	s.change(func(all map[string]finish) (changed bool) {
-		for session, was := range all {
-			pane, open := panes[session]
+		for id, was := range all {
+			now, open := sessions[id]
 			if was.Cleared != "" {
-				if open && clearable(pane.State) && waitOf(pane) == was.Cleared {
-					pane.State = cleared
-					panes[session] = pane
-					set[session] = true
+				if open && now.state.clearable() && waitOf(now) == was.Cleared {
+					now.state, now.cleared = stateUnread, true
+					sessions[id] = now
 					continue
 				}
-				delete(all, session)
+				delete(all, id)
 				changed = true
 				continue
 			}
-			if over := pane.State == "done" || pane.State == commitReady; !open || !over || !pane.Since.Equal(was.Since) {
-				delete(all, session)
+			if over := now.state == stateUnread || now.state == stateCommit; !open || !over || !now.since.Equal(was.Since) {
+				delete(all, id)
 				changed = true
 			}
 		}
-		for session, pane := range panes {
-			if pane.State != "done" && pane.State != commitReady {
+		for id, one := range sessions {
+			if one.state != stateUnread && one.state != stateCommit {
 				continue
 			}
-			was, known := all[session]
-			now := finish{Since: pane.Since, Left: was.Left || !pane.Active, Seen: was.Seen || was.Left && pane.Active, Cleared: was.Cleared}
+			was, known := all[id]
+			now := finish{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active, Cleared: was.Cleared}
 			// Whoever makes the commit that a session offers has read the offer.
-			if pane.State == commitReady {
+			if one.state == stateCommit {
 				now.Seen = true
 			}
-			if all[session] = now; !known || now != was {
+			if all[id] = now; !known || now != was {
 				changed = true
 			}
-			if now.Seen && pane.State == "done" {
-				pane.State = "idle"
-				panes[session] = pane
+			if now.Seen && one.state == stateUnread {
+				one.state = stateIdle
+				sessions[id] = one
 			}
 		}
 		return changed
 	})
-	return set
 }
 
 // clear notes that the user cleared what a session waits for.
-func (s *seen) clear(session string, pane rex.Pane) {
+func (s *seen) clear(what session) {
 	if s == nil {
 		return
 	}
 	s.change(func(all map[string]finish) bool {
-		all[session] = finish{Since: pane.Since, Cleared: waitOf(pane)}
+		all[what.id] = finish{Since: what.since, Cleared: waitOf(what)}
 		return true
 	})
 }
 
 // restore takes back that the user cleared what a session waits for.
-func (s *seen) restore(session string) {
+func (s *seen) restore(id string) {
 	if s == nil {
 		return
 	}
 	s.change(func(all map[string]finish) bool {
-		if all[session].Cleared == "" {
+		if all[id].Cleared == "" {
 			return false
 		}
-		delete(all, session)
+		delete(all, id)
 		return true
 	})
 }
 
 // opened notes that the user went to a session's tab from the board.
-func (s *seen) opened(session string) {
+func (s *seen) opened(id string) {
 	if s == nil {
 		return
 	}
 	s.change(func(all map[string]finish) bool {
-		was, known := all[session]
+		was, known := all[id]
 		if !known || was.Seen {
 			return false
 		}
 		was.Seen = true
-		all[session] = was
+		all[id] = was
 		return true
 	})
 }

@@ -80,16 +80,16 @@ func (m *model) place(projects []project.Project) {
 		}
 	}
 	m.all = projects
-	m.loose = m.looseSessions()
+	m.sessions = m.joined()
 	// The selected row of the list stays so wherever its session now is in it. When the
 	// session has closed, the row that took its place is selected.
 	at := m.row()
 	m.rows = m.listed()
-	if !slices.ContainsFunc(m.rows, func(p project.Project) bool { return key(p) == m.chosen }) {
+	if !slices.ContainsFunc(m.rows, func(s session) bool { return key(s.target) == m.chosen }) {
 		m.choose(at)
 	}
 	before := m.filter
-	if !m.started && m.panes != nil {
+	if !m.started && m.looked != nil {
 		m.started = true
 		// The board comes up on the sessions when any of them is open, with the first row of
 		// their list selected: a session that needs the user, when one does.
@@ -141,7 +141,7 @@ func (m *model) place(projects []project.Project) {
 	if cards := m.cards[done]; len(cards) > maxDone && !searching {
 		kept := cards[:maxDone:maxDone]
 		for _, p := range cards[maxDone:] {
-			if _, isOpen := m.pane(p); isOpen || key(p) == m.picked {
+			if _, isOpen := m.session(p); isOpen || key(p) == m.picked {
 				kept = append(kept, p)
 				continue
 			}
@@ -202,8 +202,8 @@ func byActivity(p project.Project) bool {
 // session tells counts for more. It is the zero time for a project that tells none of them.
 func (m model) activity(p project.Project) time.Time {
 	at := m.said[p.Session]
-	if pane, isOpen := m.pane(p); isOpen && !pane.Since.IsZero() {
-		at = pane.Since
+	if s, isOpen := m.session(p); isOpen && !s.since.IsZero() {
+		at = s.since
 	}
 	if at.IsZero() || movesCount && p.Changed.After(at) {
 		at = p.Changed
@@ -377,7 +377,7 @@ func (m model) lanes() []lane {
 			return 0
 		}
 		for _, p := range m.cards[c] {
-			if _, isOpen := m.pane(p); isOpen {
+			if _, isOpen := m.session(p); isOpen {
 				return 2
 			}
 		}
@@ -510,8 +510,8 @@ func (m model) at(x, y int) (column, card int, button bool) {
 			bottom += lipgloss.Height(cards[i])
 			if y < bottom {
 				// The last line of a card is the gap to the next one.
-				pane, _ := m.pane(m.cards[l.column][i])
-				label := buttonOf(pane)
+				s, _ := m.session(m.cards[l.column][i])
+				label := s.button()
 				button = y == bottom-2 && label != "" && x-l.x < cardEdge+lipgloss.Width(label)
 				return l.column, i, button
 			}

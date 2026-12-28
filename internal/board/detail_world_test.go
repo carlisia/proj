@@ -34,7 +34,7 @@ func detailLook() panesMsg {
 					rex.Task{Name: "sort the packets", State: "idle"}),
 			},
 			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
-			"s8": {Label: "D1 - recipe book", State: commitReady, Message: "feat: Add the index"},
+			"s8": {Label: "D1 - recipe book", State: string(stateCommit), Message: "feat: Add the index"},
 			"s9": {Label: "E1 - old notes"},
 		},
 		did: map[string]claude.Activity{
@@ -76,10 +76,9 @@ func detailBoard(t *testing.T) model {
 // of. It fails the test for a tab that no session of the board is in.
 func detailOn(t *testing.T, m model, tab string) model {
 	t.Helper()
-	for _, p := range m.rows {
-		pane, _ := m.pane(p)
-		if at, _ := tabOf(pane.Label); at == tab {
-			m.chosen = key(p)
+	for _, s := range m.rows {
+		if s.tab == tab {
+			m.chosen = key(s.target)
 			return m
 		}
 	}

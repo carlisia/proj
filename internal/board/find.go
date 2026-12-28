@@ -56,7 +56,7 @@ func (m *model) search(query string) {
 	}
 	_, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(query), "P-"))
 	if m.view == sessionsView {
-		numbered := func(p project.Project) bool { return err == nil && p.Matches([]string{query}) }
+		numbered := func(s session) bool { return err == nil && s.target.Matches([]string{query}) }
 		m.choose(max(0, slices.IndexFunc(m.rows, numbered)))
 		return
 	}
@@ -88,14 +88,15 @@ func (m model) shows(p project.Project) bool {
 	if m.view != projectsView || len(strings.Fields(m.query)) == 0 {
 		return m.passes(p, m.filter)
 	}
-	return m.found(p)
+	s, _ := m.session(p)
+	return m.found(p, s)
 }
 
 // found reports whether the query names a card: each of its words is in the card's name or
 // number, or in what the card says of its open session. Without a query, every card is found.
-func (m model) found(p project.Project) bool {
+func (m model) found(p project.Project, s session) bool {
 	words := strings.Fields(strings.ToLower(m.query))
-	said := strings.ToLower(m.says(p))
+	said := strings.ToLower(s.says())
 	return !slices.ContainsFunc(words, func(word string) bool {
 		return !strings.Contains(strings.ToLower(p.Name), word) && !p.Matches([]string{word}) && !strings.Contains(said, word)
 	})
@@ -103,17 +104,12 @@ func (m model) found(p project.Project) bool {
 
 // says is what a card tells of its open session besides the project's name: the label of its
 // tab, its folder and branch, what it asks for or said last, what it runs in the background,
-// and what its recap says it is about and has next. It is empty for a card without an open
-// session. A word of a query that is in it names the card, as one in the project's name or
+// and what its recap says it is about and has next. It has no word for a session that is
+// not open. A word of a query that is in it names the card, as one in the project's name or
 // number does.
-func (m model) says(p project.Project) string {
-	pane, isOpen := m.pane(p)
-	if !isOpen {
-		return ""
-	}
-	did := m.did[p.Session]
-	said := []string{pane.Label, m.location(p, ""), pane.Message, did.Text, did.About, did.Next}
-	for _, task := range pane.Tasks {
+func (s session) says() string {
+	said := []string{s.label, s.location(""), s.message, s.did.Text, s.did.About, s.did.Next}
+	for _, task := range s.tasks {
 		said = append(said, task.Name, task.Note)
 	}
 	return strings.Join(said, "\n")

@@ -3,6 +3,7 @@ package board
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,7 +123,7 @@ func listLook() panesMsg {
 					rex.Task{Name: "sort the packets", State: "idle"}),
 			},
 			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
-			"s8": {Label: "D1 - recipe book", State: commitReady, Message: "feat: Add the index"},
+			"s8": {Label: "D1 - recipe book", State: string(stateCommit), Message: "feat: Add the index"},
 			"s9": {Label: "E1 - old notes"},
 		},
 		did: map[string]claude.Activity{
@@ -181,21 +182,24 @@ func listText(m model) string {
 // tabs returns the rows of the list from the top, each as the position of its tab.
 func tabs(m model) string {
 	var tabs []string
-	for _, p := range m.rows {
-		pane, _ := m.pane(p)
-		tab, _ := tabOf(pane.Label)
-		tabs = append(tabs, tab)
+	for _, s := range m.rows {
+		tabs = append(tabs, s.tab)
 	}
 	return strings.Join(tabs, " ")
 }
 
 // chosenTab returns the position of the tab of the selected row.
 func chosenTab(m model) string {
-	p := m.selected()
-	if p == nil {
-		return ""
+	s, _ := m.chosenRow()
+	return s.tab
+}
+
+// withCleared returns a board whose rows are as they were, but for which of them the user
+// cleared: those of the sessions with these IDs, and no other.
+func withCleared(m model, ids ...string) model {
+	m.rows = slices.Clone(m.rows)
+	for i := range m.rows {
+		m.rows[i].cleared = slices.Contains(ids, m.rows[i].id)
 	}
-	pane, _ := m.pane(*p)
-	tab, _ := tabOf(pane.Label)
-	return tab
+	return m
 }

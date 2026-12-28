@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -132,10 +131,10 @@ func TestListRows(t *testing.T) {
 		{State: "done", Tasks: []rex.Task{waiting, resting}}:         taskMark + "1 waits",
 	} {
 		var got, short string
-		for _, s := range m.beside(*tasks, true) {
+		for _, s := range m.beside(newSession("s1", *tasks, claude.Activity{}), true) {
 			got += s.text
 		}
-		for _, s := range m.beside(*tasks, false) {
+		for _, s := range m.beside(newSession("s1", *tasks, claude.Activity{}), false) {
 			short += s.text
 		}
 		if got != want || short != strings.Replace(want, " in the background", "", 1) {
@@ -143,9 +142,9 @@ func TestListRows(t *testing.T) {
 		}
 	}
 	// The words give way to the name of the session in a list too narrow for both.
-	for _, p := range m.rows {
-		if p.Session == "s6" {
-			if got := ansi.Strip(m.rowLines(p, 40, m.widths(40), false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
+	for _, s := range m.rows {
+		if s.id == "s6" {
+			if got := ansi.Strip(m.rowLines(s, 40, m.widths(40), false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
 				t.Errorf("the row of the seed list in 40 columns: %q", got)
 			}
 		}
@@ -172,9 +171,9 @@ func TestListRowColumns(t *testing.T) {
 	m = update(m, look)
 	rowOf := func(session string, width int) string {
 		t.Helper()
-		for _, p := range m.rows {
-			if p.Session == session {
-				lines := m.rowLines(p, width, m.widths(width), false)
+		for _, s := range m.rows {
+			if s.id == session {
+				lines := m.rowLines(s, width, m.widths(width), false)
 				if got := lipgloss.Width(lines[0]); got != width {
 					t.Errorf("the row of %s is %d columns wide, want %d", session, got, width)
 				}
@@ -361,9 +360,9 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	// The word is there whole or not at all, and a name gives way to it as it does to the
 	// columns: down to minNameWidth. The row has 8 columns before its name of 17, and one
 	// after: with 16 of the name and the word, 34. A narrower row is as it is without the word.
-	shed := *m.selected()
-	plain := m
-	plain.set = nil
+	shed, _ := m.chosenRow()
+	plain := withCleared(m)
+	bareShed, _ := plain.chosenRow()
 	const start, whole, word = " + B1   ", "P-001 Garden shed", "  " + clearedNote
 	for width := 20; width <= 120; width++ {
 		lines := m.rowLines(shed, width, m.widths(width), false)
@@ -371,7 +370,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 		if len(lines) != 1 || lipgloss.Width(lines[0]) != width {
 			t.Fatalf("in %d columns the cleared row has %d lines, the first %d wide:\n%s", width, len(lines), lipgloss.Width(lines[0]), text)
 		}
-		bare := ansi.Strip(plain.rowLines(shed, width, plain.widths(width), false)[0])
+		bare := ansi.Strip(plain.rowLines(bareShed, width, plain.widths(width), false)[0])
 		before, _, has := strings.Cut(text, word)
 		name, cut := strings.CutSuffix(strings.TrimPrefix(before, start), "...")
 		switch {
@@ -388,43 +387,40 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	forms.Label += " for the year and all of the receipts"
 	look.panes["s5"] = forms
 	look.did["s5"] = claude.Activity{Model: "Fable 5.2", Dir: "/code/taxes", Branch: "main"}
-	long := update(m, look)
-	long.set = map[string]bool{"s5": true}
-	for _, p := range long.rows {
+	long := withCleared(update(m, look), "s5")
+	for _, s := range long.rows {
 		for width, columns := range map[int]string{57: "  fable 5.2 ", 70: "   taxes/ @ main  ", 87: "   taxes/ @ main  "} {
-			if p.Session != "s5" {
+			if s.id != "s5" {
 				continue
 			}
-			text := ansi.Strip(long.rowLines(p, width, long.widths(width), false)[0])
+			text := ansi.Strip(long.rowLines(s, width, long.widths(width), false)[0])
 			if !strings.Contains(text, "..."+word+"  ") || !strings.HasSuffix(text, columns) || lipgloss.Width(text) != width {
 				t.Errorf("in %d columns the cleared row of a long name is\n%q", width, text)
 			}
 		}
-		if p.Session != "s5" {
+		if s.id != "s5" {
 			continue
 		}
 		// Where the list has a column of folders that this row has no room for beside its
 		// word, the row leaves the folder out and keeps the word.
 		cols := long.widths(87)
-		if text := ansi.Strip(long.rowLines(p, 57, cols, false)[0]); cols.chip == 0 || !strings.HasSuffix(text, "..."+word+"  fable 5.2 ") {
+		if text := ansi.Strip(long.rowLines(s, 57, cols, false)[0]); cols.chip == 0 || !strings.HasSuffix(text, "..."+word+"  fable 5.2 ") {
 			t.Errorf("in 57 columns, with a column of folders %d wide, the cleared row is\n%q", cols.chip, text)
 		}
 		// A session that waits again has no word, and its row keeps no room for one.
-		again, bare := long, long
-		again.panes, bare.set = maps.Clone(long.panes), nil
-		forms.State = "blocked"
-		again.panes["s5"] = forms
-		bare.panes = again.panes
-		if with, without := again.rowLines(p, 57, cols, false), bare.rowLines(p, 57, cols, false); !slices.Equal(with, without) || !strings.Contains(with[0], "taxes/ @ main") {
+		again := s
+		again.state = stateAsks
+		bare := again
+		bare.cleared = false
+		if with, without := long.rowLines(again, 57, cols, false), long.rowLines(bare, 57, cols, false); !slices.Equal(with, without) || !strings.Contains(with[0], "taxes/ @ main") {
 			t.Errorf("a row that waits again, cleared before and not:\n%q\n%q", with, without)
 		}
 	}
 	// A cleared session that was seen since rests among the idle ones, with the word as well.
-	seen := m
-	seen.set = map[string]bool{"s5": true}
-	for _, p := range seen.rows {
-		if pane, _ := seen.pane(p); strings.Contains(pane.Label, "tax forms") {
-			lines := seen.rowLines(p, 87, seen.widths(87), false)
+	seen := withCleared(m, "s5")
+	for _, s := range seen.rows {
+		if strings.Contains(s.label, "tax forms") {
+			lines := seen.rowLines(s, 87, seen.widths(87), false)
 			if text := ansi.Strip(lines[0]); len(lines) != 1 || !strings.HasPrefix(text, " o A1   tax forms  "+clearedNote+" ") {
 				t.Errorf("the row of an idle session that was cleared has %d lines:\n%q", len(lines), text)
 			}

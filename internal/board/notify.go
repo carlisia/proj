@@ -1,8 +1,6 @@
 package board
 
 import (
-	"cmp"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -34,18 +32,17 @@ type attempt struct {
 	flying bool      // whether it runs now
 }
 
+// noticeKey is the key of the notice for a session in a state.
+func noticeKey(id string, in state) string { return id + "/" + string(in) }
+
 // waiting returns the sessions that need the user, each under a key of its session and its
 // state, so that one that goes from a question to a commit counts as new.
 func (m model) waiting() map[string]Notice {
 	found := map[string]Notice{}
-	for _, p := range m.everyone() {
-		pane, isOpen := m.pane(p)
-		if !isOpen || !waits(pane.State) {
-			continue
+	for _, s := range m.sessions {
+		if s.state.waits() {
+			found[noticeKey(s.id, s.state)] = Notice{Name: s.target.Name, State: s.state.traits().word, Text: s.asks()}
 		}
-		_, state, _ := strings.Cut(badgeOf(pane.State).text, " ")
-		text := cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), m.did[p.Session].Text)
-		found[p.Session+"/"+pane.State] = Notice{Name: p.Name, State: state, Text: text}
 	}
 	for key, notice := range found {
 		notice.Count = len(found)
@@ -59,15 +56,15 @@ func (m model) waiting() map[string]Notice {
 // that already did when the board came up get none: the user sees them on the board they
 // just opened.
 func (m *model) notify() tea.Cmd {
-	if m.opts.Notify == nil || m.panes == nil {
+	if m.opts.Notify == nil || m.looked == nil {
 		return nil
 	}
 	now, before := m.waiting(), m.told
 	// The user looks at a session whose tab is in front, so it is no news to them. It gets
 	// its notice when it leaves the front and still needs them, unless it had one before.
 	front := map[string]bool{}
-	for session, pane := range m.panes {
-		front[session+"/"+pane.State] = pane.Front
+	for _, s := range m.sessions {
+		front[noticeKey(s.id, s.state)] = s.front
 	}
 	m.told = map[string]bool{}
 	if m.retries == nil {

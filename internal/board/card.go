@@ -10,8 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 const (
@@ -29,19 +29,8 @@ const (
 	waitsNote     = " waits"  // goes after the name of a background task that waits
 )
 
-// buttons has the button of a card, by the state of its session. A press opens the session.
-var buttons = map[string]string{"blocked": answerButton, commitReady: commitButton, "error": failedButton}
-
 // asked has the button of a card whose session is blocked, by what it waits for.
 var asked = map[string]string{"permission": approveButton, "auth": signInButton}
-
-// buttonOf returns the button of a pane's card, or nothing for a session that does not wait.
-func buttonOf(pane rex.Pane) string {
-	if label, known := asked[pane.Kind]; known && pane.State == "blocked" {
-		return label
-	}
-	return buttons[pane.State]
-}
 
 var spinner = []string{"|", "/", "-", "\\"}
 
@@ -56,12 +45,6 @@ const pulsePace = 3
 
 // beat returns the frame of the pulse at the model's turn of the spinner.
 func (m model) beat() string { return pulse[m.frame/pulsePace%len(pulse)] }
-
-// rests reports whether a session has the pulse: its own turn is over, or waits, and at
-// least one of the tasks that it started is at work.
-func rests(pane rex.Pane) bool {
-	return pane.Count("working") > 0 && (pane.State != "working" || pane.Kind == background)
-}
 
 // renderCard draws a card, and an empty line below it. The picked one is inverted,
 // except for its title bar, whose color tells the state of the session.
@@ -78,7 +61,8 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
 		number, title = parts[1], parts[2]
 	}
-	folder := m.location(p, title)
+	s, isOpen := m.session(p)
+	folder := locationOf(p, s.did, title)
 	inner := max(1, width-2*cardEdge)
 	var lines []string
 	// plain is the name of a card without a bar.
@@ -90,20 +74,18 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 			lines = append(lines, line(span{folder, dim}))
 		}
 	}
-	pane, isOpen := m.pane(p)
 	if isOpen {
-		if parts := labelPattern.FindStringSubmatch(pane.Label); parts != nil {
-			number = parts[1] + "  " + number
+		if s.tab != "" {
+			number = s.tab + "  " + number
 		}
-		badge := badgeOf(pane.State)
+		badge := s.state.traits()
 		if badge.fill == 0 {
 			plain()
 		} else {
-			lines = append(lines, m.titleBar(pane, number, title, folder, width)...)
+			lines = append(lines, m.titleBar(s, number, title, folder, width)...)
 		}
-		sign, state, _ := strings.Cut(badge.text, " ")
-		status := []span{{sign + " ", bold.Foreground(m.ink(badge.hue))}, {state, normal}}
-		if model := modelText(m.did[p.Session].Model); model != "" {
+		status := []span{{badge.mark + " ", bold.Foreground(m.ink(badge.hue))}, {badge.word, normal}}
+		if model := modelText(s.did.Model); model != "" {
 			// The model's name is red text. On the picked card, whose colors are swapped,
 			// a red background that is swapped as well keeps it text, not a block.
 			named := m.modelInk()
@@ -117,7 +99,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		plain()
 	}
 	if isOpen {
-		for _, spans := range m.sessionLines(p, pane, inner) {
+		for _, spans := range m.sessionLines(s, inner) {
 			lines = append(lines, line(spans...))
 		}
 	} else {
@@ -135,11 +117,11 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// folder names the directory that a card's session works in: the one it was started in, or
+// folderOf names the directory that a card's session works in: the one it was started in, or
 // else the one of its latest step. It is empty when that is unknown, and when it is the
 // project's own folder, which the card names already.
-func (m model) folder(p project.Project) string {
-	dir := cmp.Or(p.Cwd, m.did[p.Session].Dir)
+func folderOf(p project.Project, did claude.Activity) string {
+	dir := cmp.Or(p.Cwd, did.Dir)
 	if dir == "" || filepath.Clean(dir) == p.Dir {
 		return ""
 	}
@@ -149,12 +131,12 @@ func (m model) folder(p project.Project) string {
 	return ""
 }
 
-// location is the line under a card's name: the folder that its session works in, unless the
+// locationOf is the line under a card's name: the folder that its session works in, unless the
 // title names that folder already, and the branch that the folder is on, as in "proj/ @ main".
 // A session that has left the folder where it started tells no branch: the one it tells is
 // that of where it is now. The line is empty when the card has no folder to name.
-func (m model) location(p project.Project, title string) string {
-	folder := m.folder(p)
+func locationOf(p project.Project, did claude.Activity, title string) string {
+	folder := folderOf(p, did)
 	if folder == "" {
 		return ""
 	}
@@ -162,7 +144,6 @@ func (m model) location(p project.Project, title string) string {
 	if !strings.EqualFold(folder, title) {
 		parts = append(parts, folder+folderMark)
 	}
-	did := m.did[p.Session]
 	if did.Branch != "" && (p.Cwd == "" || filepath.Clean(p.Cwd) == filepath.Clean(did.Dir)) {
 		parts = append(parts, branchMark+did.Branch)
 	}
@@ -172,8 +153,8 @@ func (m model) location(p project.Project, title string) string {
 // titleBar is the top of a card whose session is open: its name, on a bar of the color of
 // what Claude Code is doing, and for how long. A folder, when there is one, has a line of
 // its own on the bar, under the name.
-func (m model) titleBar(pane rex.Pane, number, name, folder string, width int) []string {
-	badge := badgeOf(pane.State)
+func (m model) titleBar(s session, number, name, folder string, width int) []string {
+	badge := s.state.traits()
 	tint := m.ink(badge.hue)
 	ground := m.mix(tint, badge.fill)
 	// A bar has the color, so its text is plain, and dark or light on a bar of the color alone.
@@ -194,8 +175,8 @@ func (m model) titleBar(pane rex.Pane, number, name, folder string, width int) [
 		prefix = number + "  "
 	}
 	var right []span
-	if !pane.Since.IsZero() {
-		right = []span{{" " + age(time.Since(pane.Since)) + " ", note}}
+	if !s.since.IsZero() {
+		right = []span{{" " + age(time.Since(s.since)) + " ", note}}
 	}
 	room := width - cardEdge - lipgloss.Width(prefix) - spanWidth(right)
 	indent := span{strings.Repeat(" ", cardEdge), normal}
@@ -216,34 +197,32 @@ func (m model) titleBar(pane rex.Pane, number, name, folder string, width int) [
 
 // sessionLines is what a card tells about its open session: what Claude asks for, what it
 // is doing, or what it said last.
-func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]span {
-	did := m.did[p.Session]
+func (m model) sessionLines(s session, width int) [][]span {
+	did, tint := s.did, m.ink(s.state.traits().hue)
 	var lines [][]span
 	switch {
-	case waits(pane.State):
-		tint := m.ink(badges[pane.State].hue)
-		for _, text := range wrap(cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text), width, maxAskLines) {
+	case s.state.waits():
+		for _, text := range wrap(s.asks(), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		lines = append(lines, m.taskLines(pane, width)...)
+		lines = append(lines, m.taskLines(s, width)...)
 		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
-		lines = append(lines, nil, []span{{buttonOf(pane), pressed}, {"  " + openKey, dim}})
-	case m.set[p.Session]:
+		lines = append(lines, nil, []span{{s.button(), pressed}, {"  " + openKey, dim}})
+	case s.cleared:
 		// What a cleared session asks stays on its card, for the user to answer later.
-		tint := m.ink(badgeOf(pane.State).hue)
-		for _, text := range wrap(cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text), width, maxAskLines) {
+		for _, text := range wrap(s.asks(), width, maxAskLines) {
 			lines = append(lines, []span{{text, bold.Foreground(tint)}})
 		}
-		lines = append(lines, m.taskLines(pane, width)...)
+		lines = append(lines, m.taskLines(s, width)...)
 		lines = append(lines, nil, []span{{clearedNote, dim}, {"  " + openKey, dim}})
-	case pane.State == "working":
+	case s.state == stateWorking:
 		// What Claude said last comes first, in words, and under it what it does now.
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
 		var doing [][]span
 		// The steps of a turn that is over are not what the session does now.
-		for i := len(did.Steps) - 1; i >= 0 && len(doing) < maxDoingLines && pane.Kind != background; i-- {
+		for i := len(did.Steps) - 1; i >= 0 && len(doing) < maxDoingLines && s.busy(); i-- {
 			step := did.Steps[i]
 			if step.Said {
 				continue
@@ -257,13 +236,13 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 			doing = append([][]span{{{mark, normal.Foreground(m.ink(cyan))}, {text, dim}}}, doing...)
 		}
 		lines = append(lines, doing...)
-		lines = append(lines, m.taskLines(pane, width)...)
+		lines = append(lines, m.taskLines(s, width)...)
 		frame, note := spinner[m.frame%len(spinner)], "at work"
-		if pane.Kind == background {
+		if !s.busy() {
 			note = "in the background"
 		}
 		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {note, dim}})
-	case isOver(pane.State) && did.About+did.Next != "":
+	case s.state.isOver() && did.About+did.Next != "":
 		// What the session is about comes first, from its recap. Under it goes the next
 		// step that the recap names, or else what Claude said last, which is newer then.
 		if did.About != "" {
@@ -296,19 +275,19 @@ func (m model) sessionLines(p project.Project, pane rex.Pane, width int) [][]spa
 // taskLines names what a session runs in the background, one to a line, and counts those
 // that it has no line for. A task that waits comes first and says so, and one that rests
 // has no line.
-func (m model) taskLines(pane rex.Pane, width int) [][]span {
+func (m model) taskLines(s session, width int) [][]span {
 	var names []string
-	for _, task := range pane.Tasks {
+	for _, task := range s.tasks {
 		switch {
-		case task.State != "blocked":
+		case state(task.State) != stateAsks:
 		case task.Note == "":
 			names = append(names, task.Name+waitsNote)
 		default:
 			names = append(names, task.Name+waitsNote+": "+task.Note)
 		}
 	}
-	for _, task := range pane.Tasks {
-		if task.State == "working" {
+	for _, task := range s.tasks {
+		if state(task.State) == stateWorking {
 			names = append(names, task.Name)
 		}
 	}

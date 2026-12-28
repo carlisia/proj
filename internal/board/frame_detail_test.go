@@ -192,8 +192,8 @@ func TestFrameDetailNextMayBeDone(t *testing.T) {
 		t.Errorf("the card of a session that went on after its recap:\n%s", text)
 	}
 	for _, p := range cards.all {
-		if strings.Contains(cards.says(p), "Run the plan.") {
-			t.Errorf("%s says %q of its session", p.Name, cards.says(p))
+		if s, _ := cards.session(p); strings.Contains(s.says(), "Run the plan.") {
+			t.Errorf("%s says %q of its session", p.Name, s.says())
 		}
 	}
 }

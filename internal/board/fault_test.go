@@ -22,8 +22,8 @@ func TestFailedLookKeepsSessions(t *testing.T) {
 	panes := map[string]rex.Pane{"s": {ID: "b", Label: "loose", State: "working"}}
 	m = update(m, panesMsg{panes: panes})
 	m = update(m, panesMsg{err: errors.New("rex ls: timed out")})
-	if len(m.panes) != 1 || !m.failed {
-		t.Errorf("panes = %v, failed = %v; want the last known sessions and an error", m.panes, m.failed)
+	if len(m.sessions) != 1 || !m.failed {
+		t.Errorf("sessions = %v, failed = %v; want the last known sessions and an error", m.sessions, m.failed)
 	}
 	m = update(m, panesMsg{panes: panes})
 	if m.failed || m.message != "" {
@@ -131,7 +131,7 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 	// look gives the board the panes, and runs the notice it then asks for. The answer goes
 	// to handle, since Update would ask for the next notice and leave it for the program to run.
 	look := func(state string) {
-		m.panes = map[string]rex.Pane{"s1": {State: state}}
+		m.meet(map[string]rex.Pane{"s1": {State: state}}, nil)
 		if cmd := m.notify(); cmd != nil {
 			m, _ = m.handle(cmd())
 		}

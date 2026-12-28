@@ -33,6 +33,7 @@ func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 // Pane is a terminal pane that runs a Claude Code session.
 type Pane struct {
 	ID      string
+	Claude  string // the Claude Code session, by its ID, or empty when nothing tells it
 	Session string // the Rex session that holds the pane
 	Window  string // the tab that holds the pane
 	Here    bool   // whether that is the Rex session this process runs in
@@ -261,10 +262,10 @@ func readPanes(out []byte) (map[string]Pane, error) {
 				}
 			}
 		}
-		session := f.Claude
-		if session == "" {
-			session = cmp.Or(claude.SessionOf(f.PID), f.ID)
+		if pane.Claude = f.Claude; pane.Claude == "" {
+			pane.Claude = claude.SessionOf(f.PID)
 		}
+		session := cmp.Or(pane.Claude, f.ID)
 		// Another pane is under the session already, and this one must not take its place.
 		if _, taken := panes[session]; taken {
 			session = f.ID

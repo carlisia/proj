@@ -94,7 +94,7 @@ end
 
 func TestFindPanes(t *testing.T) {
 	startServer(t)
-	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := Pane{ID: "claude", Claude: "id1", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
 	// A task has the time of its record, and none where Rex tells none.
@@ -141,7 +141,7 @@ func TestSessionWithoutAReport(t *testing.T) {
 	asked := `if a.method == "program_status" then`
 	quiet := strings.Replace(stub, asked, asked+" return {records = {}} end\n  if false then", 1)
 	got, err := findPanes(strings.Replace(quiet, "%", "", 1) + panesScript)
-	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := Pane{ID: "claude", Claude: "id1", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
@@ -193,6 +193,7 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(me)+".json"), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	want.Claude = "id1"
 	t.Run("a process with a session", func(t *testing.T) {
 		got, err := findPanes(script + panesScript)
 		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
@@ -346,6 +347,7 @@ func TestClaudePanesByAReportOnAServer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(pane.PID)+".json"), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	pane.Claude = "id1"
 	if got := look(1); !reflect.DeepEqual(got["id1"], pane) {
 		t.Errorf("got %+v; want the same pane under its session: %+v", got, pane)
 	}
@@ -486,6 +488,7 @@ func TestReadPanes(t *testing.T) {
 		"no report":                  {"", Pane{}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			tt.want.Claude = "id1"
 			if got := read(tt.records); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
@@ -508,9 +511,9 @@ func TestReadPanesOfOneSession(t *testing.T) {
 	}
 	panes, err := readPanes([]byte(`{"sessions":1,"panes":[` + pane("b1", "blocked") + "," + pane("b2", "idle") + "," + pane("b3", "working") + `]}`))
 	want := map[string]Pane{
-		"id1": {ID: "b1", State: "blocked"},
-		"b2":  {ID: "b2", State: "idle"},
-		"b3":  {ID: "b3", State: "working"},
+		"id1": {ID: "b1", Claude: "id1", State: "blocked"},
+		"b2":  {ID: "b2", Claude: "id1", State: "idle"},
+		"b3":  {ID: "b3", Claude: "id1", State: "working"},
 	}
 	if err != nil || !reflect.DeepEqual(panes, want) {
 		t.Errorf("got %+v, %v; want %+v", panes, err, want)

@@ -16,7 +16,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
@@ -63,9 +62,6 @@ const (
 	// gives up its age for it.
 	minHeadingRule = 3
 )
-
-// asksLabels name what a session that waits has for the user, by its state.
-var asksLabels = map[string]string{"blocked": "Asks", commitReady: "Commit", "error": "Failed"}
 
 // askShare is how much of the hue of its state the text of what a session asks has. The
 // rest is the terminal's background: a hue that is made for a mark glares over rows of text.
@@ -319,15 +315,11 @@ func counted(earlier int) []span {
 // and how wide it is. The width is 0 when the detail has no button, as for a session that
 // does not wait.
 func (m model) detailButton() (x, y, width int) {
-	p := m.selected()
-	if p == nil || m.detailWidth() == 0 {
+	s, isUp := m.chosenRow()
+	if !isUp || m.detailWidth() == 0 || !s.state.waits() {
 		return 0, 0, 0
 	}
-	pane, _ := m.pane(*p)
-	if !waits(pane.State) {
-		return 0, 0, 0
-	}
-	return m.listWidth() + ruleWidth + 1, m.headerHeight() + m.bodyHeight() - 1, lipgloss.Width(buttonOf(pane))
+	return m.listWidth() + ruleWidth + 1, m.headerHeight() + m.bodyHeight() - 1, lipgloss.Width(s.button())
 }
 
 // clickDetail opens the selected session on a click on the button of its detail, and
@@ -343,22 +335,22 @@ func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
 
 // detailKeys is the last line of the detail: the keys that act on its session. A session
 // that waits has the button of its card first, which enter presses.
-func (m model) detailKeys(p project.Project, pane rex.Pane) []span {
+func (m model) detailKeys(s session) []span {
 	var keys []span
-	if waits(pane.State) {
-		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(m.ink(badgeOf(pane.State).hue))
-		keys = []span{{buttonOf(pane), pressed}, {"  " + openKey, dim}}
+	if s.state.waits() {
+		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(m.ink(s.state.traits().hue))
+		keys = []span{{s.button(), pressed}, {"  " + openKey, dim}}
 	} else {
 		keys = []span{{openKey, normal}, {" open", dim}}
 	}
 	// A session of a project can start over from the checkpoint. One of no project cannot.
-	if !isLoose(p) {
+	if !isLoose(s.project) {
 		keys = append(keys, span{keyGap + freshKey, normal}, span{" fresh", dim})
 	}
 	switch {
-	case m.set[p.Session]:
+	case s.cleared:
 		keys = append(keys, span{keyGap + clearKey, normal}, span{" needs you again", dim})
-	case clearable(pane.State):
+	case s.state.clearable():
 		keys = append(keys, span{keyGap + clearKey, normal}, span{" clear", dim})
 	}
 	return keys
@@ -368,11 +360,11 @@ func (m model) detailKeys(p project.Project, pane rex.Pane) []span {
 // counts from when the session began, where its transcript tells: Claude Code reports that
 // state again at each step it takes, so the time of the report is that of the latest step.
 // Any other state counts from its report, which is when the session came to it.
-func stateSince(pane rex.Pane, did claude.Activity) time.Time {
-	if pane.State == "working" && !did.Began.IsZero() {
-		return did.Began
+func (s session) stateSince() time.Time {
+	if s.state == stateWorking && !s.did.Began.IsZero() {
+		return s.did.Began
 	}
-	return pane.Since
+	return s.since
 }
 
 // doing is the step that a session is at: the latest thing that Claude did in it, by what
@@ -387,11 +379,11 @@ func doing(did claude.Activity) string {
 }
 
 // taskRank orders what a session started in its detail: what waits, what works, what rests.
-func taskRank(state string) int {
-	switch state {
-	case "blocked":
+func taskRank(task rex.Task) int {
+	switch state(task.State) {
+	case stateAsks:
 		return 0
-	case "working":
+	case stateWorking:
 		return 1
 	}
 	return 2
@@ -404,20 +396,19 @@ func taskRank(state string) int {
 // Before its name a task has how long ago it began, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
 // task tells has no such column.
-func (m model) taskDetail(pane rex.Pane, width int) [][]span {
-	if len(pane.Tasks) == 0 {
+func (m model) taskDetail(s session, width int) [][]span {
+	if len(s.tasks) == 0 {
 		return nil
 	}
 	var count []span
-	working, waiting := pane.Count("working"), pane.Count("blocked")
 	for _, of := range []struct {
 		n         int
 		one, many string
 		style     lipgloss.Style
 	}{
-		{working, "running", "running", normal},
-		{waiting, "waits", "wait", bold.Foreground(m.ink(yellow))},
-		{len(pane.Tasks) - working - waiting, "rests", "rest", dim},
+		{s.running, "running", "running", normal},
+		{s.waiting, "waits", "wait", bold.Foreground(m.ink(yellow))},
+		{len(s.tasks) - s.running - s.waiting, "rests", "rest", dim},
 	} {
 		if of.n == 0 {
 			continue
@@ -431,12 +422,12 @@ func (m model) taskDetail(pane rex.Pane, width int) [][]span {
 		}
 		count = append(count, span{strconv.Itoa(of.n) + " " + word, of.style})
 	}
-	if rests(pane) {
+	if s.rests() {
 		// The tasks of a session that does not work itself are the only thing of it that moves.
 		count = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, count...)
 	}
-	tasks := slices.Clone(pane.Tasks)
-	slices.SortStableFunc(tasks, func(a, b rex.Task) int { return taskRank(a.State) - taskRank(b.State) })
+	tasks := slices.Clone(s.tasks)
+	slices.SortStableFunc(tasks, func(a, b rex.Task) int { return taskRank(a) - taskRank(b) })
 	lines := [][]span{count}
 	now, times, column := time.Now(), make([]string, len(tasks)), 0
 	for i, task := range tasks {
@@ -463,7 +454,7 @@ func (m model) taskDetail(pane rex.Pane, width int) [][]span {
 			break
 		}
 		spans, ink := []span{{task.Name, dim}}, dim
-		switch taskRank(task.State) {
+		switch taskRank(task) {
 		case 0:
 			ink = normal.Foreground(m.ink(yellow))
 			spans = []span{{task.Name, normal}, {" " + waitsNote, bold.Foreground(m.ink(yellow))}}
@@ -483,13 +474,11 @@ func (m model) taskDetail(pane rex.Pane, width int) [][]span {
 // it and what it asks, each under a label, and the end of its latest message, in the rows
 // that the rest leaves to it. On the last line of all it has the keys that act on the session.
 func (m model) renderDetail(width, height int) []string {
-	p := m.selected()
-	if p == nil || height <= 0 {
+	s, isUp := m.chosenRow()
+	if !isUp || height <= 0 {
 		return nil
 	}
-	pane, _ := m.pane(*p)
-	did := m.did[p.Session]
-	badge := badgeOf(pane.State)
+	did, badge := s.did, s.state.traits()
 	tint := m.ink(badge.hue)
 	text := max(1, min(width-2, maxDetailText))
 	line := func(left, right []span) string {
@@ -497,25 +486,24 @@ func (m model) renderDetail(width, height int) []string {
 	}
 
 	// Its name, and what state it is in for how long: beside the name where both fit.
-	tab, name, _ := m.naming(*p, pane)
-	state := []span{{badge.text, bold.Foreground(tint)}}
-	if since := stateSince(pane, did); !since.IsZero() {
+	state := []span{{badge.mark + " " + badge.word, bold.Foreground(tint)}}
+	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{" for " + lasting(time.Since(since)), dim})
 	}
 	var top []string
-	if lipgloss.Width(name)+2+spanWidth(state) <= text {
-		top = append(top, row(text+1, nil, []span{{" " + name, bold}}, state))
+	if lipgloss.Width(s.name)+2+spanWidth(state) <= text {
+		top = append(top, row(text+1, nil, []span{{" " + s.name, bold}}, state))
 	} else {
-		for _, part := range wrap(name, text, maxTitleLines) {
+		for _, part := range wrap(s.name, text, maxTitleLines) {
 			top = append(top, line([]span{{part, bold}}, nil))
 		}
 		top = append(top, line(state, nil))
 	}
 	var where []string
-	if tab != "" {
-		where = append(where, "tab "+tab)
+	if s.tab != "" {
+		where = append(where, "tab "+s.tab)
 	}
-	if at := m.location(*p, ""); at != "" {
+	if at := s.location(""); at != "" {
 		where = append(where, at)
 	}
 	named := modelText(did.Model)
@@ -544,26 +532,26 @@ func (m model) renderDetail(width, height int) []string {
 		{stepLabel, told(stepNote, step, normal, 0)},
 		{waitLabel, told(waitNote, wait, normal, 0)},
 	}
-	if pane.State == "working" && pane.Kind != background {
+	if s.busy() {
 		sections = append(sections, section{doingLabel, told("", doing(did), normal, maxDoingRows)})
 	}
-	if len(pane.Tasks) > 0 {
-		sections = append(sections, section{tasksLabel, func(width int) [][]span { return m.taskDetail(pane, width) }})
+	if len(s.tasks) > 0 {
+		sections = append(sections, section{tasksLabel, func(width int) [][]span { return m.taskDetail(s, width) }})
 	}
 
 	// What it asks comes under that, and the keys are on the last line of all.
 	var asked []string
 	asks := ""
-	if waits(pane.State) || m.set[p.Session] {
-		asks = cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
+	if s.state.waits() || s.cleared {
+		asks = s.asks()
 	}
 	// The pane says nothing twice. Where the message ends with what the session asks, and
 	// that fits here whole, it is here as the message has it, and the message ends before it.
 	message := did.Said
 	if asks != "" {
 		ink := m.askInk(tint)
-		label, mark := cmp.Or(asksLabels[pane.State], clearedLabel), ""
-		if m.set[p.Session] {
+		label, mark := badge.label, ""
+		if s.cleared {
 			label, mark = clearedLabel, clearedMark
 		}
 		sections = append(sections, section{label, func(width int) [][]span {
@@ -597,7 +585,7 @@ func (m model) renderDetail(width, height int) []string {
 			*lines = append(*lines, line(spans, nil))
 		}
 	}
-	keys := line(m.detailKeys(*p, pane), nil)
+	keys := line(m.detailKeys(s), nil)
 	// A label says nothing without its text, so what the session asks is there whole,
 	// under a line of the top at least, or not at all.
 	if len(asked) > max(0, height-2) {

@@ -3,35 +3,151 @@ package board
 import (
 	"cmp"
 	"slices"
+	"strings"
+	"time"
 
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// looseSessions returns a stand-in for each running session that belongs to no project, in
-// the order of their labels. It is a project with a name and a session, but no folder.
-func (m model) looseSessions() []project.Project {
-	owned := map[string]bool{}
-	for _, p := range m.all {
-		owned[p.Session] = true
-	}
-	var loose []project.Project
-	for session, pane := range m.panes {
-		if !owned[session] {
-			loose = append(loose, project.Project{
-				Name: cmp.Or(pane.Label, "Claude session"), Session: session,
-			})
-		}
-	}
-	slices.SortFunc(loose, func(a, b project.Project) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Session, b.Session))
-	})
-	return loose
+// session is an open session, with everything that the list, the detail and a card tell of
+// it: what draws one takes this value, and looks nothing up. The board makes its sessions
+// anew at each look and when the projects change. A session that is open in two tabs is two
+// of them, which share what Claude did.
+type session struct {
+	// id tells the open sessions apart. It is the ID of the Claude Code session, or that of
+	// the pane where none is known and for every tab but the first of one session.
+	id     string
+	claude string // the ID of the Claude Code session, which two tabs can share
+
+	reported state // as the look found it
+	state    state // the same, but for what the user has seen and cleared, see seen
+	cleared  bool  // whether the user cleared what it waits for, see clearKey
+
+	kind, message string // go with the state, as in rex.Pane, see background
+	since         time.Time
+	active, front bool // whether its tab is up, as in rex.Pane
+
+	tasks            []rex.Task // what it started and that runs apart from its own turn
+	running, waiting int        // how many of those are at work, and how many wait
+
+	did claude.Activity
+
+	label            string // of its tab
+	tab, name, title string // what it goes by, see of
+
+	project project.Project // that has it on record, or the zero one
+	target  project.Project // what a key that opens the session opens, see of
 }
 
+// background is the kind of a session at work whose own turn is over: only what it started
+// in the background still runs.
+const background = "background"
+
+// claudeSession returns the ID of the Claude Code session in a pane that a look has under an
+// ID. A pane that names no session goes by that one.
+func claudeSession(id string, pane rex.Pane) string { return cmp.Or(pane.Claude, id) }
+
+// newSession returns the session in a pane that a look has under an ID.
+func newSession(id string, pane rex.Pane, did claude.Activity) session {
+	return session{
+		id: id, claude: claudeSession(id, pane),
+		reported: state(pane.State), state: state(pane.State), kind: pane.Kind, message: pane.Message,
+		since: pane.Since, active: pane.Active, front: pane.Front, label: pane.Label,
+		tasks: pane.Tasks, running: pane.Count(string(stateWorking)), waiting: pane.Count(string(stateAsks)),
+		did: did,
+	}
+}
+
+// of returns the session as one of a project, or of none when that is the zero one.
+//
+// It goes by the position of its tab, when it has one, its name, and the title that a folder
+// of the same name has no need to repeat. The name is that of its project, or else of its tab.
+//
+// A project leads to the first tab of its session. For another tab, and for a session of no
+// project, the target is a stand-in: a project with a name and a session, but no folder.
+func (s session) of(p project.Project) session {
+	s.project, s.target = p, p
+	if p.Session != s.id {
+		s.target = project.Project{Name: cmp.Or(p.Name, s.label, "Claude session"), Session: s.id}
+	}
+	s.tab, s.name = tabOf(s.label)
+	s.title = s.name
+	if !isLoose(p) {
+		s.name, s.title = p.Name, p.Name
+		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
+			s.title = parts[2]
+		}
+	}
+	s.name = cmp.Or(s.name, s.target.Name)
+	return s
+}
+
+// joined returns the sessions that the last look found, each with its project: first those
+// that the projects lead to, in the order of the projects, and then the others, in the order
+// of their names.
+func (m model) joined() []session {
+	sessions := make([]session, 0, len(m.looked))
+	owners := map[string]project.Project{} // by the session that they have on record
+	for _, p := range m.all {
+		if p.Session == "" {
+			continue
+		}
+		if _, taken := owners[p.Session]; !taken {
+			owners[p.Session] = p
+		}
+		if s, isOpen := m.looked[p.Session]; isOpen {
+			sessions = append(sessions, s.of(p))
+		}
+	}
+	led := len(sessions)
+	for id, s := range m.looked {
+		if _, owned := owners[id]; !owned {
+			sessions = append(sessions, s.of(owners[s.claude]))
+		}
+	}
+	slices.SortFunc(sessions[led:], func(a, b session) int {
+		return cmp.Or(cmp.Compare(a.target.Name, b.target.Name), cmp.Compare(a.id, b.id))
+	})
+	return sessions
+}
+
+// session returns the open session that a project leads to, which can be a stand-in.
+func (m model) session(p project.Project) (s session, isOpen bool) { return m.sessionAt(key(p)) }
+
+// sessionAt returns the open session whose target has a key.
+func (m model) sessionAt(at string) (s session, isOpen bool) {
+	if i := slices.IndexFunc(m.sessions, func(s session) bool { return key(s.target) == at }); i >= 0 {
+		return m.sessions[i], true
+	}
+	return session{}, false
+}
+
+// isLoose reports whether a project is the zero one or a stand-in, see session.of.
 func isLoose(p project.Project) bool { return p.Dir == "" }
 
 // key tells cards apart.
 func key(p project.Project) string { return cmp.Or(p.Dir, p.Session) }
 
-// everyone returns the projects and the loose sessions.
-func (m model) everyone() []project.Project { return slices.Concat(m.all, m.loose) }
+// asks is what a session that waits asks for: the message of its report, or else what Claude
+// said last.
+func (s session) asks() string { return cmp.Or(strings.TrimPrefix(s.message, "answer: "), s.did.Text) }
+
+// busy reports whether the session's own turn is at work, and not only what it started.
+func (s session) busy() bool { return s.state == stateWorking && s.kind != background }
+
+// rests reports whether a session has the pulse: its own turn is over, or waits, and at
+// least one of the tasks that it started is at work.
+func (s session) rests() bool { return s.running > 0 && !s.busy() }
+
+// button returns the button of a session's card, or nothing for a session that does not wait.
+func (s session) button() string {
+	if label, known := asked[s.kind]; known && s.state == stateAsks {
+		return label
+	}
+	return s.state.traits().button
+}
+
+// location is where the session works, see locationOf.
+func (s session) location(title string) string { return locationOf(s.project, s.did, title) }

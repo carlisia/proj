@@ -56,7 +56,7 @@ func TestNeedsYouFilter(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	at := func(first string) panesMsg {
-		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: commitReady}}}
+		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: string(stateCommit)}}}
 	}
 	m = update(m, at("blocked"))
 	if m.setFilter(blocked); m.filter != blocked || order(m) != "c a" {
@@ -106,7 +106,7 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		{"its turn is over", "done", finished, "a"},
 		{"nothing changed", "done", finished, "a"},
 		{"it asks", "blocked", blocked, "c a"},
-		{"it offers a commit, which the filter has too", commitReady, blocked, "c a"},
+		{"it offers a commit, which the filter has too", string(stateCommit), blocked, "c a"},
 		{"it fails, which the filter has too", "error", blocked, "c a"},
 		{"it works", "working", working, "b a"},
 		{"it rests, which only the open ones have", "idle", open, "c b a"},
@@ -183,7 +183,7 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	}
 	m = press(m, clearKey)
 	for _, what := range []string{"right after", "at the next look", "and the one after"} {
-		if m.filter != blocked || m.selected().Name != "P-001 a" || !m.set["s1"] || order(m) != "b a" {
+		if m.filter != blocked || m.selected().Name != "P-001 a" || !m.looked["s1"].cleared || order(m) != "b a" {
 			t.Errorf("%s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
 		}
 		m = update(m, panes)

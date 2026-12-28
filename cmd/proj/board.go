@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -128,7 +129,7 @@ func withTasks(store task.Store, panes map[string]rex.Pane) map[string]rex.Pane 
 		panes[session] = pane
 		// A clear gives the session another ID, and resuming it another pane and process.
 		// The record takes what the session has now, so that the next such change finds it.
-		_ = store.Rehome(t.ID, t.Parent, t.Parent.Moved(session, pane.ID, pane.PID))
+		_ = store.Rehome(t.ID, t.Parent, t.Parent.Moved(cmp.Or(pane.Claude, session), pane.ID, pane.PID))
 	}
 	return panes
 }

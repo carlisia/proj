@@ -6,7 +6,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // filter picks projects by what Claude Code does in them.
@@ -23,40 +22,40 @@ const (
 	filters // how many there are
 )
 
-// pane returns the pane where a project's session is open.
-func (m model) pane(p project.Project) (pane rex.Pane, isOpen bool) {
-	if p.Session == "" {
-		return rex.Pane{}, false
-	}
-	pane, isOpen = m.panes[p.Session]
-	return pane, isOpen
-}
-
-func (m model) passes(p project.Project, f filter) bool {
-	pane, isOpen := m.pane(p)
+// passes reports whether a filter lets an open session through.
+func (s session) passes(f filter) bool {
 	switch f {
-	case open:
-		return isOpen
 	case working:
-		return isOpen && pane.State == "working"
+		return s.state == stateWorking
 	case blocked:
-		return isOpen && waits(pane.State)
+		return s.state.waits()
 	case finished:
-		return isOpen && pane.State == "done"
+		return s.state == stateUnread
 	}
 	return true
 }
 
+func (m model) passes(p project.Project, f filter) bool {
+	s, isOpen := m.session(p)
+	return f == everything || isOpen && s.passes(f)
+}
+
 // count returns how many cards a filter lets through.
-func (m model) count(f filter) int { return m.passing(m.all, f) }
+func (m model) count(f filter) int {
+	n := 0
+	for _, p := range m.all {
+		if m.passes(p, f) {
+			n++
+		}
+	}
+	return n
+}
 
 // running returns how many open sessions a filter lets through, those of no project too.
-func (m model) running(f filter) int { return m.passing(m.everyone(), f) }
-
-func (m model) passing(cards []project.Project, f filter) int {
+func (m model) running(f filter) int {
 	n := 0
-	for _, p := range cards {
-		if m.passes(p, f) {
+	for _, s := range m.sessions {
+		if s.passes(f) {
 			n++
 		}
 	}

@@ -101,7 +101,7 @@ func TestSessionIsIdleOnceItsCommitIsMade(t *testing.T) {
 	m.place(m.all)
 	at := time.Now().Add(-time.Hour)
 	for _, step := range []struct{ state, want string }{
-		{commitReady, "$ commit ready"},
+		{string(stateCommit), "$ commit ready"},
 		{"done", "o idle"},
 	} {
 		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: step.state, Since: at}}})
@@ -197,11 +197,11 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 		"another kind":    {State: "blocked", Kind: "question", Message: "approve Bash: ls", Since: at},
 	} {
 		next := pick(look(m, asks), "P-001 a")
-		if !next.set["s1"] {
+		if !next.looked["s1"].cleared {
 			next = press(next, clearKey)
 		}
 		rests("before "+what, next)
-		if next = look(next, now); next.count(blocked) != 2 || next.set["s1"] {
+		if next = look(next, now); next.count(blocked) != 2 || next.looked["s1"].cleared {
 			t.Errorf("after %s, %d need you", what, next.count(blocked))
 		}
 		if _, waits := next.waiting()["s1/blocked"]; !waits {
@@ -248,15 +248,15 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 
 // Only a session that waits for an answer or an approval can be cleared.
 func TestOnlyAWaitForTheUserCanBeCleared(t *testing.T) {
-	for _, state := range []string{commitReady, "error", "working", "done", "idle", ""} {
+	for _, state := range []state{stateCommit, "error", "working", "done", "idle", ""} {
 		m, pick := clearBoard(t, Options{})
-		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: state, Message: "fix: Say why"}}})
+		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: string(state), Message: "fix: Say why"}}})
 		m = pick(m, "P-001 a")
 		if help := m.help(); strings.Contains(help, clearKey+" clear") {
 			t.Errorf("as %q, the keys read %q", state, help)
 		}
 		m = press(m, clearKey)
-		if got := m.panes["s1"].State; got != state || len(m.set) != 0 || !strings.Contains(m.message, "only a card that needs you") {
+		if got := m.looked["s1"].state; got != state || m.looked["s1"].cleared || !strings.Contains(m.message, "only a card that needs you") {
 			t.Errorf("as %q, the key leaves %q and says %q", state, got, m.message)
 		}
 	}
@@ -299,8 +299,8 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 		t.Errorf("enter opened %v", opened)
 	}
 	m = update(m, m.loadPanes()())
-	if !m.set["s1"] || m.count(blocked) != 0 {
-		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.set["s1"], m.count(blocked))
+	if !m.looked["s1"].cleared || m.count(blocked) != 0 {
+		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.looked["s1"].cleared, m.count(blocked))
 	}
 	// Opening it from the board is a way to see it, as for any unread card.
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
@@ -350,8 +350,8 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 		{"and came to its tab", true, "o idle"},
 		{"and left again", false, "o idle"},
 	} {
-		if m = look(m, step.active); badge(m) != step.want || !m.set["s1"] || m.count(blocked) != 0 {
-			t.Errorf("%s: %s, want %s; cleared %v, %d need you", step.what, badge(m), step.want, m.set["s1"], m.count(blocked))
+		if m = look(m, step.active); badge(m) != step.want || !m.looked["s1"].cleared || m.count(blocked) != 0 {
+			t.Errorf("%s: %s, want %s; cleared %v, %d need you", step.what, badge(m), step.want, m.looked["s1"].cleared, m.count(blocked))
 		}
 		if out := ansi.Strip(m.render()); !strings.Contains(out, "approve Bash: ls") || !strings.Contains(out, clearedNote) {
 			t.Errorf("%s: the card lacks what it asks:\n%s", step.what, out)
@@ -359,7 +359,7 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 	}
 	// A board that starts later knows both that it was cleared and that it was seen.
 	later, _ := clearBoard(t, opts)
-	if later = look(later, false); badge(later) != "o idle" || !later.set["s1"] {
-		t.Errorf("a board that starts later: %s, cleared %v", badge(later), later.set["s1"])
+	if later = look(later, false); badge(later) != "o idle" || !later.looked["s1"].cleared {
+		t.Errorf("a board that starts later: %s, cleared %v", badge(later), later.looked["s1"].cleared)
 	}
 }

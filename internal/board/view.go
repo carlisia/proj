@@ -163,11 +163,11 @@ func (m model) clears() string {
 	if p == nil {
 		return ""
 	}
-	pane, isOpen := m.pane(*p)
+	s, isOpen := m.session(*p)
 	switch {
-	case isOpen && m.set[p.Session]:
+	case isOpen && s.cleared:
 		return "needs you again"
-	case isOpen && clearable(pane.State):
+	case isOpen && s.state.clearable():
 		return "clear"
 	}
 	return ""

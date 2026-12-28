@@ -47,7 +47,7 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 		statuses[fmt.Sprintf("P-%03d some project with a title of average length", i+1)] = "active"
 	}
 	m, _ := newBoard(t, statuses, Options{})
-	m.panes = map[string]rex.Pane{}
+	m.meet(map[string]rex.Pane{}, nil)
 	for _, size := range [][2]int{{200, 50}, {120, 30}, {80, 24}, {30, 12}, {20, 8}} {
 		m = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for range 26 {
@@ -77,7 +77,7 @@ func TestPlainQuestionNeedsYou(t *testing.T) {
 		m.all[0].Session = "s1"
 		m.place(m.all)
 		m = update(m, m.loadPanes()())
-		if got := m.panes["s1"].State; got != want {
+		if got := string(m.looked["s1"].state); got != want {
 			t.Errorf("%s: got %q, want %q", state, got, want)
 		}
 		if shown := strings.Contains(m.render(), "Want the rest?"); want == "blocked" && !shown {
@@ -89,7 +89,7 @@ func TestPlainQuestionNeedsYou(t *testing.T) {
 func TestCommitReady(t *testing.T) {
 	said := claude.Activity{Text: "All five fixes are in.", Commit: claude.Commit{Title: "fix: Say why"}}
 	for state, want := range map[string]string{
-		"done": commitReady, "idle": commitReady, "": commitReady, "working": "working", "blocked": "blocked",
+		"done": string(stateCommit), "idle": string(stateCommit), "": string(stateCommit), "working": "working", "blocked": "blocked",
 	} {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
 			Panes:    func() (map[string]rex.Pane, error) { return map[string]rex.Pane{"s1": {State: state}}, nil },
@@ -98,7 +98,7 @@ func TestCommitReady(t *testing.T) {
 		m.all[0].Session = "s1"
 		m.place(m.all)
 		m = update(m, m.loadPanes()())
-		if got := m.panes["s1"].State; got != want {
+		if got := string(m.looked["s1"].state); got != want {
 			t.Errorf("%q: got %q, want %q", state, got, want)
 		}
 	}
@@ -111,12 +111,12 @@ func TestCommitReady(t *testing.T) {
 	})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	if m = update(m, m.loadPanes()()); m.panes["s1"].State != commitReady {
-		t.Errorf("before the commit: state %q", m.panes["s1"].State)
+	if m = update(m, m.loadPanes()()); m.looked["s1"].state != stateCommit {
+		t.Errorf("before the commit: state %q", m.looked["s1"].state)
 	}
 	made = true
-	if m = update(m, m.loadPanes()()); m.panes["s1"].State != "idle" {
-		t.Errorf("after the commit: state %q", m.panes["s1"].State)
+	if m = update(m, m.loadPanes()()); m.looked["s1"].state != "idle" {
+		t.Errorf("after the commit: state %q", m.looked["s1"].state)
 	}
 
 	opened := false
@@ -136,7 +136,7 @@ func TestCommitReady(t *testing.T) {
 	}
 	m.place(m.all)
 	m = update(m, m.loadPanes()())
-	if got := m.panes["s2"].State; got != "blocked" {
+	if got := m.looked["s2"].state; got != "blocked" {
 		t.Errorf("a question with a commit: state %q", got)
 	}
 	if n := m.count(blocked); n != 2 {
@@ -307,7 +307,7 @@ func TestOpensOnTheSessions(t *testing.T) {
 		want   string
 	}{
 		{"one of each", map[string]string{"s4": "blocked", "s3": "done", "s2": "working"}, "P-004 d"},
-		{"one to commit", map[string]string{"s4": commitReady, "s3": "done", "s2": "working"}, "P-004 d"},
+		{"one to commit", map[string]string{"s4": string(stateCommit), "s3": "done", "s2": "working"}, "P-004 d"},
 		{"one that failed", map[string]string{"s4": "error", "s3": "done", "s2": "working"}, "P-004 d"},
 		{"none needs you", map[string]string{"s3": "done", "s2": "working"}, "P-003 c"},
 		{"none is unread", map[string]string{"s2": "working"}, "P-002 b"},
@@ -477,10 +477,11 @@ func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
 	}
 	// send gives the board a look at the panes, and runs the notices it then asks for.
 	send := func(states map[string]string) {
-		m.panes = map[string]rex.Pane{}
+		panes := map[string]rex.Pane{}
 		for session, state := range states {
-			m.panes[session] = rex.Pane{State: state, Message: "approve Bash: ls"}
+			panes[session] = rex.Pane{State: state, Message: "approve Bash: ls"}
 		}
+		m.meet(panes, nil)
 		got = nil
 		cmd := m.notify()
 		if cmd == nil {
@@ -530,7 +531,7 @@ func TestNoNoticeForTheTabInFront(t *testing.T) {
 	}
 	// look gives the board the panes, and returns the notices that it then gives.
 	look := func(s1, s2 rex.Pane) []string {
-		m.panes = map[string]rex.Pane{"s1": s1, "s2": s2}
+		m.meet(map[string]rex.Pane{"s1": s1, "s2": s2}, nil)
 		got = nil
 		if cmd := m.notify(); cmd != nil {
 			switch msg := cmd().(type) {
@@ -564,8 +565,8 @@ func TestNoNoticeForTheTabInFront(t *testing.T) {
 		{"both are answered", works, works, nil},
 		{"one asks where no app looks", unwatched, works, []string{"P-001 a 1"}},
 		{"it fails in front", rex.Pane{State: "error", Front: true}, works, nil},
-		{"and offers a commit there", rex.Pane{State: commitReady, Front: true}, works, nil},
-		{"which it then leaves", rex.Pane{State: commitReady}, works, []string{"P-001 a 1"}},
+		{"and offers a commit there", rex.Pane{State: string(stateCommit), Front: true}, works, nil},
+		{"which it then leaves", rex.Pane{State: string(stateCommit)}, works, []string{"P-001 a 1"}},
 	} {
 		if got := look(step.s1, step.s2); !slices.Equal(got, step.want) {
 			t.Errorf("%s: notices %v, want %v", step.what, got, step.want)
@@ -671,10 +672,10 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	}
 	m.setFilter(everything)
 	m = pick(m, "P-001 a")
-	if m, _ = tap(m, "c clear"); !m.set["s1"] {
+	if m, _ = tap(m, "c clear"); !m.looked["s1"].cleared {
 		t.Errorf("c: the card is not cleared, and the board says %q", m.message)
 	}
-	if m, _ = tap(m, "c needs you again"); m.set["s1"] {
+	if m, _ = tap(m, "c needs you again"); m.looked["s1"].cleared {
 		t.Error("c on a cleared card: it is still cleared")
 	}
 	for hint, want := range map[string]string{"enter open": "P-001 a false", "f fresh": "P-001 a true"} {
@@ -812,7 +813,7 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 		"failed":                 {"error", said, "error"},
 		"asks for an approval":   {"blocked", said, "blocked"},
 		"asks in plain text":     {"done", asks, "blocked"},
-		"has a commit to make":   {"done", commits, commitReady},
+		"has a commit to make":   {"done", commits, string(stateCommit)},
 		"finished, with no task": {"done", said, "done"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -827,7 +828,7 @@ func TestBackgroundTasksKeepASessionAtWork(t *testing.T) {
 			m.all[0].Session = "s1"
 			m.place(m.all)
 			m = onProjects(update(m, m.loadPanes()()))
-			if got := m.panes["s1"].State; got != tt.want {
+			if got := m.looked["s1"].state; got != state(tt.want) {
 				t.Fatalf("state %q, want %q", got, tt.want)
 			}
 			card := ansi.Strip(m.render())
@@ -979,11 +980,10 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 				}
 				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))
 				detail := ansi.Cut(lines[top], m.listWidth(), tt.width)
-				pane, _ := m.pane(*m.selected())
-				_, name, _ := m.naming(*m.selected(), pane)
-				if !strings.Contains(list, first) || !strings.Contains(detail, " "+name+" ") {
+				s, _ := m.chosenRow()
+				if !strings.Contains(list, first) || !strings.Contains(detail, " "+s.name+" ") {
 					t.Errorf("the line under the header has %q in the list and %q in the detail, want %q and %q:\n%s",
-						list, detail, first, name, strings.Join(lines[:top+2], "\n"))
+						list, detail, first, s.name, strings.Join(lines[:top+2], "\n"))
 				}
 			}
 			check(m, "NEEDS YOU 3")

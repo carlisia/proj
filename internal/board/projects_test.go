@@ -117,7 +117,7 @@ func TestSaid(t *testing.T) {
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "Which color?") || strings.Contains(out, "All done.") {
 		t.Errorf("blocked:\n%s", out)
 	}
-	m.panes["s1"] = rex.Pane{State: "working", Message: "Which color?"}
+	m.meet(map[string]rex.Pane{"s1": {State: "working", Message: "Which color?"}}, map[string]claude.Activity{"s1": m.looked["s1"].did})
 	out := ansi.Strip(m.render())
 	if strings.Contains(out, "Which color?") || !strings.Contains(out, "$ go test") {
 		t.Errorf("working:\n%s", out)
@@ -127,7 +127,7 @@ func TestSaid(t *testing.T) {
 	if said < 0 || does < said || strings.Contains(out, "golangci-lint") {
 		t.Errorf("working, in words:\n%s", out)
 	}
-	m.panes = nil
+	m.meet(nil, nil)
 	if out := ansi.Strip(m.render()); strings.Contains(out, "All done.") {
 		t.Errorf("closed:\n%s", out)
 	}
@@ -557,7 +557,7 @@ func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
 	}
 
 	m, card := show(rex.Pane{State: "done", Tasks: []rex.Task{waiting, resting}})
-	if got := m.panes["s1"].State; got != "done" {
+	if got := m.looked["s1"].state; got != "done" {
 		t.Errorf("a session whose tasks wait or rest has the state %q, want done:\n%s", got, card)
 	}
 	if m.count(working) != 0 || m.count(blocked) != 0 {
@@ -566,8 +566,8 @@ func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
 
 	tasks := append(atWork("alpha", "delta"), resting, waiting)
 	m, card = show(rex.Pane{State: "done", Tasks: tasks})
-	if got := m.panes["s1"]; got.State != "working" || got.Kind != background {
-		t.Errorf("a session with tasks at work has the state %q of the kind %q", got.State, got.Kind)
+	if got := m.looked["s1"]; got.state != "working" || got.kind != background {
+		t.Errorf("a session with tasks at work has the state %q of the kind %q", got.state, got.kind)
 	}
 	for _, want := range []string{taskMark + "beta" + waitsNote + ": approve push", taskMark + "2 more in the background"} {
 		if !strings.Contains(card, want) {
@@ -588,7 +588,7 @@ func TestBackgroundTasksThatWaitOrRest(t *testing.T) {
 	}
 
 	// A query finds a card by any of its tasks.
-	if said := m.says(m.all[0]); !strings.Contains(said, "gamma") || !strings.Contains(said, "beta") {
+	if said := m.looked["s1"].says(); !strings.Contains(said, "gamma") || !strings.Contains(said, "beta") {
 		t.Errorf("the card says %q, without its tasks that wait or rest", said)
 	}
 }
@@ -619,10 +619,10 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 		}
 	}
 	// A kind names the button of a blocked session only.
-	if got := buttonOf(rex.Pane{State: "error", Kind: "permission"}); got != failedButton {
+	if got := (session{state: "error", kind: "permission"}).button(); got != failedButton {
 		t.Errorf("a failed session has the button %q", got)
 	}
-	if got := buttonOf(rex.Pane{State: "working", Kind: background}); got != "" {
+	if got := (session{state: "working", kind: background}).button(); got != "" {
 		t.Errorf("a session at work has the button %q", got)
 	}
 }
@@ -658,10 +658,10 @@ func TestRecapIsOnlyShown(t *testing.T) {
 			m.all[0].Session = "s1"
 			m.place(m.all)
 			m = update(m, m.loadPanes()())
-			if got := m.panes["s1"].State; got != tt.state {
+			if got := m.looked["s1"].state; got != state(tt.state) {
 				t.Errorf("state %q, want it left at %q", got, tt.state)
 			}
-			if isOver(tt.state) && (m.count(blocked) != 0 || notices != 0) {
+			if state(tt.state).isOver() && (m.count(blocked) != 0 || notices != 0) {
 				t.Errorf("a recap made a session need the user: %d counted, %d notices", m.count(blocked), notices)
 			}
 			card := ansi.Strip(onProjects(m).render())

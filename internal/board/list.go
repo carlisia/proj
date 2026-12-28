@@ -13,7 +13,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // view is one of the two views of the board.
@@ -46,31 +45,6 @@ const (
 	minListWidth, maxListWidth = 68, 96
 )
 
-// group is a part of the list of sessions: those in one kind of state.
-type group struct {
-	title string // of its heading in the list
-	name  string // in the counts of the header
-	mark  string
-	hue   hue
-	has   func(state string) bool
-}
-
-// groups are the parts of the list, from the top. A session is in the first one that has its
-// state, so the last one takes a session that has no report, or a state that the board does
-// not know.
-var groups = []group{
-	{"NEEDS YOU", "needs you", "!", yellow, waits},
-	{"UNREAD", "unread", "+", green, func(state string) bool { return state == "done" }},
-	{"WORKING", "working", "*", cyan, func(state string) bool { return state == "working" }},
-	{"IDLE", "idle", "o", gray, func(state string) bool { return state == "idle" }},
-	{"UNKNOWN", "unknown", "?", gray, func(string) bool { return true }},
-}
-
-// groupOf returns the group of a session in a state, as an index into groups.
-func groupOf(state string) int {
-	return slices.IndexFunc(groups, func(g group) bool { return g.has(state) })
-}
-
 // tabOf splits a pane's label into the position that a Rex configuration put before it, such
 // as "A2", and the name after it. The position is empty for a label that has none.
 func tabOf(label string) (tab, name string) {
@@ -100,22 +74,18 @@ func byTab(a, b string) int {
 // listed returns the open sessions in the order of the list: group by group, and within a
 // group by their time, the latest first. During a search in the list it has only those the
 // query names.
-func (m model) listed() []project.Project {
-	var rows []project.Project
-	for _, p := range m.everyone() {
-		if _, isOpen := m.pane(p); isOpen && (m.view != sessionsView || m.found(p)) {
-			rows = append(rows, p)
+func (m model) listed() []session {
+	var rows []session
+	for _, s := range m.sessions {
+		if m.view != sessionsView || m.found(s.target, s) {
+			rows = append(rows, s)
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b project.Project) int {
-		x, _ := m.pane(a)
-		y, _ := m.pane(b)
-		at, _ := tabOf(x.Label)
-		bt, _ := tabOf(y.Label)
+	slices.SortStableFunc(rows, func(a, b session) int {
 		// The time is the one that the age of a row counts from, so the ages of a group grow
 		// down the list. A session that has none comes last, and tabs order those of one time.
-		return cmp.Or(cmp.Compare(groupOf(x.State), groupOf(y.State)), y.Since.Compare(x.Since), byTab(at, bt),
-			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Session, b.Session))
+		return cmp.Or(cmp.Compare(a.state.traits().group, b.state.traits().group), b.since.Compare(a.since), byTab(a.tab, b.tab),
+			cmp.Compare(a.target.Name, b.target.Name), cmp.Compare(a.id, b.id))
 	})
 	return rows
 }
@@ -130,7 +100,15 @@ func (m model) current() string {
 
 // row returns the place of the selected session in the list. It is 0 in an empty list.
 func (m model) row() int {
-	return max(0, slices.IndexFunc(m.rows, func(p project.Project) bool { return key(p) == m.chosen }))
+	return max(0, slices.IndexFunc(m.rows, func(s session) bool { return key(s.target) == m.chosen }))
+}
+
+// chosenRow returns the selected session, when the list is up and has any.
+func (m model) chosenRow() (s session, isUp bool) {
+	if m.view != sessionsView || len(m.rows) == 0 {
+		return session{}, false
+	}
+	return m.rows[m.row()], true
 }
 
 // choose selects a row of the list, or the nearest one there is.
@@ -139,7 +117,7 @@ func (m *model) choose(i int) {
 		m.chosen = ""
 		return
 	}
-	m.chosen = key(m.rows[min(max(i, 0), len(m.rows)-1)])
+	m.chosen = key(m.rows[min(max(i, 0), len(m.rows)-1)].target)
 }
 
 // show puts the other view up. What the user selected in the one that was up is selected in
@@ -151,13 +129,17 @@ func (m *model) show(v view) {
 		return
 	}
 	was := m.current()
-	is := func(p project.Project) bool { return key(p) == was }
 	moved := was != m.came
+	// The card of a session in a second tab is that of its project, as for the first.
+	if s, isOpen := m.sessionAt(was); isOpen && !isLoose(s.project) {
+		was = key(s.project)
+	}
+	is := func(p project.Project) bool { return key(p) == was }
 	m.view, m.held.key = v, ""
 	switch {
 	case !moved:
 	case v == sessionsView:
-		if slices.ContainsFunc(m.rows, is) {
+		if slices.ContainsFunc(m.rows, func(s session) bool { return is(s.target) }) {
 			m.chosen = was
 		}
 	default:
@@ -208,7 +190,7 @@ func (m *model) listKey(key string) bool {
 		m.nextGroup(-1)
 	case leftKey, rightKey:
 	case moveLeftKey, moveRightKey, moveUpKey, moveDownKey:
-		if p := m.selected(); p != nil && isLoose(*p) {
+		if s, isUp := m.chosenRow(); isUp && isLoose(s.project) {
 			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
 			break
 		}
@@ -238,10 +220,7 @@ func (m *model) nextGroup(by int) {
 }
 
 // groupAt returns the group of a row of the list.
-func (m model) groupAt(row int) int {
-	pane, _ := m.pane(m.rows[row])
-	return groupOf(pane.State)
-}
+func (m model) groupAt(row int) group { return m.rows[row].state.traits().group }
 
 // nextWaiting selects the next session that waits for the user: down the list from the
 // selected one, and on from the top. The list stays as it is.
@@ -254,7 +233,7 @@ func (m *model) nextWaiting() {
 	}
 	for i := range m.rows {
 		at := (from + i) % len(m.rows)
-		if m.opts.Panes != nil && m.passes(m.rows[at], blocked) {
+		if m.opts.Panes != nil && m.rows[at].passes(blocked) {
 			m.show(sessionsView)
 			m.choose(at)
 			return
@@ -265,20 +244,6 @@ func (m *model) nextWaiting() {
 
 // listWidth is how wide the list of sessions is.
 func (m model) listWidth() int { return m.width - m.detailWidth() }
-
-// naming returns what a session goes by in the list: the position of its tab, when it has
-// one, its name, and the title that a folder of the same name has no need to repeat.
-func (m model) naming(p project.Project, pane rex.Pane) (tab, name, title string) {
-	tab, name = tabOf(pane.Label)
-	title = name
-	if !isLoose(p) {
-		name, title = p.Name, p.Name
-		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
-			title = parts[2]
-		}
-	}
-	return tab, cmp.Or(name, p.Name), title
-}
 
 // modelShare is how much of its ink the name of a model has on the board. The rest is the
 // terminal's background, so the name is dimmer than the name of its session.
@@ -305,10 +270,8 @@ func (m model) modelInk() lipgloss.Style {
 // time in that state. A session that needs the user has a line of what it asks under that,
 // and a line of what its work is. An unread one has a line of what it said last. Any other
 // has one line, with what it does where there is room. The selected row is on a band.
-func (m model) rowLines(p project.Project, width int, cols widths, picked bool) []string {
-	pane, _ := m.pane(p)
-	did := m.did[p.Session]
-	badge := badgeOf(pane.State)
+func (m model) rowLines(s session, width int, cols widths, picked bool) []string {
+	did, badge := s.did, s.state.traits()
 	on := over(nil)
 	if picked {
 		on = invert
@@ -317,35 +280,34 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 		}
 	}
 
-	tab, name, title := m.naming(p, pane)
-	sign, _, _ := strings.Cut(badge.text, " ")
-	if pane.State == "working" && pane.Kind != background {
+	sign := badge.mark
+	if s.busy() {
 		sign = spinner[m.frame%len(spinner)]
 	}
 	// The name of a session that calls for a look stands out: one that waits, or is unread.
 	named := normal
-	if waits(pane.State) || pane.State == "done" {
+	if s.state.waits() || s.state == stateUnread {
 		named = bold
 	}
 	left := []span{{" ", normal}, {sign + " ", bold.Foreground(m.ink(badge.hue))}}
 	if cols.tab > 0 {
-		left = append(left, span{fmt.Sprintf("%-*s  ", cols.tab, tab), dim})
+		left = append(left, span{fmt.Sprintf("%-*s  ", cols.tab, s.tab), dim})
 	}
-	left = append(left, span{name, named})
+	left = append(left, span{s.name, named})
 	// The time ends every row, in a column that is as wide as the longest time of the list,
 	// so the folder and branch before it end at one column down the list.
 	end := []span{{" ", normal}}
 	if cols.age > 0 {
 		since := ""
-		if !pane.Since.IsZero() {
-			since = age(time.Since(pane.Since))
+		if !s.since.IsZero() {
+			since = age(time.Since(s.since))
 		}
 		end = []span{{fmt.Sprintf("   %*s ", cols.age, since), dim}}
 	}
 	// What the session runs beside it is counted before the columns of the row, and set apart.
-	count, note := m.beside(pane, false), m.noted(p, pane)
-	indent, room, whole := cols.indent(), width-cols.indent()-cols.end(), lipgloss.Width(name)
-	model, where, wide := cols.of(room, whole, apart(spanWidth(count))+note, modelText(did.Model), m.location(p, title))
+	count, note := m.beside(s, false), s.noted()
+	indent, room, whole := cols.indent(), width-cols.indent()-cols.end(), lipgloss.Width(s.name)
+	model, where, wide := cols.of(room, whole, apart(spanWidth(count))+note, modelText(did.Model), s.location(s.title))
 	var cells []span
 	if wide > 0 && cols.model > 0 {
 		// A session whose model is not known leaves its place in the column empty.
@@ -368,7 +330,7 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 			cells = append(cells, span{chip, style})
 		}
 	}
-	if words := m.beside(pane, true); whole+apart(spanWidth(words))+note+spanWidth(cells) <= room {
+	if words := m.beside(s, true); whole+apart(spanWidth(words))+note+spanWidth(cells) <= room {
 		count = words
 	}
 	var right []span
@@ -376,28 +338,28 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 		right = append(append(right, span{"  ", normal}), count...)
 	}
 	right = append(append(right, cells...), end...)
-	asks := cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
+	asks := s.asks()
 	var under [][]span
 	switch {
-	case waits(pane.State):
+	case s.state.waits():
 		if asks != "" {
 			under = append(under, []span{{asks, normal}})
 		}
 		if about := cmp.Or(did.About, did.Text); about != "" && about != asks {
 			under = append(under, []span{{about, dim}})
 		}
-	case m.set[p.Session]:
+	case s.cleared:
 		// A cleared session has that one word after its name, which is cut to fit it.
 		if free := width - spanWidth(left) + whole - spanWidth(right) - note; free >= min(whole, minNameWidth) {
-			left[len(left)-1].text = ansi.Truncate(name, free, "...")
+			left[len(left)-1].text = ansi.Truncate(s.name, free, "...")
 			left = append(left, span{"  " + clearedNote, dim})
 		}
-	case pane.State == "done":
+	case s.state == stateUnread:
 		if said := cmp.Or(did.Text, did.About); said != "" {
 			under = append(under, []span{{said, dim}})
 		}
 	default:
-		if gist := m.gist(p, pane); gist != "" && width-spanWidth(left)-spanWidth(right) >= minGistWidth {
+		if gist := s.gist(); gist != "" && width-spanWidth(left)-spanWidth(right) >= minGistWidth {
 			left = append(left, span{"  " + gist, dim})
 		}
 	}
@@ -413,8 +375,8 @@ func (m model) rowLines(p project.Project, width int, cols widths, picked bool) 
 // it, and 0 for a session that is not cleared or that waits again. A name gives way to the
 // word down to minNameWidth, and the columns of the row count it with what stands beside
 // the name. The detail has what the session asks.
-func (m model) noted(p project.Project, pane rex.Pane) int {
-	if waits(pane.State) || !m.set[p.Session] {
+func (s session) noted() int {
+	if s.state.waits() || !s.cleared {
 		return 0
 	}
 	return apart(lipgloss.Width(clearedNote))
@@ -424,33 +386,32 @@ func (m model) noted(p project.Project, pane rex.Pane) int {
 // work, as in "3 in the background", and those that wait on a prompt, as in "1 waits". A row
 // has the counts on its own line and no names. A task that rests counts for neither, and the
 // result is nil for a session that has none at work and none that waits.
-func (m model) beside(pane rex.Pane, words bool) []span {
-	working, waiting := pane.Count("working"), pane.Count("blocked")
-	if working+waiting == 0 {
+func (m model) beside(s session, words bool) []span {
+	if s.running+s.waiting == 0 {
 		return nil
 	}
 	spans := []span{{taskMark, normal.Foreground(m.ink(cyan))}}
 	// The tasks of a session that does not work itself are the only thing of it that moves.
-	if rests(pane) {
+	if s.rests() {
 		spans = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, spans...)
 	}
-	if working > 0 {
+	if s.running > 0 {
 		// Without the words, the tasks at work are a number alone, as in "& 3, 1 waits".
-		count := strconv.Itoa(working)
+		count := strconv.Itoa(s.running)
 		if words {
 			count += " in the background"
 		}
 		spans = append(spans, span{count, dim})
 	}
-	if working > 0 && waiting > 0 {
+	if s.running > 0 && s.waiting > 0 {
 		spans = append(spans, span{", ", dim})
 	}
-	switch waiting {
+	switch s.waiting {
 	case 0:
 	case 1:
 		spans = append(spans, span{"1 waits", bold.Foreground(m.ink(yellow))})
 	default:
-		spans = append(spans, span{fmt.Sprintf("%d wait", waiting), bold.Foreground(m.ink(yellow))})
+		spans = append(spans, span{fmt.Sprintf("%d wait", s.waiting), bold.Foreground(m.ink(yellow))})
 	}
 	return spans
 }
@@ -458,15 +419,14 @@ func (m model) beside(pane rex.Pane, words bool) []span {
 // gist is what a row of one line says after its name: what its session does now while it
 // works, or the name of a state that the board does not know. It is empty for a session
 // with no step to tell.
-func (m model) gist(p project.Project, pane rex.Pane) string {
+func (s session) gist() string {
 	switch {
-	case pane.State == "working" && pane.Kind != background:
-		if step := doing(m.did[p.Session]); step != "" {
+	case s.busy():
+		if step := doing(s.did); step != "" {
 			return doingMark + step
 		}
-	case pane.State != "idle" && pane.State != "working":
-		_, state, _ := strings.Cut(badgeOf(pane.State).text, " ")
-		return state
+	case s.state != stateIdle && s.state != stateWorking:
+		return s.state.traits().word
 	}
 	return ""
 }
@@ -549,14 +509,12 @@ func (m model) widths(width int) widths {
 		model, where string
 	}
 	var rows []whole
-	for _, p := range m.rows {
-		pane, _ := m.pane(p)
-		tab, name, title := m.naming(p, pane)
-		c.tab = max(c.tab, lipgloss.Width(tab))
-		if !pane.Since.IsZero() {
-			c.age = max(c.age, len(age(time.Since(pane.Since))))
+	for _, s := range m.rows {
+		c.tab = max(c.tab, lipgloss.Width(s.tab))
+		if !s.since.IsZero() {
+			c.age = max(c.age, len(age(time.Since(s.since))))
 		}
-		row := whole{lipgloss.Width(name), apart(spanWidth(m.beside(pane, false))) + m.noted(p, pane), modelText(m.did[p.Session].Model), m.location(p, title)}
+		row := whole{lipgloss.Width(s.name), apart(spanWidth(m.beside(s, false))) + s.noted(), modelText(s.did.Model), s.location(s.title)}
 		c.model = max(c.model, lipgloss.Width(row.model))
 		rows = append(rows, row)
 	}
@@ -615,7 +573,7 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 		counts[m.groupAt(i)]++
 	}
 	texts := make([]string, 0, len(m.rows))
-	for i, p := range m.rows {
+	for i, s := range m.rows {
 		var lines []string
 		if g := m.groupAt(i); i == 0 || g != m.groupAt(i-1) {
 			if i > 0 {
@@ -625,7 +583,7 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 			lines = append(lines, " "+heading+dim.Render(fmt.Sprintf(" %d", counts[g])))
 		}
 		lead := len(lines)
-		lines = append(lines, m.rowLines(p, width, cols, key(p) == m.chosen)...)
+		lines = append(lines, m.rowLines(s, width, cols, key(s.target) == m.chosen)...)
 		entries = append(entries, entry{strings.Join(lines, "\n"), lead})
 		texts = append(texts, entries[i].text)
 	}
@@ -663,8 +621,8 @@ func (m model) foldLine(from, to int, where string) string {
 		return ""
 	}
 	waiting := 0
-	for _, p := range m.rows[from:to] {
-		if m.passes(p, blocked) {
+	for _, s := range m.rows[from:to] {
+		if s.passes(blocked) {
 			waiting++
 		}
 	}
@@ -702,7 +660,7 @@ func (m model) renderList() string {
 	height := m.bodyHeight()
 	var lines []string
 	switch {
-	case m.panes == nil:
+	case m.looked == nil:
 		lines = []string{"", dim.Render("  looking at the sessions...")}
 	case len(m.rows) == 0 && m.query == "":
 		lines = []string{"", dim.Render("  no session is open; " + viewKey + " shows the projects")}
@@ -765,7 +723,7 @@ func (m model) clickList(x, y int) (model, tea.Cmd) {
 	if row < 0 {
 		return m, nil
 	}
-	opens := m.chosen == key(m.rows[row])
+	opens := m.chosen == key(m.rows[row].target)
 	m.choose(row)
 	m.held.key, m.held.opens, m.held.moved = m.chosen, opens, false
 	return m, nil
@@ -822,13 +780,10 @@ func (m model) viewTabs() []viewTab {
 // has. A group without sessions is left out.
 func (m model) counts() []span {
 	each := make([]int, len(groups))
-	open := 0
-	for _, p := range m.everyone() {
-		if pane, isOpen := m.pane(p); isOpen {
-			each[groupOf(pane.State)]++
-			open++
-		}
+	for _, s := range m.sessions {
+		each[s.state.traits().group]++
 	}
+	open := len(m.sessions)
 	summary := fmt.Sprintf("%d sessions open", open)
 	if open == 1 {
 		summary = "1 session open"
