@@ -118,10 +118,10 @@ func Root() (string, error) {
 
 // Titled returns the full name of a project with this title, whatever its case, or "" if none
 // has it. The folder but does not count.
-func Titled(root, title, but string) (string, error) {
+func Titled(root, wanted, but string) (string, error) {
 	all, err := folders(root)
 	for _, f := range all {
-		if _, its, _ := strings.Cut(f.name(), " "); f.dir != but && strings.EqualFold(strings.TrimSpace(its), strings.TrimSpace(title)) {
+		if f.dir != but && strings.EqualFold(strings.TrimSpace(title(f.name())), strings.TrimSpace(wanted)) {
 			return Project{Name: f.name(), Category: f.category}.FullName(), nil
 		}
 	}

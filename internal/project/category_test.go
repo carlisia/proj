@@ -128,6 +128,16 @@ func TestNumbersRunPerCategory(t *testing.T) {
 	}
 }
 
+// The note about a same title knows a title after a dash, as Find and MoveTo do.
+func TestTitledKnowsANameWithADash(t *testing.T) {
+	root := filed(t, "personal/P-032-Garden shed", "work/P-001 Bread")
+	for title, want := range map[string]string{"garden shed": "personal/P-032-Garden shed", " Bread ": "work/P-001 Bread", "shed": "", "1 Bread": ""} {
+		if twin, err := Titled(root, title, ""); err != nil || twin != want {
+			t.Errorf("Titled(%q) = %q, %v; want %q", title, twin, err, want)
+		}
+	}
+}
+
 func TestNewCategory(t *testing.T) {
 	root := filed(t, "work")
 	for _, name := range []string{" side gigs ", "work"} {
