@@ -82,11 +82,11 @@ func (m *model) setFilter(f filter) {
 	}
 }
 
-// nextFilter goes to the next filter, forward or back, that lets something through.
-func (m *model) nextFilter(by filter) {
+// nextFilter goes to the next filter that lets something through.
+func (m *model) nextFilter() {
 	f := m.filter
 	for range filters {
-		f = (f + by + filters) % filters
+		f = (f + 1) % filters
 		if m.count(f) > 0 {
 			break
 		}

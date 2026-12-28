@@ -118,7 +118,7 @@ func (m model) footer(name string) string {
 	if len(lines) == 0 {
 		note := ""
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   only%s (%s)", strings.TrimRight(m.chips()[m.filter].text, " "), tabKey)
+			note = fmt.Sprintf("   only%s (%s)", strings.TrimRight(m.chips()[m.filter].text, " "), filterKey)
 		}
 		note = m.selectedIn() + note
 		line := name + dim.Render(note)
@@ -254,7 +254,7 @@ func (m model) shownKeys() []shortcut {
 	if m.view == projectsView && len(m.categories) < 2 {
 		// One category has no other to go to, and a vault without any has none of these keys.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool {
-			return k.press == categoryKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
+			return k.press == tabKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
 		})
 	}
 	if m.view == projectsView && sorted[m.column] != "" {

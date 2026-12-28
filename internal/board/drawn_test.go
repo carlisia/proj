@@ -13,7 +13,7 @@ func TestSpinnerTurnsOnTheDrawnBoard(t *testing.T) {
 	}
 	busy := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}, "s2": {State: "working"}, "s3": {State: "done"}}}
 	m = update(m, busy)
-	m = press(m, "shift+tab", "shift+tab") // to every card
+	m.setFilter(everything)
 	m.drawn.changed()
 
 	for turn := range 9 {

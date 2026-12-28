@@ -235,10 +235,10 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Errorf("rendered %dx%d in %dx%d", w, h, m.width, m.height)
 	}
 	// The filters go by the cards, and so pass by what only such a session is.
-	if m = press(m, "tab", "tab"); m.filter != unread {
+	if m = press(m, filterKey, filterKey); m.filter != unread {
 		t.Errorf("two filters on from all cards is filter %d", m.filter)
 	}
-	if m = press(m, "tab"); m.filter != everything {
+	if m = press(m, filterKey); m.filter != everything {
 		t.Errorf("the filter after that of what is unread is %d", m.filter)
 	}
 	// The board still counts that session, and tells its tab of it.
@@ -627,9 +627,9 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 		{"sessions", 50, "enter open   n needs you   c clear", "q quit"},
 		{"sessions", 30, "enter open", "q quit"},
 		{"sessions", 18, "", "q quit"},
-		{"projects", 190, "hjkl gG select   HL move   enter open   F fresh   / find   n needs you   c clear   s category   m move to   x inactive", "tab filter   p sessions   q quit"},
-		{"projects", 120, "hjkl gG select   enter open   / find   n needs you   c clear   s category", "tab filter   p sessions   q quit"},
-		{"projects", 80, "enter open   / find   n needs you   c clear   s category", "p sessions   q quit"},
+		{"projects", 190, "hjkl gG select   HL move   enter open   F fresh   / find   n needs you   c clear   f filter   m move to   x inactive", "tab category   p sessions   q quit"},
+		{"projects", 120, "hjkl gG select   enter open   / find   n needs you   c clear   f filter", "tab category   p sessions   q quit"},
+		{"projects", 80, "enter open   / find   n needs you   c clear", "tab category   p sessions   q quit"},
 		{"projects", 50, "enter open   n needs you   c clear", "q quit"},
 		{"projects", 30, "enter open", "q quit"},
 		{"projects", 18, "", "q quit"},
@@ -647,8 +647,8 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 func TestHelpLineTakesClicksWhereItsKeysAre(t *testing.T) {
 	keys := map[string]string{
 		"enter open": openKey, "F fresh": freshKey, "/ find": findKey, "n needs you": needsYouKey, "c clear": clearKey,
-		"s category": categoryKey, "m move to": moveToKey, "x inactive": inactiveKey,
-		"tab group": tabKey, "tab filter": tabKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey,
+		"f filter": filterKey, "m move to": moveToKey, "x inactive": inactiveKey,
+		"tab group": tabKey, "tab category": tabKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey,
 	}
 	for view, board := range helpBoards(t) {
 		for width := len("q quit"); width <= 200; width += 7 {
@@ -761,8 +761,8 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	if m, _ = tap(m, viewKey+" projects"); m.view != projectsView || m.selected().Name != "P-001 a" {
 		t.Errorf("%s: view %d, selected %s", viewKey, m.view, m.selected().Name)
 	}
-	if m, _ = tap(m, "tab filter"); m.filter != open {
-		t.Errorf("tab: filter %d", m.filter)
+	if m, _ = tap(m, "f filter"); m.filter != open {
+		t.Errorf("f: filter %d", m.filter)
 	}
 	m.setFilter(everything)
 	m = pick(m, "P-001 a")
@@ -789,7 +789,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 			t.Errorf("a click on %q does something", text)
 		}
 	}
-	x, width := at(m, "tab filter")
+	x, width := at(m, "f filter")
 	quit, _ := at(m, "q quit")
 	for _, click := range []tea.MouseClickMsg{
 		{X: x + width, Y: m.height - 1, Button: tea.MouseLeft},

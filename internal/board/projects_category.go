@@ -45,7 +45,7 @@ func (m model) named(style lipgloss.Style) []span {
 	return []span{{m.in(m.category), style}}
 }
 
-// categoryNames lists the categories in the order that categoryKey goes through them, each with
+// categoryNames lists the categories in the order that tabKey goes through them, each with
 // how many projects it has on the board. In a room that is too narrow for all of them it leaves
 // out the last ones, and as many of the first as it takes to show the one that is up, and counts
 // what it left out on each side. It is nil with fewer than two categories, and when there is no
@@ -165,14 +165,15 @@ func (m *model) keepCategory() bool {
 	return true
 }
 
-// nextCategory goes to the next category, and from the last one to the first.
-func (m *model) nextCategory() {
-	if len(m.categories) == 1 {
-		m.report(m.category+" is the only category", nil)
+// nextCategory goes to the category after the one that is up (1) or before it (-1), and round
+// the ends. It does nothing where there is no other.
+func (m *model) nextCategory(by int) {
+	count := len(m.categories)
+	if count < 2 {
 		return
 	}
-	at := slices.Index(m.categories, m.category) + 1
-	m.showCategory(m.categories[at%len(m.categories)])
+	at := slices.Index(m.categories, m.category) + by
+	m.showCategory(m.categories[(at+count)%count])
 	m.place(m.all)
 	m.leaveEmpty()
 }

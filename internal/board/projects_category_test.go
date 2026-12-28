@@ -90,7 +90,41 @@ func TestACategoryAtATime(t *testing.T) {
 		if want.cards != "" && m.card() == nil {
 			t.Errorf("%s has no card selected", want.up)
 		}
-		m = press(m, categoryKey)
+		m = press(m, tabKey)
+	}
+}
+
+// tab goes through the categories and shift+tab goes back, each round the ends, and neither
+// touches the filter. That has a key of its own, and s has no meaning.
+func TestTabGoesThroughTheCategories(t *testing.T) {
+	m, _ := filedBoard(t, openIn("a"), "personal/P-001 a", "side", "work/P-001 c")
+	m = onProjects(update(m, m.loadSessions()()))
+	for _, step := range []struct{ key, up string }{
+		{"tab", "side"}, {"tab", "work"}, {"tab", "personal"},
+		{"shift+tab", "work"}, {"shift+tab", "side"}, {"shift+tab", "personal"}, {"s", "personal"},
+	} {
+		if m = press(m, step.key); m.category != step.up || m.filter != everything || m.message != "" {
+			t.Errorf("%s: %q is up with filter %d, and the board says %q", step.key, m.category, m.filter, m.message)
+		}
+	}
+	for _, want := range []filter{open, everything} {
+		if m = press(m, "f"); m.filter != want || m.category != "personal" {
+			t.Errorf("f: filter %d in %q, want %d", m.filter, m.category, want)
+		}
+	}
+	// Without another category to go to, tab does nothing, and the help line is without it.
+	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
+		m, _ := filedBoard(t, openIn("a"), folders...)
+		m = onProjects(update(m, m.loadSessions()()))
+		was := m.render()
+		for _, key := range []string{"tab", "shift+tab", "s"} {
+			if after := press(m, key); after.render() != was {
+				t.Errorf("%q: %s changes the board to\n%s", folders, key, ansi.Strip(after.render()))
+			}
+		}
+		if strings.Contains(m.help(), "tab") || !strings.Contains(m.help(), "f filter") {
+			t.Errorf("%q: help %q", folders, m.help())
+		}
 	}
 }
 
@@ -99,11 +133,11 @@ func TestACategoryKeepsItsSelection(t *testing.T) {
 	m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-001 c")
 	m = press(m, downKey)
 	was := m.picked
-	m = press(m, categoryKey)
+	m = press(m, tabKey)
 	if m.card().Name != "P-001 c" {
 		t.Errorf("in work %q is selected", m.card().Name)
 	}
-	if m = press(m, categoryKey); m.picked != was {
+	if m = press(m, tabKey); m.picked != was {
 		t.Errorf("back in personal %q is selected, want %q", m.picked, was)
 	}
 }
@@ -116,7 +150,7 @@ func TestTheBoardOpensInTheCategorySeenLast(t *testing.T) {
 	if _, err := os.Stat(file); m.category != "personal" || err != nil {
 		t.Errorf("the first board comes up on %q, and the note of it: %v", m.category, err)
 	}
-	press(m, categoryKey, categoryKey)
+	press(m, tabKey, tabKey)
 	if m, _ := filedBoard(t, opts, folders...); m.category != "work" || cards(m) != "P-001 c" {
 		t.Errorf("the next board comes up on %q with %q", m.category, cards(m))
 	}
@@ -130,7 +164,7 @@ func TestAFlatVaultHasNoCategory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "category")
 	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_inActive/P-003 c")
 	was := m.render()
-	for _, key := range []string{categoryKey, moveToKey, inactiveKey} {
+	for _, key := range []string{tabKey, moveToKey, inactiveKey} {
 		if m = press(m, key); m.render() != was {
 			t.Errorf("%s changes the board to\n%s", key, ansi.Strip(m.render()))
 		}
@@ -147,7 +181,7 @@ func TestAHalfMovedVaultOnTheBoard(t *testing.T) {
 	if m.category != "" || categoryLine(m) != " in no category 2   personal 1" || cards(m) != "P-001 a, P-002 b" {
 		t.Fatalf("%q, under %q, has %q", m.category, categoryLine(m), cards(m))
 	}
-	if m := press(m, categoryKey); m.category != "personal" || cards(m) != "P-003 c" {
+	if m := press(m, tabKey); m.category != "personal" || cards(m) != "P-003 c" {
 		t.Errorf("%q has %q", m.category, cards(m))
 	}
 	if m := press(m, moveToKey); m.aimed.to != "" || !strings.Contains(m.message, "drag its folder") {
@@ -162,7 +196,7 @@ func TestAHalfMovedVaultOnTheBoard(t *testing.T) {
 	if topLine(m) != "PROJECTS in personal" || cards(m) != "P-001 a, P-002 b, P-003 c" || m.card().Name != "P-001 a" {
 		t.Errorf("moved, %q has %q with %q selected", topLine(m), cards(m), m.card().Name)
 	}
-	if m = press(m, categoryKey); m.message != "personal is the only category" || strings.Contains(m.help(), "category") {
+	if m = press(m, tabKey); m.category != "personal" || m.message != "" || strings.Contains(m.help(), "category") {
 		t.Errorf("with one category: %q, help %q", m.message, m.help())
 	}
 }
@@ -195,7 +229,7 @@ func TestTheListHasEveryCategory(t *testing.T) {
 	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3   PROJECTS 1" {
 		t.Errorf("its card is in %q, with %+v selected, under %q", m.category, m.card(), topLine(m))
 	}
-	if m = press(m, categoryKey); len(m.sessions) != 3 || m.count(open) != 1 {
+	if m = press(m, tabKey); len(m.sessions) != 3 || m.count(open) != 1 {
 		t.Errorf("personal has %d sessions and %d open cards", len(m.sessions), m.count(open))
 	}
 }
@@ -241,7 +275,7 @@ func TestMoveToAnotherCategory(t *testing.T) {
 	if m = reload(m); m.category != "personal" || cards(m) != "P-002 b" {
 		t.Errorf("read again, %s has %q", m.category, cards(m))
 	}
-	m = press(press(m, categoryKey, categoryKey), moveToKey, moveToKey, moveToKey)
+	m = press(press(m, tabKey, tabKey), moveToKey, moveToKey, moveToKey)
 	if !strings.Contains(footerText(m), "to personal?") {
 		t.Errorf("round the categories it asks %q", footerText(m))
 	}
@@ -477,7 +511,7 @@ func TestTheHeaderListsTheCategories(t *testing.T) {
 				t.Errorf("the chip of %s looks like that of a filter", name)
 			}
 		}
-		m = press(m, categoryKey)
+		m = press(m, tabKey)
 	}
 	// The list of the sessions is of every category, and its header is without them.
 	if m = press(m, viewKey); strings.Contains(ansi.Strip(m.header()), "career 1") {
@@ -540,7 +574,7 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 		{10, "side projects", " side p..."},
 	} {
 		for m.category != want.up {
-			m = press(m, categoryKey)
+			m = press(m, tabKey)
 		}
 		m = update(m, tea.WindowSizeMsg{Width: want.width, Height: 30})
 		if got := categoryLine(m); got != want.line {
@@ -561,7 +595,7 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 				}
 			}
 		}
-		m = press(m, categoryKey)
+		m = press(m, tabKey)
 	}
 }
 
@@ -569,7 +603,7 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 func TestALowTerminalListsTheCategories(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c")
 	m = onProjects(update(m, m.loadSessions()()))
-	m = press(m, categoryKey)
+	m = press(m, tabKey)
 	for width, want := range map[int]string{
 		60: " All 1   Open 1          career 1   learning 1   personal 1 ",
 		51: " All 1   Open 1   career 1   learning 1   1 more > ",

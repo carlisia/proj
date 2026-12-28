@@ -739,7 +739,7 @@ func TestFolderHasNothingForATerminal(t *testing.T) {
 }
 
 // A capital F starts a project fresh in both views, also in a terminal that tells of it as
-// shift with the small letter. The small letter alone does nothing.
+// shift with the small letter. The small letter opens nothing.
 func TestFreshKeyIsACapital(t *testing.T) {
 	for _, onto := range []func(model) model{func(m model) model { return m }, onProjects} {
 		m, opened := listBoard(t)

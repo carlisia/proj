@@ -21,10 +21,10 @@ const (
 	moveUpKey    = "K"
 	moveRightKey = "L"
 
-	tabKey     = "tab"          // the next filter of the projects, or group of the list
+	tabKey     = "tab"          // the next category of the projects, or group of the list
 	backTabKey = shift + tabKey // the one before
 
-	categoryKey = "s" // shows the projects of the next category
+	filterKey   = "f" // the next filter of the projects
 	moveToKey   = "m" // moves the selected project to another category, which it asks for
 	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
 
@@ -99,10 +99,10 @@ var projectsKeys = []shortcut{
 	{freshKey, "fresh", 6},
 	{findKey, "find", 2},
 	{needsYouKey, "needs you", 1},
-	{categoryKey, "category", 2},
+	{filterKey, "filter", 3},
 	{moveToKey, "move to", 5},
 	{inactiveKey, "inactive", 6},
-	{tabKey, "filter", 3},
+	{tabKey, "category", 2},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", lastRank},
 }
@@ -159,7 +159,7 @@ var taps = map[string]tea.KeyPressMsg{
 	quitKey:     {Code: rune(quitKey[0]), Text: quitKey},
 	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
-	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
+	filterKey:   {Code: rune(filterKey[0]), Text: filterKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
 	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
 }

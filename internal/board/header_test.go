@@ -26,12 +26,12 @@ func TestFilter(t *testing.T) {
 		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())
 	}
 
-	m = press(m, "tab")
+	m = press(m, filterKey)
 	if m.filter != open || shown() != 2 {
-		t.Fatalf("tab: filter %d shows %d", m.filter, shown())
+		t.Fatalf("f: filter %d shows %d", m.filter, shown())
 	}
 	m = press(m, "H") // moves a card while others are hidden
-	if m = press(m, "tab"); m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
+	if m = press(m, filterKey); m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
 		t.Fatalf("skipping an empty filter: %d shows %d", m.filter, shown())
 	}
 	if len(m.all) != 3 {
@@ -41,7 +41,9 @@ func TestFilter(t *testing.T) {
 	if m = update(m, tea.MouseClickMsg{X: all.x + 1, Y: m.chipRow(), Button: tea.MouseLeft}); shown() != 3 {
 		t.Errorf("clicking All shows %d", shown())
 	}
-	m = press(m, "shift+tab")
+	if m = press(m, filterKey); m.filter == everything {
+		t.Fatal("no filter is on")
+	}
 	m = update(m, sessionsMsg{})
 	if m.filter != everything || shown() != 3 {
 		t.Errorf("a filter with nothing left stays: %d shows %d", m.filter, shown())

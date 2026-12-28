@@ -232,17 +232,17 @@ func (m *model) projectsKey(key string) bool {
 		m.reorder(-1, m.index()-1)
 	case moveDownKey:
 		m.reorder(1, m.index()+1)
+	case filterKey:
+		m.nextFilter()
 	case tabKey:
-		m.nextFilter(1)
+		m.nextCategory(1)
 	case backTabKey:
-		m.nextFilter(-1)
-	case categoryKey, moveToKey, inactiveKey:
+		m.nextCategory(-1)
+	case moveToKey, inactiveKey:
 		if len(m.categories) == 0 {
 			return false
 		}
 		switch key {
-		case categoryKey:
-			m.nextCategory()
 		case moveToKey:
 			m.aim("")
 		case inactiveKey:
