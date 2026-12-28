@@ -3,11 +3,13 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
@@ -57,19 +59,19 @@ func keptLimits() Limits {
 		return Limits{}
 	}
 	type window struct {
-		Used   *float64  `json:"utilization"`
-		Resets time.Time `json:"resets_at"`
+		Used   any `json:"utilization"`
+		Resets any `json:"resets_at"`
 	}
 	var state struct {
 		Usage struct {
 			Fetched int64 `json:"fetchedAtMs"`
 			Usage   struct {
-				FiveHour *window `json:"five_hour"`
-				SevenDay *window `json:"seven_day"`
+				FiveHour window `json:"five_hour"`
+				SevenDay window `json:"seven_day"`
 				Limits   []struct {
-					Group  string    `json:"group"`
-					Used   *float64  `json:"percent"`
-					Resets time.Time `json:"resets_at"`
+					Group  string `json:"group"`
+					Used   any    `json:"percent"`
+					Resets any    `json:"resets_at"`
 					Scope  struct {
 						Model struct {
 							Name string `json:"display_name"`
@@ -79,21 +81,30 @@ func keptLimits() Limits {
 			} `json:"utilization"`
 		} `json:"cachedUsageUtilization"`
 	}
-	if json.Unmarshal(text, &state) != nil {
+	// A field of another type is passed over, and the error tells of it once the rest is read.
+	if err := json.Unmarshal(text, &state); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
 		return Limits{}
 	}
 	usage := state.Usage.Usage
 	looked := time.UnixMilli(state.Usage.Fetched)
+	// Limits of no known age would pass for new ones. A time still to come is from before the
+	// clock was set back.
+	if state.Usage.Fetched <= 0 || looked.After(time.Now()) {
+		return Limits{}
+	}
 	limits := Limits{At: looked, Looked: looked}
-	if w := usage.FiveHour; w != nil && w.Used != nil {
-		limits.Each = append(limits.Each, Limit{Name: "5h", Used: percent(*w.Used), Resets: w.Resets, Window: fiveHours})
+	add := func(name string, used, resets any, length time.Duration) {
+		if share, ok := used.(float64); ok {
+			text, _ := resets.(string)
+			at, _ := time.Parse(time.RFC3339, text)
+			limits.Each = append(limits.Each, Limit{Name: name, Used: percent(share), Resets: at, Window: length})
+		}
 	}
-	if w := usage.SevenDay; w != nil && w.Used != nil {
-		limits.Each = append(limits.Each, Limit{Name: allModels, Used: percent(*w.Used), Resets: w.Resets, Window: week})
-	}
+	add("5h", usage.FiveHour.Used, usage.FiveHour.Resets, fiveHours)
+	add(allModels, usage.SevenDay.Used, usage.SevenDay.Resets, week)
 	for _, l := range usage.Limits {
-		if name := printable(l.Scope.Model.Name); name != "" && l.Group == "weekly" && l.Used != nil {
-			limits.Each = append(limits.Each, Limit{Name: name, Used: percent(*l.Used), Resets: l.Resets, Window: week})
+		if name := printable(l.Scope.Model.Name); name != "" && l.Group == "weekly" {
+			add(name, l.Used, l.Resets, week)
 		}
 	}
 	return limits
@@ -109,7 +120,8 @@ func savedLimits() Limits {
 	}
 	path := filepath.Join(config, "state", "rate-limits.json")
 	info, err := os.Stat(path)
-	if err != nil {
+	// One from before the clock was set back does not tell how old they are.
+	if err != nil || info.ModTime().After(time.Now()) {
 		return Limits{}
 	}
 	text, err := os.ReadFile(path)
@@ -147,8 +159,9 @@ const refreshLimit = 30 * time.Second
 // no conversation, so it uses none of the plan, and leaves no transcript.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
-// at once: what that one learns is for all of them.
-func RefreshLimits() error {
+// at once: what that one learns is for all of them. One whose context ends asks Claude Code to
+// end, so that a file that it is writing is not left in part.
+func RefreshLimits(ctx context.Context) error {
 	// A lock that cannot be had for another reason is no reason to go without new limits.
 	if turn, err := lock.Try("limits"); err == nil {
 		if turn == nil {
@@ -159,12 +172,16 @@ func RefreshLimits() error {
 			return nil
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), refreshLimit)
+	ctx, cancel := context.WithTimeout(ctx, refreshLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "-p", "/usage",
 		"--no-session-persistence", "--strict-mcp-config", "--settings", `{"disableAllHooks":true}`)
 	// Outside any project, no settings of one apply.
 	cmd.Dir = os.TempDir()
+	// What it started is in a process group with it, and ends with it. The session of its own has
+	// no terminal: in a group alone, it would be stopped at the first use of the board's.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = usage.End(cmd)
 	// Without these it does not take itself for the session of a pane, or for one inside
 	// another session.
 	for _, v := range os.Environ() {

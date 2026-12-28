@@ -279,13 +279,14 @@ func (s Store) path(id string) string {
 	return filepath.Join(s.dir, fmt.Sprintf("%x", sha256.Sum256([]byte(id)))[:32]+suffix)
 }
 
-// turn waits for this caller's turn to change the store. Closing the result ends it.
-func (s Store) turn() (*os.File, error) {
+// turn waits for this caller's turn to change the store, as long as take does: lock.On, or
+// lock.OnBriefly for a caller that a person waits for. Closing the result ends it.
+func (s Store) turn(take func(path string) (*os.File, error)) (*os.File, error) {
 	// A title or a note can quote what a session works on, so the folder is the user's alone.
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
-	return lock.On(s.dir)
+	return take(s.dir)
 }
 
 // Put writes a worker, in place of the one that has the same ID.
@@ -293,12 +294,57 @@ func (s Store) Put(w Worker) error {
 	if err := CheckID(w.ID); err != nil {
 		return err
 	}
-	turn, err := s.turn()
+	turn, err := s.turn(lock.On)
 	if err != nil {
 		return err
 	}
 	defer turn.Close()
 	return s.write(w)
+}
+
+// Report puts a worker on record, and returns the one that had its ID and still runs, or the
+// zero Worker. In the same turn, so that it waits for one alone, it clears away the workers
+// that are over. With follow, the parent is one that its Claude Code has now, and the workers
+// that the same Claude Code reported under an earlier session ID get that one.
+func (s Store) Report(w Worker, follow bool) (before Worker, err error) {
+	if err := CheckID(w.ID); err != nil {
+		return Worker{}, err
+	}
+	turn, err := s.turn(lock.On)
+	if err != nil {
+		return Worker{}, err
+	}
+	defer turn.Close()
+	// Neither is worth failing a report for: the next one does them again.
+	_ = s.sweep()
+	if follow {
+		_ = s.follow(w.Parent)
+	}
+	if had, err := s.read(s.path(w.ID)); err == nil && had.Alive(time.Now()) {
+		before = had
+	}
+	return before, s.write(w)
+}
+
+// Undo takes back the report of a worker, and puts the one that Report returned in its place
+// again. A worker that was reported under the ID in the meantime stays.
+func (s Store) Undo(w, before Worker) error {
+	turn, err := s.turn(lock.On)
+	if err != nil {
+		return err
+	}
+	defer turn.Close()
+	switch now, err := s.read(s.path(w.ID)); {
+	case errors.Is(err, ErrNone):
+		return nil
+	case err != nil:
+		return err
+	case now.PID != w.PID || now.Born != w.Born:
+		return nil
+	case before.ID == "":
+		return os.Remove(s.path(w.ID))
+	}
+	return s.write(before)
 }
 
 func (s Store) write(w Worker) error {
@@ -322,28 +368,43 @@ func (s Store) write(w Worker) error {
 	return os.Rename(tmp.Name(), s.path(w.ID))
 }
 
-// read returns the worker in a file, with its texts made safe to print. It is false for a file
-// that holds no worker of the store.
-func (s Store) read(file string) (Worker, bool) {
+// read returns the worker in a file, with its texts made safe to print. The error is ErrNone
+// when there is no file, or one that holds no worker of the store. Any other error says that
+// the file could not be read, and so nothing about the worker, which can be running.
+func (s Store) read(file string) (Worker, error) {
 	var w Worker
 	data, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(data, &w) != nil || CheckID(w.ID) != nil || s.path(w.ID) != file {
-		return Worker{}, false
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return Worker{}, ErrNone
+	case err != nil:
+		return Worker{}, fmt.Errorf("a worker on record cannot be read: %w", err)
+	case json.Unmarshal(data, &w) != nil || CheckID(w.ID) != nil || s.path(w.ID) != file:
+		return Worker{}, ErrNone
 	}
 	w.Title, w.Note, w.State, w.Model = clean(w.Title), clean(w.Note), clean(w.State), clean(w.Model)
-	return w, true
+	w.Parent.Session, w.Parent.Block = clean(w.Parent.Session), clean(w.Parent.Block)
+	return w, nil
 }
 
 // Change makes a change to a worker that still runs, and returns the worker as it is then. It
 // reads the worker and writes it in one turn, so that of two changes at once neither is lost.
 func (s Store) Change(id string, change func(*Worker)) (Worker, error) {
-	turn, err := s.turn()
+	turn, err := s.turn(lock.On)
 	if err != nil {
 		return Worker{}, err
 	}
 	defer turn.Close()
-	w, ok := s.read(s.path(id))
-	if !ok || !w.Alive(time.Now()) {
+	return s.change(id, change)
+}
+
+// change is Change, for a caller whose turn it is.
+func (s Store) change(id string, change func(*Worker)) (Worker, error) {
+	w, err := s.read(s.path(id))
+	if err != nil {
+		return Worker{}, err
+	}
+	if !w.Alive(time.Now()) {
 		return Worker{}, ErrNone
 	}
 	change(&w)
@@ -353,7 +414,7 @@ func (s Store) Change(id string, change func(*Worker)) (Worker, error) {
 
 // Drop removes a worker. One that is not there is no error.
 func (s Store) Drop(id string) error {
-	turn, err := s.turn()
+	turn, err := s.turn(lock.On)
 	if err != nil {
 		return err
 	}
@@ -365,18 +426,26 @@ func (s Store) Drop(id string) error {
 }
 
 // List reads every worker that still runs, oldest first. It changes nothing, so any number of
-// readers can run at once.
+// readers can run at once. With an error it returns the workers that it could read.
 func (s Store) List() ([]Worker, error) {
-	files, err := filepath.Glob(filepath.Join(s.dir, "*"+suffix))
-	if err != nil {
-		return nil, err
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
 	now := time.Now()
 	var workers []Worker
-	for _, file := range files {
-		// A file can be removed after it was listed.
-		if w, ok := s.read(file); ok && w.Alive(now) {
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != suffix {
+			continue
+		}
+		w, unread := s.read(filepath.Join(s.dir, entry.Name()))
+		switch {
+		case unread == nil && w.Alive(now):
 			workers = append(workers, w)
+		// A file can be removed after it was listed, and what keeps one from being read can keep
+		// them all from it, so the first error tells enough.
+		case unread != nil && !errors.Is(unread, ErrNone) && err == nil:
+			err = unread
 		}
 	}
 	slices.SortStableFunc(workers, func(a, b Worker) int {
@@ -385,16 +454,27 @@ func (s Store) List() ([]Worker, error) {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return workers, nil
+	return workers, err
 }
 
 // Rehome gives a worker another parent, unless its parent has changed since the caller read
-// it as was. A worker that is gone is no error.
+// it as was. A worker that is gone is no error. It waits briefly for its turn, for a board
+// that shows nothing new until it returns and does it again at its next look.
 func (s Store) Rehome(id string, was, now Parent) error {
 	if was == now {
 		return nil
 	}
-	_, err := s.Change(id, func(w *Worker) {
+	turn, err := s.turn(lock.OnBriefly)
+	if err != nil {
+		return err
+	}
+	defer turn.Close()
+	return s.rehome(id, was, now)
+}
+
+// rehome is Rehome, for a caller whose turn it is.
+func (s Store) rehome(id string, was, now Parent) error {
+	_, err := s.change(id, func(w *Worker) {
 		if w.Parent == was {
 			w.Parent = now
 		}
@@ -405,32 +485,29 @@ func (s Store) Rehome(id string, was, now Parent) error {
 	return err
 }
 
-// Follow gives the workers of a Claude Code the session ID that it has now. It has another
-// one after the user clears the conversation, and its workers stay with it.
-func (s Store) Follow(p Parent) error {
+// follow gives the workers of a Claude Code the session ID that it has now. It has another
+// one after the user clears the conversation, and its workers stay with it. The caller has
+// the turn.
+func (s Store) follow(p Parent) error {
 	if p.Session == "" {
 		return nil
 	}
 	workers, err := s.List()
 	for _, w := range workers {
 		if w.Parent.Session != p.Session && w.Parent.In(p.Block, p.PID) {
-			err = errors.Join(err, s.Rehome(w.ID, w.Parent, w.Parent.Moved(p.Session, p.Block, p.PID)))
+			err = errors.Join(err, s.rehome(w.ID, w.Parent, w.Parent.Moved(p.Session, p.Block, p.PID)))
 		}
 	}
 	return err
 }
 
-// stale is how old a file that holds no worker has to be before Sweep removes it. A file that
+// stale is how old a file that holds no worker has to be before sweep removes it. A file that
 // is being written is younger.
 const stale = time.Minute
 
-// Sweep removes the workers that are over, and what a writer that was stopped left behind.
-func (s Store) Sweep() error {
-	turn, err := s.turn()
-	if err != nil {
-		return err
-	}
-	defer turn.Close()
+// sweep removes the workers that are over, and what a writer that was stopped left behind. A
+// file that cannot be read stays, since its worker can be running. The caller has the turn.
+func (s Store) sweep() error {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return err
@@ -438,10 +515,10 @@ func (s Store) Sweep() error {
 	now := time.Now()
 	for _, entry := range entries {
 		file := filepath.Join(s.dir, entry.Name())
-		w, ok := s.read(file)
+		w, unread := s.read(file)
 		switch info, err := entry.Info(); {
 		case err != nil || entry.IsDir():
-		case ok && !w.Alive(now), !ok && now.Sub(info.ModTime()) > stale:
+		case unread == nil && !w.Alive(now), errors.Is(unread, ErrNone) && now.Sub(info.ModTime()) > stale:
 			os.Remove(file)
 		}
 	}

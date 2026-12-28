@@ -385,3 +385,120 @@ func TestLoadTakesOnlyARankThatOrders(t *testing.T) {
 		}
 	}
 }
+
+// While the inactive folder is a link to a disk that is away, nobody knows which numbers are
+// taken there, so none is given out.
+func TestNoNumberWhileTheInactiveFolderIsAway(t *testing.T) {
+	root := filed(t, "personal/P-003 a", "work/P-001 b")
+	away := filepath.Join(t.TempDir(), "archive")
+	if err := os.Symlink(away, filepath.Join(root, "work", "x_inActive")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(filepath.Join(root, "personal", "P-003 a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "x_inActive is a link to a folder that is not there"
+	if now, err := p.MoveTo("work"); err == nil || !strings.Contains(err.Error(), want) || !isFolder(p.Dir) {
+		t.Errorf("MoveTo = %+v, %v", now, err)
+	}
+	if dir, err := Create(filepath.Join(root, "work"), "t"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Create = %q, %v", dir, err)
+	}
+	if err := os.MkdirAll(filepath.Join(away, "P-040 old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := p.MoveTo("work"); err != nil || now.Name != "P-041 a" {
+		t.Errorf("with the disk back, MoveTo = %+v, %v", now, err)
+	}
+}
+
+// An accent can be a part of its letter or a character after it, which look the same.
+func TestTitledTakesAnAccentInEitherSpelling(t *testing.T) {
+	one, two := "Caf\u00e9", "Cafe\u0301"
+	for there, wanted := range map[string]string{one: two, two: one} {
+		root := filed(t, "work/P-001 "+there, "work/P-002 Cafe")
+		if !isFolder(filepath.Join(root, "work", "P-001 "+wanted)) {
+			t.Skip("this disk tells the two spellings apart")
+		}
+		if got, err := Titled(root, wanted, ""); err != nil || got != "work/P-001 "+there {
+			t.Errorf("Titled(%+q) = %+q, %v", wanted, got, err)
+		}
+	}
+}
+
+// Text that a program adds to the note is kept when some of it goes into the note that is
+// replaced and the rest into the new one right after.
+func TestWriteKeepsWhatIsAddedOnBothSidesOfTheRename(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "README.md")
+	add := func(text string) {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { beforeRename = func() {} })
+	for try := range 40 {
+		write(t, path, "---\nstatus: active\n---\nold\n")
+		var after sync.WaitGroup
+		var once sync.Once
+		beforeRename = func() {
+			once.Do(func() {
+				was, err := os.Stat(path)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				add("before\n")
+				after.Go(func() {
+					for start := time.Now(); time.Since(start) < 5*time.Second; {
+						if now, err := os.Stat(path); err == nil && !os.SameFile(was, now) {
+							add("after\n")
+							return
+						}
+					}
+					t.Error("the note was never replaced")
+				})
+			})
+		}
+		err := writeFields(path, only(field{keyStatus, Done}))
+		after.Wait()
+		got := read(t, path)
+		if err != nil || !strings.HasPrefix(got, "---\nstatus: done\n---\nold\n") || strings.Count(got, "before\n") != 1 || strings.Count(got, "after\n") != 1 {
+			t.Fatalf("try %d: got %q, %v", try, got, err)
+		}
+	}
+}
+
+// Text that comes just before the rename is kept as well in a note that may not be written, by
+// a program that opened it when it might.
+func TestWriteKeepsWhatIsAddedToANoteThatMayNotBeWritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "README.md")
+	write(t, path, "---\nstatus: active\n---\nold\n")
+	editor, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer editor.Close()
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { beforeRename = func() {} })
+	var once sync.Once
+	beforeRename = func() {
+		once.Do(func() {
+			if _, err := editor.WriteString("late\n"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	err = writeFields(path, only(field{keyStatus, Done}))
+	if got := read(t, path); err != nil || got != "---\nstatus: done\n---\nold\nlate\n" {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

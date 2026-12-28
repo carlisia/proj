@@ -2,7 +2,12 @@
 // provider lets the user use.
 package usage
 
-import "time"
+import (
+	"encoding/json"
+	"os/exec"
+	"syscall"
+	"time"
+)
 
 // Limits is what is known of a provider. The zero value of a field means "not known".
 type Limits struct {
@@ -22,6 +27,37 @@ type Limits struct {
 	// Looked is when the provider was last asked for all that it tells. It is before At when
 	// what is here came another way, which leaves something out.
 	Looked time.Time
+}
+
+// Kept reads the limits that a reader kept as JSON. A file that is damaged tells nothing, and
+// neither does a time still to come, which is from before the clock was set back. What is used
+// is held to a percentage, since the board draws it as a part of a bar.
+func Kept(text []byte) Limits {
+	var l Limits
+	if json.Unmarshal(text, &l) != nil {
+		return Limits{}
+	}
+	now := time.Now()
+	if l.At.After(now) {
+		l.At = time.Time{}
+	}
+	if l.Looked.After(now) {
+		l.Looked = time.Time{}
+	}
+	for i := range l.Each {
+		l.Each[i].Used = min(100, max(0, l.Each[i].Used))
+	}
+	return l
+}
+
+// End returns what ends a command that leads a process group, and all that it started. It asks
+// first, so that one that is writing a file of its own can finish.
+func End(cmd *exec.Cmd) func() error {
+	return func() error {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		time.Sleep(200 * time.Millisecond)
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 // Known reports whether there is anything to show but a reason.

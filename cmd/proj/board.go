@@ -76,7 +76,10 @@ func boardCmd() *cobra.Command {
 				if store, err := worker.Open(); err == nil {
 					opts.Sessions = func() (map[string]rex.OpenSession, error) {
 						found, err := watcher.OpenSessions()
-						return withWorkers(store, found), err
+						if err != nil {
+							return nil, err
+						}
+						return withWorkers(store, found)
 					}
 				}
 				opts.Activity = new(claude.Reader).Activity
@@ -135,13 +138,11 @@ func onBoard(err error, p project.Project) error {
 // does not run, as the worker store has it, after what Claude Code itself reports. A worker goes
 // to the session where the Claude Code that it was reported from runs, and else to
 // the session that it was reported for, which can be open elsewhere by now. A worker whose
-// session is not open goes to none.
-func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) map[string]rex.OpenSession {
-	workers, err := store.List()
-	if err != nil {
-		// The sessions themselves are worth showing without them.
-		return sessions
-	}
+// session is not open goes to none. With an error it returns the sessions all the same, which
+// are worth showing without the workers that cannot be read.
+func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) (map[string]rex.OpenSession, error) {
+	workers, unread := store.List()
+	var unmoved error
 	for _, w := range workers {
 		session, open := sessionOf(w.Parent, sessions)
 		if !open {
@@ -152,9 +153,17 @@ func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) map[st
 		sessions[session] = on
 		// A clear gives the session another ID, and resuming it another pane and process.
 		// The record takes what the session has now, so that the next such change finds it.
-		_ = store.Rehome(w.ID, w.Parent, w.Parent.Moved(cmp.Or(on.Claude, session), on.Pane, on.PID))
+		now := cmp.Or(on.Claude, session)
+		if now == on.Pane {
+			// The pane's own ID stands where nothing names its session, and finds none later.
+			now = w.Parent.Session
+		}
+		// What keeps one record from being changed keeps the others too, until the next look.
+		if unmoved == nil {
+			unmoved = store.Rehome(w.ID, w.Parent, w.Parent.Moved(now, on.Pane, on.PID))
+		}
 	}
-	return sessions
+	return sessions, unread
 }
 
 // sessionOf returns the session that is on the pane of a worker's parent.

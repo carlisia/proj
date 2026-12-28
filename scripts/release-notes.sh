@@ -8,7 +8,14 @@ case $1 in
   *-*) section=Unreleased ;;
   *) section=$1 ;;
 esac
-notes=$(awk -v section="$section" '/^## / { on = ($2 == section); next } on' CHANGELOG.md)
-[ -n "$notes" ] || { echo "release-notes: nothing under \"## $section\" in CHANGELOG.md" >&2; exit 1; }
+# A line of a code block is no heading, and the headings of groups alone are no text.
+notes=$(awk -v section="$section" '
+  /^ *(```|~~~)/ { code = !code }
+  /^##[ \t]/ && !code { on = ($2 == section); next }
+  on { notes = notes $0 "\n" }
+  on && NF && (code || !/^#/) { text = 1 }
+  END { if (text && !(on && code)) printf "%s", notes }
+' CHANGELOG.md)
+[ -n "$notes" ] || { echo "release-notes: nothing under \"## $section\" in CHANGELOG.md, or a code block there has no end" >&2; exit 1; }
 # The command substitution dropped the blank lines at the end; sed drops those at the start.
 printf '%s\n' "$notes" | sed '/./,$!d'

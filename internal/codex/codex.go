@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -41,11 +42,12 @@ func ReadLimits(time.Duration) usage.Limits {
 var askLimit = 30 * time.Second
 
 // RefreshLimits asks Codex for the limits and keeps them. That starts no conversation, so it
-// uses none of them. When Codex does not tell, the limits of before stay, with the reason.
+// uses none of them. When Codex tells of none, the limits of before stay, with the reason.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
-// at once: what that one learns is for all of them.
-func RefreshLimits() error {
+// at once: what that one learns is for all of them. One whose context ends keeps nothing, so
+// that the next one asks at once.
+func RefreshLimits(ctx context.Context) error {
 	// A lock that cannot be had for another reason is no reason to go without new limits.
 	if turn, err := lock.Try("codex limits"); err == nil {
 		if turn == nil {
@@ -56,14 +58,23 @@ func RefreshLimits() error {
 			return nil
 		}
 	}
-	limits, err := ask()
-	if err != nil {
+	limits, err := ask(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if !limits.Known() {
 		reason := limits.Unknown
 		limits = kept()
 		limits.Unknown = reason
 	}
 	limits.Looked = time.Now()
-	return errors.Join(err, keep(limits))
+	failed := keep(limits)
+	if failed != nil {
+		unkept.Store(&limits)
+	} else {
+		unkept.Store(nil)
+	}
+	return errors.Join(err, failed)
 }
 
 // keptFile holds the limits that Codex told of last. Its Unknown is why the last question had
@@ -73,7 +84,13 @@ func keptFile() (string, error) {
 	return filepath.Join(cache, "proj", "codex.json"), err
 }
 
+// unkept has what could not be written, as on a full disk, for this process alone.
+var unkept atomic.Pointer[usage.Limits]
+
 func kept() usage.Limits {
+	if limits := unkept.Load(); limits != nil {
+		return *limits
+	}
 	file, err := keptFile()
 	if err != nil {
 		return usage.Limits{}
@@ -82,11 +99,7 @@ func kept() usage.Limits {
 	if err != nil {
 		return usage.Limits{}
 	}
-	var limits usage.Limits
-	if json.Unmarshal(text, &limits) != nil {
-		return usage.Limits{}
-	}
-	return limits
+	return usage.Kept(text)
 }
 
 func keep(limits usage.Limits) error {
@@ -120,15 +133,15 @@ type message struct {
 }
 
 // ask has Codex tell of the limits. With an error, the result is the reason for the user.
-func ask() (usage.Limits, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), askLimit)
+func ask(ctx context.Context) (usage.Limits, error) {
+	ctx, cancel := context.WithTimeout(ctx, askLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", "app-server")
 	// Outside any project, no settings of one apply.
 	cmd.Dir = os.TempDir()
 	// What it started is in a process group with it, and ends with it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = usage.End(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return unknown("no answer", err)
@@ -246,7 +259,8 @@ func parse(result []byte) (usage.Limits, error) {
 			}
 			l := usage.Limit{Used: int(min(100, max(0, *w.Used))), Window: time.Duration(w.Minutes) * time.Minute}
 			l.Name = nameOf(printable(b.Name), l.Window)
-			if w.Resets > 0 {
+			// One past the year 5000 is no count of seconds, and JSON has no years over 9999.
+			if w.Resets > 0 && w.Resets < 1e11 {
 				l.Resets = time.Unix(w.Resets, 0)
 			}
 			limits.Each = append(limits.Each, l)

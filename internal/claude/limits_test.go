@@ -91,14 +91,14 @@ func TestRefreshLimits(t *testing.T) {
 	t.Setenv("REX_BLOCK", "b1")
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("STATUS", "0")
-	if err := RefreshLimits(); err != nil {
+	if err := RefreshLimits(t.Context()); err != nil {
 		t.Error(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(bin, "called")); err != nil || string(got) != "-p /usage []\n" {
 		t.Errorf("called with %q, %v", got, err)
 	}
 	t.Setenv("STATUS", "1")
-	if RefreshLimits() == nil {
+	if RefreshLimits(t.Context()) == nil {
 		t.Error("a command that fails gives no error")
 	}
 }
@@ -121,13 +121,13 @@ func TestRefreshLimitsAsksOnce(t *testing.T) {
 		return strings.Count(string(out), "x")
 	}
 	first := make(chan error, 1)
-	go func() { first <- RefreshLimits() }()
+	go func() { first <- RefreshLimits(t.Context()) }()
 	for start := time.Now(); asked() == 0 && time.Since(start) < 10*time.Second; {
 		time.Sleep(5 * time.Millisecond)
 	}
 	others := make(chan error, 2)
 	for range 2 {
-		go func() { others <- RefreshLimits() }()
+		go func() { others <- RefreshLimits(t.Context()) }()
 	}
 	for range 2 {
 		select {
@@ -146,14 +146,14 @@ func TestRefreshLimitsAsksOnce(t *testing.T) {
 		t.Error(err)
 	}
 	// One that saw the old limits just before the new ones came does not ask again.
-	if err := RefreshLimits(); err != nil || asked() != 1 {
+	if err := RefreshLimits(t.Context()); err != nil || asked() != 1 {
 		t.Errorf("Claude Code was asked %d times, want once: %v", asked(), err)
 	}
 	// Once those are old it is asked again.
 	if err := os.WriteFile(state, []byte(`{"cachedUsageUtilization":{"fetchedAtMs":5}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := RefreshLimits(); err != nil || asked() != 2 {
+	if err := RefreshLimits(t.Context()); err != nil || asked() != 2 {
 		t.Errorf("with old limits again, Claude Code was asked %d times, want twice: %v", asked(), err)
 	}
 }

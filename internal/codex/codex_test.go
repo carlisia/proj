@@ -72,7 +72,7 @@ func TestLimitsOfARecordedAnswer(t *testing.T) {
 		t.Errorf("before the first question: %+v", limits)
 	}
 	run(talk(recorded(t, "limits.jsonl")))
-	if err := RefreshLimits(); err != nil {
+	if err := RefreshLimits(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	limits := ReadLimits(time.Hour)
@@ -124,7 +124,7 @@ func TestReasonWhenThereAreNoLimits(t *testing.T) {
 				askLimit = 2 * time.Second
 			}
 			start := time.Now()
-			if err := RefreshLimits(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			if err := RefreshLimits(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("the error is %v", err)
 			}
 			if took := time.Since(start); took > 6*time.Second {
@@ -142,13 +142,13 @@ func TestReasonWhenThereAreNoLimits(t *testing.T) {
 func TestLastLimitsAreKeptForADay(t *testing.T) {
 	run, _ := fakeCodex(t)
 	run(talk(recorded(t, "limits.jsonl")))
-	if err := RefreshLimits(); err != nil {
+	if err := RefreshLimits(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	age(t, time.Hour)
 	told := kept().At
 	run(talk(recorded(t, "signed-out.jsonl")))
-	if RefreshLimits() == nil {
+	if RefreshLimits(t.Context()) == nil {
 		t.Error("a refusal gives no error")
 	}
 	limits := ReadLimits(time.Hour)
@@ -160,7 +160,7 @@ func TestLastLimitsAreKeptForADay(t *testing.T) {
 		t.Errorf("a day later: %+v", limits)
 	}
 	run(talk(recorded(t, "limits.jsonl")))
-	if err := RefreshLimits(); err != nil || !ReadLimits(time.Hour).Known() || kept().Unknown != "" {
+	if err := RefreshLimits(t.Context()); err != nil || !ReadLimits(time.Hour).Known() || kept().Unknown != "" {
 		t.Errorf("once it tells again: %+v, %v", kept(), err)
 	}
 	file, err := keptFile()
@@ -183,12 +183,12 @@ func TestOneProcessAsks(t *testing.T) {
 	if err != nil || turn == nil {
 		t.Fatal(turn, err)
 	}
-	if err := RefreshLimits(); err != nil || got() != "" {
+	if err := RefreshLimits(t.Context()); err != nil || got() != "" {
 		t.Errorf("while another asks: %v, asked %q", err, got())
 	}
 	turn.Close()
 	for range 2 {
-		if err := RefreshLimits(); err != nil {
+		if err := RefreshLimits(t.Context()); err != nil {
 			t.Error(err)
 		}
 	}
@@ -196,7 +196,7 @@ func TestOneProcessAsks(t *testing.T) {
 		t.Errorf("asked %d times in a row, want once", n)
 	}
 	age(t, askLimit)
-	if err := RefreshLimits(); err != nil || strings.Count(got(), "app-server") != 2 {
+	if err := RefreshLimits(t.Context()); err != nil || strings.Count(got(), "app-server") != 2 {
 		t.Errorf("not asked again later: %v", err)
 	}
 }

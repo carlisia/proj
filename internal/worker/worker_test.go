@@ -445,7 +445,8 @@ func TestOpenTakesOverTheFolderTasks(t *testing.T) {
 
 func TestSweep(t *testing.T) {
 	s := newStore(t)
-	must(t, s.Sweep())
+	must(t, os.Mkdir(s.dir, 0o700))
+	must(t, s.sweep())
 	must(t, s.Put(Worker{ID: "runs", State: Working}))
 	must(t, s.Put(Worker{ID: "over", State: Working, Until: time.Now().Add(-time.Minute)}))
 	must(t, s.Put(Worker{ID: "dead", State: Working, PID: nobody}))
@@ -457,7 +458,7 @@ func TestSweep(t *testing.T) {
 			must(t, os.Chtimes(file, long, long))
 		}
 	}
-	must(t, s.Sweep())
+	must(t, s.sweep())
 	entries, err := os.ReadDir(s.dir)
 	must(t, err)
 	var left []string
@@ -491,12 +492,12 @@ func TestRehomeAndFollow(t *testing.T) {
 	}
 
 	// The conversation was cleared: the same Claude Code now runs the session s2.
-	must(t, s.Follow(Parent{Session: "s2", Block: "b1", PID: nobody}))
+	must(t, s.follow(Parent{Session: "s2", Block: "b1", PID: nobody}))
 	if got := parents(); got != "mine=s2, no pane=s1, other pane=s1, other process=s1" {
 		t.Errorf("after the clear: %s", got)
 	}
-	must(t, s.Follow(Parent{Block: "b1", PID: nobody}))
-	must(t, s.Follow(Parent{Session: "s3"}))
+	must(t, s.follow(Parent{Block: "b1", PID: nobody}))
+	must(t, s.follow(Parent{Session: "s3"}))
 	if got := parents(); got != "mine=s2, no pane=s1, other pane=s1, other process=s1" {
 		t.Errorf("after following a parent without a session, and one without a pane: %s", got)
 	}
@@ -518,5 +519,42 @@ func TestRehomeAndFollow(t *testing.T) {
 	// A pane that does not tell its process keeps what is known of the last one.
 	if got := second.Moved("s4", "block:b3", 0); got != (Parent{Session: "s4", Block: "b1", PID: nobody}) {
 		t.Errorf("moved to a pane without a process: %+v", got)
+	}
+}
+
+// Undo gives the place of a worker back to the one before it, and to none when there was none.
+// A worker that was reported under the ID since then stays.
+func TestUndo(t *testing.T) {
+	s := newStore(t)
+	mine, err := Worker{ID: "x", State: Working}.Bound(os.Getpid())
+	must(t, err)
+	before, err := s.Report(mine, true)
+	if must(t, err); before != (Worker{}) {
+		t.Errorf("a first report took the place of %+v", before)
+	}
+	must(t, s.Undo(mine, before))
+	must(t, s.Undo(mine, before))
+	if got := ids(t, s); got != "" {
+		t.Errorf("after the undo of a first report: %q", got)
+	}
+
+	was, err := Worker{ID: "x", State: Idle, Note: "at rest"}.Bound(sleeper(t).Process.Pid)
+	must(t, err)
+	must(t, s.Put(was))
+	before, err = s.Report(mine, true)
+	if must(t, err); before != was {
+		t.Errorf("the report took the place of %+v, want %+v", before, was)
+	}
+	must(t, s.Undo(mine, before))
+	if got, err := s.List(); err != nil || len(got) != 1 || got[0] != was {
+		t.Errorf("after the undo: %+v, %v, want %+v", got, err, was)
+	}
+
+	before, err = s.Report(mine, true)
+	must(t, err)
+	must(t, s.Put(Worker{ID: "x", State: Blocked, Note: "later"}))
+	must(t, s.Undo(mine, before))
+	if got, err := s.List(); err != nil || len(got) != 1 || got[0].Note != "later" {
+		t.Errorf("the undo took away a later report: %+v, %v", got, err)
 	}
 }

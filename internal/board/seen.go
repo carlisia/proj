@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +39,15 @@ func waitOf(s session) string {
 type seen struct {
 	file string
 	all  map[string]lastTurn
+
+	// owed are the changes that the user made and that the file lacks, since it could not be
+	// read or written then. They are made again at every change until the file has them.
+	owed []func(all map[string]lastTurn) bool
 }
+
+// keepClosed is how long the record of a session outlasts it, counted from the record's Since.
+// A look can miss a session that is open, and a board of another Rex server has other ones.
+const keepClosed = 30 * 24 * time.Hour
 
 // look takes in the open sessions, and turns each unread session that the user has seen
 // into an idle one. A session is seen when its tab is the one that is up after it was not:
@@ -54,8 +64,19 @@ func (s *seen) look(sessions map[string]session) {
 	s.change(func(all map[string]lastTurn) (changed bool) {
 		for id, was := range all {
 			now, open := sessions[id]
+			if !open {
+				if time.Since(was.Since) > keepClosed {
+					delete(all, id)
+					changed = true
+				}
+				continue
+			}
+			// Rex could not tell the state of this one, which says nothing new.
+			if now.state == stateUnknown {
+				continue
+			}
 			if was.Cleared != "" {
-				if open && now.state.clearable() && waitOf(now) == was.Cleared {
+				if now.state.clearable() && waitOf(now) == was.Cleared {
 					now.state, now.cleared = stateUnread, true
 					sessions[id] = now
 					continue
@@ -64,7 +85,7 @@ func (s *seen) look(sessions map[string]session) {
 				changed = true
 				continue
 			}
-			if over := now.state == stateUnread || now.state == stateCommit; !open || !over || !now.since.Equal(was.Since) {
+			if over := now.state == stateUnread || now.state == stateCommit; !over || !now.since.Equal(was.Since) {
 				delete(all, id)
 				changed = true
 			}
@@ -96,7 +117,7 @@ func (s *seen) clear(what session) {
 	if s == nil {
 		return
 	}
-	s.change(func(all map[string]lastTurn) bool {
+	s.act(func(all map[string]lastTurn) bool {
 		all[what.id] = lastTurn{Since: what.since, Cleared: waitOf(what)}
 		return true
 	})
@@ -107,7 +128,7 @@ func (s *seen) restore(id string) {
 	if s == nil {
 		return
 	}
-	s.change(func(all map[string]lastTurn) bool {
+	s.act(func(all map[string]lastTurn) bool {
 		if all[id].Cleared == "" {
 			return false
 		}
@@ -132,6 +153,13 @@ func (s *seen) opened(id string) {
 	})
 }
 
+// act is change for what the user did, which is not lost when the file cannot be read or
+// written.
+func (s *seen) act(does func(all map[string]lastTurn) bool) {
+	s.owed = append(s.owed, does)
+	s.change(func(map[string]lastTurn) bool { return false })
+}
+
 // change lets a function change the records, and saves them when it reports that it did.
 // Boards take turns. A file that cannot be read or written leaves this board with what it
 // knows itself, since a badge is not worth an error.
@@ -139,27 +167,39 @@ func (s *seen) change(with func(all map[string]lastTurn) bool) {
 	if s.all == nil {
 		s.all = map[string]lastTurn{}
 	}
+	apply := func() (changed bool) {
+		for _, does := range s.owed {
+			changed = does(s.all) || changed
+		}
+		return with(s.all) || changed
+	}
 	if s.file == "" {
-		with(s.all)
+		apply()
+		s.owed = nil
 		return
 	}
 	// A look runs between two keys, so a turn that does not come is not waited for.
 	turn, err := lock.NamedBriefly("seen")
 	if err != nil {
-		with(s.all)
+		apply()
 		return
 	}
 	defer turn.Close()
-	if data, err := os.ReadFile(s.file); err == nil {
-		saved := map[string]lastTurn{}
-		if json.Unmarshal(data, &saved) == nil {
-			s.all = saved
-		}
-	}
-	if !with(s.all) {
+	data, err := os.ReadFile(s.file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// What the file holds is not known, so it is not written over.
+		apply()
 		return
 	}
-	data, err := json.Marshal(s.all)
+	var saved map[string]lastTurn
+	if err == nil && json.Unmarshal(data, &saved) == nil && saved != nil {
+		s.all = saved
+	}
+	if !apply() {
+		s.owed = nil
+		return
+	}
+	data, err = json.Marshal(s.all)
 	if err != nil {
 		return
 	}
@@ -170,5 +210,7 @@ func (s *seen) change(with func(all map[string]lastTurn) bool) {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return
 	}
-	_ = os.Rename(tmp, s.file)
+	if os.Rename(tmp, s.file) == nil {
+		s.owed = nil
+	}
 }

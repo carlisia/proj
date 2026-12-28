@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,7 +183,7 @@ func TestTheBoardOpensOnTheProviderSeenLast(t *testing.T) {
 func TestEachProviderIsRefreshedByItself(t *testing.T) {
 	var asked []string
 	ask := func(name string) Provider {
-		return Provider{Name: name, Refresh: func() error { asked = append(asked, name); return nil }}
+		return Provider{Name: name, Refresh: func(context.Context) error { asked = append(asked, name); return nil }}
 	}
 	m := newModel(Options{Providers: []Provider{ask("Claude"), {Name: "Cursor"}, ask("Codex")}})
 	was := m
@@ -204,5 +205,29 @@ func TestEachProviderIsRefreshedByItself(t *testing.T) {
 	}
 	if cmd(); strings.Join(asked, " ") != "Codex Codex" {
 		t.Errorf("asked %q", asked)
+	}
+}
+
+// A board that ends tells its refreshes, and waits for them, but not for one that goes on.
+func TestRefreshesEndWithTheBoard(t *testing.T) {
+	ended, forever := false, make(chan struct{})
+	defer close(forever)
+	for what, refresh := range map[string]func(context.Context) error{
+		"one that ends":    func(ctx context.Context) error { <-ctx.Done(); ended = true; return ctx.Err() },
+		"one that goes on": func(context.Context) error { <-forever; return nil },
+	} {
+		started := make(chan struct{})
+		m := newModel(Options{Providers: []Provider{{Refresh: func(ctx context.Context) error { close(started); return refresh(ctx) }}}})
+		ctx, end := context.WithCancel(t.Context())
+		m.refreshes.ctx = ctx
+		cmd := m.refreshLimits()
+		go cmd()
+		<-started
+		end()
+		start := time.Now()
+		m.refreshes.wait()
+		if took := time.Since(start); what == "one that ends" && (!ended || took >= refreshesEnd) || took > 3*refreshesEnd {
+			t.Errorf("%s: waited %s, and it ended: %v", what, took, ended)
+		}
 	}
 }

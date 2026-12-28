@@ -304,3 +304,88 @@ func TestSkillThatCannotBeRead(t *testing.T) {
 		t.Errorf("the file is %v, %v", info, err)
 	}
 }
+
+const ownSkill = "---\nname: proj\n---\nmine\n"
+
+// A SKILL.md that the user puts in the place of the skill while setup or remove runs is theirs,
+// at whichever step it arrives.
+func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
+	outdated := skillCopy() + "older\n"
+	for _, test := range []struct {
+		name, before string
+		args         []string
+		at           int // the move that the file arrives before
+	}{
+		{"setup", "", []string{"setup"}, 1},
+		{"update, before the old one goes", outdated, []string{"setup"}, 1},
+		{"update, before the new one comes", outdated, []string{"setup"}, 2},
+		{"setup --force", "---\nname: proj\n---\nfirst\n", []string{"setup", "--force"}, 1},
+		{"remove", skillCopy(), []string{"remove"}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir, file := skillPlace(t)
+			if test.before != "" {
+				put(t, file, test.before)
+			}
+			moves := 0
+			beforeSkillMove = func() {
+				if moves++; moves == test.at {
+					// An editor saves a file by a rename.
+					put(t, file+".new", ownSkill)
+					if err := os.Rename(file+".new", file); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			t.Cleanup(func() { beforeSkillMove = func() {} })
+			if out, err := skill(test.args...); err == nil || !strings.Contains(err.Error(), "left as it is") {
+				t.Errorf("%v: %q, %v", test.args, out, err)
+			}
+			if text, err := os.ReadFile(file); err != nil || string(text) != ownSkill {
+				t.Errorf("the file of the user is %q, %v", text, err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+				t.Errorf("the folder has %v, %v; want SKILL.md alone", entries, err)
+			}
+		})
+	}
+}
+
+// A setup or a remove that was stopped leaves its files, or an empty folder. remove clears them,
+// and leaves a file of the user that has such a name.
+func TestSkillRemoveClearsWhatAStoppedRunLeft(t *testing.T) {
+	for name, left := range map[string]map[string]string{
+		"an empty folder":       {},
+		"before the text":       {".setup-1": ""},
+		"before the last step":  {".setup-1": skillCopy(), ".setup-old-2": skillCopy() + "older\n"},
+		"with a file of theirs": {".setup-1": skillCopy(), ".setup-notes": "mine"},
+	} {
+		for _, installed := range []bool{false, true} {
+			dir, file := skillPlace(t)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for f, text := range left {
+				put(t, filepath.Join(dir, f), text)
+			}
+			if installed {
+				put(t, file, skillCopy())
+			}
+			was := tree(t, dir)
+			if out, err := skill("remove", "--dry-run"); err != nil || tree(t, dir) != was {
+				t.Errorf("%s: remove --dry-run changed the folder: %q, %v", name, out, err)
+			}
+			if out, err := skill("remove"); err != nil {
+				t.Errorf("%s: remove: %q, %v", name, out, err)
+			}
+			if text, theirs := left[".setup-notes"]; theirs {
+				got, err := os.ReadFile(filepath.Join(dir, ".setup-notes"))
+				if entries, _ := os.ReadDir(dir); err != nil || string(got) != text || len(entries) != 1 {
+					t.Errorf("%s: the folder has %v, and their file %q, %v", name, entries, got, err)
+				}
+			} else if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+				t.Errorf("%s: the folder is still there: %v", name, err)
+			}
+		}
+	}
+}

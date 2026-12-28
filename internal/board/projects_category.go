@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
 	"maps"
@@ -217,9 +218,18 @@ func (m *model) showCategory(category string) {
 		return
 	}
 	// One that cannot be written costs the next board its start, which is not worth an error.
-	tmp := file + ".tmp"
-	if os.MkdirAll(filepath.Dir(file), 0o755) == nil && os.WriteFile(tmp, []byte(category), 0o644) == nil {
-		_ = os.Rename(tmp, file)
+	if os.MkdirAll(filepath.Dir(file), 0o755) != nil {
+		return
+	}
+	// Each board writes a file of its own first, since two that share one mix their names.
+	tmp, err := os.CreateTemp(filepath.Dir(file), ".category-*")
+	if err != nil {
+		return
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(category)
+	if errors.Join(err, tmp.Close()) == nil {
+		_ = os.Rename(tmp.Name(), file)
 	}
 }
 

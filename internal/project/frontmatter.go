@@ -241,6 +241,10 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if err != nil || bytes.Equal(late, data) {
 		return err == nil, err
 	}
+	// What was added at the end goes to the end of the new note, which can have more by now.
+	if added, only := bytes.CutPrefix(late, data); only && appendTo(path, added) == nil {
+		return true, nil
+	}
 	if err := replaceFile(tmp, late, mode); err != nil {
 		return false, err
 	}
@@ -250,6 +254,16 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 
 // beforeRename runs when a write is about to replace the file, for a test to edit it then.
 var beforeRename = func() {}
+
+// appendTo adds to the end of a file that is there.
+func appendTo(path string, text []byte) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(text)
+	return errors.Join(err, f.Close())
+}
 
 // replaceFile writes a file anew with this mode, also over one that may not be written.
 func replaceFile(path string, data []byte, mode fs.FileMode) error {

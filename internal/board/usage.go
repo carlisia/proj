@@ -1,9 +1,11 @@
 package board
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,8 +24,32 @@ type Provider struct {
 	Read func(old time.Duration) usage.Limits
 
 	// Refresh makes Read return new ones. It can be nil. It is called when they are old. The
-	// board does not show its error: Read tells why there are none.
-	Refresh func() error
+	// board does not show its error: Read tells why there are none. Its context ends with the
+	// board. It then ends what it started and returns, and leaves what Read returns as it was.
+	Refresh func(context.Context) error
+}
+
+// refreshes are the calls of Refresh that a board has under way.
+type refreshes struct {
+	ctx     context.Context
+	running sync.RWMutex // held for reading by each of them
+}
+
+// refreshesEnd is how long a board that ends waits for its refreshes to end what they started.
+const refreshesEnd = time.Second
+
+// wait returns once none is under way, or after refreshesEnd.
+func (r *refreshes) wait() {
+	none := make(chan struct{})
+	go func() {
+		r.running.Lock()
+		defer r.running.Unlock()
+		close(none)
+	}()
+	select {
+	case <-none:
+	case <-time.After(refreshesEnd):
+	}
 }
 
 // provider is one of Options.Providers, with what the board knows of it.
@@ -126,9 +152,11 @@ func (m *model) refreshLimits() tea.Cmd {
 			continue
 		}
 		p.refreshing, p.asked = true, time.Now()
-		refresh := p.Refresh
+		refresh, all := p.Refresh, m.refreshes
 		cmds = append(cmds, func() tea.Msg {
-			_ = refresh()
+			all.running.RLock()
+			defer all.running.RUnlock()
+			_ = refresh(all.ctx)
 			return refreshedMsg{i}
 		})
 	}

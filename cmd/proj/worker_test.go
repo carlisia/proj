@@ -198,7 +198,7 @@ func TestWorkerModelReachesTheBoard(t *testing.T) {
 			t.Fatal(err, out)
 		}
 	}
-	sessions := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
+	sessions, _ := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
 	if got := sessions["s1"].Workers; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
 		t.Errorf("the session has %+v", got)
 	}
@@ -213,7 +213,7 @@ func TestWorkerStateChangeReachesTheBoard(t *testing.T) {
 		if out, err := projWorker(args...); err != nil {
 			t.Fatal(err, out)
 		}
-		sessions := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
+		sessions, _ := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
 		return sessions["s1"].Workers[0]
 	}
 	first := report("start", "a")
@@ -623,5 +623,204 @@ func TestWorkerCompletesIDs(t *testing.T) {
 	}
 	if offers, _ := completeWorker(nil, []string{"fm/a"}, ""); len(offers) != 0 {
 		t.Errorf("offers %q after the ID", offers)
+	}
+}
+
+// startWorker reports a worker with a process that runs, and returns the file of its record.
+func startWorker(t *testing.T, id string) (file string, pid int) {
+	t.Helper()
+	had := recorded(t)
+	pid = sleeper(t).Process.Pid
+	if out, err := projWorker("start", id, "--pid", strconv.Itoa(pid)); err != nil {
+		t.Fatal(err, out)
+	}
+	for _, file := range recorded(t) {
+		if !slices.Contains(had, file) {
+			return file, pid
+		}
+	}
+	t.Fatalf("no file was written for %s", id)
+	return "", 0
+}
+
+// unreadable keeps a file or a folder from being read until the test ends or calls back.
+func unreadable(t *testing.T, path string) (back func()) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back = func() { _ = os.Chmod(path, info.Mode().Perm()) }
+	t.Cleanup(back)
+	if err := os.Chmod(path, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	return back
+}
+
+// A list that could not be read whole says so, beside the workers that it could read: an empty
+// list means that nothing runs.
+func TestWorkerListTellsWhatItCannotRead(t *testing.T) {
+	workersOf(t, "s1")
+	file, _ := startWorker(t, "hidden")
+	startWorker(t, "plain")
+	back := unreadable(t, file)
+	out, err := projWorker("list")
+	if err == nil || !strings.Contains(err.Error(), "a worker on record cannot be read") || !strings.Contains(out, "plain") {
+		t.Errorf("with a record that cannot be read: %v\n%s", err, out)
+	}
+	if out, err := projWorker("set", "hidden", "--state", "idle"); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("a change to it: %v\n%s", err, out)
+	}
+	back()
+	back = unreadable(t, filepath.Dir(file))
+	if out, err := projWorker("list"); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("with a folder that cannot be read: %v\n%s", err, out)
+	}
+	back()
+	if out, err := projWorker("list"); err != nil || !strings.Contains(out, "hidden") || !strings.Contains(out, "plain") {
+		t.Errorf("once all can be read: %v\n%s", err, out)
+	}
+}
+
+// A report clears away the workers that are over. One whose record cannot be read may run.
+func TestWorkerReportKeepsWhatItCannotRead(t *testing.T) {
+	store := workersOf(t, "s1")
+	file, _ := startWorker(t, "hidden")
+	long := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(file, long, long); err != nil {
+		t.Fatal(err)
+	}
+	back := unreadable(t, file)
+	startWorker(t, "next")
+	back()
+	if got := listed(t, store); got != "hidden working, next working" {
+		t.Errorf("on record: %s", got)
+	}
+}
+
+// A run whose command does not start gives its ID back to the worker that had it.
+func TestWorkerRunOfNoProgramKeepsTheWorkerBefore(t *testing.T) {
+	store := workersOf(t, "s1")
+	_, pid := startWorker(t, "fm/api")
+	text := filepath.Join(t.TempDir(), "worker.sh")
+	if err := os.WriteFile(text, []byte("echo no line that names a shell\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := projWorker("run", "--id", "fm/api", "--", text)
+	if err == nil || !strings.Contains(err.Error(), "exec format error") {
+		t.Fatalf("the run: %v\n%s", err, out)
+	}
+	if workers, err := store.List(); err != nil || len(workers) != 1 || workers[0].PID != pid {
+		t.Errorf("on record: %+v, %v, want process %d", workers, err, pid)
+	}
+	if want := "process " + strconv.Itoa(pid) + " is on record as \"fm/api\" again"; !strings.Contains(out, want) {
+		t.Errorf("the run does not say %q:\n%s", want, out)
+	}
+}
+
+// A run that takes the ID of a worker that still runs says so, since that one is then on no
+// board. Under an ID that is free it says nothing.
+func TestWorkerRunTellsOfTheWorkerItReplaces(t *testing.T) {
+	workersOf(t, "s1")
+	_, pid := startWorker(t, "fm/api")
+	for id, want := range map[string]string{"fm/api": "process " + strconv.Itoa(pid) + " still runs", "free": ""} {
+		out, err := projCmd(t, "worker", "run", "--id", id, "--", "true").CombinedOutput()
+		if err != nil || !strings.Contains(string(out), want) || want == "" && len(out) > 0 {
+			t.Errorf("a run as %s: %v, %q, want %q", id, err, out, want)
+		}
+	}
+}
+
+// A report waits for one turn at the store, however much it does there: whoever takes the
+// store next cannot hold it up a second time.
+func TestWorkerReportTakesOneTurn(t *testing.T) {
+	workersOf(t, "s1")
+	file, _ := startWorker(t, "before")
+	folder := filepath.Dir(file)
+	// Enough to clear away for the turn to be seen.
+	for i := range 300 {
+		if err := os.WriteFile(filepath.Join(folder, strconv.Itoa(i)+".json"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, err := os.Open(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported, waiting := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(waiting)
+		for syscall.Flock(int(next.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			_ = syscall.Flock(int(next.Fd()), syscall.LOCK_UN)
+			select {
+			case <-reported:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+		_ = syscall.Flock(int(next.Fd()), syscall.LOCK_EX) // and keeps it
+	}()
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s2")
+	out, err := projWorker("start", "x")
+	close(reported)
+	<-waiting
+	_ = next.Close()
+	if err != nil {
+		t.Errorf("a report beside one other program that takes the store: %v\n%s", err, out)
+	}
+}
+
+// A worker reports to the session that its environment names, which can be from before a clear.
+// Its reports leave the other workers with the session that the Claude Code has now.
+func TestWorkerReportFromBeforeAClearMovesNoOther(t *testing.T) {
+	store := workersOf(t, "s1")
+	startWorker(t, "orchestrator")
+	inherited, err := projWorker("parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s2")
+	startWorker(t, "fresh")
+	t.Setenv(worker.ParentEnv, strings.TrimSpace(inherited))
+	startWorker(t, "nested")
+	parents := func() string {
+		workers, _ := store.List()
+		var all []string
+		for _, w := range workers {
+			all = append(all, w.ID+"="+w.Parent.Session)
+		}
+		return strings.Join(all, " ")
+	}
+	if got := parents(); got != "orchestrator=s2 fresh=s2 nested=s1" {
+		t.Errorf("after a report with the session from before the clear: %s", got)
+	}
+	// The next report from the session itself takes the nested one along.
+	t.Setenv(worker.ParentEnv, "")
+	startWorker(t, "last")
+	if got := parents(); got != "orchestrator=s2 fresh=s2 nested=s2 last=s2" {
+		t.Errorf("after the next report from the session: %s", got)
+	}
+}
+
+// The list is one line for each worker, whatever the session that it was reported for is
+// called, and has its times in the time zone of whoever reads it.
+func TestWorkerListIsSafeToPrintAndLocal(t *testing.T) {
+	workersOf(t, "s1")
+	if out, err := projWorker("start", "x", "--parent", "session:s\x1b[2J\n1,block:b\x1b]0;t\x07\u202e1"); err != nil {
+		t.Fatal(err, out)
+	}
+	out, err := projWorker("list")
+	if err != nil || strings.Count(out, "\n") != 2 || strings.ContainsAny(out, "\x1b\x07\u202e") {
+		t.Errorf("the list is %q, %v", out, err)
+	}
+	now := time.Now()
+	_, offset := now.Zone()
+	away := now.In(time.FixedZone("away", offset+3*60*60))
+	if got, want := ends(worker.Worker{Until: away}), "at "+now.Format(time.TimeOnly); got != want {
+		t.Errorf("a worker that was reported in another time zone ends %q, want %q", got, want)
 	}
 }

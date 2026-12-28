@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"errors"
 	"image/color"
 	"slices"
@@ -490,7 +491,7 @@ func TestOutlook(t *testing.T) {
 
 func TestLimitsRefresh(t *testing.T) {
 	calls := 0
-	m := newModel(Options{Providers: []Provider{{Refresh: func() error { calls++; return errors.New("signed out") }}}})
+	m := newModel(Options{Providers: []Provider{{Refresh: func(context.Context) error { calls++; return errors.New("signed out") }}}})
 	m.providers[0].limits.Looked = time.Now()
 	if m.refreshLimits() != nil {
 		t.Error("new limits are refreshed")

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func TestProvidersThatAreInstalled(t *testing.T) {
 			if !strings.Contains(tt.installed, strings.ToLower(p.Name)) {
 				continue
 			}
-			if err := p.Refresh(); err == nil {
+			if err := p.Refresh(t.Context()); err == nil {
 				t.Errorf("%s: a command that fails gives no error", p.Name)
 			}
 			asked, _ := os.ReadFile(filepath.Join(bin, "asked"))
@@ -284,7 +285,8 @@ func TestOneBoardGivesTheNotices(t *testing.T) {
 // workersOn says what the board is given: each session's workers as "session: name state note".
 func workersOn(store worker.Store, sessions map[string]rex.OpenSession) string {
 	var all []string
-	for session, open := range withWorkers(store, sessions) {
+	found, _ := withWorkers(store, sessions)
+	for session, open := range found {
 		for _, on := range open.Workers {
 			all = append(all, strings.TrimSpace(session+": "+on.Name+" "+on.State+" "+on.Note))
 		}
@@ -316,7 +318,10 @@ func TestBoardGetsReportedWorkers(t *testing.T) {
 		"s1": {Pane: "block:b1", PID: nobody, State: "done", Workers: []rex.Worker{{Name: "npm run dev", State: "working"}}},
 		"s2": {Pane: "block:b2", PID: another, State: "done"},
 	}
-	got := withWorkers(store, sessions)
+	got, err := withWorkers(store, sessions)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A worker has the time that it was reported at, whatever its state is. What Claude
 	// Code runs has the time that Rex gave it, which here is none.
 	want := []rex.Worker{
@@ -395,5 +400,61 @@ func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
 	put("y", worker.Parent{Session: "gone", Block: "b3", PID: me, Born: "1.000000"})
 	if got := workersOn(store, map[string]rex.OpenSession{"s7": onPane("b3", me)}); got != "" {
 		t.Errorf("with a later process under the parent's ID: %s", got)
+	}
+}
+
+// While nothing names the session of a pane, the board has it under the pane's own ID. Its
+// workers show there, and their records keep the session, which finds them after a resume.
+func TestBoardKeepsTheSessionOfWorkersInAPaneWithoutAName(t *testing.T) {
+	store := workersOf(t, "")
+	if err := store.Put(worker.Worker{ID: "w", State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b1", PID: nobody}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		sessions map[string]rex.OpenSession
+		want     string
+	}{
+		{map[string]rex.OpenSession{"b1": {Pane: "b1", PID: nobody}}, "b1: w working"},
+		{map[string]rex.OpenSession{"s1": {Claude: "s1", Pane: "b2", PID: another}}, "s1: w working"},
+	} {
+		if got := workersOn(store, step.sessions); got != step.want {
+			t.Errorf("the board has %q, want %q", got, step.want)
+		}
+	}
+}
+
+// The board shows nothing new while it waits for the store, so a program that keeps the store
+// does not keep the board, however many records it has to change.
+func TestBoardWaitsBrieflyForTheStore(t *testing.T) {
+	store := workersOf(t, "")
+	for _, id := range []string{"a", "b"} {
+		if err := store.Put(worker.Worker{ID: id, State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b1", PID: nobody}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stuck, err := os.Open(filepath.Dir(recorded(t)[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stuck.Close()
+	if err := syscall.Flock(int(stuck.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	cleared := map[string]rex.OpenSession{"s2": {Claude: "s2", Pane: "b1", PID: nobody}}
+	start := time.Now()
+	if got := workersOn(store, cleared); got != "s2: a working, s2: b working" {
+		t.Errorf("the board has %q", got)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("a look took %s", took)
+	}
+	// Once the store is free, the next look makes the changes.
+	if err := syscall.Flock(int(stuck.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	workersOn(store, map[string]rex.OpenSession{"s2": {Claude: "s2", Pane: "b1", PID: nobody}})
+	workers, err := store.List()
+	if err != nil || len(workers) != 2 || workers[0].Parent.Session != "s2" || workers[1].Parent.Session != "s2" {
+		t.Errorf("on record after the next look: %+v, %v", workers, err)
 	}
 }

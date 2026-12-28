@@ -93,7 +93,8 @@ func workerStartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return report(store, w)
+			_, err = store.Report(w, current(parent))
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&parent, "parent", "", parentFlag)
@@ -107,14 +108,10 @@ func workerStartCmd() *cobra.Command {
 	return cmd
 }
 
-// report puts a worker on record. It first clears away the workers that are over, and gives the
-// workers that the same Claude Code reported under an earlier session ID the one it has now.
-func report(store worker.Store, w worker.Worker) error {
-	// Neither is worth failing a report for: the next one does them again.
-	_ = store.Sweep()
-	_ = store.Follow(w.Parent)
-	return store.Put(w)
-}
+// current reports whether the session to report to, with named for --parent, is the one that
+// its Claude Code has now. ParentEnv keeps the one from when the worker around this process was
+// started, and the user can have cleared the conversation since.
+func current(named string) bool { return named != "" || os.Getenv(worker.ParentEnv) == "" }
 
 func workerSetCmd() *cobra.Command {
 	var title, state, note string
@@ -208,29 +205,31 @@ func workerListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			workers, err := store.List()
-			if err != nil || len(workers) == 0 {
-				return err
+			workers, unread := store.List()
+			if len(workers) == 0 {
+				return unread
 			}
 			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			fmt.Fprintln(table, "ID\tSTATE\tTITLE\tNOTE\tENDS\tPARENT")
 			for _, w := range workers {
 				fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", w.ID, w.State, w.Title, w.Note, ends(w), w.Parent)
 			}
-			return table.Flush()
+			return errors.Join(table.Flush(), unread)
 		},
 	}
 }
 
 // ends says what ends a worker besides "proj worker done".
 func ends(w worker.Worker) string {
+	// The record has the time zone of whoever reported the worker.
+	until := w.Until.Local().Format(time.TimeOnly)
 	switch {
 	case w.PID > 0 && !w.Until.IsZero():
-		return fmt.Sprintf("with process %d, or at %s", w.PID, w.Until.Format(time.TimeOnly))
+		return fmt.Sprintf("with process %d, or at %s", w.PID, until)
 	case w.PID > 0:
 		return "with process " + strconv.Itoa(w.PID)
 	case !w.Until.IsZero():
-		return "at " + w.Until.Format(time.TimeOnly)
+		return "at " + until
 	}
 	return "when done"
 }
@@ -285,7 +284,7 @@ func workerRunCmd() *cobra.Command {
 			if w.Title == "" {
 				w.Title = filepath.Base(args[0])
 			}
-			return runWorker(store, w, args, cmd.ErrOrStderr())
+			return runWorker(store, w, current(parent), args, cmd.ErrOrStderr())
 		},
 	}
 	// What follows the command's name is the command's own.
@@ -300,13 +299,14 @@ func workerRunCmd() *cobra.Command {
 // runWorker puts a command in the place of proj, as a worker, and returns only when the command
 // did not start. The worker goes on record first, under the process that the command takes on,
 // and nothing takes it off: it is over once that process is gone, and the next report clears
-// its file. A nil store keeps no record.
-func runWorker(store *worker.Store, w worker.Worker, command []string, errs io.Writer) error {
+// its file. A nil store keeps no record, and follow is as Report takes it.
+func runWorker(store *worker.Store, w worker.Worker, follow bool, command []string, errs io.Writer) error {
 	cmd := exec.Command(command[0], command[1:]...)
 	if cmd.Err != nil {
 		return cmd.Err
 	}
 	cmd.Env = append(os.Environ(), worker.IDEnv+"="+w.ID)
+	takeBack := func() {}
 	if store != nil {
 		cmd.Env = append(cmd.Env, worker.ParentEnv+"="+w.Parent.String())
 		w.Since = time.Now()
@@ -314,16 +314,26 @@ func runWorker(store *worker.Store, w worker.Worker, command []string, errs io.W
 		// The command takes on the process of proj, so that is its own. One that cannot be
 		// reported runs all the same.
 		if bound, err := w.Bound(os.Getpid()); err == nil {
-			if err := report(*store, bound); err != nil {
+			if before, err := store.Report(bound, follow); err != nil {
 				fmt.Fprintf(errs, "proj worker: %s is not reported: %v\n", command[0], err)
+			} else {
+				taken := before.PID > 0 && before.PID != bound.PID
+				if taken {
+					fmt.Fprintf(errs, "proj worker: process %d still runs and is not on record as %q any more; another --id keeps both\n", before.PID, w.ID)
+				}
+				takeBack = func() {
+					if err := store.Undo(bound, before); err != nil {
+						fmt.Fprintf(errs, "proj worker: the record of %q is not as it was: %v\n", w.ID, err)
+					} else if taken {
+						fmt.Fprintf(errs, "proj worker: process %d is on record as %q again\n", before.PID, w.ID)
+					}
+				}
 			}
 		}
 	}
 	// No proj stays to pass signals on: a terminal sends its Ctrl-C to the command as well,
 	// which would then get it twice. Environ has each variable once, with its last value.
 	err := syscall.Exec(cmd.Path, cmd.Args, cmd.Environ())
-	if store != nil {
-		_ = store.Drop(w.ID)
-	}
+	takeBack()
 	return fmt.Errorf("%s: %w", command[0], err)
 }

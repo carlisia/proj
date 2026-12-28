@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -730,5 +731,38 @@ func TestOneCategoryIsNoList(t *testing.T) {
 		if strings.TrimSpace(over) != "" || m.chipRow() != summaryLines-2 || m.headerHeight() != summaryLines+barLines {
 			t.Errorf("%q has %q over the bar, the filters on line %d and a header of %d", folders, over, m.chipRow(), m.headerHeight())
 		}
+	}
+}
+
+// Boards that go to another category at one moment leave the name of one of them, and never a
+// mix of two or a part of one.
+func TestBoardsAtOnceWriteACategoryWhole(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "category")
+	names := []string{"side", "work", "personal"}
+	var boards sync.WaitGroup
+	for _, name := range names {
+		boards.Go(func() {
+			m := newModel(Options{CategoryFile: file})
+			for range 500 {
+				m.showCategory(name)
+			}
+		})
+	}
+	over := make(chan struct{})
+	go func() { boards.Wait(); close(over) }()
+	for reading := true; reading; {
+		select {
+		case <-over:
+			reading = false
+		default:
+		}
+		if got, err := os.ReadFile(file); err == nil && !slices.Contains(names, string(got)) {
+			t.Errorf("the file has %q", got)
+			break
+		}
+	}
+	<-over
+	if left, err := os.ReadDir(filepath.Dir(file)); err != nil || len(left) != 1 {
+		t.Errorf("the folder has %v, %v; want the file alone", left, err)
 	}
 }

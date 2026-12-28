@@ -2,10 +2,13 @@
 package board
 
 import (
+	"context"
 	"image/color"
 	"maps"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -83,7 +86,16 @@ type Choice struct {
 // Run shows the board until the user leaves it. The choice is nil unless one is left for
 // the caller to open.
 func Run(opts Options) (*Choice, error) {
-	final, err := tea.NewProgram(newModel(opts)).Run()
+	ctx, end := context.WithCancel(context.Background())
+	// Closing the pane of the board hangs up, more than once at times. That ends the board as the
+	// user does, and not before its refreshes have ended.
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
+	defer stop()
+	m := newModel(opts)
+	m.refreshes.ctx = ctx
+	final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	end()
+	m.refreshes.wait()
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +119,7 @@ type model struct {
 	older  int                 // how many more are done, and not among the cards, see maxDone
 
 	providers []provider // as in Options.Providers
+	refreshes *refreshes // of their limits
 	shown     string     // the name of the one that the user went to last, see cycle
 
 	categories []string          // as in Options.Categories
@@ -214,7 +227,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), shown: lastProvider(opts.ProviderFile), seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -377,7 +390,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case sessionsMsg:
 		m.outcome(&m.sessionsError, msg.err)
 		m.learn(msg.limits)
-		if msg.err == nil {
+		if msg.err == nil || msg.sessions != nil {
 			var was session
 			var wasOpen bool
 			if p := m.card(); p != nil {

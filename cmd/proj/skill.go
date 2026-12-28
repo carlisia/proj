@@ -144,6 +144,9 @@ func skillRemoveCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			switch s.state {
 			case skillMissing:
+				if !dryRun {
+					_ = s.removeFolder() // what a run that was stopped left
+				}
 				fmt.Fprintln(out, "not installed:", s.dir)
 				return nil
 			case skillForeign:
@@ -156,11 +159,15 @@ func skillRemoveCmd() *cobra.Command {
 				fmt.Fprintln(out, "would remove:", s.dir)
 				return nil
 			}
-			if err := os.Remove(s.file()); err != nil {
+			old, err := s.take()
+			if err != nil {
+				return err
+			}
+			if err := os.Remove(old); err != nil {
 				return err
 			}
 			// A folder with other files in it says that it exists, and stays.
-			if err := os.Remove(s.dir); errors.Is(err, fs.ErrExist) {
+			if err := s.removeFolder(); errors.Is(err, fs.ErrExist) {
 				fmt.Fprintln(out, "removed:", s.file(), "(its folder has other files, and stays)")
 				return nil
 			} else if err != nil {
@@ -198,6 +205,7 @@ type installedSkill struct {
 	dir   string // the folder of the skill, there or not
 	state string
 	what  string // the folder, or what is wrong with it
+	text  string // what the file has, when it could be read
 	fixed bool   // foreign, and not a plain file that --force may replace
 }
 
@@ -236,12 +244,13 @@ func findSkill() (installedSkill, error) {
 		}
 	}
 	text, err := os.ReadFile(s.file())
+	s.text = string(text)
 	switch {
 	case err != nil:
 		s.state, s.what = skillUnreadable, err.Error()
-	case string(text) == skillCopy():
+	case s.text == skillCopy():
 		s.state = skillCurrent
-	case strings.Contains(string(text), "\n"+skillMark):
+	case strings.Contains(s.text, "\n"+skillMark):
 		s.state = skillOutdated
 	default:
 		s.state = skillForeign
@@ -249,13 +258,22 @@ func findSkill() (installedSkill, error) {
 	return s, nil
 }
 
-// write puts the skill in its place, whole or not at all. A link that takes the place of the
-// file in the meantime is replaced, and what it leads to is not touched.
+// asideName begins the names of the files that setup and remove have in the folder of the skill
+// while they run. One that is stopped can leave such a file behind.
+const asideName = ".setup-"
+
+// beforeSkillMove runs when a file is about to be moved from or to the place of the skill, for a
+// test to put another one there at that moment.
+var beforeSkillMove = func() {}
+
+// write puts the skill in its place, whole or not at all. A file that someone else puts there in
+// the meantime stays, and write fails. The old copy goes first, so an update that is stopped right
+// then leaves no skill, and the next setup installs it.
 func (s installedSkill) write() error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.dir, ".setup-*")
+	tmp, err := os.CreateTemp(s.dir, asideName+"*")
 	if err != nil {
 		return err
 	}
@@ -264,5 +282,65 @@ func (s installedSkill) write() error {
 	if err := errors.Join(err, tmp.Chmod(0o644), tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), s.file())
+	old := ""
+	if s.state != skillMissing {
+		if old, err = s.take(); err != nil {
+			return err
+		}
+	}
+	beforeSkillMove()
+	// A hard link, unlike a rename, never goes over a file that is there.
+	if err = os.Link(tmp.Name(), s.file()); err != nil {
+		if _, gone := os.Lstat(s.file()); !errors.Is(gone, fs.ErrNotExist) {
+			err = s.changed()
+		} else if err = os.Rename(tmp.Name(), s.file()); err != nil && old != "" {
+			// A disk without hard links takes the rename. Here neither works, and the old one goes back.
+			return errors.Join(err, os.Rename(old, s.file()))
+		}
+	}
+	if old != "" {
+		os.Remove(old)
+	}
+	return err
+}
+
+// take moves the file of the skill to another name in its folder, and returns that path. A file
+// that is no longer the one findSkill read goes back, and take fails.
+func (s installedSkill) take() (string, error) {
+	old := filepath.Join(s.dir, fmt.Sprintf("%sold-%d", asideName, os.Getpid()))
+	beforeSkillMove()
+	if err := os.Rename(s.file(), old); err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(old)
+	if err == nil && info.Mode().IsRegular() {
+		var text []byte
+		if text, err = os.ReadFile(old); err == nil && string(text) == s.text {
+			return old, nil
+		}
+	}
+	if err == nil {
+		err = s.changed()
+	}
+	return "", errors.Join(err, os.Rename(old, s.file()))
+}
+
+func (s installedSkill) changed() error {
+	return fmt.Errorf("%s changed in the meantime and is left as it is; run the command again", s.file())
+}
+
+// removeFolder removes the folder of the skill if nothing is in it but what a setup or a remove
+// that was stopped left there. Such a file is empty or a copy that proj installed.
+func (s installedSkill) removeFolder() error {
+	entries, _ := os.ReadDir(s.dir)
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), asideName) || !e.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(s.dir, e.Name())
+		if text, err := os.ReadFile(path); err == nil && (len(text) == 0 || strings.Contains(string(text), "\n"+skillMark)) {
+			os.Remove(path)
+		}
+	}
+	return os.Remove(s.dir)
 }

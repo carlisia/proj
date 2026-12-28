@@ -122,11 +122,14 @@ func Root() (string, error) {
 }
 
 // Titled returns the full name of a project with this title, whatever its case, or "" if none
-// has it. The folder but does not count.
+// has it. The folder but does not count. A disk that takes two spellings of an accent for one
+// name, as that of a Mac does, makes them one title.
 func Titled(root, wanted, but string) (string, error) {
 	all, err := folders(root)
 	for _, f := range all {
-		if f.dir != but && strings.EqualFold(strings.TrimSpace(title(f.name())), strings.TrimSpace(wanted)) {
+		has := title(f.name())
+		as := strings.TrimSuffix(f.dir, has) + strings.TrimSpace(wanted)
+		if f.dir != but && (strings.EqualFold(strings.TrimSpace(has), strings.TrimSpace(wanted)) || Same(as, f.dir)) {
 			return Project{Name: f.name(), Category: f.category}.FullName(), nil
 		}
 	}
@@ -406,6 +409,9 @@ func highestNumber(root string) (int, error) {
 		for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
 			entries, err := os.ReadDir(parent)
 			if errors.Is(err, fs.ErrNotExist) && parent != root {
+				if _, err := os.Lstat(parent); err == nil {
+					return 0, fmt.Errorf("%s is a link to a folder that is not there, so its numbers are not known", parent)
+				}
 				continue
 			}
 			if err != nil {

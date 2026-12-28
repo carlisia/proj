@@ -30,3 +30,5 @@ checksum:
 release:
   # A tag such as v1.0.0-rc.1 makes a pre-release.
   prerelease: auto
+  # The highest version is the latest one, also when the job of an older tag runs again after it.
+  make_latest: legacy

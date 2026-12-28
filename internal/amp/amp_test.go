@@ -60,7 +60,7 @@ func TestBalanceOfARecordedAnswer(t *testing.T) {
 		t.Errorf("before the first question: %+v", limits)
 	}
 	run(recorded(t, "usage.txt"))
-	if err := RefreshLimits(); err != nil {
+	if err := RefreshLimits(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	limits := ReadLimits(time.Hour)
@@ -98,7 +98,7 @@ func TestReasonWhenThereIsNoBalance(t *testing.T) {
 				askLimit = 2 * time.Second
 			}
 			start := time.Now()
-			if err := RefreshLimits(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			if err := RefreshLimits(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("the error is %v", err)
 			}
 			if took := time.Since(start); took > 6*time.Second {
@@ -116,13 +116,13 @@ func TestReasonWhenThereIsNoBalance(t *testing.T) {
 func TestLastBalanceIsKeptForADay(t *testing.T) {
 	run, _ := fakeAmp(t)
 	run(recorded(t, "usage.txt"))
-	if err := RefreshLimits(); err != nil {
+	if err := RefreshLimits(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	age(t, time.Hour)
 	told := kept().At
 	run("echo 'Error: Invalid or missing API key.' >&2; exit 1\n")
-	if RefreshLimits() == nil {
+	if RefreshLimits(t.Context()) == nil {
 		t.Error("a refusal gives no error")
 	}
 	limits := ReadLimits(time.Hour)
@@ -134,7 +134,7 @@ func TestLastBalanceIsKeptForADay(t *testing.T) {
 		t.Errorf("a day later: %+v", limits)
 	}
 	run(recorded(t, "usage.txt"))
-	if err := RefreshLimits(); err != nil || !ReadLimits(time.Hour).Known() || kept().Unknown != "" {
+	if err := RefreshLimits(t.Context()); err != nil || !ReadLimits(time.Hour).Known() || kept().Unknown != "" {
 		t.Errorf("once it tells again: %+v, %v", kept(), err)
 	}
 	file, err := keptFile()
@@ -157,12 +157,12 @@ func TestOneProcessAsks(t *testing.T) {
 	if err != nil || turn == nil {
 		t.Fatal(turn, err)
 	}
-	if err := RefreshLimits(); err != nil || got() != "" {
+	if err := RefreshLimits(t.Context()); err != nil || got() != "" {
 		t.Errorf("while another asks: %v, called with %q", err, got())
 	}
 	turn.Close()
 	for range 2 {
-		if err := RefreshLimits(); err != nil {
+		if err := RefreshLimits(t.Context()); err != nil {
 			t.Error(err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestOneProcessAsks(t *testing.T) {
 		t.Errorf("called with %q in a row, want once", got())
 	}
 	age(t, askLimit)
-	if err := RefreshLimits(); err != nil || got() != "usage\nusage\n" {
+	if err := RefreshLimits(t.Context()); err != nil || got() != "usage\nusage\n" {
 		t.Errorf("not asked again later: %v", err)
 	}
 }

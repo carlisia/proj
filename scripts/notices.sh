@@ -5,12 +5,12 @@ set -eu
 cd "$(dirname "$0")/.."
 out=THIRD_PARTY_NOTICES.txt
 
-# add NAME FILE... appends the files that exist, and fails when none does.
+# add NAME FILE... appends the files that have text, and fails when none does.
 add() {
   name=$1 found=
   shift
   for file; do
-    [ -f "$file" ] || continue
+    [ -f "$file" ] && [ -s "$file" ] || continue
     found=1
     printf '\n==== %s: %s ====\n\n' "$name" "$(basename "$file")" >>"$out"
     cat "$file" >>"$out"
@@ -18,10 +18,10 @@ add() {
   [ -n "$found" ] || { echo "notices: no license file for $name" >&2; exit 1; }
 }
 
-# The two systems compile in different modules.
+# Each system and each processor of .goreleaser.yaml can compile in different modules.
 modules=$(
-  for os in darwin linux; do
-    GOOS=$os CGO_ENABLED=0 go list -deps \
+  for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+    GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go list -deps \
       -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/proj || exit 1
   done
 )

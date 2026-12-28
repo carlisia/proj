@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -40,8 +41,9 @@ var askLimit = 30 * time.Second
 // of it. When Amp does not tell, the balance of before stays, with the reason.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
-// at once: what that one learns is for all of them.
-func RefreshLimits() error {
+// at once: what that one learns is for all of them. One whose context ends keeps nothing, so
+// that the next one asks at once.
+func RefreshLimits(ctx context.Context) error {
 	// A lock that cannot be had for another reason is no reason to go without a new balance.
 	if turn, err := lock.Try("amp limits"); err == nil {
 		if turn == nil {
@@ -52,14 +54,23 @@ func RefreshLimits() error {
 			return nil
 		}
 	}
-	limits, err := ask()
+	limits, err := ask(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
 		reason := limits.Unknown
 		limits = kept()
 		limits.Unknown = reason
 	}
 	limits.Looked = time.Now()
-	return errors.Join(err, keep(limits))
+	failed := keep(limits)
+	if failed != nil {
+		unkept.Store(&limits)
+	} else {
+		unkept.Store(nil)
+	}
+	return errors.Join(err, failed)
 }
 
 // keptFile holds the balance that Amp told of last. Its Unknown is why the last question had no
@@ -69,7 +80,13 @@ func keptFile() (string, error) {
 	return filepath.Join(cache, "proj", "amp.json"), err
 }
 
+// unkept has what could not be written, as on a full disk, for this process alone.
+var unkept atomic.Pointer[usage.Limits]
+
 func kept() usage.Limits {
+	if limits := unkept.Load(); limits != nil {
+		return *limits
+	}
 	file, err := keptFile()
 	if err != nil {
 		return usage.Limits{}
@@ -78,11 +95,7 @@ func kept() usage.Limits {
 	if err != nil {
 		return usage.Limits{}
 	}
-	var limits usage.Limits
-	if json.Unmarshal(text, &limits) != nil {
-		return usage.Limits{}
-	}
-	return limits
+	return usage.Kept(text)
 }
 
 func keep(limits usage.Limits) error {
@@ -105,8 +118,8 @@ func keep(limits usage.Limits) error {
 }
 
 // ask has Amp tell of the balance. With an error, the result is the reason for the user.
-func ask() (usage.Limits, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), askLimit)
+func ask(ctx context.Context) (usage.Limits, error) {
+	ctx, cancel := context.WithTimeout(ctx, askLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "amp", "usage")
 	// Outside any project, no settings of one apply.
@@ -114,9 +127,11 @@ func ask() (usage.Limits, error) {
 	// What it started is in a process group with it, and ends with it. One that left the group
 	// can hold the output open for as long as WaitDelay.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = usage.End(cmd)
 	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	var out, errs head
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
 	var failed *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
@@ -124,11 +139,19 @@ func ask() (usage.Limits, error) {
 	case ctx.Err() != nil:
 		return unknown("no answer", ctx.Err())
 	case errors.As(err, &failed):
-		return unknown(refusal(string(failed.Stderr)), err)
-	case err != nil:
+		return unknown(refusal(string(errs)), err)
+	case err != nil && !errors.Is(err, exec.ErrWaitDelay): // that one ended well, and left a process
 		return unknown("no answer", err)
 	}
 	return parse(string(out))
+}
+
+// head keeps the first MiB of what is written to it.
+type head []byte
+
+func (h *head) Write(p []byte) (int, error) {
+	*h = append(*h, p[:min(len(p), 1<<20-len(*h))]...)
+	return len(p), nil
 }
 
 func unknown(reason string, err error) (usage.Limits, error) {
