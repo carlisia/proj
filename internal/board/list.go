@@ -777,12 +777,14 @@ func (m model) viewTabs() []viewTab {
 }
 
 // counts sums up the open sessions: how many there are, and how many each group of the list
-// has. A group without sessions is left out.
+// has. A group without sessions is left out. What two tabs of a session both need the user
+// for counts once.
 func (m model) counts() []span {
 	each := make([]int, len(groups))
 	for _, s := range m.sessions {
 		each[s.state.traits().group]++
 	}
+	each[groupNeedsYou] = len(m.waiting())
 	open := len(m.sessions)
 	summary := fmt.Sprintf("%d sessions open", open)
 	if open == 1 {

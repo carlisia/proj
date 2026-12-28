@@ -69,7 +69,7 @@ func TestCommitted(t *testing.T) {
 			Dir: filepath.Join(repo, "worktrees", "gone"), At: offered}, true},
 		"no time": {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
 	} {
-		if got := committed(tt.commit); got != tt.want {
+		if got := committedBy(committedIn, tt.commit); got != tt.want {
 			t.Errorf("%s: got %v", name, got)
 		}
 	}

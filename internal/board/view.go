@@ -147,15 +147,6 @@ func (m model) messageLines() []string {
 	return wrap(m.message, max(1, m.width), min(maxMessageLines, max(1, m.height-8)))
 }
 
-// help names as many keys as there is room for.
-func (m model) help() string {
-	var shown []string
-	for _, k := range m.shownKeys() {
-		shown = append(shown, k.press+" "+k.does)
-	}
-	return strings.Join(shown, keyGap)
-}
-
 // clears says what clearKey does to the selected card: it clears one that needs the user,
 // and takes that back on one that was cleared. It is empty for any other card.
 func (m model) clears() string {

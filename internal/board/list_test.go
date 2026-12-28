@@ -1,6 +1,7 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -688,5 +689,51 @@ func TestFindInList(t *testing.T) {
 	m = typed(update(m, tea.KeyPressMsg{Code: '/', Text: "/"}), "tax")
 	if m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}); m.finding || len(m.rows) != 8 || chosenTab(m) != "A1" || m.view != sessionsView {
 		t.Errorf("after esc: %d rows, %s selected, view %d", len(m.rows), chosenTab(m), m.view)
+	}
+}
+
+// The row of a session has the mark of its tasks exactly while one of them works or waits,
+// for any number of each kind.
+func TestListRowMarksItsTasks(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	for _, running := range []int{0, 1, 2, 3, 8} {
+		for waits := range 3 {
+			for rests := range 3 {
+				pane := look.panes["s5"]
+				pane.Tasks = nil
+				for state, n := range map[string]int{"working": running, "blocked": waits, "idle": rests} {
+					for i := range n {
+						pane.Tasks = append(pane.Tasks, rex.Task{Name: fmt.Sprint(state, i), State: state, Note: strings.Repeat("approve Bash: paint ", 12)})
+					}
+				}
+				look.panes["s5"] = pane
+				lines := strings.Split(listText(update(m, look)), "\n")
+				at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "tax forms") })
+				if at < 0 || strings.Contains(lines[at], taskMark) != (running+waits > 0) {
+					t.Errorf("the row of a session with %d at work, %d that wait and %d that rest:\n%s", running, waits, rests, strings.Join(lines, "\n"))
+				}
+			}
+		}
+	}
+}
+
+// A folder that a transcript names, and an error that names one, reach the terminal without
+// what it would act on.
+func TestFolderHasNothingForATerminal(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	for _, session := range []string{"s4", "s5"} {
+		look.did[session] = claude.Activity{Dir: "/w/ki\u009b31mln\x1b]0;t\a\u202eyard"}
+	}
+	m = update(m, look)
+	for _, on := range []model{m, onProjects(m)} {
+		if out := on.render(); strings.ContainsAny(out, "\u009b\a\u202e") || strings.Contains(out, "\x1b]") || !strings.Contains(out, "ki31mln]0;tyard/") {
+			t.Errorf("the board draws %q", out)
+		}
+	}
+	m.report("", errors.New("no folder\n/w/ki\u009b31mln"))
+	if m.message != "no folder /w/ki31mln" {
+		t.Errorf("the error reads %q", m.message)
 	}
 }

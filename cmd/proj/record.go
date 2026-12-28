@@ -75,7 +75,7 @@ func recordCmd() *cobra.Command {
 			} else if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, cwd, readme)
+			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, claude.Shown(cwd), readme)
 			describe(cmd.OutOrStdout(), root, filepath.Dir(readme))
 			return nil
 		},
@@ -95,6 +95,10 @@ func unlink(cmd *cobra.Command, args []string) error {
 	}
 	p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
 	if err != nil {
+		return err
+	}
+	// choose returns a project whose README.md cannot be read too, with nothing of it known.
+	if p, err = project.Load(p.Dir); err != nil {
 		return err
 	}
 	if p, err = project.Containing(p); err != nil {

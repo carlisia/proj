@@ -66,6 +66,15 @@ func onProjects(m model) model {
 	return m
 }
 
+// help returns the line of keys as text, with as many as there is room for.
+func (m model) help() string {
+	var shown []string
+	for _, k := range m.shownKeys() {
+		shown = append(shown, k.press+" "+k.does)
+	}
+	return strings.Join(shown, keyGap)
+}
+
 func order(m model) string {
 	var names []string
 	for _, p := range m.cards[m.column] {

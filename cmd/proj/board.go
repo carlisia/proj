@@ -204,12 +204,9 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 	return nil
 }
 
-// committed reports whether a repository that Claude worked in has had a commit of the
-// offered title since. An offer with no title is made by any commit where the session was. It
-// is false when git cannot tell.
-func committed(c claude.Commit) bool { return committedBy(committedIn, c) }
-
-// committedBy is committed, with in to tell of one repository.
+// committedBy reports whether a repository that Claude worked in has had a commit of the
+// offered title since, with in to tell of one repository. An offer with no title is made by
+// any commit where the session was. It is false when in cannot tell.
 func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bool {
 	if c.At.IsZero() {
 		return false
@@ -243,7 +240,7 @@ func repository(dir string) string {
 	return ""
 }
 
-// commits answers committed for the same offers again and again. It asks git about a
+// commits answers committedBy for the same offers again and again. It asks git about a
 // repository when the history of what is checked out there has changed since its last answer,
 // and when that answer is older than keepAnswer, for what changes a branch from elsewhere.
 type commits struct {
@@ -308,7 +305,7 @@ func headLog(repo string) fs.FileInfo {
 	return info
 }
 
-// committedIn is committed for one repository.
+// committedIn asks git about one repository, and is false when git cannot tell.
 func committedIn(repo string, c claude.Commit) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

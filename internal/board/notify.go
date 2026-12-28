@@ -32,16 +32,27 @@ type attempt struct {
 	flying bool      // whether it runs now
 }
 
-// noticeKey is the key of the notice for a session in a state.
-func noticeKey(id string, in state) string { return id + "/" + string(in) }
+// need names what a session needs the user for, by its session and its state, so that one
+// that goes from a question to a commit counts as new.
+//
+// A question in plain text and a commit to make are told by the transcript, which the tabs of
+// a session share: they go by the name of the first tab, unless that one waits for something
+// else. What a tab reports itself, such as an approval that it waits for, is its own.
+func (m model) need(s session) string {
+	id := s.id
+	told := s.reported == stateCommit || s.reported == stateAsks && s.did.Asks && s.message == s.did.Text
+	if first := m.looked[s.claude]; told && (!first.reported.waits() || first.message == s.message) {
+		id = s.claude
+	}
+	return id + "/" + string(s.reported)
+}
 
-// waiting returns the sessions that need the user, each under a key of its session and its
-// state, so that one that goes from a question to a commit counts as new.
+// waiting returns what the open sessions need the user for, each under its name, see need.
 func (m model) waiting() map[string]Notice {
 	found := map[string]Notice{}
 	for _, s := range m.sessions {
-		if s.state.waits() {
-			found[noticeKey(s.id, s.state)] = Notice{Name: s.target.Name, State: s.state.traits().word, Text: s.asks()}
+		if _, known := found[m.need(s)]; s.state.waits() && !known {
+			found[m.need(s)] = Notice{Name: s.target.Name, State: s.state.traits().word, Text: s.asks()}
 		}
 	}
 	for key, notice := range found {
@@ -54,9 +65,9 @@ func (m model) waiting() map[string]Notice {
 // notify returns a command that gives a notice for every session that started to need the
 // user since the last look, and again for every one whose command failed and is due. Those
 // that already did when the board came up get none: the user sees them on the board they
-// just opened.
+// just opened. The board is up once both the sessions and the projects are loaded.
 func (m *model) notify() tea.Cmd {
-	if m.opts.Notify == nil || m.looked == nil {
+	if m.opts.Notify == nil || m.looked == nil || !m.loaded {
 		return nil
 	}
 	now, before := m.waiting(), m.told
@@ -64,7 +75,7 @@ func (m *model) notify() tea.Cmd {
 	// its notice when it leaves the front and still needs them, unless it had one before.
 	front := map[string]bool{}
 	for _, s := range m.sessions {
-		front[noticeKey(s.id, s.state)] = s.front
+		front[m.need(s)] = front[m.need(s)] || s.front
 	}
 	m.told = map[string]bool{}
 	if m.retries == nil {

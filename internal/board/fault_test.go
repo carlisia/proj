@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -203,5 +204,39 @@ func TestNoReportHasNoBar(t *testing.T) {
 	}
 	if title(map[string]rex.Pane{"s1": {State: "idle"}}) == closed {
 		t.Error("a session at rest has no bar")
+	}
+}
+
+// A board that has its sessions before its projects gives no notice for what needed the user
+// all along: what it counts from is the first look with both.
+func TestNoNoticeUntilAllIsLoaded(t *testing.T) {
+	var got []string
+	loaded, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	loaded.all[0].Session = "s1"
+	m := newModel(Options{
+		Load:   func() ([]project.Project, error) { return loaded.all, nil },
+		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
+		Notify: func(n Notice) error { got = append(got, n.Name); return nil },
+	})
+	give := func() {
+		if cmd := m.notify(); cmd != nil {
+			if several, ok := cmd().(tea.BatchMsg); ok {
+				for _, c := range several {
+					c()
+				}
+			}
+		}
+	}
+	asks := rex.Pane{State: "blocked", Message: "approve Bash: ls"}
+	m.meet(map[string]rex.Pane{"s1": asks, "s2": asks}, nil)
+	give()
+	m.place(loaded.all)
+	give()
+	if len(got) != 0 {
+		t.Errorf("the projects load after the sessions: notices for %q", got)
+	}
+	m.meet(map[string]rex.Pane{"s1": asks, "s2": asks, "s3": {State: "blocked", Label: "C1 - new"}}, nil)
+	if give(); !slices.Equal(got, []string{"C1 - new"}) {
+		t.Errorf("a session asks after that: notices for %q", got)
 	}
 }

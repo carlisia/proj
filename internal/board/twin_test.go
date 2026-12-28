@@ -1,10 +1,13 @@
 package board
 
 import (
+	"encoding/base64"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -158,5 +161,130 @@ func TestActivityIsReadOncePerSession(t *testing.T) {
 	})
 	if m.loadPanes()(); len(read) != 2 || read["s1"] != 1 || read["b3"] != 1 {
 		t.Errorf("one look reads %v, want s1 and b3 once each", read)
+	}
+}
+
+// What the transcript of a session says that it needs the user for is one thing, in however
+// many tabs the session is open: the header, the terminal and the notices count it once, and
+// clearing it on one row clears it on the other. What a tab waits for itself is its own.
+func TestTwoTabsNeedYouOnce(t *testing.T) {
+	question := claude.Activity{Text: "Paint it green?", Asks: true}
+	commit := claude.Activity{Commit: claude.Commit{Title: "feat: Add the shed"}}
+	idle, works := rex.Pane{State: "idle"}, rex.Pane{State: "working"}
+	approval := rex.Pane{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}
+	front := rex.Pane{State: "idle", Active: true, Front: true}
+	for name, tt := range map[string]struct {
+		did           claude.Activity
+		first, second rex.Pane
+		needs         int
+		notices       []string
+	}{
+		"a question in plain text":              {question, idle, idle, 1, []string{"P-001 a needs you 1"}},
+		"a commit to make":                      {commit, idle, idle, 1, []string{"P-001 a commit ready 1"}},
+		"a question, with the first in front":   {question, front, idle, 1, nil},
+		"a question, with the second in front":  {question, idle, front, 1, nil},
+		"an approval in each":                   {claude.Activity{}, approval, approval, 2, []string{"P-001 a needs you 2", "P-001 a needs you 2"}},
+		"an approval in the first, a question":  {question, approval, idle, 2, []string{"P-001 a needs you 2", "P-001 a needs you 2"}},
+		"an approval in the second, a question": {question, idle, approval, 2, []string{"P-001 a needs you 2", "P-001 a needs you 2"}},
+		"a question while the first works":      {question, works, idle, 1, []string{"P-001 a needs you 1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var notices []string
+			first, second, did := works, works, claude.Activity{}
+			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+				Panes: func() (map[string]rex.Pane, error) {
+					first.Claude, second.Claude = "s1", "s1"
+					first.Label, second.Label = "B1 - a", "B2 - a"
+					return map[string]rex.Pane{"s1": first, "b2": second}, nil
+				},
+				Activity: func(string) claude.Activity { return did },
+				Notify: func(n Notice) error {
+					notices = append(notices, fmt.Sprintf("%s %s %d", n.Name, n.State, n.Count))
+					return nil
+				},
+			})
+			m.all[0].Session = "s1"
+			m = update(m, m.loadPanes()())
+			first, second, did = tt.first, tt.second, tt.did
+			look := m.loadPanes()().(panesMsg)
+			m.meet(look.panes, look.did)
+			if cmd := m.notify(); cmd != nil {
+				msgs, several := cmd().(tea.BatchMsg)
+				for _, give := range msgs {
+					give()
+				}
+				if !several && len(notices) == 0 {
+					t.Error("the notice is not given")
+				}
+			}
+			if !slices.Equal(notices, tt.notices) {
+				t.Errorf("notices %q, want %q", notices, tt.notices)
+			}
+			m = update(m, look)
+			said := base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "%d need you", tt.needs))
+			if header := ansi.Strip(m.render()); !strings.Contains(header, fmt.Sprintf("! needs you %d", tt.needs)) || !strings.Contains(m.statusReport(), said) {
+				t.Errorf("the board does not count %d:\n%s\n%q", tt.needs, header, m.statusReport())
+			}
+		})
+	}
+}
+
+// Clearing the question of a session clears it in each of its tabs, and so does taking that
+// back. An approval that another tab waits for stays.
+func TestClearingGoesForEachTab(t *testing.T) {
+	second := rex.Pane{Claude: "s1", Label: "B2 - a", State: "idle"}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) {
+			return map[string]rex.Pane{"s1": {Claude: "s1", Label: "B1 - a", State: "idle"}, "b2": second}, nil
+		},
+		Activity: func(string) claude.Activity { return claude.Activity{Text: "Paint it green?", Asks: true} },
+	})
+	m.all[0].Session = "s1"
+	m = update(m, m.loadPanes()())
+	for _, tab := range []string{"B1", "B2"} {
+		cleared := press(onTab(t, m, tab), clearKey)
+		if n := cleared.running(blocked); n != 0 {
+			t.Errorf("cleared on %s, %d tabs still need you", tab, n)
+		}
+		if n := press(onTab(t, cleared, tab), clearKey).running(blocked); n != 2 {
+			t.Errorf("taken back on %s, %d tabs need you, want both", tab, n)
+		}
+	}
+	second.State, second.Kind, second.Message = "blocked", "permission", "approve Bash: ls"
+	m = press(onTab(t, update(m, m.loadPanes()()), "B1"), clearKey)
+	if m.looked["s1"].state.waits() || !m.looked["b2"].state.waits() {
+		t.Errorf("the question is cleared: %v, and the approval of the other tab: %v", m.looked["s1"].cleared, m.looked["b2"].cleared)
+	}
+}
+
+// A question that shows while the tab that asks it still counts as working gives one notice,
+// and no second one once that tab rests too.
+func TestOneNoticeWhenTheTabsRestInTurn(t *testing.T) {
+	var got []string
+	first, did := "working", claude.Activity{}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Panes: func() (map[string]rex.Pane, error) {
+			return map[string]rex.Pane{"s1": {Claude: "s1", State: first}, "b2": {Claude: "s1", State: "idle"}}, nil
+		},
+		Activity: func(string) claude.Activity { return did },
+		Notify:   func(n Notice) error { got = append(got, n.Name); return nil },
+	})
+	m.all[0].Session = "s1"
+	look := func() {
+		found := m.loadPanes()().(panesMsg)
+		m.meet(found.panes, found.did)
+		if cmd := m.notify(); cmd != nil {
+			cmd()
+		}
+	}
+	look()
+	did = claude.Activity{Text: "Paint it green?", Asks: true}
+	look()
+	if len(got) != 1 {
+		t.Errorf("the question gave %d notices, want one", len(got))
+	}
+	first = "idle"
+	if look(); len(got) != 1 {
+		t.Errorf("once both tabs rest it gave %d notices, want one", len(got))
 	}
 }

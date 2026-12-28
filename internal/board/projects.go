@@ -186,11 +186,6 @@ var sorted = map[int]string{active: "by activity", waiting: "by activity", done:
 // The other projects that are done are counted under them.
 const maxDone = 10
 
-// movesCount is whether a move to another column counts as activity of a project, so that
-// its card comes first where it is moved to. No time of a move is kept: a move writes the
-// project's README.md, and so does every other change of that file, by the board or by hand.
-const movesCount = true
-
 // byActivity reports whether a project's card is in the order of what activity returns.
 func byActivity(p project.Project) bool {
 	return sorted[columnOf(p.Status)] != "" && p.Finished.IsZero()
@@ -198,14 +193,15 @@ func byActivity(p project.Project) bool {
 
 // activity returns when a project was last active: when its open session last reported, or
 // else when the session that it has on record said its last message, or else when its
-// README.md was last written. With movesCount, a README.md that was written later than the
-// session tells counts for more. It is the zero time for a project that tells none of them.
+// README.md was last written. A README.md that was written later than the session tells
+// counts for more: a move to another column writes it, so a card comes first where it is
+// moved to. It is the zero time for a project that tells none of them.
 func (m model) activity(p project.Project) time.Time {
 	at := m.said[p.Session]
 	if s, isOpen := m.session(p); isOpen && !s.since.IsZero() {
 		at = s.since
 	}
-	if at.IsZero() || movesCount && p.Changed.After(at) {
+	if p.Changed.After(at) {
 		at = p.Changed
 	}
 	return at

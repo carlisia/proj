@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -184,5 +185,46 @@ func TestRecordRefusesASessionThatIsAPath(t *testing.T) {
 	}
 	if now := w.load(w.p.Dir).Session; now != before {
 		t.Errorf("the session became %q", now)
+	}
+}
+
+// A project whose README.md cannot be read is not said to have no session.
+func TestRecordNoneOfAnUnreadableProject(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	w := newWorld(t)
+	readme := filepath.Join(w.p.Dir, "README.md")
+	if err := os.Chmod(readme, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(readme, 0o644) })
+	if out, err := w.record("none", "1"); err == nil || !strings.Contains(err.Error(), w.p.Name) || strings.Contains(out, "no session now") {
+		t.Errorf("out = %q, err = %v; want an error that names the project", out, err)
+	}
+	if err := os.Chmod(readme, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p := w.load(w.p.Dir); p.Session != old {
+		t.Errorf("the project's session became %q", p.Session)
+	}
+}
+
+// The folder of a session is recorded as the transcript has it, and shown without what a
+// terminal would act on.
+func TestRecordShowsAFolderAsText(t *testing.T) {
+	w := newWorld(t)
+	w.cwd = filepath.Join(t.TempDir(), "sh\u009b31med\x1b]0;t\a")
+	entry, err := json.Marshal(map[string]string{"cwd": w.cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.write(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-w", other+".jsonl"), string(entry))
+	out, err := w.record(other, "1")
+	if err != nil || strings.ContainsAny(out, "\u009b\x1b\a") || !strings.Contains(out, "sh31med]0;t)") {
+		t.Errorf("out = %q, %v", out, err)
+	}
+	if p := w.load(w.p.Dir); p.Cwd != w.cwd {
+		t.Errorf("the folder on record is %q, want %q", p.Cwd, w.cwd)
 	}
 }

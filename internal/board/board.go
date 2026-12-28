@@ -301,9 +301,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case spinMsg:
 		// A turn of the spinner moves no column and changes nothing that the board reports.
-		if next.loaded {
-			cmd = tea.Batch(cmd, next.notify())
-		}
+		cmd = tea.Batch(cmd, next.notify())
 		return next, cmd
 	case loadProjectsMsg, loadPanesMsg:
 		// These start a look, and leave what the board shows as it is.
@@ -318,9 +316,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		next.reported = report
 		cmd = tea.Batch(cmd, tea.Raw(report))
 	}
-	if next.loaded {
-		cmd = tea.Batch(cmd, next.notify())
-	}
+	cmd = tea.Batch(cmd, next.notify())
 	return next, cmd
 }
 
@@ -576,7 +572,7 @@ func (m *model) goWith(p project.Project) {
 
 // clear clears what the selected card's session waits for: the card stays, and shows what
 // is asked, but no longer counts as one that needs the user. On a card that was cleared, it
-// takes that back.
+// takes that back. Either goes for each tab that waits for the same.
 func (m *model) clear() {
 	p := m.selected()
 	if p == nil {
@@ -585,15 +581,19 @@ func (m *model) clear() {
 	s, isOpen := m.session(*p)
 	switch {
 	case isOpen && s.cleared:
-		m.seen.restore(s.id)
+		for _, tab := range m.sharing(s) {
+			m.seen.restore(tab.id)
+		}
 		// The user sees it on the board, so it is not news to give a notice of.
 		if m.told != nil {
 			m.told = maps.Clone(m.told)
-			m.told[noticeKey(s.id, s.reported)] = true
+			m.told[m.need(s)] = true
 		}
 		m.report(p.Name+" needs you again", nil)
 	case isOpen && s.state.clearable():
-		m.seen.clear(s)
+		for _, tab := range m.sharing(s) {
+			m.seen.clear(tab)
+		}
 		m.report(p.Name+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
 		m.report("only a "+m.thing()+" that needs you can be cleared", nil)
@@ -607,6 +607,18 @@ func (m *model) clear() {
 		m.goWith(*p)
 	}
 	m.place(m.all)
+}
+
+// sharing returns the open sessions that need the user for the same as one of them does, that
+// one included.
+func (m model) sharing(one session) []session {
+	var all []session
+	for _, s := range m.sessions {
+		if m.need(s) == m.need(one) {
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 func (m model) open(fresh bool) (model, tea.Cmd) {
@@ -648,7 +660,8 @@ func (m *model) report(text string, err error) {
 	if err != nil {
 		text = err.Error()
 	}
-	m.message = strings.Join(strings.Fields(text), " ")
+	// An error can name a folder that a transcript tells of.
+	m.message = claude.Shown(strings.Join(strings.Fields(text), " "))
 }
 
 // refreshed shows the error of a refresh, or takes down the last one of its kind.

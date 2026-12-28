@@ -126,7 +126,7 @@ func folderOf(p project.Project, did claude.Activity) string {
 		return ""
 	}
 	if name := filepath.Base(dir); name != "." && name != string(filepath.Separator) {
-		return name
+		return claude.Shown(name)
 	}
 	return ""
 }
