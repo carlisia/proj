@@ -590,6 +590,94 @@ func TestHelpFits(t *testing.T) {
 	}
 }
 
+// helpBoards returns a board on each of its two views, with a session selected that waits for
+// the user, and with two categories.
+func helpBoards(t *testing.T) map[string]model {
+	t.Helper()
+	list, _ := listBoard(t)
+	projects, _ := filedBoard(t, Options{
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+	}, "personal/P-001 a", "work/P-001 b")
+	for i := range projects.all {
+		projects.all[i].Session = "s1"
+	}
+	projects = onProjects(update(projects, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}}}))
+	return map[string]model{"sessions": list, "projects": projects}
+}
+
+// helpLine returns the help line as it is on screen.
+func helpLine(m model) string {
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	return lines[len(lines)-1]
+}
+
+// The keys of the view end at the board's right edge, and those of the selection start at
+// its left. Where there is no room for all of them, some go, and quit is the last to.
+func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
+	boards := helpBoards(t)
+	for _, tt := range []struct {
+		view        string
+		width       int
+		left, right string
+	}{
+		{"sessions", 150, "jk gG select   enter open   F fresh   / find   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 102, "jk gG select   enter open   F fresh   / find   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 80, "enter open   / find   n needs you   c clear", "tab group   p projects   q quit"},
+		{"sessions", 70, "enter open   / find   n needs you   c clear", "p projects   q quit"},
+		{"sessions", 50, "enter open   n needs you   c clear", "q quit"},
+		{"sessions", 30, "enter open", "q quit"},
+		{"sessions", 18, "", "q quit"},
+		{"projects", 190, "hjkl gG select   HL move   enter open   F fresh   / find   n needs you   c clear   s category   m move to   x inactive", "tab filter   p sessions   q quit"},
+		{"projects", 120, "hjkl gG select   enter open   / find   n needs you   c clear   s category", "tab filter   p sessions   q quit"},
+		{"projects", 80, "enter open   / find   n needs you   c clear   s category", "p sessions   q quit"},
+		{"projects", 50, "enter open   n needs you   c clear", "q quit"},
+		{"projects", 30, "enter open", "q quit"},
+		{"projects", 18, "", "q quit"},
+	} {
+		m := update(boards[tt.view], tea.WindowSizeMsg{Width: tt.width, Height: 30})
+		want := tt.left + strings.Repeat(" ", tt.width-len(tt.left)-len(tt.right)) + tt.right
+		if got := helpLine(m); got != want {
+			t.Errorf("the keys of the %s in %d columns:\n%q, want\n%q", tt.view, tt.width, got, want)
+		}
+	}
+}
+
+// Whatever the width, the two groups stay apart, and a click on a key of the help line
+// presses the one that is drawn there.
+func TestHelpLineTakesClicksWhereItsKeysAre(t *testing.T) {
+	keys := map[string]string{
+		"enter open": openKey, "F fresh": freshKey, "/ find": findKey, "n needs you": needsYouKey, "c clear": clearKey,
+		"s category": categoryKey, "m move to": moveToKey, "x inactive": inactiveKey,
+		"tab group": tabKey, "tab filter": tabKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey,
+	}
+	for view, board := range helpBoards(t) {
+		for width := len("q quit"); width <= 200; width += 7 {
+			m := update(board, tea.WindowSizeMsg{Width: width, Height: 30})
+			line := helpLine(m)
+			if len(line) != width || !strings.HasSuffix(line, "q quit") {
+				t.Fatalf("the keys of the %s in %d columns do not end at the right edge: %q", view, width, line)
+			}
+			// drawn has the key that is drawn at each column, if a click can press it.
+			drawn := make([]string, width)
+			for _, text := range strings.Split(line, keyGap) {
+				if text = strings.TrimSpace(text); text == "" {
+					continue
+				}
+				at := strings.Index(line, text)
+				for x := at; x < at+len(text); x++ {
+					drawn[x] = keys[text]
+				}
+			}
+			for x, want := range drawn {
+				key, tapped := m.tapped(x, m.height-1)
+				if tapped != (want != "") || tapped && key.String() != want {
+					t.Fatalf("in the %s of %d columns, a click at %d presses %q, want %q of %q", view, width, x, key, want, line)
+				}
+			}
+		}
+	}
+}
+
 func TestLongMessageShowsItsEnd(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	for _, size := range [][2]int{{92, 31}, {60, 20}} {
@@ -738,9 +826,10 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 		t.Error("q does not quit")
 	}
 	// A hint that a narrow terminal cuts off takes no click on what is left of it.
+	m, _ = tap(m, "/ find")
 	m = update(m, tea.WindowSizeMsg{Width: 16, Height: 30})
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if last := lines[len(lines)-1]; last != "enter open   ..." {
+	if last := lines[len(lines)-1]; last != "enter open  a..." {
 		t.Fatalf("in 16 columns the keys read %q", last)
 	}
 	for x := len("enter open"); x < 16; x++ {

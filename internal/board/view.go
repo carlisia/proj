@@ -139,13 +139,14 @@ func (m model) footer(name string) string {
 		}
 		lines = []string{line}
 	}
-	var help []string
+	help, end := "", 0
 	for _, k := range m.hints() {
-		help = append(help, normal.Render(k.press)+" "+dim.Render(k.does))
+		help += strings.Repeat(" ", k.x-end) + normal.Render(k.press) + " " + dim.Render(k.does)
+		end = k.x + k.width
 	}
 	// An empty line keeps the keys apart from what is above them.
 	lines = append([]string{m.floorLine()}, lines...)
-	return strings.Join(append(lines, "", strings.Join(help, keyGap)), "\n")
+	return strings.Join(append(lines, "", help), "\n")
 }
 
 // selectedIn tells the category of what is selected, where the header does not: for a project's
@@ -206,6 +207,13 @@ func (m model) hints() []hint {
 		hints = append(hints, hint{k, x, width})
 		x += width + len(gap)
 	}
+	if spare := m.width - (x - len(gap)); spare > 0 {
+		for i := range hints {
+			if slices.Contains(rightKeys, hints[i].press) {
+				hints[i].x += spare
+			}
+		}
+	}
 	return hints
 }
 
@@ -261,7 +269,7 @@ func (m model) shownKeys() []shortcut {
 				width += lipgloss.Width(k.press+" "+k.does) + len(keyGap)
 			}
 		}
-		if most == 0 || width-len(keyGap) <= m.width {
+		if most == lastRank || width-len(keyGap) <= m.width {
 			return shown
 		}
 	}

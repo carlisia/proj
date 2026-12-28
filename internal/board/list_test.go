@@ -314,8 +314,8 @@ func TestListKeys(t *testing.T) {
 	if !strings.Contains(m.message, "only a project can start fresh") {
 		t.Errorf("f on a session of no project: the board says %q", m.message)
 	}
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "n needs you   tab group   p projects   q quit") {
-		t.Errorf("the help line of the list:\n%s", out)
+	if line := helpLine(m); !strings.HasSuffix(line, "   tab group   p projects   q quit") || !strings.Contains(line, "n needs you") {
+		t.Errorf("the help line of the list: %q", line)
 	}
 }
 

@@ -87,6 +87,9 @@ type shortcut struct {
 	rank        int
 }
 
+// lastRank is the rank of the key that stays when there is no room for any other.
+const lastRank = -1
+
 // projectsKeys is the projects' help line. The highest rank goes first where there is no
 // room.
 var projectsKeys = []shortcut{
@@ -96,12 +99,12 @@ var projectsKeys = []shortcut{
 	{freshKey, "fresh", 6},
 	{findKey, "find", 2},
 	{needsYouKey, "needs you", 1},
-	{tabKey, "filter", 3},
 	{categoryKey, "category", 2},
 	{moveToKey, "move to", 5},
 	{inactiveKey, "inactive", 6},
+	{tabKey, "filter", 3},
 	{viewKey, "sessions", 2},
-	{quitKey, "quit", 0},
+	{quitKey, "quit", lastRank},
 }
 
 // listKeys is the help line of the list of sessions.
@@ -113,8 +116,12 @@ var listKeys = []shortcut{
 	{needsYouKey, "needs you", 1},
 	{tabKey, "group", 3},
 	{viewKey, "projects", 2},
-	{quitKey, "quit", 0},
+	{quitKey, "quit", lastRank},
 }
+
+// rightKeys are the keys of the view itself, which the help line sets apart from those of
+// the selection: at the right edge of the board. They come last in the line of each view.
+var rightKeys = []string{tabKey, viewKey, quitKey}
 
 // findKeys is the help line while the user names a project.
 var findKeys = []shortcut{
