@@ -383,6 +383,74 @@ func TestDetailNamesTheTasksOfASession(t *testing.T) {
 	}
 }
 
+// Before its name, a task of the detail has how long ago it began: in dim, in a column as
+// wide as the longest of the times, whatever the task does now. A task whose record tells
+// no time leaves its place empty, and a list in which none tells has no column.
+func TestDetailTimesTheTasksOfASession(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	show := func(tasks ...rex.Task) (model, []string) {
+		t.Helper()
+		pane := look.panes["s5"]
+		pane.Tasks = tasks
+		look.panes["s5"] = pane
+		on := update(m, look)
+		for range on.rows {
+			if chosenTab(on) != "A1" {
+				on = press(on, "j")
+			}
+		}
+		return on, under(detailText(on), tasksLabel)
+	}
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
+	on, got := show(
+		rex.Task{Name: "scan", State: "idle", Note: "between two batches", Since: ago(40 * time.Second)},
+		rex.Task{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv", Since: ago(9 * time.Minute)},
+		rex.Task{Name: "bind", State: "working", Note: "page 3 of 9", Since: ago(3 * time.Hour)},
+		rex.Task{Name: "file them", State: "blocked"},
+		rex.Task{Name: "press", State: "working", Since: ago(50 * time.Hour)},
+	)
+	if want := []string{
+		pulse[0] + " 2 running, 2 wait, 1 rests",
+		" 9m  sort the receipts  waits: approve Bash: mv",
+		"     file them  waits",
+		" 3h  bind: page 3 of 9",
+		" 2d  press",
+		"40s  scan  rests: between two batches",
+	}; !slices.Equal(got, want) {
+		t.Errorf("under %s the detail has\n%s\nwant\n%s", tasksLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if drawn := on.render(); !strings.Contains(drawn, dim.Render(" 9m  ")) || !strings.Contains(drawn, dim.Render("     ")+"file them") {
+		t.Errorf("the time of a task is not in dim, or the place of one is not empty:\n%q", drawn)
+	}
+
+	// The rows of a long note go on under the name, and are cut within the width that the
+	// column leaves.
+	note := "approve Bash: " + strings.Repeat("paint --coat ", 12)
+	_, long := show(rex.Task{Name: "paint the shed", State: "blocked", Note: note, Since: ago(12 * time.Minute)}, rex.Task{Name: "scan", State: "idle"})
+	_, bare := show(rex.Task{Name: "paint the shed", State: "blocked", Note: note}, rex.Task{Name: "scan", State: "idle"})
+	if len(long) != 2+maxTaskRows || !strings.HasPrefix(long[1], "12m  paint the shed  waits: approve Bash: paint") ||
+		!strings.HasPrefix(long[2], "     ") || strings.TrimLeft(long[2], " ") != long[2][5:] || !strings.HasSuffix(long[2], "...") || long[3] != "     scan  rests" {
+		t.Errorf("a task with a time and a long note has %q", long)
+	}
+	// Without a time the same rows start at the names, and are as wide at most.
+	if len(bare) != len(long) || !strings.HasPrefix(bare[1], "paint the shed  waits") || bare[3] != "scan  rests" || len(long[1]) > max(len(bare[1]), len(bare[2])) {
+		t.Errorf("without a time the task has %q, and with one %q", bare, long)
+	}
+	// The column is as wide as the longest time, wherever in the list that one is.
+	if _, got := show(rex.Task{Name: "glue", State: "working", Since: ago(12 * time.Minute)}, rex.Task{Name: "trim", State: "working", Since: ago(5 * time.Minute)}); !slices.Equal(got[1:], []string{"12m  glue", " 5m  trim"}) {
+		t.Errorf("two tasks with times of two widths have %q", got)
+	}
+	// The line that counts the tasks past those that are named is under the names.
+	var many []rex.Task
+	for i := range maxDetailTasks + 2 {
+		many = append(many, rex.Task{Name: "task " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Minute)})
+	}
+	if _, got := show(many...); len(got) != maxDetailTasks+1 || got[1] != "1m  task a" || got[maxDetailTasks-1] != "5m  task e" || got[maxDetailTasks] != "    3 more" {
+		t.Errorf("under %s the detail of many tasks has %q", tasksLabel, got)
+	}
+}
+
 // The detail is there when it has 50 columns beside the list, and the list has the board to
 // itself when it does not. A detail too low for all of it keeps the question and the keys.
 func TestDetailTakesTheRoomThereIs(t *testing.T) {

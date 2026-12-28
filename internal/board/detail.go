@@ -393,6 +393,10 @@ func taskRank(state string) int {
 // taskDetail has what a session started and that runs apart from its own turn, as rows of a
 // width: how many are at work, wait and rest, in words, after the pulse of a session that
 // rests, and then each task by name with its note. Those that wait come first and say why.
+//
+// Before its name a task has how long ago it began, where its record tells: in a column as
+// wide as the longest of those times, which the names line up after. A list in which no
+// task tells has no such column.
 func (m model) taskDetail(pane rex.Pane, width int) [][]span {
 	if len(pane.Tasks) == 0 {
 		return nil
@@ -427,9 +431,28 @@ func (m model) taskDetail(pane rex.Pane, width int) [][]span {
 	tasks := slices.Clone(pane.Tasks)
 	slices.SortStableFunc(tasks, func(a, b rex.Task) int { return taskRank(a.State) - taskRank(b.State) })
 	lines := [][]span{count}
+	now, times, column := time.Now(), make([]string, len(tasks)), 0
+	for i, task := range tasks {
+		if !task.Since.IsZero() {
+			times[i] = age(now.Sub(task.Since))
+			column = max(column, lipgloss.Width(times[i]))
+		}
+	}
+	// timed puts a time before the first of a task's rows, and its width before the others.
+	timed := func(at string, rows [][]span) [][]span {
+		for i, row := range rows {
+			rows[i] = append([]span{{fmt.Sprintf("%*s  ", column, at), dim}}, row...)
+			at = ""
+		}
+		return rows
+	}
+	if column == 0 {
+		timed = func(_ string, rows [][]span) [][]span { return rows }
+	}
+	width -= apart(column)
 	for i, task := range tasks {
 		if rest := len(tasks) - i; i == maxDetailTasks-1 && rest > 1 {
-			lines = append(lines, []span{{fmt.Sprintf("%d more", rest), dim}})
+			lines = append(lines, timed("", [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
 			break
 		}
 		spans, ink := []span{{task.Name, dim}}, dim
@@ -443,7 +466,7 @@ func (m model) taskDetail(pane rex.Pane, width int) [][]span {
 		if task.Note != "" {
 			spans = append(spans, span{": " + task.Note, ink})
 		}
-		lines = append(lines, capped(wrapSpans(spans, width), maxTaskRows, width)...)
+		lines = append(lines, timed(times[i], capped(wrapSpans(spans, width), maxTaskRows, width))...)
 	}
 	return lines
 }

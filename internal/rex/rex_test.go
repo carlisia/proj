@@ -80,7 +80,7 @@ rex.call = function(method, a)
       {id = "task/2", effective_app = "claude-code", state = "done", title = "go test", updated_at = "2026-12-24T11:00:00Z"},
       {id = "task/3", effective_app = "claude-code", state = "working", msg = "watch the log"},
       {id = "task/4", effective_app = "claude-code", state = "working"},
-      {id = "task/5", effective_app = "claude-code", state = "blocked", kind = "permission", title = "review the  diff", msg = "approve  Bash"},
+      {id = "task/5", effective_app = "claude-code", state = "blocked", kind = "permission", title = "review the  diff", msg = "approve  Bash", updated_at = "2026-12-24T11:30:00Z"},
       {effective_app = "proj", state = "idle"},
       {effective_app = "claude-code", state = "blocked", kind = "permission", msg = "approve  it", updated_at = "2026-12-24T10:00:00Z"},
     }}
@@ -97,7 +97,12 @@ func TestFindPanes(t *testing.T) {
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
-	seen.Tasks = []Task{{Name: "npm run dev", State: "working"}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"}, {Name: "review the diff", State: "blocked", Note: "approve Bash"}}
+	// A task has the time of its record, and none where Rex tells none.
+	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
+	seen.Tasks = []Task{
+		{Name: "npm run dev", State: "working", Since: began}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"},
+		{Name: "review the diff", State: "blocked", Note: "approve Bash", Since: began.Add(30 * time.Minute)},
+	}
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	// Rex not telling who is attached costs no look: the tab then counts as not in front.
 	unwatched := seen
@@ -158,7 +163,11 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	}
 	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	want.State, want.Kind, want.Message = "blocked", "permission", "approve it"
-	want.Tasks = []Task{{Name: "npm run dev", State: "working"}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"}, {Name: "review the diff", State: "blocked", Note: "approve Bash"}}
+	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
+	want.Tasks = []Task{
+		{Name: "npm run dev", State: "working", Since: began}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"},
+		{Name: "review the diff", State: "blocked", Note: "approve Bash", Since: began.Add(30 * time.Minute)},
+	}
 	want.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 
 	t.Run("no process", func(t *testing.T) {

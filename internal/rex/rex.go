@@ -71,6 +71,11 @@ type Task struct {
 	// Note goes with the state. For a blocked task it is what the task waits for, when it
 	// tells.
 	Note string
+
+	// Since is when the task began, as its record tells. A task that Claude Code reports to
+	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
+	// zero when no record tells.
+	Since time.Time
 }
 
 // Count returns how many of the session's tasks are in a state.
@@ -240,10 +245,10 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			case r.ID != "":
 				switch r.State {
 				case "working":
-					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State})
+					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Since: r.Updated})
 				case "blocked":
 					// The message of a task that waits is what it waits for, and so not its name.
-					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message)})
+					pane.Tasks = append(pane.Tasks, Task{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Since: r.Updated})
 				}
 			case !own:
 				own = true

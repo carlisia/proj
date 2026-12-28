@@ -1155,13 +1155,18 @@ func TestBoardGetsReportedTasks(t *testing.T) {
 		"s2": {ID: "block:b2", PID: another, State: "done"},
 	}
 	got := withTasks(store, panes)
+	// A worker has the time that it was reported at, whatever its state is. What Claude
+	// Code runs has the time that Rex gave it, which here is none.
 	want := []rex.Task{
 		{Name: "npm run dev", State: "working"},
-		{Name: "api tests", State: "working"},
-		{Name: "fm/docs", State: "blocked", Note: "approve Bash: git push"},
-		{Name: "fm/idle", State: "idle"},
+		{Name: "api tests", State: "working", Since: at},
+		{Name: "fm/docs", State: "blocked", Note: "approve Bash: git push", Since: at.Add(time.Second)},
+		{Name: "fm/idle", State: "idle", Since: at.Add(2 * time.Second)},
 	}
-	if !slices.Equal(got["s1"].Tasks, want) {
+	same := func(a, b rex.Task) bool {
+		return a.Name == b.Name && a.State == b.State && a.Note == b.Note && a.Since.Equal(b.Since)
+	}
+	if !slices.EqualFunc(got["s1"].Tasks, want, same) {
 		t.Errorf("the session's pane has %+v, want %+v", got["s1"].Tasks, want)
 	}
 	if len(got["s2"].Tasks) != 0 || len(got) != 2 {
