@@ -57,8 +57,8 @@ func (m model) headerHeight() int {
 }
 
 // summaryHeight is how many lines the header has above the bar of the shares. The list of
-// sessions has no filters and no bar, so its header has only as many of them as listHeader
-// tells, from the first to the last that says something.
+// sessions has no filters and no bar, so its header has only those that listHeader counts
+// in, from the first to the last that says something.
 func (m model) summaryHeight() int {
 	if m.roomy() {
 		return roomyLines
@@ -67,8 +67,8 @@ func (m model) summaryHeight() int {
 }
 
 // listHeader is how many lines the header has over the list of sessions: as far as the last
-// one that says something, be it the counts or a limit of the plan. The list and the detail
-// beside it start on the line after that.
+// one that says something, be it the counts or a limit of the plan, and an empty one. Then
+// the list starts, and the detail beside it.
 func (m model) listHeader() int {
 	count, last := m.summaryHeight(), m.tabRow()+1
 	meters := m.meters()
@@ -77,7 +77,7 @@ func (m model) listHeader() int {
 			last = max(last, at)
 		}
 	}
-	return last + 1
+	return last + 2
 }
 
 // limitRow is the line of the header for a line of the limits, which stand in the middle of
@@ -139,7 +139,7 @@ func (m model) header() string {
 		lines = append(lines, row(m.width, nil, starts[i], ends[i]))
 	}
 	if m.view == sessionsView {
-		return strings.Join(lines[:m.listHeader()], "\n")
+		return strings.Join(append(lines[:m.listHeader()-1], ""), "\n")
 	}
 	return strings.Join(append(lines, m.shares(), ""), "\n")
 }

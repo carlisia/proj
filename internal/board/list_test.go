@@ -590,7 +590,7 @@ func TestListScrolls(t *testing.T) {
 	}
 }
 
-// The list and the detail of the selected session start on one line of the screen: the one
+// The list and the detail of the selected session start on one line of the screen: the second
 // under the last line of the header that says something, be it the counts or a limit of the
 // plan. The list starts there with the heading of its first group, or with the line that
 // counts the rows above.
@@ -607,18 +607,19 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 		width, height int
 		plan          bool // whether the board reads the limits of the plan
 		limits        []claude.Limit
-		header        int    // how many lines the header has
-		last          string // what its last line says
+		header        int    // how many lines the header has, with the empty one it ends with
+		last          string // what the last one that says something says
 	}{
-		{"roomy, the limits of the week", 169, 46, true, week, 5, "Fable"},
-		{"roomy, a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 5, "Fable"},
-		{"roomy, one limit", 169, 46, true, week[:1], 4, "All models"},
-		{"roomy, no limit read", 169, 46, true, nil, 3, "8 sessions open"},
-		{"the limits of the week", 169, 30, true, week, 4, "Fable"},
-		{"a limit before them", 169, 30, true, append([]claude.Limit{hours}, week...), 4, "Fable"},
-		{"no limit read", 169, 30, true, nil, 2, "8 sessions open"},
-		{"no limits", 169, 46, false, nil, 2, "8 sessions open"},
-		{"as narrow as the detail gets", 106, 46, true, week, 5, "Fable"},
+		{"roomy, the limits of the week", 169, 46, true, week, 6, "Fable"},
+		{"roomy, a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 6, "Fable"},
+		{"roomy, one limit", 169, 46, true, week[:1], 5, "All models"},
+		{"roomy, no limit read", 169, 46, true, nil, 4, "8 sessions open"},
+		{"the limits of the week", 169, 30, true, week, 5, "Fable"},
+		{"a limit before them", 169, 30, true, append([]claude.Limit{hours}, week...), 5, "Fable"},
+		{"no limit read", 169, 30, true, nil, 3, "8 sessions open"},
+		{"no limits", 169, 46, false, nil, 3, "8 sessions open"},
+		{"as narrow as the detail gets", 106, 46, true, week, 6, "Fable"},
+		// The header of a low terminal is one line, and has no empty one under it.
 		{"a low terminal", 169, 20, true, week, 1, "8 sessions open"},
 		{"a lower one", 169, 9, true, week, 0, ""},
 	} {
@@ -634,8 +635,10 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 				t.Helper()
 				lines := strings.Split(ansi.Strip(m.render()), "\n")
 				top := m.headerHeight()
-				if top != tt.header || top > 0 && !strings.Contains(lines[top-1], tt.last) {
-					t.Fatalf("the header has %d lines, want %d, the last with %q:\n%s", top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
+				said := max(top-2, 0) // the last line that says something
+				if top != tt.header || top > 0 && !strings.Contains(lines[said], tt.last) || top > 1 && strings.TrimSpace(lines[top-1]) != "" {
+					t.Fatalf("the header has %d lines, want %d: the last that says something with %q, and an empty one after it:\n%s",
+						top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
 				}
 				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))
 				detail := ansi.Cut(lines[top], m.listWidth(), tt.width)

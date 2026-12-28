@@ -242,13 +242,13 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailText(update(m, look))
-	if lacks := inOrder(detail, saidHeading, "... 26 earlier lines", "Line 27 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 26 of it.") {
+	if lacks := inOrder(detail, saidHeading, "... 27 earlier lines", "Line 28 of it.", "Line 40 of it.", "Asks"); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 27 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 226 earlier lines", "Line 27 of it.") != "" {
+	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 227 earlier lines", "Line 28 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 	// With no session in the list there is nothing to tell.
