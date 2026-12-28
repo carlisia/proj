@@ -22,56 +22,6 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// newBoard returns a loaded board over real folders, given as name to status.
-func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, string) {
-	t.Helper()
-	root := t.TempDir()
-	for name, status := range statuses {
-		dir := filepath.Join(root, name)
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if status != "" {
-			// The notes are all of one time and tell of no day when a project was done, so
-			// the cards of every column are in the order of their ranks.
-			readme := filepath.Join(dir, "README.md")
-			if err := os.WriteFile(readme, []byte("---\nstatus: "+status+"\n---\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(readme, created, created); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	opts.Load = func() ([]project.Project, error) { return project.Current(root) }
-	m := newModel(opts)
-	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
-	return update(m, m.loadProjects()()), root
-}
-
-// created is when newBoard wrote the README.md of each of its projects.
-var created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-
-func update(m model, msg tea.Msg) model {
-	next, _ := m.Update(msg)
-	return next.(model)
-}
-
-func press(m model, keys ...string) model {
-	for _, k := range keys {
-		m, _ = m.press(k)
-		m.settle()
-	}
-	return m
-}
-
-// onProjects returns a board with its projects up, whichever view it came up on.
-func onProjects(m model) model {
-	m.show(projectsView)
-	m.settle()
-	return m
-}
-
 func TestMoveWritesStatus(t *testing.T) {
 	m, root := newBoard(t, map[string]string{"P-001 a": "", "P-002 b": "active"}, Options{})
 	if got := m.selected().Name; got != "P-002 b" {
@@ -163,14 +113,6 @@ func TestBadge(t *testing.T) {
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "! needs you") {
 		t.Errorf("no badge in:\n%s", out)
 	}
-}
-
-func order(m model) string {
-	var names []string
-	for _, p := range m.cards[m.column] {
-		names = append(names, p.Name[len("P-000 "):])
-	}
-	return strings.Join(names, " ")
 }
 
 func TestReorder(t *testing.T) {
@@ -1003,14 +945,6 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	if m.setFilter(finished); m.filter != working {
 		t.Errorf("picking what is unread, with nothing unread: filter %d", m.filter)
 	}
-}
-
-// typed sends text as the terminal does.
-func typed(m model, text string) model {
-	for _, r := range text {
-		m = update(m, tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
-	return m
 }
 
 func TestFind(t *testing.T) {
@@ -1878,15 +1812,6 @@ func TestLimitsRefresh(t *testing.T) {
 	if m.asked = time.Now().Add(-refreshAfter); m.refreshLimits() == nil {
 		t.Error("no other try follows later")
 	}
-}
-
-// atWork returns background tasks that run, by name.
-func atWork(names ...string) []rex.Task {
-	var tasks []rex.Task
-	for _, name := range names {
-		tasks = append(tasks, rex.Task{Name: name, State: "working"})
-	}
-	return tasks
 }
 
 // A session whose turn is over is at work while something that it started still runs, unless

@@ -1,0 +1,201 @@
+package board
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
+)
+
+// newBoard returns a loaded board over real folders, given as name to status.
+func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, string) {
+	t.Helper()
+	root := t.TempDir()
+	for name, status := range statuses {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if status != "" {
+			// The notes are all of one time and tell of no day when a project was done, so
+			// the cards of every column are in the order of their ranks.
+			readme := filepath.Join(dir, "README.md")
+			if err := os.WriteFile(readme, []byte("---\nstatus: "+status+"\n---\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(readme, created, created); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	opts.Load = func() ([]project.Project, error) { return project.Current(root) }
+	m := newModel(opts)
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
+	return update(m, m.loadProjects()()), root
+}
+
+// created is when newBoard wrote the README.md of each of its projects.
+var created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func update(m model, msg tea.Msg) model {
+	next, _ := m.Update(msg)
+	return next.(model)
+}
+
+func press(m model, keys ...string) model {
+	for _, k := range keys {
+		m, _ = m.press(k)
+		m.settle()
+	}
+	return m
+}
+
+// onProjects returns a board with its projects up, whichever view it came up on.
+func onProjects(m model) model {
+	m.show(projectsView)
+	m.settle()
+	return m
+}
+
+func order(m model) string {
+	var names []string
+	for _, p := range m.cards[m.column] {
+		names = append(names, p.Name[len("P-000 "):])
+	}
+	return strings.Join(names, " ")
+}
+
+// typed sends text as the terminal does.
+func typed(m model, text string) model {
+	for _, r := range text {
+		m = update(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	return m
+}
+
+// atWork returns background tasks that run, by name.
+func atWork(names ...string) []rex.Task {
+	var tasks []rex.Task
+	for _, name := range names {
+		tasks = append(tasks, rex.Task{Name: name, State: "working"})
+	}
+	return tasks
+}
+
+// detailText returns the detail of the selected session as text: what is past the rule on
+// each line of the board's body. It is nil on a board that has the list alone.
+func detailText(m model) []string {
+	if m.detailWidth() == 0 {
+		return nil
+	}
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	var detail []string
+	for _, line := range lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()] {
+		_, text, _ := strings.Cut(line, rule)
+		detail = append(detail, strings.TrimRight(text, " "))
+	}
+	return detail
+}
+
+// listLook is what Rex and Claude Code tell of eight open sessions: three of projects, and
+// five of none. Three need the user, one is unread, two work, one is idle, and one has
+// reported nothing.
+func listLook() panesMsg {
+	return panesMsg{
+		panes: map[string]rex.Pane{
+			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
+			"s2": {Label: "A2 - P-002 Bread", State: "working"},
+			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
+			"s5": {Label: "A1 - tax forms", State: "idle"},
+			"s6": {
+				Label: "AA1 - seed list", State: "working",
+				Tasks: append(atWork("watch the tray", "npm run dev"),
+					rex.Task{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					rex.Task{Name: "sort the packets", State: "idle"}),
+			},
+			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
+			"s8": {Label: "D1 - recipe book", State: commitReady, Message: "feat: Add the index"},
+			"s9": {Label: "E1 - old notes"},
+		},
+		did: map[string]claude.Activity{
+			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit.", Said: []string{
+				"## The shed", "", "The kit has two paints:", "", "| paint | coats |", "| green | 2 |", "",
+				"```", "paint --color green --coats 2 --surface the-whole-shed-inside-and-out-and-then-the-door", "```", "",
+				"Paint it green?",
+			}},
+			"s2": {Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
+			"s4": {Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
+			"s5": {About: "We filed the forms."},
+			"s6": {Dir: "/code/seeds", Branch: "main"},
+		},
+	}
+}
+
+// listBoard returns a board of four projects and the sessions of listLook, with the list of
+// sessions up, and the names of what was opened from it since.
+func listBoard(t *testing.T) (model, *[]string) {
+	t.Helper()
+	opened := new([]string)
+	m, _ := newBoard(t, map[string]string{
+		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
+	}, Options{
+		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
+		Panes:    func() (map[string]rex.Pane, error) { return nil, nil },
+		Open: func(p project.Project, fresh bool) (string, error) {
+			if fresh {
+				p.Name += ", fresh"
+			}
+			*opened = append(*opened, p.Name)
+			return "", nil
+		},
+	})
+	for i, p := range m.all {
+		if p.Name != "P-003 Bike" {
+			m.all[i].Session = "s" + p.Name[4:5]
+		}
+	}
+	if m = update(m, listLook()); m.view != sessionsView || chosenTab(m) != "B1" {
+		t.Fatalf("the board comes up on view %d with %s selected", m.view, chosenTab(m))
+	}
+	return m, opened
+}
+
+// listText returns the board as text, with the lines of its body cut off where the list ends:
+// without the detail of the selected session.
+func listText(m model) string {
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	for i := m.headerHeight(); i < min(len(lines), m.headerHeight()+m.bodyHeight()); i++ {
+		lines[i] = strings.TrimRight(ansi.Truncate(lines[i], m.listWidth(), ""), " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// tabs returns the rows of the list from the top, each as the position of its tab.
+func tabs(m model) string {
+	var tabs []string
+	for _, p := range m.rows {
+		pane, _ := m.pane(p)
+		tab, _ := tabOf(pane.Label)
+		tabs = append(tabs, tab)
+	}
+	return strings.Join(tabs, " ")
+}
+
+// chosenTab returns the position of the tab of the selected row.
+func chosenTab(m model) string {
+	p := m.selected()
+	if p == nil {
+		return ""
+	}
+	pane, _ := m.pane(*p)
+	tab, _ := tabOf(pane.Label)
+	return tab
+}

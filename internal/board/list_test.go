@@ -3,7 +3,6 @@ package board
 import (
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,104 +13,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
 )
-
-// listLook is what Rex and Claude Code tell of eight open sessions: three of projects, and
-// five of none. Three need the user, one is unread, two work, one is idle, and one has
-// reported nothing.
-func listLook() panesMsg {
-	return panesMsg{
-		panes: map[string]rex.Pane{
-			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
-			"s2": {Label: "A2 - P-002 Bread", State: "working"},
-			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
-			"s5": {Label: "A1 - tax forms", State: "idle"},
-			"s6": {
-				Label: "AA1 - seed list", State: "working",
-				Tasks: append(atWork("watch the tray", "npm run dev"),
-					rex.Task{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
-					rex.Task{Name: "sort the packets", State: "idle"}),
-			},
-			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
-			"s8": {Label: "D1 - recipe book", State: commitReady, Message: "feat: Add the index"},
-			"s9": {Label: "E1 - old notes"},
-		},
-		did: map[string]claude.Activity{
-			"s1": {Text: "Paint it green?", About: "We're building the shed from the kit.", Said: []string{
-				"## The shed", "", "The kit has two paints:", "", "| paint | coats |", "| green | 2 |", "",
-				"```", "paint --color green --coats 2 --surface the-whole-shed-inside-and-out-and-then-the-door", "```", "",
-				"Paint it green?",
-			}},
-			"s2": {Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
-			"s4": {Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
-			"s5": {About: "We filed the forms."},
-			"s6": {Dir: "/code/seeds", Branch: "main"},
-		},
-	}
-}
-
-// listBoard returns a board of four projects and the sessions of listLook, with the list of
-// sessions up, and the names of what was opened from it since.
-func listBoard(t *testing.T) (model, *[]string) {
-	t.Helper()
-	opened := new([]string)
-	m, _ := newBoard(t, map[string]string{
-		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
-	}, Options{
-		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Panes:    func() (map[string]rex.Pane, error) { return nil, nil },
-		Open: func(p project.Project, fresh bool) (string, error) {
-			if fresh {
-				p.Name += ", fresh"
-			}
-			*opened = append(*opened, p.Name)
-			return "", nil
-		},
-	})
-	for i, p := range m.all {
-		if p.Name != "P-003 Bike" {
-			m.all[i].Session = "s" + p.Name[4:5]
-		}
-	}
-	if m = update(m, listLook()); m.view != sessionsView || chosenTab(m) != "B1" {
-		t.Fatalf("the board comes up on view %d with %s selected", m.view, chosenTab(m))
-	}
-	return m, opened
-}
-
-// listText returns the board as text, with the lines of its body cut off where the list ends:
-// without the detail of the selected session.
-func listText(m model) string {
-	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	for i := m.headerHeight(); i < min(len(lines), m.headerHeight()+m.bodyHeight()); i++ {
-		lines[i] = strings.TrimRight(ansi.Truncate(lines[i], m.listWidth(), ""), " ")
-	}
-	return strings.Join(lines, "\n")
-}
-
-// tabs returns the rows of the list from the top, each as the position of its tab.
-func tabs(m model) string {
-	var tabs []string
-	for _, p := range m.rows {
-		pane, _ := m.pane(p)
-		tab, _ := tabOf(pane.Label)
-		tabs = append(tabs, tab)
-	}
-	return strings.Join(tabs, " ")
-}
-
-// chosenTab returns the position of the tab of the selected row.
-func chosenTab(m model) string {
-	p := m.selected()
-	if p == nil {
-		return ""
-	}
-	pane, _ := m.pane(*p)
-	tab, _ := tabOf(pane.Label)
-	return tab
-}
 
 // The list has every open session, of a project or of none, group by group, and those of
 // one time in the order of the tabs. The header counts each group once.

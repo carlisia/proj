@@ -15,21 +15,6 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// detailText returns the detail of the selected session as text: what is past the rule on
-// each line of the board's body. It is nil on a board that has the list alone.
-func detailText(m model) []string {
-	if m.detailWidth() == 0 {
-		return nil
-	}
-	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	var detail []string
-	for _, line := range lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()] {
-		_, text, _ := strings.Cut(line, rule)
-		detail = append(detail, strings.TrimRight(text, " "))
-	}
-	return detail
-}
-
 // inOrder reports the first of some texts that the lines lack, or have before the one that
 // is to come before it.
 func inOrder(lines []string, texts ...string) string {
