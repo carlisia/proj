@@ -180,9 +180,19 @@ func (m model) header() string {
 // title names the views on the first line of the header, the one that is up in bold. A board
 // that does not look at sessions has the projects alone.
 func (m model) title() []span {
+	// The projects come last, and with them the category that is up, unless the line of the
+	// categories tells it.
+	var category []span
+	switch {
+	case m.listsCategories():
+	case m.view == projectsView:
+		category = m.named(bold)
+	default:
+		category = m.named(dim)
+	}
 	views := m.viewNames()
 	if len(views) == 0 {
-		return append([]span{{"PROJECTS", dim}}, m.named(bold)...)
+		return append([]span{{"PROJECTS", dim}}, category...)
 	}
 	var spans []span
 	for i, v := range views {
@@ -192,11 +202,7 @@ func (m model) title() []span {
 		name, count, _ := strings.Cut(v.text, " ")
 		spans = append(spans, tally(name, count, v.view == m.view)...)
 	}
-	// The projects come last, and with them the category that is up.
-	if m.view == projectsView {
-		return append(spans, m.named(bold)...)
-	}
-	return append(spans, m.named(dim)...)
+	return append(spans, category...)
 }
 
 // tally is a name in the header with how many it has. The one that is up is in bold, over a line.

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
@@ -69,23 +71,23 @@ func footerText(m model) string {
 
 func TestACategoryAtATime(t *testing.T) {
 	m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-001 c", "empty")
-	for _, want := range []struct{ top, cards string }{
-		{"PROJECTS in empty", ""},
-		{"PROJECTS in personal", "P-001 a, P-002 b"},
-		{"PROJECTS in work", "P-001 c"},
-		{"PROJECTS in empty", ""},
+	for _, want := range []struct{ up, cards string }{
+		{"empty", ""},
+		{"personal", "P-001 a, P-002 b"},
+		{"work", "P-001 c"},
+		{"empty", ""},
 	} {
-		if got := cards(m); topLine(m) != want.top || got != want.cards {
-			t.Errorf("%q has %q; want %q with %q", topLine(m), got, want.top, want.cards)
+		if got := cards(m); m.category != want.up || got != want.cards {
+			t.Errorf("%q has %q; want %q with %q", m.category, got, want.up, want.cards)
 		}
 		if m.count(everything) != len(strings.FieldsFunc(want.cards, func(r rune) bool { return r == ',' })) {
-			t.Errorf("%s counts %d", want.top, m.count(everything))
+			t.Errorf("%s counts %d", want.up, m.count(everything))
 		}
 		if want.cards == "" && !strings.Contains(footerText(m), "no projects in empty yet") {
 			t.Errorf("an empty category says %q", footerText(m))
 		}
 		if want.cards != "" && m.card() == nil {
-			t.Errorf("%s has no card selected", want.top)
+			t.Errorf("%s has no card selected", want.up)
 		}
 		m = press(m, categoryKey)
 	}
@@ -141,11 +143,11 @@ func TestAFlatVaultHasNoCategory(t *testing.T) {
 // board says so. It follows the last of them into the category that they went to.
 func TestAHalfMovedVaultOnTheBoard(t *testing.T) {
 	m, root := filedBoard(t, Options{}, "P-001 a", "P-002 b", "personal/P-003 c")
-	if topLine(m) != "PROJECTS in no category" || cards(m) != "P-001 a, P-002 b" {
-		t.Fatalf("%q has %q", topLine(m), cards(m))
+	if m.category != "" || categoryLine(m) != " in no category 2   personal 1" || cards(m) != "P-001 a, P-002 b" {
+		t.Fatalf("%q, under %q, has %q", m.category, categoryLine(m), cards(m))
 	}
-	if m := press(m, categoryKey); topLine(m) != "PROJECTS in personal" || cards(m) != "P-003 c" {
-		t.Errorf("%q has %q", topLine(m), cards(m))
+	if m := press(m, categoryKey); m.category != "personal" || cards(m) != "P-003 c" {
+		t.Errorf("%q has %q", m.category, cards(m))
 	}
 	if m := press(m, moveToKey); m.aimed.to != "" || !strings.Contains(m.message, "drag its folder") {
 		t.Errorf("a project in no category can go to %q: %q", m.aimed.to, m.message)
@@ -189,7 +191,7 @@ func TestTheListHasEveryCategory(t *testing.T) {
 		t.Errorf("the footer says %q", footerText(m))
 	}
 	m = press(m, viewKey)
-	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3   PROJECTS 1 in work" {
+	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3   PROJECTS 1" {
 		t.Errorf("its card is in %q, with %+v selected, under %q", m.category, m.card(), topLine(m))
 	}
 	if m = press(m, categoryKey); len(m.sessions) != 3 || m.count(open) != 1 {
@@ -280,6 +282,32 @@ func TestMakeInactive(t *testing.T) {
 	}
 }
 
+// The first line tells the category that is up only where no line of the categories does.
+func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
+	for _, tt := range []struct {
+		folders            []string
+		alone, cards, list string
+	}{
+		{[]string{"P-001 a", "P-002 b"}, "PROJECTS", "PROJECTS 2", "PROJECTS 2"},
+		{[]string{"personal/P-001 a"}, "PROJECTS in personal", "PROJECTS 1 in personal", "PROJECTS 1 in personal"},
+		{[]string{"personal/P-001 a", "work"}, "PROJECTS", "PROJECTS 1", "PROJECTS 1 in personal"},
+		{[]string{"P-001 a", "personal"}, "PROJECTS", "PROJECTS 1", "PROJECTS 1 in no category"},
+	} {
+		alone, _ := filedBoard(t, Options{}, tt.folders...)
+		if got := topLine(alone); got != tt.alone {
+			t.Errorf("%q without sessions: %q, want %q", tt.folders, got, tt.alone)
+		}
+		m, _ := filedBoard(t, openIn("a"), tt.folders...)
+		m = update(m, m.loadSessions()())
+		for view, want := range map[view]string{sessionsView: tt.list, projectsView: tt.cards} {
+			m.show(view)
+			if got := topLine(m); got != "SESSIONS 1   "+want {
+				t.Errorf("%q in view %d: %q, want %q", tt.folders, view, got, want)
+			}
+		}
+	}
+}
+
 // The category is named at every height of the terminal, and leaves the filters their room.
 func TestTheCategoryIsNamedAtEveryHeight(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
@@ -313,7 +341,7 @@ func TestTheHeaderListsTheCategories(t *testing.T) {
 		// The one that is up is a filled chip, and not one like that of the filter that is on.
 		line, filled := strings.Split(m.header(), "\n")[m.categoryRow()], bold.Reverse(true)
 		for name, count := range counts {
-			chip := filled.Foreground(m.ink(gray)).Render(" " + name + count)
+			chip := filled.Foreground(m.chipInk()).Render(" " + name + count)
 			if strings.Contains(line, chip) != (name == up) || strings.Contains(line, normal.Render(" "+name)+dim.Render(count)) != (name != up) {
 				t.Errorf("with %s up, %s is not drawn so in\n%q", up, name, line)
 			}
@@ -326,6 +354,39 @@ func TestTheHeaderListsTheCategories(t *testing.T) {
 	// The list of the sessions is of every category, and its header is without them.
 	if m = press(m, viewKey); strings.Contains(ansi.Strip(m.header()), "career 1") {
 		t.Errorf("over the list of sessions:\n%s", ansi.Strip(m.header()))
+	}
+}
+
+// The chip of the category that is up has a color that no state has, on a terminal with fewer
+// colors too.
+func TestTheChipHasAColorThatNoStateHas(t *testing.T) {
+	was := lipgloss.Writer.Profile
+	t.Cleanup(func() { lipgloss.Writer.Profile = was })
+	lipgloss.Writer.Profile = 3 // that of 16 colors, which the ones with more follow
+	for _, tt := range []struct {
+		profile     string
+		dark, light color.Color
+	}{
+		{"ANSI", ansi.BrightCyan, ansi.Cyan},
+		{"ANSI256", ansi.IndexedColor(69), ansi.IndexedColor(25)},
+		{"TrueColor", blue.dark, blue.light},
+	} {
+		profile := lipgloss.Writer.Profile
+		if profile.String() != tt.profile {
+			t.Fatalf("the profile is %s, want %s", profile, tt.profile)
+		}
+		for ground, want := range map[color.Color]color.Color{color.Black: tt.dark, color.White: tt.light} {
+			m := model{background: ground}
+			if got := profile.Convert(m.chipInk()); got != want {
+				t.Errorf("with %s on %v the chip is %v, want %v", profile, ground, got, want)
+			}
+			for word, s := range states {
+				if profile.Convert(m.ink(s.hue)) == want {
+					t.Errorf("with %s on %v the state %q has the color of the chip", profile, ground, word)
+				}
+			}
+		}
+		lipgloss.Writer.Profile++
 	}
 }
 

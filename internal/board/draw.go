@@ -45,6 +45,10 @@ var (
 	// orange is for the name of the selected card in the footer. No state has it.
 	orange = hue{rgb(0xf59e42), rgb(0xb8560a)}
 
+	// blue is for the chip of the category that is up. No state has it, but with 16 colors it is
+	// the same as cyan, so chipInk has another one there.
+	blue = hue{rgb(0x4f97f7), rgb(0x1f4fb0)}
+
 	// solid is for text on a ground that a hue fills.
 	solid = hue{rgb(0x10131a), rgb(0xffffff)}
 

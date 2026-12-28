@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"maps"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
 )
@@ -82,8 +84,8 @@ func (m model) categoryNames(room int) []span {
 }
 
 // categoryName is a category in the header, with how many projects it has on the board and a
-// space on each side. The one that is up is a chip. It has the board's gray, for the chip of the
-// filter that is on has the color of the text, and the two are not one control.
+// space on each side. The one that is up is a chip. It is blue, for the chip of the filter
+// that is on has the color of the text, and the two are not one control.
 func (m model) categoryName(category string) []span {
 	count := 0
 	for _, p := range m.all {
@@ -95,7 +97,21 @@ func (m model) categoryName(category string) []span {
 	if category != m.category {
 		return []span{{" " + name, normal}, {number, dim}}
 	}
-	return []span{{" " + name + number, bold.Foreground(m.ink(gray)).Reverse(true)}}
+	return []span{{" " + name + number, bold.Foreground(m.chipInk()).Reverse(true)}}
+}
+
+// chipInk is the color of the chip of the category that is up. A terminal with 16 colors shows
+// blue as it shows the cyan of a session at work, so the chip has its cyan there, which it shows
+// for no state.
+func (m model) chipInk() color.Color {
+	ink := m.ink(blue)
+	if _, few := lipgloss.Writer.Profile.Convert(ink).(ansi.BasicColor); !few {
+		return ink
+	}
+	if ink == blue.light {
+		return lipgloss.Cyan
+	}
+	return lipgloss.BrightCyan
 }
 
 // showCategory has the projects view show a category, with the card that was selected there
