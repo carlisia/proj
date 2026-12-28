@@ -197,13 +197,13 @@ func TestListRows(t *testing.T) {
 	// What a session started is a count on its row's own line, and no names.
 	seeds := row("seed list")
 	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list  ") ||
-		!strings.HasSuffix(seeds[0], "  "+taskMark+"2, 1 waits   seeds/ @ main") {
+		!strings.HasSuffix(seeds[0], "  "+taskMark+"2 in the background, 1 waits   seeds/ @ main") {
 		t.Errorf("the row of the seed list:\n%s", strings.Join(seeds, "\n"))
 	}
-	// The count is in words where the list has room for them with the name and the folder.
-	wide := listText(update(m, tea.WindowSizeMsg{Width: 105, Height: 30}))
-	if !strings.Contains(wide, spinner[0]+" AA1  seed list  ") || !strings.Contains(wide, "  "+taskMark+"2 in the background, 1 waits   seeds/ @ main\n") {
-		t.Errorf("the row of the seed list in a list with room for the words:\n%s", wide)
+	// The count is a number alone where the list has no room for the words with the folder.
+	narrow := listText(update(m, tea.WindowSizeMsg{Width: 56, Height: 30}))
+	if !strings.Contains(narrow, spinner[0]+" AA1  seed list  ") || !strings.Contains(narrow, "  "+taskMark+"2, 1 waits   seeds/ @ main\n") {
+		t.Errorf("the row of the seed list in a list with no room for the words:\n%s", narrow)
 	}
 	for _, name := range []string{"watch the tray", "npm run dev", "count the seeds", "approve Bash: ls", "sort the packets"} {
 		if strings.Contains(strings.Join(lines, "\n"), name) {
@@ -241,7 +241,7 @@ func TestListRows(t *testing.T) {
 	// The words give way to the name of the session in a list too narrow for both.
 	for _, p := range m.rows {
 		if p.Session == "s6" {
-			if got := ansi.Strip(m.rowLines(p, 40, 3, 0, false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
+			if got := ansi.Strip(m.rowLines(p, 40, m.widths(40), false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, taskMark+"2, 1 waits ") {
 				t.Errorf("the row of the seed list in 40 columns: %q", got)
 			}
 		}
@@ -270,7 +270,7 @@ func TestListRowColumns(t *testing.T) {
 		t.Helper()
 		for _, p := range m.rows {
 			if p.Session == session {
-				lines := m.rowLines(p, width, 3, 3, false)
+				lines := m.rowLines(p, width, m.widths(width), false)
 				if got := lipgloss.Width(lines[0]); got != width {
 					t.Errorf("the row of %s is %d columns wide, want %d", session, got, width)
 				}
@@ -342,7 +342,7 @@ func TestListTellsOfATaskThatWaits(t *testing.T) {
 	for name, want := range map[string]string{
 		"P-004 Kiln":        taskMark + "1 waits",
 		"tax forms":         taskMark + "2 wait",
-		"P-001 Garden shed": taskMark + "1, 1 waits",
+		"P-001 Garden shed": taskMark + "1 in the background, 1 waits",
 		"old notes":         "",
 	} {
 		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
@@ -624,7 +624,7 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 		{"a limit before them", 169, 30, true, append([]claude.Limit{hours}, week...), 5, "Fable"},
 		{"no limit read", 169, 30, true, nil, 3, "8 sessions open"},
 		{"no limits", 169, 46, false, nil, 3, "8 sessions open"},
-		{"as narrow as the detail gets", 106, 46, true, week, 6, "Fable"},
+		{"as narrow as the detail gets", 118, 46, true, week, 6, "Fable"},
 		// The header of a low terminal is one line, and has no empty one under it.
 		{"a low terminal", 169, 20, true, week, 1, "8 sessions open"},
 		{"a lower one", 169, 9, true, week, 0, ""},

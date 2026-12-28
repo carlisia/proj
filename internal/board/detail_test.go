@@ -66,7 +66,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	}
 	text := strings.Join(detail, "\n")
 	// A fenced block has its lines whole, cut off, and neither its fence nor a heading's mark.
-	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed-inside-an...\n") {
+	if strings.Contains(text, "```") || strings.Contains(text, "#") || !strings.Contains(text, "the-whole-shed...\n") {
 		t.Errorf("the message in the detail:\n%s", text)
 	}
 	// What it asks is between two empty lines.
@@ -269,7 +269,7 @@ func TestDetailNamesTheTasksOfASession(t *testing.T) {
 // itself when it does not. A detail too low for all of it keeps the question and the keys.
 func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	m, _ := listBoard(t)
-	for width, want := range map[int]int{80: 0, 105: 0, 106: 50, 130: 72, 169: 93, 300: 216} {
+	for width, want := range map[int]int{80: 0, 117: 0, 118: 50, 130: 62, 169: 82, 300: 204} {
 		sized := update(m, tea.WindowSizeMsg{Width: width, Height: 30})
 		if got := sized.detailWidth(); got != want || sized.listWidth() != width-want {
 			t.Errorf("at %d columns the detail has %d and the list %d, want %d", width, got, sized.listWidth(), want)
@@ -546,12 +546,12 @@ func TestDetailLabels(t *testing.T) {
 	detail := detailText(update(m, look))
 	text, _, _ := strings.Cut(strings.Join(detail, "\n"), saidHeading)
 	if lacks := inOrder(detail,
-		" Goal        Craft the first issue; a plan for the notes is also",
-		"             ready.",
+		" Goal        Craft the first issue; a plan for the notes is",
+		"             also ready.",
 		" Next        Quit the editor, then run the plan.",
-		" Waiting on  Your answers, asked in chat: the claim of the issue in",
-		"             one sentence, and what the mayor said about the bridge",
-		"             that summer.",
+		" Waiting on  Your answers, asked in chat: the claim of the",
+		"             issue in one sentence, and what the mayor said",
+		"             about the bridge that summer.",
 		saidHeading,
 	); lacks != "" || strings.Contains(text, "...") || strings.Contains(text, "Awaiting") || strings.Contains(text, nextLabel) {
 		t.Errorf("the detail lacks %q in its place, or cuts a line off:\n%s", lacks, strings.Join(detail, "\n"))

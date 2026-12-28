@@ -25,8 +25,8 @@ const (
 	minDetailWidth = 50
 
 	// The list beside the detail takes listShare of the board's width, within these two.
-	listShare                  = 0.45
-	minListWidth, maxListWidth = 56, 84
+	listShare                  = 0.52
+	minListWidth, maxListWidth = 68, 96
 
 	// maxDetailText is how wide the text of the detail runs on a wide board.
 	maxDetailText = 100
@@ -315,7 +315,12 @@ func (m model) renderDetail(width, height int) []string {
 		where = append(where, did.Model)
 	}
 	for _, items := range flow(where, text) {
-		top = append(top, line([]span{{items, dim}}, nil))
+		// The model is the last of them, in the ink that it has in the list.
+		spans := []span{{items, dim}}
+		if rest, named := strings.CutSuffix(items, did.Model); named && did.Model != "" {
+			spans = []span{{rest, dim}, {did.Model, normal.Foreground(m.ink(brick))}}
+		}
+		top = append(top, line(spans, nil))
 	}
 	top = append(top, "")
 

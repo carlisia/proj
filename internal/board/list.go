@@ -280,11 +280,11 @@ func (m model) naming(p project.Project, pane rex.Pane) (tab, name, title string
 }
 
 // rowLines draws the row of a session in the list. Its first line has the mark of its state,
-// the position of its tab, its name, and at the right its folder and branch and how long it has
-// been in that state. A session that needs the user has a line of what it asks under that,
+// the position of its tab, its name, and at the right its model, its folder and branch, and its
+// time in that state. A session that needs the user has a line of what it asks under that,
 // and a line of what its work is. An unread one has a line of what it said last. Any other
 // has one line, with what it does where there is room. The selected row is on a band.
-func (m model) rowLines(p project.Project, width, tabWidth, ageWidth int, picked bool) []string {
+func (m model) rowLines(p project.Project, width int, cols widths, picked bool) []string {
 	pane, _ := m.pane(p)
 	did := m.did[p.Session]
 	badge := badgeOf(pane.State)
@@ -307,53 +307,54 @@ func (m model) rowLines(p project.Project, width, tabWidth, ageWidth int, picked
 		named = bold
 	}
 	left := []span{{" ", normal}, {sign + " ", bold.Foreground(m.ink(badge.hue))}}
-	indent := 3
-	if tabWidth > 0 {
-		left = append(left, span{fmt.Sprintf("%-*s  ", tabWidth, tab), dim})
-		indent += tabWidth + 2
+	if cols.tab > 0 {
+		left = append(left, span{fmt.Sprintf("%-*s  ", cols.tab, tab), dim})
 	}
 	left = append(left, span{name, named})
 	// The time ends every row, in a column that is as wide as the longest time of the list,
 	// so the folder and branch before it end at one column down the list.
 	end := []span{{" ", normal}}
-	if ageWidth > 0 {
+	if cols.age > 0 {
 		since := ""
 		if !pane.Since.IsZero() {
 			since = age(time.Since(pane.Since))
 		}
-		end = []span{{fmt.Sprintf("   %*s ", ageWidth, since), dim}}
+		end = []span{{fmt.Sprintf("   %*s ", cols.age, since), dim}}
 	}
-	// What the session runs beside it is counted before its folder and branch, both set apart.
+	// What the session runs beside it is counted before the columns of the row, and set apart.
 	count := m.beside(pane, false)
-	apart := func(spans []span) int {
-		if len(spans) == 0 {
-			return 0
-		}
-		return 2 + spanWidth(spans)
+	indent, room, whole := cols.indent(), width-cols.indent()-cols.end(), lipgloss.Width(name)
+	model, where, wide := cols.of(room, whole, apart(spanWidth(count)), did.Model, m.location(p, title))
+	var cells []span
+	if wide > 0 && cols.model > 0 {
+		// A session whose model is not known leaves its place in the column empty.
+		rest := strings.Repeat(" ", cols.model-lipgloss.Width(model))
+		cells = append(cells, span{"  ", normal}, span{model, normal.Foreground(m.ink(brick))}, span{rest, normal})
 	}
-	room, whole := width-indent-spanWidth(end), lipgloss.Width(name)
 	// The folder and branch are there whole, or not at all: a cut name comes first.
-	var chip []span
-	if where := m.location(p, title); where != "" {
+	if wide > apart(cols.model) {
+		chip := ""
+		if where != "" {
+			chip = " " + where + " "
+		}
 		style := dim
 		if ground := m.mix(m.ink(gray), chipShare); ground != nil {
 			style = dim.Background(ground)
 		}
-		chip = []span{{" " + where + " ", style}}
+		// A row that has a model and no folder and branch leaves their place empty.
+		cells = append(cells, span{strings.Repeat(" ", 2+cols.chip-lipgloss.Width(chip)), normal})
+		if chip != "" {
+			cells = append(cells, span{chip, style})
+		}
 	}
-	if min(whole, minNameWidth)+apart(count)+apart(chip) > room {
-		chip = nil
-	}
-	if words := m.beside(pane, true); whole+apart(words)+apart(chip) <= room {
+	if words := m.beside(pane, true); whole+apart(spanWidth(words))+spanWidth(cells) <= room {
 		count = words
 	}
 	var right []span
-	for _, part := range [][]span{count, chip} {
-		if len(part) > 0 {
-			right = append(append(right, span{"  ", normal}), part...)
-		}
+	if len(count) > 0 {
+		right = append(append(right, span{"  ", normal}), count...)
 	}
-	right = append(right, end...)
+	right = append(append(right, cells...), end...)
 	asks := cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
 	var under [][]span
 	switch {
@@ -437,6 +438,134 @@ func (m model) gist(p project.Project, pane rex.Pane) string {
 	return ""
 }
 
+// widths are those of what the rows of a list have in columns, so that it lines up down the
+// list. A column that is 0 wide is not there.
+type widths struct {
+	tab   int // of the positions of the tabs
+	model int // of the names of the models
+	chip  int // of the folders and branches, with the space on either side of them
+	age   int // of the times
+}
+
+// indent is how far in the name of a row starts.
+func (c widths) indent() int {
+	if c.tab == 0 {
+		return 3
+	}
+	return 3 + c.tab + 2
+}
+
+// end is how wide the end of a row is, where its time goes.
+func (c widths) end() int {
+	if c.age == 0 {
+		return 1
+	}
+	return 3 + c.age + 1
+}
+
+// apart is the width of something that is set apart from what is before it, and 0 for
+// nothing.
+func apart(width int) int {
+	if width == 0 {
+		return 0
+	}
+	return 2 + width
+}
+
+// of returns what a row has of the columns, in the room between its tab and its time: its
+// model and its folder and branch, each empty where the row has none of it, and how wide
+// its part of the columns is. name and count are the widths of its name and of the count
+// beside it.
+//
+// For its folder and branch, the name of a row gives way down to minNameWidth. A row
+// without room for that has no folder and branch, and its model at its end, where its time
+// is. So has a row with nothing in that column, unless its name is whole beside the empty
+// place. A row without room for its model either has its name and its count alone, and so
+// has a row with nothing to show in the columns.
+func (c widths) of(room, name, count int, model, where string) (string, string, int) {
+	if c.model == 0 {
+		model = ""
+	}
+	if c.chip == 0 || lipgloss.Width(where)+2 > c.chip {
+		where = ""
+	}
+	least, both := min(name, minNameWidth)+count, apart(c.model)+apart(c.chip)
+	switch {
+	case model == "" && where == "":
+	case where != "" && least+both <= room, where == "" && name+count+both <= room:
+		return model, where, both
+	case model != "" && least+apart(c.model) <= room:
+		return model, "", apart(c.model)
+	}
+	return "", "", 0
+}
+
+// widths returns the columns of the list in a width. The models have a column as wide as
+// the longest of them, and the folders and branches have one after it.
+//
+// The width of that one is the width of all the rows, so the widest folder and branch would
+// take from every name. It is the width that leaves the list short of the least: of each
+// name that is cut beside the columns, and of each folder and branch that a row has no
+// place for. Of two widths that leave it short of as much, it is the one with fewer models
+// out of their column, and then the wider. The times stay in any width.
+func (m model) widths(width int) widths {
+	var c widths
+	// What a row has to show: its name with the count, its model, its folder and branch.
+	type whole struct {
+		name, count  int
+		model, where string
+	}
+	var rows []whole
+	for _, p := range m.rows {
+		pane, _ := m.pane(p)
+		tab, name, title := m.naming(p, pane)
+		c.tab = max(c.tab, lipgloss.Width(tab))
+		if !pane.Since.IsZero() {
+			c.age = max(c.age, len(age(time.Since(pane.Since))))
+		}
+		row := whole{lipgloss.Width(name), apart(spanWidth(m.beside(pane, false))), m.did[p.Session].Model, m.location(p, title)}
+		c.model = max(c.model, lipgloss.Width(row.model))
+		rows = append(rows, row)
+	}
+	room := width - c.indent() - c.end()
+	// short counts what a column of that width leaves out, and the models out of line. A
+	// model that a row has no room for is left out whatever the width.
+	short := func(chip int) (lost, astray int) {
+		cols := c
+		cols.chip = chip
+		for _, row := range rows {
+			model, where, wide := cols.of(room, row.name, row.count, row.model, row.where)
+			if row.name+row.count+wide > room {
+				lost++
+			}
+			if where != row.where {
+				lost++
+			}
+			if model != "" && wide < apart(cols.model)+apart(cols.chip) {
+				astray++
+			}
+		}
+		return lost, astray
+	}
+	fewest, fewer := short(0)
+	for _, row := range rows {
+		chip := lipgloss.Width(row.where) + 2
+		if row.where == "" {
+			continue
+		}
+		// A column that no row has a place in leaves the list as short as none does.
+		lost, astray := short(chip)
+		better := lost < fewest
+		if c.chip > 0 {
+			better = cmp.Or(cmp.Compare(lost, fewest), cmp.Compare(astray, fewer), cmp.Compare(c.chip, chip)) < 0
+		}
+		if better {
+			c.chip, fewest, fewer = chip, lost, astray
+		}
+	}
+	return c
+}
+
 // entry is a row of the list as it is drawn: the heading of its group first, when it is the
 // first row of that group, and then its own lines.
 type entry struct {
@@ -447,15 +576,9 @@ type entry struct {
 // listing draws the rows of the list in a width, and returns the range of them that shows in
 // a height: from the top one, or as near to it as it takes to show the picked row, if any.
 func (m model) listing(width, height, picked int) (entries []entry, from, to int) {
-	tabWidth, ageWidth := 0, 0
+	cols := m.widths(width)
 	counts := make([]int, len(groups))
-	for i, p := range m.rows {
-		pane, _ := m.pane(p)
-		tab, _ := tabOf(pane.Label)
-		tabWidth = max(tabWidth, lipgloss.Width(tab))
-		if !pane.Since.IsZero() {
-			ageWidth = max(ageWidth, len(age(time.Since(pane.Since))))
-		}
+	for i := range m.rows {
 		counts[m.groupAt(i)]++
 	}
 	texts := make([]string, 0, len(m.rows))
@@ -469,7 +592,7 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 			lines = append(lines, " "+heading+dim.Render(fmt.Sprintf(" %d", counts[g])))
 		}
 		lead := len(lines)
-		lines = append(lines, m.rowLines(p, width, tabWidth, ageWidth, key(p) == m.chosen)...)
+		lines = append(lines, m.rowLines(p, width, cols, key(p) == m.chosen)...)
 		entries = append(entries, entry{strings.Join(lines, "\n"), lead})
 		texts = append(texts, entries[i].text)
 	}

@@ -181,9 +181,9 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		if model := m.did[p.Session].Model; model != "" {
 			// The model's name is red text. On the picked card, whose colors are swapped,
 			// a red background that is swapped as well keeps it text, not a block.
-			named := normal.Foreground(m.ink(red))
+			named := normal.Foreground(m.ink(brick))
 			if picked {
-				named = bold.Background(m.onPicked(red)).Reverse(true)
+				named = bold.Background(m.onPicked(brick)).Reverse(true)
 			}
 			status = append(status, span{"  " + model, named})
 		}

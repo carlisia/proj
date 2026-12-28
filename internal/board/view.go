@@ -97,6 +97,10 @@ var (
 	green  = hue{rgb(0x5bd08a), rgb(0x1c8048)}
 	red    = hue{rgb(0xf2616b), rgb(0xc92a3a)}
 
+	// brick is for the name of a session's model, wherever the board has it. It is a red with
+	// less to it than the one of a session that failed, which stays the loudest of a row.
+	brick = hue{rgb(0xc95e66), rgb(0xa8484f)}
+
 	// orange is for the name of the selected card in the footer. No state has it.
 	orange = hue{rgb(0xf59e42), rgb(0xb8560a)}
 
