@@ -4,6 +4,8 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ## Unreleased
 
+## v0.2.0 - 2026-12-27
+
 ### Changed
 
 - **Breaking: `proj worker` in place of `proj task`:** the command that `v0.2.0-rc.1` had as `proj task` is `proj worker`, with the same subcommands and flags. The variables it reads and sets are `PROJ_WORKER_PARENT` and `PROJ_WORKER_ID`, in place of `PROJ_TASK_PARENT` and `PROJ_TASK_ID`. The old names do nothing, so change them in your scripts and hooks. Workers that are on record stay on record.
