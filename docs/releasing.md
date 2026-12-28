@@ -2,14 +2,22 @@
 
 ## While you work
 
-A change that someone who uses `proj` would notice gets a line under `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md), in the same commit. Write what they can do now, or what no longer goes wrong, under `### Added`, `### Changed` or `### Fixed`. Refactors, tests, lint and CI get no line, and several commits for one feature share one.
+A change edits neither [CHANGELOG.md](../CHANGELOG.md) nor [README.md](../README.md). It leaves a note instead: a file of its own beside its patch, outside the repository, so that changes made at the same time never meet in those two documents. For a change that someone who uses `proj` would notice, the note has:
+
+- **The changelog entry:** what they can do now, or what no longer goes wrong, and whether that is added, changed or fixed. A change that goes on with a feature names that feature's entry, and the two share it.
+- **The README's facts:** what the README must now say, and the section it belongs to.
+
+For a refactor, tests, lint or CI, the note says that there is nothing to tell.
+
+The two documents are written from the notes once the changes are put together, in commits of their own after the last commit of code. A changelog entry goes under `## Unreleased`, under `### Added`, `### Changed` or `### Fixed`.
 
 ## Cutting a release
 
-1. In `CHANGELOG.md`, rename `## Unreleased` to the version and date, such as `## v0.2.0 - 2027-01-15`, and add an empty `## Unreleased` above it.
-2. Read the notes as they will appear: `scripts/release-notes.sh v0.2.0`.
-3. Commit, push `main`, and wait for its checks to pass.
-4. Tag it:
+1. Check that every note since the last release has reached `CHANGELOG.md` and `README.md`, and write in any that has not.
+2. In `CHANGELOG.md`, rename `## Unreleased` to the version and date, such as `## v0.2.0 - 2027-01-15`, and add an empty `## Unreleased` above it.
+3. Read the notes as they will appear: `scripts/release-notes.sh v0.2.0`.
+4. Commit, push `main`, and wait for its checks to pass.
+5. Tag it:
 
    ```sh
    git tag v0.2.0

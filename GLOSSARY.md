@@ -1,0 +1,109 @@
+# proj
+
+`proj` is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
+
+## Language
+
+### Rex
+
+**Rex session**:
+Rex's grouping of tabs. Always said with "Rex" in front.
+_Avoid_: session
+
+**Tab**:
+One tab of the Rex window. It holds panes.
+_Avoid_: window (the word of Rex's command line)
+
+**Pane**:
+The part of a Rex tab that one program runs in. It is Rex's word, and no part of the board is one.
+_Avoid_: block (the word of Rex's command line, said only when quoting a Rex command)
+
+### Sessions and projects
+
+**Session**:
+One Claude Code conversation. It has an identity that survives being closed, and it can be opened again.
+_Avoid_: pane, tab
+
+**Open session**:
+A session that is on a pane in Rex right now.
+_Avoid_: live session, running session
+
+**Project**:
+A numbered folder of work whose notes carry its status.
+_Avoid_: card
+
+**Session of no project**:
+An open session that belongs to no project. It has a row and no card.
+_Avoid_: loose session
+
+### The board
+
+**View**:
+One of the board's two screens: the sessions and the projects.
+_Avoid_: tab, mode
+
+**Card**:
+A project as it shows on the projects view.
+_Avoid_: row
+
+**Row**:
+An open session as it shows on the sessions view.
+_Avoid_: card, line (a row can take several lines)
+
+**Detail**:
+The right side of the sessions view, which tells of the selected session.
+_Avoid_: pane, detail pane
+
+**Look**:
+One reading of what is open in Rex and of what each session reports. The board looks again every few seconds.
+_Avoid_: refresh, poll, and "look" for how the board appears (say colors)
+
+### What a session tells
+
+**Recap**:
+Claude Code's own summary of a session, written when the user has been away.
+_Avoid_: summary
+
+**Goal**:
+What a session's work is: the first sentence of its recap.
+_Avoid_: about
+
+**Next**:
+The step that a session's recap says comes next.
+_Avoid_: step, by itself
+
+**Waiting on**:
+What a session's recap says the session waits on.
+_Avoid_: waiting, by itself
+
+**Worker**:
+Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj task`. "Task" is the name of that command and of nothing else.
+_Avoid_: task, background task, background (as a noun)
+
+### What a session is to the user
+
+**Needs you**:
+The group of sessions that cannot go on until the user acts: one that asks, one that has a commit ready, and one that failed.
+_Avoid_: blocked, waiting, needing attention, and "needs you" for the one state of a session that asks
+
+**Asks**:
+The state of a session that waits for what only the user can give: an answer, an approval or a sign-in. What it asks is told under the same word.
+_Avoid_: needs you, blocked, prompt
+
+**Unread**:
+A session whose turn is over and that the user has not looked at since.
+_Avoid_: done, finished
+
+**Cleared**:
+A session of which the user has told the board that they have seen what it needs. It stops counting as one that needs them until it says something new.
+_Avoid_: set aside
+
+### Words of the projects alone
+
+**Waiting**:
+A project's status, and the column of that name.
+_Avoid_: waiting for a session (it needs you) and for a worker (it waits)
+
+**Done**:
+A project's status, and the column of that name.
+_Avoid_: done for a session whose turn is over (it is unread) and for a worker that has ended (it is over)

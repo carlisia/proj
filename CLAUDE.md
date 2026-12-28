@@ -2,4 +2,4 @@
 
 Read [docs/rex.md](docs/rex.md) before changing or debugging anything that calls `rex`, and before running `proj` or `rex` to test something.
 
-A change that someone who uses `proj` would notice gets a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md), as [docs/releasing.md](docs/releasing.md) says.
+A change edits neither [CHANGELOG.md](CHANGELOG.md) nor [README.md](README.md): it leaves a note beside its patch, and the two are written from the notes afterwards, as [docs/releasing.md](docs/releasing.md) says.
