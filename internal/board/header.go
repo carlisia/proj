@@ -69,22 +69,11 @@ func (m model) summaryHeight() int {
 }
 
 // listHeader is how many lines the header has over the list of sessions: as far as the last
-// one that says something, be it the counts or a limit of the plan, and an empty one. Then
+// one that says something, be it the counts or a limit of any provider, and an empty one. Then
 // the list starts, and the detail beside it.
 func (m model) listHeader() int {
-	count, last := m.summaryHeight(), m.viewRow()+1
-	meters := m.meters()
-	for i, meter := range meters {
-		if at := limitRow(count, len(meters), i); meter != nil && at < count {
-			last = max(last, at)
-		}
-	}
-	return last + 2
+	return max(m.viewRow()+1, len(m.meters())-1) + 2
 }
-
-// limitRow is the line of the header for a line of the limits, which stand in the middle of
-// the lines that the header has.
-func limitRow(count, limits, i int) int { return (count-limits)/2 + i }
 
 // listsCategories tells whether the header has a line of the categories, which it has over the
 // projects of a vault with two or more.
@@ -150,10 +139,9 @@ func (m model) header() string {
 	count, name := m.summaryHeight(), m.viewRow()
 	starts, ends := make([][]span, count+m.gapLines()), make([][]span, count+m.gapLines())
 	starts[name], starts[name+1] = m.title(), m.counts()
-	meters := m.meters()
-	for i, meter := range meters {
-		if at := limitRow(count, len(meters), i); meter != nil && at >= 0 && at < count {
-			ends[at] = append(meter, span{metersMargin, normal})
+	for i, meter := range m.meters() {
+		if meter != nil {
+			ends[i] = append(meter, span{metersMargin, normal})
 		}
 	}
 	if m.view == projectsView {
@@ -270,47 +258,84 @@ func (m model) inWords(words string) []span {
 	return []span{{ansi.Truncate(words, m.width/2, "..."), dim}}
 }
 
-// meters is what the header says of the provider that is up. Among several, one that tells
-// nothing any more, or whose limits have all been reset since, is said to be not known.
+// meters is what the header has at its right, from its first line on: the limits of the
+// provider that is up, in the middle of the lines above the bar. A line without any is nil.
+//
+// Among several providers its name and its place come first, on the first line, and the
+// limits follow under it, or beside it when they need all the lines there are. Each provider
+// gets as many lines as the one with the most, so that usageKey moves nothing under the
+// header.
 func (m model) meters() [][]span {
-	if m.width < minMetersWidth {
+	providers, at := m.cycle()
+	if m.width < minMetersWidth || len(providers) == 0 {
 		return nil
 	}
-	providers, _ := m.cycle()
-	now, limits := time.Now(), m.provider().limits
-	block := m.limitLines(limits, now)
-	aged := len(block) > 0 && !limits.At.IsZero() && now.Sub(limits.At) >= oldLimits
-	if len(block) == 0 && len(providers) > 1 {
-		words := "limits not known"
-		if limits.Unknown != "" {
-			words += ": " + limits.Unknown
+	now, several := time.Now(), len(providers) > 1
+	var block [][]span
+	var told time.Time // when the provider that is up told of what is shown
+	most := 0
+	for i, p := range providers {
+		lines := m.limitLines(p.limits, now)
+		if i == at && len(lines) > 0 {
+			told = p.limits.At
 		}
-		block = [][]span{m.inWords(words)}
+		if len(lines) == 0 && several {
+			lines = m.notKnown(p.limits)
+		}
+		if i == at {
+			block = lines
+		}
+		most = max(most, len(lines))
+	}
+	if most == 0 {
+		return nil
 	}
 
-	widths, widest := make([]int, len(block)), 0
-	for i, line := range block {
-		for _, s := range line {
-			widths[i] += lipgloss.Width(s.text)
-		}
-		widest = max(widest, widths[i])
+	// What comes before the limits, with a gap after each part.
+	var lead []span
+	if several {
+		lead = []span{{providers[at].Name, bold}, {fmt.Sprintf(" %d/%d   ", at+1, len(providers)), dim}}
+	}
+	if !told.IsZero() && now.Sub(told) >= oldLimits {
+		lead = append(lead, span{age(now.Sub(told)) + " ago   ", dim})
+	}
+	first := (m.summaryHeight() - most) / 2
+	if several {
+		first = min(first, 1)
+	}
+	lines := make([][]span, first+most)
+	if several && len(block) < len(lines) {
+		block, lead, first = append([][]span{lead}, block...), nil, 0
+	}
+
+	widest := 0
+	for _, line := range block {
+		widest = max(widest, spanWidth(line))
 	}
 	for i, line := range block {
 		if line == nil {
 			continue
 		}
 		// The last part of the title goes to the right edge, and other lines start at the left.
-		at, room := len(line), span{strings.Repeat(" ", widest-widths[i]), normal}
+		at, room := len(line), span{strings.Repeat(" ", widest-spanWidth(line)), normal}
 		if strings.HasSuffix(line[0].text, titleEnd) && len(line) > 1 {
 			at--
 		}
-		line = slices.Insert(line, at, room)
-		if i == 0 && aged {
-			line = append([]span{{age(now.Sub(limits.At)) + " ago   ", dim}}, line...)
-		}
-		block[i] = line
+		block[i] = slices.Insert(line, at, room)
 	}
-	return block
+	block[0] = append(lead, block[0]...)
+	copy(lines[first:], block)
+	return lines
+}
+
+// notKnown stands for the limits of a provider that tells of none any more, or whose limits
+// have all been reset since they were read.
+func (m model) notKnown(limits usage.Limits) [][]span {
+	words := "limits not known"
+	if limits.Unknown != "" {
+		words += ": " + limits.Unknown
+	}
+	return [][]span{m.inWords(words)}
 }
 
 // hasTitle tells whether a limit is of a window that is long enough to come under a title.

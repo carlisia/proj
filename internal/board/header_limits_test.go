@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -178,6 +179,98 @@ func TestProviderWithoutLimits(t *testing.T) {
 	alone := tell(providersBoard(t, "Claude", claude), usage.Limits{Unknown: "signed out"})
 	if text := strings.Join(headerText(alone), "\n"); strings.Contains(text, "not known") {
 		t.Errorf("one provider alone:\n%s", text)
+	}
+}
+
+// Among several providers the first line has the name and the place of the one that is up, in
+// both views, and no provider makes the header another height or moves what is under it.
+func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
+	week, month := ofWindow("All models", 59, 7*aDay, 2*aDay), ofWindow("All models", 9, 30*aDay, 15*aDay)
+	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
+	fable.Name = "Fable"
+	amp, stopped := usage.Limits{Balance: "$17.46 of credit left"}, usage.Limits{Unknown: "signed out"}
+	names := []string{"Claude", "Codex", "Amp", "Cursor"}
+	for _, tt := range []struct {
+		what         string
+		claude       usage.Limits
+		wide, narrow int // how many lines the header has over the list
+	}{
+		{"two limits", toldNow(week, fable), 6, 5},
+		{"all three", toldNow(hours, week, fable), 6, 5},
+		{"one limit", toldNow(week), 5, 4},
+		{"nothing longer than a line", amp, 3, 3},
+	} {
+		for _, size := range [][2]int{{160, 40}, {130, 36}, {100, 30}, {minMetersWidth, minHeight}} {
+			codex := toldNow(month)
+			want := tt.wide
+			if size[1] < minRoomyHeight {
+				want = tt.narrow
+			}
+			if tt.what == "nothing longer than a line" {
+				codex = amp
+				if size[1] >= minRoomyHeight {
+					want++ // the empty line over the views
+				}
+			}
+			m := providersBoard(t, strings.Join(names, " "), tt.claude, codex, amp, amp)
+			m = update(tell(m, tt.claude, codex, amp, stopped), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			for _, view := range []view{sessionsView, projectsView} {
+				m.show(view)
+				under := func(m model) string {
+					return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight():], "\n")
+				}
+				height, rest := m.headerHeight(), under(m)
+				if view == sessionsView && height != want {
+					t.Errorf("%s, %v: the header has %d lines, want %d", tt.what, size, height, want)
+				}
+				for i, name := range names {
+					lines := headerText(m)
+					tag := fmt.Sprintf("%s %d/%d  ", name, i+1, len(names))
+					if text := strings.Join(lines, "\n"); !strings.Contains(lines[0], tag) || strings.Count(text, "/4 ") != 1 {
+						t.Errorf("%s, %v, view %d: no %q on the first line, or another:\n%s", tt.what, size, view, tag, text)
+					}
+					if m.headerHeight() != height || under(m) != rest {
+						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is under it", tt.what, size, view, name, m.headerHeight(), height)
+					}
+					for _, line := range lines {
+						if ansi.StringWidth(line) > size[0] {
+							t.Errorf("%s, %v: wider than the terminal: %q", tt.what, size, line)
+						}
+					}
+					m = press(m, usageKey)
+				}
+			}
+		}
+	}
+}
+
+// The name stands over the limits, or beside them where they need every line, and an age
+// comes after it.
+func TestTheNameStandsOverTheLimits(t *testing.T) {
+	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
+	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
+	fable.Name = "Fable"
+	old := toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))
+	old.At = time.Now().Add(-26 * time.Minute)
+	for _, tt := range []struct {
+		claude        usage.Limits
+		width, height int
+		first, codex  string // the first line, with Claude and with Codex up
+	}{
+		{toldNow(week, fable), 160, 40, "Claude 1/2", "Codex 2/2   26m ago"},
+		{toldNow(week, fable), 100, 30, "Claude 1/2", "Codex 2/2   26m ago"},
+		{toldNow(hours, week, fable), 160, 40, "Claude 1/2   5h          \u2501", "Codex 2/2   26m ago"},
+		{toldNow(hours, week, fable), 100, 30, "Claude 1/2   5h          \u2501", "Codex 2/2   26m ago"},
+	} {
+		m := update(providersBoard(t, "Claude Codex", tt.claude, old), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
+		if first := headerText(m)[0]; !strings.Contains(first, tt.first) {
+			t.Errorf("%d wide, the first line is %q, want %q in it", tt.width, first, tt.first)
+		}
+		lines := headerText(press(m, usageKey))
+		name, title, ok := strings.Cut(lines[0], tt.codex)
+		if !ok || strings.TrimSpace(title) != "" || !strings.HasPrefix(ansi.Cut(lines[1], ansi.StringWidth(name), tt.width), "30-day limit") {
+			t.Errorf("%d wide, Codex has not its name and age over its title:\n%s", tt.width, strings.Join(lines, "\n"))
+		}
 	}
 }
 
