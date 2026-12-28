@@ -9,7 +9,7 @@ Write a **checkpoint** of this session: a `README.md` with the current state of 
 
 Arguments: $ARGUMENTS
 
-They can open with a PROJECT: a number such as `26`, words from a project's title, or a path. Everything else is the focus. Without a focus, checkpoint the session's main line of work.
+They can open with a PROJECT: a number such as `26`, a number in a category such as `work/26`, words from a project's title, or a path. Everything else is the focus. Without a focus, checkpoint the session's main line of work.
 
 ## 1. Check the setup
 
@@ -21,12 +21,12 @@ Done when `$VAULT_MAIN/01 Projects` exists.
 
 ## 2. Settle the folder
 
-Projects are the folders named `P-<number> <title>` in `$VAULT_MAIN/01 Projects` and its `x_inActive` subfolder.
+Projects are the folders named `P-<number> <title>` in `$VAULT_MAIN/01 Projects` and its `x_inActive` subfolder. Any other folder there is a **category**, unless its name starts with a dot: it has projects and an `x_inActive` of its own, and numbers of its own, so `personal/P-026` and `work/P-026` are two projects. A bare number is one of the category that the board showed last, which `proj open` and `proj record` know: when several categories have the number, ask me which one.
 
 - **PROJECT is a number or title words:** that project, when its title and `README.md` fit this work. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. Create it if it is missing.
 - **No PROJECT, but one covers this work:** that project.
-- **None does:** run `proj new "<short title>"` and use the folder it prints. `proj` picks the number, since other sessions may be making projects too.
+- **None does:** run `proj new "<short title>"` and use the folder it prints. `proj` picks the number, since other sessions may be making projects too. Where there are categories, run `proj new --category <name> "<short title>"`, and ask me which one unless I said it or the work leaves no doubt. Make a category only when I ask for one, with `mkdir`.
 
 **Ask me first when the project is ambiguous**, before you make or write anything: the opening words fit several titles, the project I named is about other work, or several projects could cover this work. Name the candidates, with a new project as one of them.
 

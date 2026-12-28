@@ -1,0 +1,170 @@
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/term"
+
+	"github.com/carlisia/rex-proj/internal/project"
+)
+
+// categoryFile is where the board notes the category that it showed last.
+func categoryFile() (string, error) {
+	cache, err := os.UserCacheDir()
+	return filepath.Join(cache, "proj", "category"), err
+}
+
+// lastCategory returns the one of these categories that the board showed last. When it showed
+// none of them, that is the first, which is also where the board then comes up.
+func lastCategory(categories []string) string {
+	if path, err := categoryFile(); err == nil {
+		if last, err := os.ReadFile(path); err == nil && slices.Contains(categories, string(last)) {
+			return string(last)
+		}
+	}
+	if len(categories) == 0 {
+		return ""
+	}
+	return categories[0]
+}
+
+// categoryOf returns the category that an argument such as "work/26" names, as its folder
+// spells it.
+func categoryOf(root, arg string) (string, bool) {
+	name, _, found := strings.Cut(arg, "/")
+	if !found || name == "" {
+		return "", false
+	}
+	categories, _ := project.Categories(root)
+	return spelled(categories, name)
+}
+
+// spelled finds a category by its name, in any letter case when none has it as typed.
+func spelled(categories []string, name string) (string, bool) {
+	if slices.Contains(categories, name) {
+		return name, true
+	}
+	i := slices.IndexFunc(categories, func(c string) bool { return strings.EqualFold(c, name) })
+	if i < 0 {
+		return "", false
+	}
+	return categories[i], true
+}
+
+// find returns the projects that match every term, as project.Find does. Terms that name no
+// category look in the one that the board showed last, and among the projects in none: what
+// matches in the other categories is elsewhere.
+func find(root string, terms []string) (found, elsewhere []project.Project, err error) {
+	all, err := project.Find(root, terms)
+	if err != nil {
+		return nil, nil, err
+	}
+	categories, err := project.Categories(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	named := slices.ContainsFunc(terms, func(term string) bool { return strings.Index(term, "/") > 0 })
+	last := lastCategory(categories)
+	for _, p := range all {
+		if named || p.Category == "" || p.Category == last {
+			found = append(found, p)
+		} else {
+			elsewhere = append(elsewhere, p)
+		}
+	}
+	return found, elsewhere, nil
+}
+
+// someNames returns the full names of projects for a message, and counts those past the first
+// few.
+func someNames(projects []project.Project) string {
+	const most = 3
+	var names []string
+	for i, p := range projects {
+		if i == most {
+			names = append(names, fmt.Sprintf("%d more", len(projects)-most))
+			break
+		}
+		names = append(names, p.FullName())
+	}
+	return strings.Join(names, ", ")
+}
+
+// newIn returns the folder that a new project goes into: the root in a vault without
+// categories, and else that of the category with this name. With no name it asks for one.
+func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
+	categories, err := project.Categories(root)
+	if err != nil {
+		return "", err
+	}
+	categories = slices.DeleteFunc(categories, func(c string) bool { return c == "" })
+	list := strings.Join(categories, ", ")
+	switch {
+	case name != "":
+		category, known := spelled(categories, strings.TrimSuffix(name, "/"))
+		if !known && list == "" {
+			return "", fmt.Errorf("there is no category %q, and no other; a folder in %s makes one", name, root)
+		}
+		if !known {
+			return "", fmt.Errorf("there is no category %q; there is %s", name, list)
+		}
+		return filepath.Join(root, category), nil
+	case len(categories) == 0:
+		return root, nil
+	case !term.IsTerminal(int(os.Stdin.Fd())):
+		return "", fmt.Errorf("say which category the project goes into, with --category: %s", list)
+	}
+	category, err := askCategory(in, out, root, categories)
+	return filepath.Join(root, category), err
+}
+
+// askCategory has the user pick a category from a numbered list, which ends with a new one.
+func askCategory(in io.Reader, out io.Writer, root string, categories []string) (string, error) {
+	lines := bufio.NewReader(in)
+	ask := func(question string) (string, error) {
+		fmt.Fprint(out, question)
+		line, err := lines.ReadString('\n')
+		return strings.TrimSpace(line), err
+	}
+	for {
+		fmt.Fprintln(out, "Categories:")
+		for i, category := range append(slices.Clone(categories), "a new category") {
+			fmt.Fprintf(out, "  %d) %s\n", i+1, category)
+		}
+		answer, err := ask("Which one? ")
+		if err != nil {
+			return "", err
+		}
+		// A category can have a number for a name. The place in the list goes first.
+		n, err := strconv.Atoi(answer)
+		if err == nil && n >= 1 && n <= len(categories) {
+			return categories[n-1], nil
+		}
+		if err != nil || n != len(categories)+1 {
+			if category, known := spelled(categories, answer); known {
+				return category, nil
+			}
+			continue
+		}
+		name, err := ask("Its name? ")
+		if err != nil {
+			return "", err
+		}
+		category, err := project.NewCategory(root, name)
+		if err == nil {
+			return category, nil
+		}
+		fmt.Fprintln(out, err)
+	}
+}
+
+// errNoCategory is the advice for a vault without categories.
+var errNoCategory = errors.New("there are no categories; a folder beside the projects makes one")

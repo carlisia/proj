@@ -36,7 +36,7 @@ func recordCmd() *cobra.Command {
 				if len(args) == 1 && isPath(args[0]) {
 					p, err := project.SetCheckpoint(root, folder(args[0]))
 					if err == nil {
-						fmt.Fprintf(cmd.OutOrStdout(), "%s starts from the checkpoint %s; its session is as it was\n", p.Name, p.Checkpoint)
+						fmt.Fprintf(cmd.OutOrStdout(), "%s starts from the checkpoint %s; its session is as it was\n", p.FullName(), p.Checkpoint)
 					}
 					return err
 				}
@@ -113,10 +113,10 @@ func unlink(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if p.Session != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s now resumes session %s, the last one under Sessions in its README.md\n", p.Name, p.Session)
+		fmt.Fprintf(cmd.OutOrStdout(), "%s now resumes session %s, the last one under Sessions in its README.md\n", p.FullName(), p.Session)
 		return nil
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s has no session now\n", p.Name)
+	fmt.Fprintf(cmd.OutOrStdout(), "%s has no session now\n", p.FullName())
 	return nil
 }
 
@@ -131,19 +131,19 @@ func describe(out io.Writer, root, dir string) {
 	if rel, err := filepath.Rel(p.Dir, p.Checkpoint); err == nil {
 		checkpoint = rel
 	}
-	fmt.Fprintf(out, "%s: status %s, checkpoint %s\n", p.Name, p.Status, checkpoint)
+	fmt.Fprintf(out, "%s: status %s, checkpoint %s\n", p.FullName(), p.Status, checkpoint)
 	all, err := project.Find(root, nil)
 	if err != nil {
 		return
 	}
-	name := p.Name
+	name := p.FullName()
 	if !slices.ContainsFunc(all, func(o project.Project) bool { return project.Same(o.Dir, p.Dir) }) {
 		name = p.Dir
 		fmt.Fprintf(out, "this is not a project in %s: only \"proj open PATH\" finds it\n", root)
 	}
 	for _, o := range all {
 		if o.Session == p.Session && !project.Same(o.Dir, p.Dir) {
-			fmt.Fprintf(out, "%s resumes this session too\n", o.Name)
+			fmt.Fprintf(out, "%s resumes this session too\n", o.FullName())
 		}
 	}
 	if p.Previous != "" && p.Previous != p.Session && resumable(p.Previous) {

@@ -12,9 +12,13 @@ import (
 
 func newCmd() *cobra.Command {
 	var start bool
+	var category string
 	cmd := &cobra.Command{
 		Use:   "new TITLE",
 		Short: "Create the next numbered project folder and print its path",
+		Long: "Create the next numbered project folder and print its path.\n\n" +
+			"With categories, which are folders beside or in place of the projects, it asks\n" +
+			"for the one that the project goes into, unless --category names it.",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return errors.New("give the project a title, such as: proj new Website newsletter")
@@ -28,7 +32,11 @@ func newCmd() *cobra.Command {
 				return err
 			}
 			title := strings.Join(args, " ")
-			dir, err := project.Create(root, title)
+			in, err := newIn(cmd.InOrStdin(), cmd.ErrOrStderr(), root, category)
+			if err != nil {
+				return err
+			}
+			dir, err := project.Create(in, title)
 			if err != nil {
 				return err
 			}
@@ -49,6 +57,10 @@ func newCmd() *cobra.Command {
 			return open(cmd.OutOrStdout(), p, false)
 		},
 	}
+	cmd.Flags().StringVarP(&category, "category", "c", "", "the category that the project goes into")
+	_ = cmd.RegisterFlagCompletionFunc("category", func(cmd *cobra.Command, _ []string, typed string) ([]string, cobra.ShellCompDirective) {
+		return completeMove(cmd, []string{""}, typed)
+	})
 	cmd.Flags().BoolVar(&start, "open", false, "open it too, like \"proj open\"")
 	return cmd
 }

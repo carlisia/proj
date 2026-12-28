@@ -31,6 +31,7 @@ func openCmd() *cobra.Command {
 		Short: "Reopen a project's Claude Code session, or start a new one from its checkpoint",
 		Example: "  proj open 26\n" +
 			"  proj open 21 nvim       # number plus part of the title\n" +
+			"  proj open work/26       # in a category that the board did not show last\n" +
 			"  proj open 26 --fresh    # new session that reads the checkpoint\n" +
 			"  proj open               # pick from the list",
 		ValidArgsFunction: completeProject,
@@ -53,7 +54,7 @@ func openCmd() *cobra.Command {
 				return nil
 			}
 			if _, err := claude.SessionDir(p.Session); err == nil {
-				fmt.Fprintf(cmd.OutOrStdout(), "to go back to the session before it: proj record %q --session %s\n", p.Name, p.Session)
+				fmt.Fprintf(cmd.OutOrStdout(), "to go back to the session before it: proj record %q --session %s\n", p.FullName(), p.Session)
 			}
 			return nil
 		},
@@ -176,7 +177,7 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 
 // freshAdvice says how to go on without the recorded session.
 func freshAdvice(p project.Project) string {
-	return fmt.Sprintf("proj open %q --fresh starts a new one", p.Name)
+	return fmt.Sprintf("proj open %q --fresh starts a new one", p.FullName())
 }
 
 // startFresh records a new session as the one to resume, and starts it from the project's

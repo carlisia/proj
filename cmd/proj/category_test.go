@@ -1,0 +1,196 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/carlisia/rex-proj/internal/project"
+)
+
+// filed gives the world these folders in its projects folder, which it returns, and has the
+// board show a category last.
+func (w *world) filed(last string, folders ...string) string {
+	w.t.Helper()
+	root := filepath.Join(os.Getenv("VAULT_MAIN"), "01 Projects")
+	for _, folder := range folders {
+		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	w.showed(last)
+	return root
+}
+
+// showed has the board show a category last.
+func (w *world) showed(category string) {
+	w.t.Helper()
+	path, err := categoryFile()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.write(path, category)
+}
+
+// ran runs a command, and returns what it prints: its output, and then its notes.
+func ran(cmd *cobra.Command, args ...string) (string, string, error) {
+	var out, notes strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&notes)
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetArgs(args)
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	return out.String(), notes.String(), err
+}
+
+func TestABareNumberMeansTheCategoryShownLast(t *testing.T) {
+	w := newWorld(t) // with P-001 x in no category
+	root := w.filed("work", "personal/P-032 shed", "personal/P-007 only here", "work/P-032 api", "work/x_inActive/P-005 old")
+	t.Chdir(t.TempDir())
+	for arg, want := range map[string]string{
+		"32":            "work/P-032 api",
+		"P-032":         "work/P-032 api",
+		"personal/32":   "personal/P-032 shed",
+		"Personal/shed": "personal/P-032 shed",
+		"5":             "work/P-005 old",
+		"1":             "P-001 x",
+		filepath.Join(root, "personal", "P-032 shed"): "personal/P-032 shed",
+	} {
+		if p, err := choose(strings.NewReader(""), io.Discard, []string{arg}); err != nil || p.FullName() != want {
+			t.Errorf("%q is %q, %v; want %q", arg, p.FullName(), err, want)
+		}
+	}
+	for arg, want := range map[string]string{
+		"7":       "personal/P-007 only here",
+		"work/7":  "no project matches",
+		"other/7": "no such file",
+	} {
+		if p, err := choose(strings.NewReader(""), io.Discard, []string{arg}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q is %q, %v; want an error with %q", arg, p.FullName(), err, want)
+		}
+	}
+	// The category that was shown last can be gone. Then the first one counts, as on the board.
+	w.showed("gone")
+	if p, err := choose(strings.NewReader(""), io.Discard, []string{"1"}); err != nil || p.FullName() != "P-001 x" {
+		t.Errorf("with the last category gone: %q, %v", p.FullName(), err)
+	}
+}
+
+// A path that is there is a path, though a category has the name of its first folder.
+func TestAPathThatIsThereIsNoCategory(t *testing.T) {
+	w := newWorld(t)
+	w.filed("work", "work/P-003 api")
+	here := t.TempDir()
+	t.Chdir(here)
+	w.write(filepath.Join(here, "work", "3", "README.md"), "# X\n")
+	if p, err := choose(strings.NewReader(""), io.Discard, []string{"work/3"}); err != nil || p.Name != "3" {
+		t.Errorf("it is %q, %v", p.Name, err)
+	}
+}
+
+func TestCompleteProjectNamesTheCategory(t *testing.T) {
+	w := newWorld(t)
+	w.filed("work", "personal/P-032 shed", "work/P-033 api")
+	for typed, want := range map[string]string{
+		"":      "P-033 api,personal/P-032 shed,P-001 x",
+		"work/": "work/P-033 api,personal/P-032 shed,P-001 x",
+	} {
+		if got, _ := completeProject(nil, nil, typed); strings.Join(got, ",") != want {
+			t.Errorf("%q offers %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestNewTakesACategory(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "personal/P-032 shed", "work/P-004 api")
+	out, notes, err := ran(newCmd(), "--category", "Personal", "Api")
+	if want := filepath.Join(root, "personal", "P-033 Api") + "\n"; err != nil || out != want || notes != "note: work/P-004 api has the same title\n" {
+		t.Errorf("out = %q, notes = %q, %v; want %q", out, notes, err, want)
+	}
+	// No terminal, as in a session: nobody can answer a question.
+	if out, _, err := ran(newCmd(), "t"); err == nil || out != "" || !strings.Contains(err.Error(), "--category: personal, work") {
+		t.Errorf("without a category: %q, %v", out, err)
+	}
+	if out, _, err := ran(newCmd(), "-c", "home", "t"); err == nil || out != "" || !strings.Contains(err.Error(), "there is personal, work") {
+		t.Errorf("a category that is not there: %q, %v", out, err)
+	}
+}
+
+func TestNewInAFlatVaultHasNoCategory(t *testing.T) {
+	w := newWorld(t)
+	root := filepath.Dir(w.p.Dir)
+	if out, _, err := ran(newCmd(), "t"); err != nil || out != filepath.Join(root, "P-002 t")+"\n" {
+		t.Errorf("out = %q, %v", out, err)
+	}
+	if out, _, err := ran(newCmd(), "-c", "home", "t"); err == nil || out != "" || isFolder(filepath.Join(root, "home")) {
+		t.Errorf("a category: %q, %v", out, err)
+	}
+}
+
+func TestAskCategory(t *testing.T) {
+	for answers, want := range map[string]string{
+		"2\n":                       "work",
+		"PERSONAL\n":                "personal",
+		"9\nnone\n\n1\n":            "personal",
+		"4\n":                       "4",
+		"5\n side gigs \n":          "side gigs",
+		"5\nP-7\n5\nx/y\n5\nnext\n": "next",
+		"":                          "",
+		"5\n":                       "",
+	} {
+		root := t.TempDir()
+		categories := []string{"personal", "work", "2", "4"}
+		var out strings.Builder
+		got, err := askCategory(strings.NewReader(answers), &out, root, categories)
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("%q: %q, %v; want %q", answers, got, err, want)
+		}
+		if !strings.HasPrefix(out.String(), "Categories:\n  1) personal\n  2) work\n  3) 2\n  4) 4\n  5) a new category\nWhich one? ") {
+			t.Errorf("%q: asks %q", answers, out.String())
+		}
+		if made := isFolder(filepath.Join(root, got)); want != "" && made == slices.Contains(categories, want) {
+			t.Errorf("%q: made a folder is %v", answers, made)
+		}
+	}
+}
+
+func TestMoveCommand(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("personal", "personal/P-032 garden shed", "work/P-004 api")
+	out, _, err := ran(moveCmd(), "32", "Work")
+	dir := filepath.Join(root, "work", "P-005 garden shed")
+	if want := "personal/P-032 garden shed is now work/P-005 garden shed, in " + dir + "\n"; err != nil || out != want || !isFolder(dir) {
+		t.Errorf("out = %q, %v; want %q", out, err, want)
+	}
+	for want, args := range map[string][]string{
+		"no category":    {"work/5", "home"},
+		"already":        {"work/5", "work/"},
+		"drag":           {"1", "work"},
+		"no project mat": {"32", "work"},
+	} {
+		if out, _, err := ran(moveCmd(), args...); err == nil || out != "" || !strings.Contains(err.Error(), want) {
+			t.Errorf("move %q: %q, %v; want an error with %q", args, out, err, want)
+		}
+	}
+	if got, _ := completeMove(nil, []string{"x"}, ""); !slices.Equal(got, []string{"personal", "work"}) {
+		t.Errorf("offers %q", got)
+	}
+	all, err := project.Find(root, nil)
+	if err != nil || len(all) != 3 {
+		t.Errorf("there are now %d projects, %v", len(all), err)
+	}
+}
+
+func TestMoveNeedsCategories(t *testing.T) {
+	newWorld(t)
+	if out, _, err := ran(moveCmd(), "1", "work"); err == nil || out != "" || !strings.Contains(err.Error(), "no categories") {
+		t.Errorf("out = %q, %v", out, err)
+	}
+}

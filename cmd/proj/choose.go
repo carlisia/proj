@@ -18,12 +18,26 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
+// isPath reports whether an argument is a path. One such as "work/26", which names a project by
+// its category, is none, unless something is there by that path.
 func isPath(arg string) bool {
-	return arg == "." || arg == ".." || strings.ContainsRune(arg, filepath.Separator)
+	if arg == "." || arg == ".." || !strings.ContainsRune(arg, filepath.Separator) {
+		return arg == "." || arg == ".."
+	}
+	if _, err := os.Lstat(arg); err == nil {
+		return true
+	}
+	root, err := project.Root()
+	if err != nil {
+		return true
+	}
+	_, named := categoryOf(root, arg)
+	return !named
 }
 
 // completeProject offers the names of projects, without the inactive ones, or after the first
 // argument the words in the titles that are left. The shell narrows them down to what is typed.
+// A project that its name alone does not find, see find, is offered by its full name.
 func completeProject(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
 	if isPath(typed) {
 		return nil, cobra.ShellCompDirectiveDefault
@@ -35,9 +49,16 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	var offers []string
 	if len(args) == 0 {
 		found, _ := project.Current(root)
+		_, elsewhere, _ := find(root, nil)
+		offer := func(p project.Project) string {
+			if strings.Contains(typed, "/") || slices.ContainsFunc(elsewhere, func(e project.Project) bool { return e.Dir == p.Dir }) {
+				return p.FullName()
+			}
+			return p.Name
+		}
 		// Inactive projects are offered too once what is typed is in no other name.
 		if !slices.ContainsFunc(found, func(p project.Project) bool {
-			return strings.Contains(strings.ToLower(p.Name), strings.ToLower(typed))
+			return strings.Contains(strings.ToLower(p.FullName()), strings.ToLower(typed))
 		}) {
 			found, _ = project.Find(root, nil)
 		}
@@ -46,11 +67,11 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
 		})
 		for _, p := range found {
-			offers = append(offers, p.Name)
+			offers = append(offers, offer(p))
 		}
 	} else {
 		// Words from the title help only while they tell projects apart.
-		if found, _ := project.Find(root, args); len(found) > 1 {
+		if found, _, _ := find(root, args); len(found) > 1 {
 			for _, p := range found {
 				offers = append(offers, strings.Fields(p.Name)[1:]...)
 			}
@@ -76,7 +97,7 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	if err != nil {
 		return project.Project{}, err
 	}
-	found, err := project.Find(root, args)
+	found, elsewhere, err := find(root, args)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -92,6 +113,8 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	switch {
 	case len(all) == 0:
 		return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
+	case len(found) == 0 && len(elsewhere) > 0:
+		return project.Project{}, fmt.Errorf("no project matches %q in the category that the board showed last; there is %s", strings.Join(args, " "), someNames(elsewhere))
 	case len(found) == 0 && len(args) == 0:
 		return project.Project{}, fmt.Errorf("every project in %s is inactive; name one to open it", root)
 	case len(found) == 0 && len(args) == 1 && isFolder(args[0]):
@@ -130,9 +153,9 @@ const places = 9
 
 func list(out io.Writer, found []project.Project) {
 	for i, p := range found {
-		line := "  " + p.Name
+		line := "  " + p.FullName()
 		if len(found) <= places {
-			line = fmt.Sprintf("  %d) %s", i+1, p.Name)
+			line = fmt.Sprintf("  %d) %s", i+1, p.FullName())
 		}
 		if p.Inactive() {
 			line += " (inactive)"

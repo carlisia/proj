@@ -24,7 +24,7 @@ func main() {
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
 	})
-	root.AddCommand(newCmd(), recordCmd(), openCmd(), boardCmd(), workerCmd())
+	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), boardCmd(), workerCmd())
 	if root.Execute() != nil {
 		os.Exit(1)
 	}
@@ -52,5 +52,8 @@ Files:
   $VAULT_MAIN/01 Projects/             Folders named "P-<number> <title>"
   $VAULT_MAIN/01 Projects/x_inActive/  Inactive ones: not on the board, but
                                        "proj open" finds them
+  $VAULT_MAIN/01 Projects/<category>/  A folder that you name, for projects of
+                                       one kind: with numbers and an x_inActive
+                                       of its own
   <project>/README.md                  The only project file proj writes:
                                        status, rank, session and checkpoint`
