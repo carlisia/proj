@@ -651,6 +651,58 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 	}
 }
 
+// tap clicks on the first place of the header that has a text, and lets go there.
+func tap(t *testing.T, m model, text string) model {
+	t.Helper()
+	for y, line := range strings.Split(ansi.Strip(m.header()), "\n") {
+		if before, _, found := strings.Cut(line, text); found {
+			at := tea.MouseClickMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft}
+			return update(update(m, at), tea.MouseReleaseMsg(at))
+		}
+	}
+	t.Fatalf("no %q in the header\n%s", text, ansi.Strip(m.header()))
+	return m
+}
+
+// A tap on the name of a category goes to it, and one on the count of those that have no room
+// goes to the nearest of them. It does so wherever the header has the categories.
+func TestATapGoesToACategory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "category")
+	opts := openIn("a", "b")
+	opts.CategoryFile = file
+	m, _ := filedBoard(t, opts, "career/P-001 a", "learning/P-001 b", "personal/P-001 c", "research/P-001 d", "side projects/P-001 e")
+	m = onProjects(update(m, m.loadSessions()()))
+	for _, tt := range []struct {
+		width, height int
+		text, up      string
+	}{
+		{130, 30, "personal", "personal"},
+		{130, 30, "learning 1", "learning"},
+		{130, 24, "side projects", "side projects"},
+		{40, 30, "< 4 more", "research"},
+		{40, 30, "1 more >", "side projects"},
+		{110, 20, "career", "career"},
+		{70, 20, "more >", "research"},
+		{130, 30, "research", "research"},
+	} {
+		m = update(m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
+		m = tap(t, m, tt.text)
+		last, err := os.ReadFile(file)
+		if m.category != tt.up || m.card() == nil || m.card().Category != tt.up || string(last) != tt.up {
+			t.Fatalf("%dx%d: a tap on %q goes to %q with %+v selected, and %q is kept, %v", tt.width, tt.height, tt.text, m.category, m.card(), last, err)
+		}
+	}
+	// The gap between two names is neither, and the filters on the line stay in reach.
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
+	if left := update(m, tea.MouseClickMsg{X: len(" career 1 "), Y: m.categoryRow(), Button: tea.MouseLeft}); left.category != "research" {
+		t.Errorf("a tap between two names goes to %q", left.category)
+	}
+	m = update(press(m, tabKey, tabKey), tea.WindowSizeMsg{Width: 110, Height: 20})
+	if m = tap(t, m, "Open"); m.filter != open || m.category != "career" {
+		t.Errorf("a tap on a filter sets %d in %q", m.filter, m.category)
+	}
+}
+
 // A low terminal has the categories on the line of the filters, as far as those leave room.
 func TestALowTerminalListsTheCategories(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c")

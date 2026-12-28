@@ -141,11 +141,10 @@ func (m model) header() string {
 			return row(m.width, nil, m.counts(), nil)
 		}
 		filters := m.filters()
-		room := m.width - spanWidth(filters)
-		if names := m.categoryNames(room - 1); names != nil {
-			return row(m.width, nil, filters, names)
+		if names, _, _ := m.categoryLine(); names != nil {
+			return row(m.width, nil, filters, entrySpans(names))
 		}
-		return row(m.width, nil, filters, []span{{ansi.Truncate(m.in(m.category), room, "..."), bold}})
+		return row(m.width, nil, filters, []span{{ansi.Truncate(m.in(m.category), m.width-spanWidth(filters), "..."), bold}})
 	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit, or
 	// else its categories are.
@@ -163,14 +162,8 @@ func (m model) header() string {
 	if m.view == projectsView {
 		starts[m.chipRow()] = m.filters()
 	}
-	if m.listsCategories() {
-		at, room := m.categoryRow(), m.width
-		if ends[at] != nil {
-			room -= spanWidth(ends[at]) - len(metersMargin) + len(viewGap)
-		}
-		if starts[at] = m.categoryNames(room); starts[at] == nil {
-			starts[at] = m.categoryName(m.category)
-		}
+	if names, _, at := m.categoryLine(); names != nil {
+		starts[at] = entrySpans(names)
 	}
 	var lines []string
 	for i := range starts {

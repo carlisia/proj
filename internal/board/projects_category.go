@@ -45,38 +45,85 @@ func (m model) named(style lipgloss.Style) []span {
 	return []span{{m.in(m.category), style}}
 }
 
-// categoryNames lists the categories in the order that tabKey goes through them, each with
+// categoryEntry is a part of the line of the categories: one of them, or the count of those that
+// have no room. A tap on it goes to a category.
+type categoryEntry struct {
+	to    string
+	spans []span
+}
+
+// categoryLine lays out the line of the categories in the header, and says where on the screen
+// it starts. A short header has it at the right end of the line of the filters. There is none
+// in a header that has no such line, and in a short one without room for it.
+func (m model) categoryLine() (entries []categoryEntry, x, y int) {
+	switch {
+	case !m.listsCategories() || m.headerHeight() == 0:
+		return nil, 0, 0
+	case m.short():
+		entries = m.categoryEntries(m.width - spanWidth(m.filters()) - 1)
+		return entries, m.width - spanWidth(entrySpans(entries)), 0
+	}
+	room := m.width
+	if meters := m.meters(); m.categoryRow() < len(meters) && meters[m.categoryRow()] != nil {
+		room -= spanWidth(meters[m.categoryRow()]) + len(metersMargin) + len(viewGap)
+	}
+	if entries = m.categoryEntries(room); entries == nil {
+		entries = []categoryEntry{{m.category, m.categoryName(m.category)}}
+	}
+	return entries, 0, m.categoryRow()
+}
+
+// categoryAt returns the category that a tap at a point goes to, if there is one.
+func (m model) categoryAt(x, y int) (category string, found bool) {
+	entries, at, line := m.categoryLine()
+	if y != line {
+		return "", false
+	}
+	for _, entry := range entries {
+		width := spanWidth(entry.spans)
+		if x >= at && x < at+width {
+			return entry.to, true
+		}
+		at += width + 1
+	}
+	return "", false
+}
+
+// entrySpans puts the entries of the line of the categories one after another.
+func entrySpans(entries []categoryEntry) []span {
+	var spans []span
+	for i, entry := range entries {
+		if i > 0 {
+			spans = append(spans, span{" ", normal})
+		}
+		spans = append(spans, entry.spans...)
+	}
+	return spans
+}
+
+// categoryEntries lists the categories in the order that tabKey goes through them, each with
 // how many projects it has on the board. In a room that is too narrow for all of them it leaves
 // out the last ones, and as many of the first as it takes to show the one that is up, and counts
-// what it left out on each side. It is nil with fewer than two categories, and when there is no
-// room for the one that is up beside those counts.
-func (m model) categoryNames(room int) []span {
+// what it left out on each side. Such a count leads to the nearest one that it stands for. The
+// result is nil when there is no room for the one that is up beside those counts.
+func (m model) categoryEntries(room int) []categoryEntry {
 	most, up := len(m.categories), slices.Index(m.categories, m.category)
-	if most < 2 {
-		return nil
-	}
-	names := make([][]span, most)
+	names := make([]categoryEntry, most)
 	for i, category := range m.categories {
-		names[i] = m.categoryName(category)
+		names[i] = categoryEntry{category, m.categoryName(category)}
 	}
 	for from := range up + 1 {
 		for to := most; to > up; to-- {
 			shown := slices.Clone(names[from:to])
 			if from > 0 {
-				shown = slices.Insert(shown, 0, []span{{fmt.Sprintf(" %s%d more ", moreLeft, from), dim}})
+				count := []span{{fmt.Sprintf(" %s%d more ", moreLeft, from), dim}}
+				shown = slices.Insert(shown, 0, categoryEntry{names[from-1].to, count})
 			}
 			if to < most {
-				shown = append(shown, []span{{fmt.Sprintf(" %d more%s ", most-to, moreRight), dim}})
+				shown = append(shown, categoryEntry{names[to].to, []span{{fmt.Sprintf(" %d more%s ", most-to, moreRight), dim}}})
 			}
-			var spans []span
-			for i, entry := range shown {
-				if i > 0 {
-					spans = append(spans, span{" ", normal})
-				}
-				spans = append(spans, entry...)
-			}
-			if spanWidth(spans) <= room {
-				return spans
+			if spanWidth(entrySpans(shown)) <= room {
+				return shown
 			}
 		}
 	}
@@ -173,7 +220,12 @@ func (m *model) nextCategory(by int) {
 		return
 	}
 	at := slices.Index(m.categories, m.category) + by
-	m.showCategory(m.categories[(at+count)%count])
+	m.goToCategory(m.categories[(at+count)%count])
+}
+
+// goToCategory puts a category up, with a card selected where it has any.
+func (m *model) goToCategory(category string) {
+	m.showCategory(category)
 	m.place(m.all)
 	m.leaveEmpty()
 }

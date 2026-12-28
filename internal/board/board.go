@@ -480,6 +480,10 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	if m.view == sessionsView {
 		return m.clickList(x, y)
 	}
+	if category, found := m.categoryAt(x, y); found {
+		m.goToCategory(category)
+		return m, nil
+	}
 	if m.headerHeight() > 0 && y == m.chipRow() {
 		for _, c := range m.chips() {
 			if x >= c.x && x < c.x+lipgloss.Width(c.text) {
