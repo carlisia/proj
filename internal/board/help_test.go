@@ -284,10 +284,17 @@ func TestASearchTakesTheKeyOfTheListing(t *testing.T) {
 	}
 }
 
-// The listing has every line of its own on one line from 80 columns on, all of them at once
-// at 160x40, and its frame is over the board, which shows on both sides.
+// The listing has every line of its own on one line from 80 columns on, a rule between two
+// groups, all of them at once at 160x40, and its frame is over the board, which shows on both
+// sides.
 func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
-	lines := allLines()
+	var lines []explainer
+	for i, group := range explained {
+		if i > 0 {
+			lines = append(lines, explainer{})
+		}
+		lines = append(lines, group.lines...)
+	}
 	for name, board := range helpBoards(t) {
 		wide := update(board, tea.WindowSizeMsg{Width: 160, Height: 40})
 		up := openedHelp(t, wide)
@@ -295,16 +302,25 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 			t.Errorf("%s: the listing takes %d lines for %d", name, got, len(lines))
 		}
 		out := ansi.Strip(up.render())
+		between := dim.Render(strings.Repeat(floor, helpWidth-4))
 		for i, line := range up.helpLines() {
+			if apart := lines[i].press() == ""; apart || line == between {
+				if !apart || line != between {
+					t.Errorf("%s: line %d is %q, where the listing has %q", name, i, line, lines[i].press())
+				}
+				continue
+			}
+			// The keys and the words of every line are as bright, and the mark alone is quiet.
+			mark := ""
+			if lines[i].text(up.view) == "" {
+				mark = "projects"
+			}
+			if _, quiet, _ := strings.Cut(line, "\x1b[2m"); ansi.Strip(quiet) != mark {
+				t.Errorf("%s: %q is faint, want %q, in %q", name, ansi.Strip(quiet), mark, line)
+			}
 			line = strings.TrimSpace(ansi.Strip(line))
 			if !strings.Contains(out, line) || !strings.Contains(line, lines[i].press()) || !strings.Contains(line, lines[i].text(up.view)) {
 				t.Errorf("%s: the line for %q is %q in\n%s", name, lines[i].press(), line, out)
-			}
-			if marked := strings.HasSuffix(line, " projects"); marked != (lines[i].text(up.view) == "") {
-				// The key that goes to the projects names them too.
-				if !slices.Contains(lines[i].keys, viewKey) {
-					t.Errorf("%s: marked as a key of the projects: %v, in %q", name, marked, line)
-				}
 			}
 		}
 		if helpLine(up) != "esc close" {
@@ -326,6 +342,10 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 // Where the listing is longer than its room, j and k scroll it, and so does the wheel, down to
 // the smallest terminal that the board fits in.
 func TestTheListingScrolls(t *testing.T) {
+	at := update(helpBoards(t)["projects"], tea.WindowSizeMsg{Width: 80, Height: 24})
+	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 34 ") {
+		t.Errorf("the heading does not tell which lines show:\n%s", out)
+	}
 	for name, board := range helpBoards(t) {
 		for _, size := range [][2]int{{80, 24}, {62, 18}, {61, 18}, {30, 12}, {27, 5}} {
 			m := openedHelp(t, update(board, tea.WindowSizeMsg{Width: size[0], Height: size[1]}))

@@ -57,18 +57,22 @@ func (m model) helpInner() int {
 
 // helpLines are the lines of the listing under its heading: every key, with what it does in the
 // view that is up. One that does nothing there has what it does in the other view, with the
-// name of that view beside it.
+// name of that view beside it. A line drawn between two groups shows that a title is of all
+// the keys under it.
 func (m model) helpLines() []string {
 	width := m.helpInner()
 	var lines []string
-	for _, group := range explained {
+	for i, group := range explained {
+		if i > 0 {
+			lines = append(lines, dim.Render(strings.Repeat(floor, width)))
+		}
 		title := group.title
 		for _, e := range group.lines {
-			does, style, mark := e.text(m.view), normal, ""
+			does, mark := e.text(m.view), ""
 			if does == "" {
-				does, style, mark = e.text(m.other()), dim, viewWords[m.other()]
+				does, mark = e.text(m.other()), viewWords[m.other()]
 			}
-			left := []span{{fmt.Sprintf("%-*s", helpTitleWidth, title), bold}, {fmt.Sprintf("%-*s", helpPressWidth, e.press()), style}}
+			left := []span{{fmt.Sprintf("%-*s", helpTitleWidth, title), bold}, {fmt.Sprintf("%-*s", helpPressWidth, e.press()), normal}}
 			right := []span{{mark, dim}}
 			indent := helpTitleWidth + helpPressWidth
 			room := width - indent
@@ -79,7 +83,7 @@ func (m model) helpLines() []string {
 				if title != "" {
 					lines = append(lines, row(width, nil, []span{{title, bold}}, nil))
 				}
-				lines = append(lines, row(width, nil, []span{{e.press(), style}}, nil))
+				lines = append(lines, row(width, nil, []span{{e.press(), normal}}, nil))
 				if mark != "" {
 					does = mark + ": " + does
 				}
@@ -87,7 +91,7 @@ func (m model) helpLines() []string {
 				room = max(1, width-indent)
 			}
 			for _, text := range wrap(does, room, len(does)) {
-				lines = append(lines, row(width, nil, append(left, span{text, style}), right))
+				lines = append(lines, row(width, nil, append(left, span{text, normal}), right))
 				left, right = []span{{strings.Repeat(" ", indent), normal}}, nil
 			}
 			title = ""
