@@ -86,6 +86,49 @@ func (a *Activity) recapped(r recap) {
 	a.StaleNext = r.next
 }
 
+// model takes into an activity the model that an entry names, where it has none so far.
+func (a *Activity) model(e entry) {
+	if a.Model == "" {
+		a.Model = modelName(e.Message.Model)
+	}
+}
+
+// place takes into an activity where an entry says the session was, and on which branch,
+// where it has no place so far.
+func (a *Activity) place(e entry) {
+	if a.Dir == "" && e.Cwd != "" {
+		a.Dir, a.Branch = e.Cwd, branchName(e.Branch)
+	}
+}
+
+// step takes a step into an activity that has fewer than maxSteps.
+func (a *Activity) step(s Step) {
+	if len(a.Steps) < maxSteps {
+		a.Steps = append(a.Steps, s)
+	}
+}
+
+// message takes into an activity a message that Claude said at a time: the line of it that
+// gist picked, and its lines.
+func (a *Activity) message(text, line string, at time.Time) {
+	a.Text, a.SaidAt = line, at
+	a.Said, a.Earlier = said(text)
+}
+
+// asked takes into an activity whether a message asks something of the user. It is for a
+// message that is the last step.
+func (a *Activity) asked(message string) {
+	_, a.Asks = gist(message)
+}
+
+// offered takes into an activity the commit that a message of an entry gives a command for,
+// when it gives one. It is for a message that is the last step.
+func (a *Activity) offered(message string, e entry) {
+	if title := commitTitle(message); title != "" {
+		a.Commit = Commit{Title: title, Dir: e.Cwd, At: e.Timestamp}
+	}
+}
+
 // Untitled is the title of a commit whose command names none.
 const Untitled = "git commit"
 
@@ -98,6 +141,23 @@ type Commit struct {
 	// Worked has the other directories that Claude's steps name, from the offer to History
 	// before it, latest first. The commit can belong to the repository of any of them.
 	Worked []string
+}
+
+// worked takes into a commit the directories that an entry names, other than its own. past
+// is whether the entry is one that a commit takes none from: any entry while there is no
+// commit, and one from more than History before the commit was offered.
+func (c *Commit) worked(e entry) (past bool) {
+	if c.Title == "" || e.Timestamp.Before(c.At.Add(-History)) {
+		return true
+	}
+	for _, part := range slices.Backward(e.Message.Content) {
+		for _, dir := range part.dirs(e.Cwd) {
+			if dir != c.Dir && !slices.Contains(c.Worked, dir) {
+				c.Worked = append(c.Worked, dir)
+			}
+		}
+	}
+	return false
 }
 
 // Step is one thing that Claude said or did, as a line of text.
@@ -242,6 +302,9 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 // History before the commit it offers.
 //
 // newest is the newest recap in what it reads, and is zero where that holds none.
+//
+// It is the scan alone, from the last line back and from the last part of an entry back.
+// What a line tells of a fact is taken by the function of that fact.
 func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
@@ -255,64 +318,29 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 			activity.recapped(newest)
 			continue
 		}
-		if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
+		e, ok := readEntry(line)
+		if !ok {
 			continue
 		}
-		var entry struct {
-			Type      string    `json:"type"`
-			Cwd       string    `json:"cwd"`
-			Branch    string    `json:"gitBranch"`
-			Sidechain bool      `json:"isSidechain"`
-			Timestamp time.Time `json:"timestamp"`
-			Message   struct {
-				Model   string    `json:"model"`
-				Content []content `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(line, &entry) != nil || entry.Type != "assistant" || entry.Sidechain {
-			continue
-		}
-		if activity.Model == "" {
-			activity.Model = modelName(entry.Message.Model)
-		}
-		if activity.Dir == "" && entry.Cwd != "" {
-			activity.Dir, activity.Branch = entry.Cwd, branchName(entry.Branch)
-		}
-		for _, c := range slices.Backward(entry.Message.Content) {
+		activity.model(e)
+		activity.place(e)
+		for _, c := range slices.Backward(e.Message.Content) {
 			step := c.step()
 			if step.Text == "" {
 				continue
 			}
-			if len(activity.Steps) < maxSteps {
-				activity.Steps = append(activity.Steps, step)
+			activity.step(step)
+			if c.Type != "text" || activity.Text != "" {
+				continue
 			}
-			if c.Type == "text" && activity.Text == "" {
-				activity.Text, activity.SaidAt = step.Text, entry.Timestamp
-				activity.Said, activity.Earlier = said(c.Text)
-				if len(activity.Steps) == 1 {
-					_, activity.Asks = gist(c.Text)
-					if title := commitTitle(c.Text); title != "" {
-						activity.Commit = Commit{Title: title, Dir: entry.Cwd, At: entry.Timestamp}
-					}
-				}
+			activity.message(c.Text, step.Text, e.Timestamp)
+			if len(activity.Steps) == 1 {
+				activity.asked(c.Text)
+				activity.offered(c.Text, e)
 			}
 		}
-		offer := &activity.Commit
-		full := len(activity.Steps) == maxSteps
-		if offer.Title == "" {
-			reached = full
-			continue
-		}
-		if entry.Timestamp.Before(offer.At.Add(-History)) {
-			reached = full
-			continue
-		}
-		for _, c := range slices.Backward(entry.Message.Content) {
-			for _, dir := range c.dirs(entry.Cwd) {
-				if dir != offer.Dir && !slices.Contains(offer.Worked, dir) {
-					offer.Worked = append(offer.Worked, dir)
-				}
-			}
+		if activity.Commit.worked(e) {
+			reached = len(activity.Steps) == maxSteps
 		}
 	}
 	if newest == (recap{}) {
@@ -322,6 +350,33 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	}
 	slices.Reverse(activity.Steps)
 	return activity, newest, reached
+}
+
+// entry is a line of a transcript that tells what Claude said or did in the session itself.
+type entry struct {
+	Type      string    `json:"type"`
+	Cwd       string    `json:"cwd"`
+	Branch    string    `json:"gitBranch"`
+	Sidechain bool      `json:"isSidechain"`
+	Timestamp time.Time `json:"timestamp"`
+	Message   struct {
+		Model   string    `json:"model"`
+		Content []content `json:"content"`
+	} `json:"message"`
+}
+
+// readEntry reads a line of a transcript as an entry. ok is false for a line that is none:
+// one of another type, one of a subagent, and one that is damaged.
+func readEntry(line []byte) (_ entry, ok bool) {
+	if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
+		return entry{}, false
+	}
+	// Declared after the lines of another type are gone: it is on the heap, for the decoder.
+	var e entry
+	if json.Unmarshal(line, &e) != nil || e.Type != "assistant" || e.Sidechain {
+		return entry{}, false
+	}
+	return e, true
 }
 
 type content struct {
