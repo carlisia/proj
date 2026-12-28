@@ -460,8 +460,9 @@ func spareLook(tasks, lines, earlier int) panesMsg {
 }
 
 // The rows that the detail has to spare go to its tasks until each is named, and then to its
-// latest message until that is whole. Neither is cut short while a row is empty, and the keys
-// are on the last row whatever the two take.
+// latest message until that is whole: the message waits for the last name at every height.
+// Neither is cut short while a row is empty, and the keys are on the last row whatever the
+// two take.
 func TestDetailSpareRows(t *testing.T) {
 	m := detailBoard(t)
 	for _, tasks := range []int{0, 1, 3, 7, 12} {
@@ -508,18 +509,16 @@ func TestDetailSpareRows(t *testing.T) {
 					if len(quoted) > 0 && said < lines+earlier && quoted[0] != fmt.Sprintf(" ... %d earlier lines", lines+earlier-said) && lines+earlier-said > 1 {
 						fail("the message does not say how many lines come earlier")
 					}
-					// A taller detail has no less of either, but for the names that go when the
-					// message gets its least.
-					if named < wasNamed && (len(quoted) == 0) == (wasSaid == 0) {
+					// A taller detail has no less of either.
+					if named < wasNamed {
 						fail(fmt.Sprintf("%d tasks are named, and %d were in a row less", named, wasNamed))
 					}
 					if said < wasSaid {
 						fail(fmt.Sprintf("%d lines of the message are there, and %d were in a row less", said, wasSaid))
 					}
 					wasNamed, wasSaid = named, said
-					// The message has no more than its least while a task is left out.
-					if named < tasks && len(quoted) > minDetailSaid {
-						fail("the message has rows that a task could have")
+					if named < tasks && len(quoted) > 0 {
+						fail("the message is there before each task is named")
 					}
 					// No row above the keys is empty while a task or a line that was read is left out.
 					if cut := named < tasks || len(quoted) > 0 && said < lines; cut && detail[height-2] == "" {
@@ -542,9 +541,24 @@ func TestDetailSpareRows(t *testing.T) {
 	if got := quotedText(t, detail); !slices.Equal(got, []string{" ... 38 earlier lines", "Line 39 of it.", "Line 40 of it."}) {
 		t.Errorf("under seven tasks the message is %q", got)
 	}
-	// A row less takes the names of two, for the line that counts them.
-	if got := under(detailLines(seven, detailWide, 20), tasksLabel); len(got) != 7 || got[5] != "crewmate: lane 5" || got[6] != "2 more" {
-		t.Errorf("a row short, under %s the detail has %q", tasksLabel, got)
+	// In fewer rows the tasks keep their names, and the message has what it needs or is gone.
+	for height, want := range map[int]struct{ named, quoted int }{
+		14: {4, 0}, 15: {5, 0}, 16: {7, 0}, 17: {7, 0}, 18: {7, 0}, 19: {7, 0}, 20: {7, 0}, 21: {7, 3}, 22: {7, 4},
+	} {
+		detail := detailLines(seven, detailWide, height)
+		named, quoted := strings.Count(strings.Join(detail, "\n"), "crewmate: lane "), len(quotedText(t, detail))
+		if named != want.named || quoted != want.quoted {
+			t.Errorf("in %d rows %d tasks are named over %d rows of the message, want %d over %d:\n%s",
+				height, named, quoted, want.named, want.quoted, strings.Join(detail, "\n"))
+		}
+	}
+	// A task keeps its name over the message where its note has to give up its second row.
+	noted7 := spareLook(7, 40, 0)
+	for i := range noted7.panes["s1"].Tasks {
+		noted7.panes["s1"].Tasks[i].Note = strings.Repeat("mixing the paint ", 5)
+	}
+	if detail := detailLines(update(m, noted7), detailWide, 21); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(quotedText(t, detail)) != 3 {
+		t.Errorf("seven tasks with notes over a message:\n%s", strings.Join(detail, "\n"))
 	}
 	// Rows past the tasks are the message's, down to the keys.
 	if got := quotedText(t, detailLines(seven, detailWide, 31)); len(got) != 13 || got[0] != " ... 28 earlier lines" || got[12] != "Line 40 of it." {

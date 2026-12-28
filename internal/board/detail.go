@@ -29,10 +29,10 @@ const (
 	maxDetailText = 100
 
 	// The rows of the detail that are to spare go to what it runs in the background until all
-	// of that shows, and then to its latest message. minDetailTasks is how many the first of
-	// them has, with its count, before the message has any, and minDetailSaid is how many the
-	// message has under its heading, or it is left out. One that needs fewer has those.
-	minDetailTasks, minDetailSaid = 4, 3
+	// of that shows, and then to its latest message, which has none before each of the tasks
+	// is named. minDetailSaid is how many rows the message has under its heading at least, or
+	// it is left out. A message that needs fewer has those.
+	minDetailSaid = 3
 
 	maxTaskRows  = 2  // rows that a task takes at most, with its note
 	maxTaskModel = 20 // columns that the name of a task's model takes at most
@@ -568,8 +568,9 @@ func (m model) renderDetail(width, height int) []string {
 		least++
 	}
 	least = 1 + min(least, minDetailSaid) // with its heading
-	// One that is the question alone is said once.
-	isSaid := len(message) > 0 && free >= least+parted(tasks[:min(len(tasks), minDetailTasks)])
+	// One that is the question alone is said once, and none is said before each task has a row
+	// for its name, under the count of them.
+	isSaid := len(message) > 0 && free >= least+parted(tasks[:min(len(tasks), 1+len(s.tasks))])
 	if len(tasks) > 0 {
 		room := free
 		if isSaid {
