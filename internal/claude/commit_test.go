@@ -36,6 +36,23 @@ func TestActivityCommit(t *testing.T) {
 		"another command":              {[]string{say(block("git commit-graph write && git status"))}, ""},
 		"at work after the command":    {[]string{ready, run}, ""},
 		"an older message":             {[]string{ready, hello}, ""},
+
+		// Single quotes are read as fish writes them: \' is a quote, \\ a backslash, and a
+		// backslash before anything else is itself.
+		"an apostrophe, as fish writes it": {[]string{say(block("git add a.go \\\n  && git commit -m 'Don\\'t crash on an empty file'"))}, "Don't crash on an empty file"},
+		"a backslash, as fish writes it":   {[]string{say(block(`git commit -m 'Read C:\\temp'`))}, `Read C:\temp`},
+		"a backslash before a letter":      {[]string{say(block(`git commit -m 'Match \d+ in a title'`))}, `Match \d+ in a title`},
+		// A title that goes on after its quotes, or that the shell works out, is not read.
+		"an apostrophe, as sh writes it":  {[]string{say(block(`git commit -m 'Don'"'"'t crash on an empty file'`))}, Untitled},
+		"an apostrophe, sh's other way":   {[]string{say(block(`git commit -m 'Don'\''t crash on an empty file'`))}, Untitled},
+		"a message from a heredoc":        {[]string{say(block("git commit -m \"$(cat <<'EOF'\nFix the parser\n\nBody.\nEOF\n)\""))}, Untitled},
+		"a title after -am":               {[]string{say(block(`git commit -am "Fix the parser"`))}, Untitled},
+		"a command right after the title": {[]string{say(block(`git commit -m "fix: It"; git push`))}, "fix: It"},
+		"in a subshell":                   {[]string{say(block(`(cd ../x && git commit -m 'fix: It')`))}, "fix: It"},
+		"a directory in single quotes": {[]string{say(block("git -C '01 Projects/P-026 Gaps skill' add a.md \\\n" +
+			"  && git -C '01 Projects/P-026 Gaps skill' \\\n    commit -m 'Add the notes'"))}, "Add the notes"},
+		"a directory in double quotes":   {[]string{say(block(`git -C "01 Projects/P-026 Gaps skill" commit -m "Add the notes"`))}, "Add the notes"},
+		"a directory, and single quotes": {[]string{say(block(`git -C ../proj commit -m 'Add the notes'`))}, "Add the notes"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
@@ -89,6 +106,8 @@ func TestActivityCommitWorked(t *testing.T) {
 	fence := "```"
 	writeTranscript(t, strings.Join([]string{
 		run(2*History, "cd /too/old && ls"),
+		// The commit's own directory is Commit.Dir, and is not among the others.
+		run(6*time.Minute, "cd /work/repo && git -C . status"),
 		run(5*time.Minute, "cd ~/dots\nls; cd \"/a b\" && ls"),
 		run(4*time.Minute, "git -C ../side status; cd $D"),
 		entry(3*time.Minute, map[string]any{"type": "tool_use", "name": "Edit", "input": map[string]string{"file_path": "/x/y.go"}}),

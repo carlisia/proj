@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +124,62 @@ func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Errorf("git was asked %d times of 2 where there is no log to go by", asked)
+	}
+}
+
+// The title that the reader takes from an offered command is the one git has for the commit
+// that the command makes, so an offer with an apostrophe in its title, in a directory with a
+// space in its name, is seen to be taken.
+func TestCommittedInByTheTitleOffered(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git command")
+	}
+	const title = "fix: Don't crash on an empty file"
+	work := t.TempDir()
+	repo := filepath.Join(work, "P-026 Gaps skill")
+	git := func(args ...string) {
+		t.Helper()
+		args = append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "the first")
+
+	// The command as the fish shell reads it, on the lines that commit-block breaks it into.
+	fence := "```"
+	said := "Done.\n\n" + fence + "fish\ngit -C 'P-026 Gaps skill' add \\\n    a.md \\\n" +
+		"  && git -C 'P-026 Gaps skill' \\\n    commit -m 'fix: Don\\'t crash on an empty file'\n" + fence + "\n"
+	line, err := json.Marshal(map[string]any{
+		"type": "assistant", "cwd": work, "timestamp": time.Now().Add(-time.Minute).Format(time.RFC3339Nano),
+		"message": map[string]any{"content": []map[string]string{{"type": "text", "text": said}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	transcript := filepath.Join(config, "projects", "-work", "s1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, line, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	offered := new(claude.Reader).Activity("s1").Commit
+	if offered.Title != title || !slices.Contains(offered.Worked, repo) {
+		t.Fatalf("the offer is read as %+v", offered)
+	}
+	if committedBy(committedIn, offered) {
+		t.Fatal("committed before the commit")
+	}
+	git("commit", "-q", "--allow-empty", "-m", title)
+	if !committedBy(committedIn, offered) {
+		t.Errorf("the commit %q is not seen to take the offer %q", title, offered.Title)
 	}
 }
 

@@ -50,6 +50,12 @@ func TestActivityRecap(t *testing.T) {
 	quoted := `{"type":"user","message":{"content":[{"type":"tool_result","content":"{\"type\":\"system\",\"subtype\":\"away_summary\",\"content\":\"Quoted. Next: nothing.\"}"}]}}`
 	many := strings.Split(strings.Repeat(bash+"\n", maxSteps+2), "\n")
 	const boat, sail = "Painting the boat, e.g. the hull.", "Buy a sail."
+	// The recap that the user asks for with /recap, and what other commands print.
+	typed := localCommand(t, "recap", printed("Rigging the mast. It is up. Next: hoist the sail."))
+	model := localCommand(t, "model", printed("Set the model. Next: nothing."))
+	unnamed := localCommand(t, "", printed("Sanding the deck. Next: varnish it."))
+	failed := localCommand(t, "recap", "<local-command-stderr>No recap. Next: try again.</local-command-stderr>")
+	const mast, hoist = "Rigging the mast.", "Hoist the sail."
 	for name, tt := range map[string]struct {
 		lines              []string
 		about, next, stale string
@@ -69,6 +75,23 @@ func TestActivityRecap(t *testing.T) {
 		"quoted, long before":       {append([]string{said, quoted, hello}, many...), boat, "", sail},
 		"none":                      {[]string{hello, bash, result}, "", "", ""},
 		"a recap and nothing else":  {[]string{said}, boat, sail, ""},
+
+		"typed by the user":             {[]string{hello, typed}, mast, hoist, ""},
+		"typed, and nothing else":       {[]string{typed}, mast, hoist, ""},
+		"typed after one of its own":    {[]string{said, hello, typed}, mast, hoist, ""},
+		"one of its own after typed":    {[]string{typed, hello, said}, boat, sail, ""},
+		"typed, before the last step":   {[]string{hello, typed, bash}, mast, "", hoist},
+		"typed, long before the steps":  {append([]string{typed, hello}, many...), mast, "", hoist},
+		"what another command printed":  {[]string{hello, model}, "", "", ""},
+		"what an unnamed one printed":   {[]string{hello, unnamed}, "", "", ""},
+		"typed, and it printed no text": {[]string{hello, failed}, "", "", ""},
+		"typed, with more after it":     {[]string{hello, localCommand(t, "recap", printed("Sanding. Next: stop.")+"<local-command-stderr>It broke.</local-command-stderr>")}, "", "", ""},
+		"typed, with more before it":    {[]string{hello, localCommand(t, "recap", "<local-command-stderr>It broke.</local-command-stderr>"+printed("Sanding. Next: stop."))}, "", "", ""},
+		"another command after typed":   {[]string{typed, model, unnamed, failed}, mast, hoist, ""},
+		"another, after one of its own": {[]string{said, model}, boat, sail, ""},
+		"another, long before":          {append([]string{typed, model, hello}, many...), mast, "", hoist},
+		"behind lines of the system":    {append([]string{said, turn, turn, hello}, many...), boat, "", sail},
+		"typed, behind such lines":      {append([]string{typed, turn, turn, hello}, many...), mast, "", hoist},
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))

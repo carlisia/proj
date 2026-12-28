@@ -313,7 +313,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 		} else {
 			lines, line = nil, lines
 		}
-		if newest == (recap{}) && bytes.Contains(line, recapMark) {
+		if newest == (recap{}) && lastMark(line) >= 0 {
 			newest.about, newest.next = readRecap(line)
 			activity.recapped(newest)
 			continue
@@ -499,14 +499,19 @@ func gist(message string) (line string, asks bool) {
 
 var (
 	continued = regexp.MustCompile(`\\\r?\n`)
-	commits   = regexp.MustCompile(`(?:^|[\s;&|(])git\s+(?:-C\s+\S+\s+)?commit(?:\s|$)`)
-	titled    = regexp.MustCompile(`(?:^|\s)(?:-m|--message)[\s=]*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')`)
+	commits   = regexp.MustCompile(`(?:^|[\s;&|(])git\s+(?:-C\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)\s+)?commit(?:\s|$)`)
+	titled    = regexp.MustCompile(`(?:^|\s)(?:-m|--message)[\s=]*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')([^\s;&|)]?)`)
 	escaped   = regexp.MustCompile(`\\(.)`)
+	quoted    = regexp.MustCompile(`\\([\\'])`) // what a backslash stands before in single quotes
 )
 
 // commitTitle finds the command that commits in the fenced blocks of a message, the last
 // block that has one, and returns the title it gives the commit. It is Untitled when the
 // command gives none, and empty when no block commits.
+//
+// A title in single quotes is read as the fish shell reads it, where \' is a quote. One
+// that only a shell could work out is not read, and the commit is Untitled: a title that
+// goes on after its quotes, as 'Don'"'"'t' does, and one that a command prints.
 func commitTitle(message string) string {
 	title := ""
 	var block strings.Builder
@@ -528,10 +533,13 @@ func commitTitle(message string) string {
 			continue
 		}
 		title = Untitled
-		if parts := titled.FindStringSubmatch(command[at[1]:]); parts != nil {
-			first, _, _ := strings.Cut(escaped.ReplaceAllString(parts[1], "$1")+parts[2], "\n")
-			title = cmp.Or(printable(first), title)
+		// The title in double quotes, the one in single quotes, and what follows its quotes.
+		parts := titled.FindStringSubmatch(command[at[1]:])
+		if parts == nil || parts[3] != "" || strings.HasPrefix(parts[1], "$(") {
+			continue
 		}
+		first, _, _ := strings.Cut(escaped.ReplaceAllString(parts[1], "$1")+quoted.ReplaceAllString(parts[2], "$1"), "\n")
+		title = cmp.Or(printable(first), title)
 	}
 	return title
 }

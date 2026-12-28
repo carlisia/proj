@@ -17,6 +17,24 @@ import (
 // session, for its user to read on coming back to it.
 var recapMark = []byte(`"subtype":"away_summary"`)
 
+// typedMark is in the line that holds a recap the user asked for by typing /recap. It is in
+// the line of what any other command of Claude Code's own printed too, which readRecap
+// tells from a recap.
+var typedMark = []byte(`"subtype":"local_command"`)
+
+// markStart is what both marks start with, so that a text is searched for them once.
+var markStart = []byte(`"subtype":"`)
+
+// lastMark is where the last mark of a recap starts in a text, and -1 when it has none.
+func lastMark(text []byte) int {
+	for at := bytes.LastIndex(text, markStart); at >= 0; at = bytes.LastIndex(text[:at], markStart) {
+		if rest := text[at:]; bytes.HasPrefix(rest, recapMark) || bytes.HasPrefix(rest, typedMark) {
+			return at
+		}
+	}
+	return -1
+}
+
 var (
 	// recapNote is what Claude Code adds to a recap about its own settings.
 	recapNote = regexp.MustCompile(`\s*\([^()]*/config[^()]*\)\s*$`)
@@ -57,7 +75,7 @@ const (
 // one that it finds. The result is zero when there is none, and when start is not before end.
 func recapBefore(f io.ReaderAt, start, end int64) recap {
 	// A mark that the edge of a block cuts in two is whole in the next block.
-	overlap := int64(len(recapMark) - 1)
+	overlap := int64(max(len(recapMark), len(typedMark)) - 1)
 	read := make([]byte, recapBlock)
 	for to := end; to > start; {
 		from := max(start, to-recapBlock)
@@ -65,7 +83,7 @@ func recapBefore(f io.ReaderAt, start, end int64) recap {
 		if _, err := f.ReadAt(block, from); err != nil && err != io.EOF {
 			return recap{}
 		}
-		for at := bytes.LastIndex(block, recapMark); at >= 0; at = bytes.LastIndex(block[:at], recapMark) {
+		for at := lastMark(block); at >= 0; at = lastMark(block[:at]) {
 			if about, next := readRecap(lineAt(f, from+int64(at))); about != "" || next != "" {
 				return recap{about, next}
 			}
@@ -108,7 +126,7 @@ func lineAt(f io.ReaderAt, at int64) []byte {
 // lastRecap reads the newest recap in the lines of a transcript, as readRecap does. Both
 // results are empty when the lines hold none.
 func lastRecap(lines []byte) (about, next string) {
-	for at := bytes.LastIndex(lines, recapMark); at >= 0; at = bytes.LastIndex(lines[:at], recapMark) {
+	for at := lastMark(lines); at >= 0; at = lastMark(lines[:at]) {
 		from := bytes.LastIndexByte(lines[:at], '\n') + 1
 		to := len(lines)
 		if end := bytes.IndexByte(lines[at:], '\n'); end >= 0 {
@@ -124,17 +142,34 @@ func lastRecap(lines []byte) (about, next string) {
 // readRecap reads the line of a transcript that holds a recap: what the session is about,
 // in the recap's first sentence, and the next step that it names. Both are empty for any
 // other line.
+//
+// A recap is the one that Claude Code writes by itself, and the one that /recap printed: the
+// line of a command names it, and has what it printed between two tags. What another
+// command printed is no recap, nor is what a line that names no command holds.
 func readRecap(line []byte) (about, next string) {
 	var entry struct {
 		Type      string `json:"type"`
 		Subtype   string `json:"subtype"`
 		Sidechain bool   `json:"isSidechain"`
 		Content   string `json:"content"`
+		Run       struct {
+			Command string `json:"command"`
+		} `json:"commandRun"`
 	}
-	if json.Unmarshal(line, &entry) != nil || entry.Type != "system" || entry.Subtype != "away_summary" || entry.Sidechain {
+	if json.Unmarshal(line, &entry) != nil || entry.Type != "system" || entry.Sidechain {
 		return "", ""
 	}
-	about, next = splitRecap(entry.Content)
+	text := entry.Content
+	if entry.Subtype == "local_command" && entry.Run.Command == "recap" {
+		var opened, closed bool
+		text, opened = strings.CutPrefix(text, "<local-command-stdout>")
+		if text, closed = strings.CutSuffix(text, "</local-command-stdout>"); !opened || !closed {
+			return "", ""
+		}
+	} else if entry.Subtype != "away_summary" {
+		return "", ""
+	}
+	about, next = splitRecap(text)
 	if first := sentences(about); len(first) > 0 {
 		about = first[0]
 	}

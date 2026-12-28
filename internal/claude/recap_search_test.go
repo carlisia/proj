@@ -19,6 +19,8 @@ func TestActivityRecapFarBack(t *testing.T) {
 		return string(line)
 	}
 	said, older := recap("Painting the boat. Next: buy a sail."), recap("Building the shed. Next: order the wood.")
+	typed := localCommand(t, "recap", printed("Painting the boat. Next: buy a sail."))
+	model := localCommand(t, "model", printed("Set the model. Next: nothing."))
 	picture := `{"type":"user","message":{"content":[{"type":"image","source":{"data":"` + strings.Repeat("iVBOR", 60_000) + `"}}]}}`
 	steps := strings.TrimSuffix(strings.Repeat(bash+"\n", maxSteps+2), "\n")
 	for name, tt := range map[string]struct {
@@ -30,6 +32,11 @@ func TestActivityRecapFarBack(t *testing.T) {
 		"the newest of two far back":   {[]string{older, picture, said, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
 		"an older one behind a recent": {[]string{older, picture, hello, said, steps}, "Painting the boat.", "Buy a sail."},
 		"none behind a picture":        {[]string{hello, picture, hello, steps}, "", ""},
+		"typed, behind a picture":      {[]string{typed, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"typed, the newest of two":     {[]string{older, picture, typed, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"typed, the older of two":      {[]string{localCommand(t, "recap", printed("Building the shed.")), picture, said, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"behind another command":       {[]string{typed, model, picture, model, picture, hello, steps}, "Painting the boat.", "Buy a sail."},
+		"only another command":         {[]string{model, picture, hello, steps}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			writeTranscript(t, strings.Join(tt.lines, "\n"))
@@ -135,6 +142,15 @@ func TestRecapBefore(t *testing.T) {
 	cut := func(into int) int { return recapBlock - len(short) - 1 + mark + into }
 	// A line that quotes the mark and is no recap, longer than what lineAt reads at a time.
 	quoting := `{"type":"user","quoted":{"type":"system","subtype":"away_summary","isSidechain":true,"content":"Sanding."},"pad":"` + strings.Repeat("x", 3*lineBlock) + `"}`
+	// The recap that the user asks for with /recap, whose mark is a byte longer, and what
+	// another command printed, which has that mark too.
+	typed := localCommand(t, "recap", printed("Painting the boat. Next: buy a sail."))
+	typedMarkAt := strings.Index(typed, string(typedMark))
+	if typedMarkAt < 0 {
+		t.Fatalf("no mark in %q", typed)
+	}
+	typedCut := func(into int) int { return recapBlock - len(typed) - 1 + typedMarkAt + into }
+	model := localCommand(t, "model", printed("Set the model. Next: nothing."))
 	for name, tt := range map[string]struct {
 		lines []string
 		after int // bytes after the last line, to where the search starts
@@ -151,6 +167,20 @@ func TestRecapBefore(t *testing.T) {
 		"behind a line that quotes it": {[]string{short, bash, quoting}, 9, recap{"Painting the boat.", "Buy a sail."}},
 		"only a line that quotes it":   {[]string{bash, quoting}, 9, recap{}},
 		"none":                         {[]string{bash, hello}, 2 * recapBlock, recap{}},
+
+		"typed, some blocks back":          {[]string{typed}, 3*recapBlock + 17, recap{"Painting the boat.", "Buy a sail."}},
+		"typed, its mark starts a block":   {[]string{bash, typed}, typedCut(0), recap{"Painting the boat.", "Buy a sail."}},
+		"typed, its mark cut after a byte": {[]string{bash, typed}, typedCut(1), recap{"Painting the boat.", "Buy a sail."}},
+		"typed, its mark cut in two":       {[]string{bash, typed}, typedCut(len(typedMark) / 2), recap{"Painting the boat.", "Buy a sail."}},
+		"typed, cut before its last byte":  {[]string{bash, typed}, typedCut(len(typedMark) - 1), recap{"Painting the boat.", "Buy a sail."}},
+		"typed, its mark ends a block":     {[]string{bash, typed}, typedCut(len(typedMark)), recap{"Painting the boat.", "Buy a sail."}},
+		"typed, the newer of two":          {[]string{entry("Rigging the mast.", ""), bash, typed}, 9, recap{"Painting the boat.", "Buy a sail."}},
+		"typed, the older of two":          {[]string{typed, bash, entry("Rigging the mast.", "")}, 9, recap{"Rigging the mast.", ""}},
+		"behind what others printed":       {[]string{short, model, bash, model}, 9, recap{"Painting the boat.", "Buy a sail."}},
+		"only what another printed":        {[]string{bash, model}, 9, recap{}},
+		"behind lines of the system":       {[]string{short, turn, bash, turn}, 9, recap{"Painting the boat.", "Buy a sail."}},
+		"typed, behind such lines":         {[]string{typed, turn, bash, turn}, 9, recap{"Painting the boat.", "Buy a sail."}},
+		"only lines of the system":         {[]string{turn, bash, turn}, 9, recap{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := strings.Join(tt.lines, "\n") + "\n" + strings.Repeat("y", tt.after)
