@@ -8,21 +8,28 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 - **Breaking: a folder in `01 Projects` that is not a project is a category:** if you keep any other folder there, move it elsewhere or start its name with a dot. Until then the board says `in no category` over your projects, and `proj new` asks which category a new project goes into. `x_inActive` is no category, and files never count. A vault with no such folder works as before.
 - **Breaking: open your boards again after the upgrade:** quit every board that is up, a floating one too, before you move projects into a category. One that was started before the upgrade does not know categories, and loses each project that you move into one.
+- **Breaking: `R` starts fresh:** on the board, a fresh session from the checkpoint starts with `R`, which the help line calls `reset`, and `F` does nothing. The command is still `proj open --fresh`.
+- **Breaking: `f` goes through the filters:** `tab` and `shift+tab` did. In the projects they go through the categories now, forward and back, and do nothing where there is no other to go to. In the sessions list they go through the groups as before.
+- **The help line:** select, `enter`, `R`, `/` and `n` come first, in the same place in both views, and `tab`, `p` and `q` are at the right edge of the board. `/` is labelled `search`, and was `find`. On a board under 19 columns wide, `q quit` is the key that stays.
+- **Workers at work stand out:** in the detail of a session, the time and the name of a worker that is at work are in a dim green. Those that wait or rest look as before.
+- **How long a worker has rested or waited:** the time before a worker that rests or waits is how long it has done so, and no longer how long ago it began. This goes for workers reported with `proj worker`, from their next change of state on. A board from before the upgrade that stays up can take the new times off the record.
 
 ### Added
 
-- **Categories:** file projects under folders of your own in `01 Projects`, such as `personal` and `work`. Each has project numbers and an `x_inActive` of its own. The board shows the projects of one category at a time and names it in the header, `s` goes to the next one, and the board opens in the one that it showed last. The sessions list still has the sessions of every category. Projects that you have not filed yet stay on the board, `in no category`, and keep their numbers when you drag them into one.
-- **The categories in the header:** with two or more, the projects have a line with every category in the order of `s`, each with how many projects it has on the board, and the one that is up in bold and underlined. Where the line is too narrow, it keeps that one and counts the others on each side, as in `< 2 more   personal 12   2 more >`.
+- **Categories:** file projects under folders of your own in `01 Projects`, such as `personal` and `work`. Each has project numbers and an `x_inActive` of its own. The board shows the projects of one category at a time and names it in the header, `tab` goes to the next one and `shift+tab` to the one before, and the board opens in the one that it showed last. The sessions list still has the sessions of every category. Projects that you have not filed yet stay on the board, `in no category`, and keep their numbers when you drag them into one.
+- **The categories in the header:** with two or more, the projects have a line over the filters, apart from them, with every category in the order that `tab` goes through them, each with how many projects it has on the board, and the one that is up as a blue chip. Where the line is too narrow, it keeps that one and counts the others on each side, as in `< 2 more   personal 12   2 more >`.
 - **`proj categories`** lists the categories, one on a line, with how many projects each has on the board, how many are inactive, and which one the board showed last.
 - **`proj new` asks for the category** with a numbered list that ends with a new one. `--category NAME`, or `-c`, names it instead, which a script or a session has to do.
-- **Move a project to another category** with `m` on the board, which asks first, or with `proj move PROJECT CATEGORY`. The project takes the next free number there.
-- **`work/26` names a project in a category,** for every command that takes a project. A number alone is looked for in the category that the board showed last, and among the projects in none.
-- **Make a project inactive** with `x` on the board, which asks first. It works in a vault with categories, and the project keeps its number.
+- **Move a project to another category** with `m` on the board, which asks first, or with `proj move PROJECT CATEGORY`. The project takes the next free number there. Both say first when the project's session is open: close it, since a session that stays open can make the old folder again. A project that is a link to a folder somewhere else is refused when the link would not lead to that folder from its new place: move it by hand.
+- **`work/26` names a project in a category,** for every command that takes a project. A number alone is looked for in the category that the board showed last, and among the projects in none. When it matches one project there and others in other categories, the command names those too.
+- **Make a project inactive** with `x` on the board, which asks first. It works in a vault with categories, and the project keeps its number. The question says when the project's session is open, as with `m`. A project that is a link to a folder somewhere else is refused: move the link by hand.
 
 ### Fixed
 
 - **A project that was moved or renamed:** its session opens again when it was started in the project's own folder. `proj open` stopped, because that folder was gone.
 - **Numbers:** `proj new` no longer gives out a number that is in use when a project leaves `x_inActive` at that very moment.
+- **A title that is taken:** `proj new` also tells you when the project that has the title has a dash after its number, as in `P-032-Garden shed`.
+- **The keys under a long message:** in the detail of a session, an empty line sets the keys (`enter open`) apart from what is above them. They were right under the last line of the message and read as a part of it. Where the workers of the session need every row, the keys are still right under what is above them.
 
 ## v0.2.0 - 2026-12-27
 
