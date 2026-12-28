@@ -174,6 +174,11 @@ func (m *model) nextCategory() {
 	at := slices.Index(m.categories, m.category) + 1
 	m.showCategory(m.categories[at%len(m.categories)])
 	m.place(m.all)
+	m.leaveEmpty()
+}
+
+// leaveEmpty goes from a column without cards to the first one that has any.
+func (m *model) leaveEmpty() {
 	if m.card() == nil {
 		m.column = m.firstFull()
 		m.selectCard(0)
@@ -275,7 +280,7 @@ type aim struct {
 }
 
 // moveTo moves the selected project to another category, or makes it inactive. The view stays,
-// with the card beside it selected.
+// with the card beside it selected, or else the first card there is.
 func (m *model) moveTo(aimed aim) {
 	p := m.card()
 	if p == nil || key(*p) != aimed.key {
@@ -306,5 +311,6 @@ func (m *model) moveTo(aimed aim) {
 	} else {
 		m.replace(&was, now)
 	}
+	m.leaveEmpty()
 	m.report(said, nil)
 }

@@ -387,6 +387,29 @@ func TestMakeInactive(t *testing.T) {
 	}
 }
 
+// When the only card of a column leaves the category, the first column that has one gets the
+// selection, so that the next key has a card to act on.
+func TestAColumnThatAMoveEmptiesGivesTheSelectionAway(t *testing.T) {
+	for _, key := range []string{moveToKey, inactiveKey} {
+		m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "personal/P-003 c", "side")
+		m = press(m, moveRightKey)
+		if m.column != waiting || len(m.cards[waiting]) != 1 {
+			t.Fatalf("column %d is up, and the cards are %v", m.column, m.cards)
+		}
+		m = press(m, key, openKey)
+		if m.column != active || m.card() == nil || m.card().Name != "P-002 b" {
+			t.Errorf("%s: %q is selected in column %d", key, m.picked, m.column)
+		}
+		if again := reload(m); again.picked != m.picked || again.column != m.column {
+			t.Errorf("%s: read again, %q is selected in column %d", key, again.picked, again.column)
+		}
+		// The last cards of the category leave none to select.
+		if m = press(m, key, openKey, key, openKey); m.card() != nil || m.count(everything) != 0 || m.failed {
+			t.Errorf("%s: %q is left, and the board says %q", key, cards(m), m.message)
+		}
+	}
+}
+
 // The first line tells the category that is up only where no line of the categories does.
 func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
 	for _, tt := range []struct {
