@@ -122,6 +122,12 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	case len(found) == 0:
 		return project.Project{}, fmt.Errorf("no project matches %q; \"proj open\" lists them", strings.Join(args, " "))
 	case len(found) == 1 && len(args) > 0:
+		// The board that ran last decides which one is here, so the user can mean another.
+		if len(elsewhere) == 1 {
+			fmt.Fprintf(out, "note: %s matches too\n", someNames(elsewhere))
+		} else if len(elsewhere) > 1 {
+			fmt.Fprintf(out, "note: %s match too\n", someNames(elsewhere))
+		}
 		return found[0], nil
 	}
 

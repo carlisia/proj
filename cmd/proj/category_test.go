@@ -82,6 +82,35 @@ func TestABareNumberMeansTheCategoryShownLast(t *testing.T) {
 	}
 }
 
+func TestAMatchInAnotherCategoryIsTold(t *testing.T) {
+	const parser = "note: work/P-026 parser matches too\n"
+	for name, test := range map[string]struct {
+		cmd  *cobra.Command
+		args []string
+		want string
+	}{
+		"open":               {openCmd(), []string{"26"}, parser},
+		"record":             {recordCmd(), []string{"26", "--session", old}, parser},
+		"unlink":             {recordCmd(), []string{"26", "--session", "none"}, parser},
+		"move":               {moveCmd(), []string{"26", "work"}, parser},
+		"with its category":  {recordCmd(), []string{"personal/26", "--session", old}, ""},
+		"no other":           {recordCmd(), []string{"7", "--session", old}, ""},
+		"several":            {recordCmd(), []string{"8", "--session", old}, "note: side/P-008 b, work/P-008 c match too\n"},
+		"a word of a title":  {recordCmd(), []string{"shed", "--session", old}, "note: work/P-009 shed roof matches too\n"},
+		"one in no category": {recordCmd(), []string{"1", "--session", old}, "note: work/P-001 api matches too\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t) // with P-001 x in no category
+			w.filed("personal", "personal/P-026 shed", "personal/P-007 only here", "personal/P-008 a", "side/P-008 b",
+				"work/P-026 parser", "work/P-008 c", "work/P-009 shed roof", "work/P-001 api")
+			t.Chdir(t.TempDir())
+			if _, notes, err := ran(test.cmd, test.args...); err != nil || notes != test.want {
+				t.Errorf("notes = %q, %v; want %q", notes, err, test.want)
+			}
+		})
+	}
+}
+
 // A path that is there is a path, though a category has the name of its first folder.
 func TestAPathThatIsThereIsNoCategory(t *testing.T) {
 	w := newWorld(t)
