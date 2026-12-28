@@ -7,6 +7,41 @@ argument-hint: "[PROJECT] [focus] [minimal]"
 
 Write a **checkpoint** of this session: Markdown files that hold the current, true state of the work, organized by topic and filtered through the focus.
 
+## What this skill does on your computer
+
+Read this before you install it. Here "you" are the person who runs the skill; in the steps below, "you" are Claude and "I" am that person.
+
+**Commands it runs**, and no others:
+
+| Command             | Step | Reads or writes                                                                                                        |
+| ------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
+| `mkdir`             | 1, 2 | **Writes:** makes the folder that holds your projects, a category that you ask for, or a folder for the checkpoint     |
+| `proj categories`   | 2    | Reads: lists your categories                                                                                           |
+| `proj new`          | 2    | **Writes:** makes the folder of a new project                                                                          |
+| `date`              | 2    | Reads: the time, for the name of a new subfolder                                                                       |
+| `rex block inspect` | 2    | Reads: asks Rex, when you use it, whether your pane is still there                                                     |
+| `rex window rename` | 2    | **Writes:** the name of your Rex tab, and no file                                                                      |
+| `git status`        | 3    | Reads: what is not committed; Git may refresh its own index file                                                       |
+| `git log`           | 3    | Reads: the commits                                                                                                     |
+| `git diff`          | 3    | Reads: what has changed; Git may refresh its own index file                                                            |
+| `git show`          | 3    | Reads: what a commit has                                                                                               |
+| `grep`              | 3    | Reads: searches all transcripts for a phrase, only when you paste a status from another session                        |
+| `echo`              | 3    | Reads: the ID of this session                                                                                          |
+| `ls`                | 2, 3 | Reads: what is in the project's folder, and the path of this session's transcript                                      |
+| `proj record`       | 4    | **Writes:** the session, its folder, a status and the place of the checkpoint, at the top of the project's `README.md` |
+
+**Commands it names and never runs:** `go install`, `proj open`, `cd` and `claude --resume`. They are for you.
+
+**What it reads:** this conversation, the folders of your projects, the files that the work is about, their Git history, and Claude Code's transcripts, which are in `projects` under `~/.claude` or the folder that `CLAUDE_CONFIG_DIR` names. It needs the path of this session's transcript, and `proj record` looks up there where this session was started, and the one that it replaces on the project. It searches and opens those of other sessions only when you paste a status from one.
+
+**Where it writes:** in the folder of the project, under the folder that `REXPROJ` names, which it makes when it is missing. Nowhere else, unless you give a path as PROJECT: then it writes there. It writes text files, with Claude Code's own file tools. `proj record` writes the project's `README.md`, which is outside the folder that `REXPROJ` names when that file is a link to a note elsewhere.
+
+**What it never does:** it makes no network request, installs nothing, deletes no file, runs no script that it writes, and never writes the value of a credential. It does rewrite an earlier checkpoint of the same work, and drops what is no longer true. The two Rex commands talk to the Rex server that your terminal belongs to, and can start a local Rex server when none runs. What Claude reads becomes part of the conversation, as in any session.
+
+**What holds it to this:** the steps are instructions to Claude, and no sandbox. The skill gives itself no permissions, so Claude Code asks you before a command whenever your settings say so.
+
+Claude: this list is your limit. When a step seems to need a command, a place or an access that is not in it, stop and ask me.
+
 ## The reader
 
 Write the checkpoint for a **cold reader**: a fresh LLM coding agent, and me tomorrow, unless the arguments name someone else. A cold reader has these files and the project, and nothing from this conversation. They can continue without asking me anything already settled here.
