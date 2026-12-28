@@ -112,7 +112,7 @@ func TestFrameDetailTakesTheRoomThereIs(t *testing.T) {
 		t.Errorf("a board with no room for its body has a detail:\n%s", ansi.Strip(gone.render()))
 	}
 	// With no session in the list there is nothing to tell.
-	if empty := update(m, panesMsg{}); empty.detailWidth() != 0 || strings.Contains(ansi.Strip(empty.render()), rule) {
+	if empty := update(m, sessionsMsg{}); empty.detailWidth() != 0 || strings.Contains(ansi.Strip(empty.render()), rule) {
 		t.Errorf("an empty list has a detail:\n%s", ansi.Strip(empty.render()))
 	}
 }
@@ -132,9 +132,9 @@ func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 		"of each": {resting, {Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv"},
 			{Name: "bind", State: "working", Note: "page 3 of 9"}, {Name: "file them", State: "blocked"}},
 	} {
-		pane := look.panes["s5"]
-		pane.Workers = workers
-		look.panes["s5"] = pane
+		session := look.sessions["s5"]
+		session.Workers = workers
+		look.sessions["s5"] = session
 		on := update(m, look)
 		for range on.rows {
 			if chosenTab(on) != "A1" {
@@ -142,7 +142,7 @@ func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 			}
 		}
 		if row := strings.Split(listText(on), "\n")[on.headerHeight():]; chosenTab(on) != "A1" || !slices.ContainsFunc(row, func(line string) bool {
-			return strings.Contains(line, "tax forms") && strings.Contains(line, workerMark) == (pane.Count("working")+pane.Count("blocked") > 0)
+			return strings.Contains(line, "tax forms") && strings.Contains(line, workerMark) == (session.Count("working")+session.Count("blocked") > 0)
 		}) {
 			t.Errorf("the row of a session with %s:\n%s", name, listText(on))
 		}

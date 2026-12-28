@@ -20,9 +20,9 @@ const detailWide, detailHigh, detailTall = 61, 23, 31
 // detailLook is what Rex and Claude Code tell of the sessions of the detail's world: three
 // of projects, and five of none. Three need the user, one is unread, two work, one is idle,
 // and one has reported nothing.
-func detailLook() panesMsg {
-	return panesMsg{
-		panes: map[string]rex.Pane{
+func detailLook() sessionsMsg {
+	return sessionsMsg{
+		sessions: map[string]rex.OpenSession{
 			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
 			"s2": {Label: "A2 - P-002 Bread", State: "working"},
 			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
@@ -59,7 +59,7 @@ func detailBoard(t *testing.T) model {
 		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
 	}, Options{
 		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Panes:    func() (map[string]rex.Pane, error) { return nil, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 	})
 	for i, p := range m.all {
 		if p.Name != "P-003 Bike" {

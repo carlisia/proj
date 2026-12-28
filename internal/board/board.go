@@ -26,9 +26,9 @@ type Options struct {
 	// Load returns the projects. Those that come with an error are shown too.
 	Load func() ([]project.Project, error)
 
-	// Panes finds the running Claude Code sessions. When it is nil, cards carry no badges
+	// Sessions finds the open Claude Code sessions. When it is nil, cards carry no badges
 	// and there is no list of sessions.
-	Panes func() (map[string]rex.Pane, error)
+	Sessions func() (map[string]rex.OpenSession, error)
 
 	// Activity returns what Claude did last in a session. Cards do not show it when it is
 	// nil. It is never called concurrently.
@@ -159,7 +159,7 @@ type model struct {
 
 	// The last error of each kind of refresh. It leaves the status bar when the next refresh
 	// of that kind succeeds.
-	loadError, panesError string
+	loadError, sessionsError string
 
 	// opening is the key of the card that is being opened, until that has succeeded or failed.
 	opening string
@@ -174,11 +174,11 @@ type (
 		edits    int
 		said     map[string]time.Time // see model.said
 	}
-	panesMsg struct {
-		panes  map[string]rex.Pane        // as in Options.Panes
-		did    map[string]claude.Activity // by Claude Code session ID
-		limits claude.Limits
-		err    error
+	sessionsMsg struct {
+		sessions map[string]rex.OpenSession // as in Options.Sessions
+		did      map[string]claude.Activity // by Claude Code session ID
+		limits   claude.Limits
+		err      error
 	}
 	openedMsg struct {
 		key  string // of the card
@@ -186,7 +186,7 @@ type (
 		err  error
 	}
 	loadProjectsMsg struct{}
-	loadPanesMsg    struct{}
+	loadSessionsMsg struct{}
 	refreshedMsg    struct{}
 	spinMsg         struct{}
 )
@@ -196,7 +196,7 @@ func newModel(opts Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.loadProjects(), m.loadPanes(), tea.RequestBackgroundColor, tea.RequestForegroundColor)
+	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor, tea.RequestForegroundColor)
 }
 
 func (m model) loadProjects() tea.Cmd {
@@ -233,17 +233,17 @@ func (m model) reader() func(session string) claude.Activity {
 	}
 }
 
-func (m model) loadPanes() tea.Cmd {
-	find, read, committed, left := m.opts.Panes, m.reader(), m.opts.Committed, m.opts.Limits
+func (m model) loadSessions() tea.Cmd {
+	find, read, committed, left := m.opts.Sessions, m.reader(), m.opts.Committed, m.opts.Limits
 	if find == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		panes, err := find()
+		sessions, err := find()
 		did := map[string]claude.Activity{}
 		if read != nil {
-			for id, pane := range panes {
-				session := claudeSession(id, pane)
+			for id, open := range sessions {
+				session := claudeSession(id, open)
 				if _, known := did[session]; !known {
 					did[session] = read(session)
 				}
@@ -251,29 +251,29 @@ func (m model) loadPanes() tea.Cmd {
 				// that the turn is over. The question goes first: its answer can change
 				// what there is to commit.
 				switch {
-				case !state(pane.State).isOver():
+				case !state(open.State).isOver():
 				case did[session].Asks:
-					pane.State, pane.Kind, pane.Message = string(stateAsks), "question", did[session].Text
+					open.State, open.Kind, open.Message = string(stateAsks), "question", did[session].Text
 				case did[session].Commit.Title == "":
 				case committed == nil || !committed(did[session].Commit):
-					pane.State, pane.Message = string(stateCommit), did[session].Commit.Title
+					open.State, open.Message = string(stateCommit), did[session].Commit.Title
 				}
-				panes[id] = pane
+				sessions[id] = open
 			}
 		}
 		// A session whose turn is over is still at work while something that it started
 		// runs. What it waits for from the user counts for more, and is settled above.
-		for id, pane := range panes {
-			if state(pane.State).isOver() && pane.Count(string(stateWorking)) > 0 {
-				pane.State, pane.Kind = string(stateWorking), onlyWorkers
-				panes[id] = pane
+		for id, open := range sessions {
+			if state(open.State).isOver() && open.Count(string(stateWorking)) > 0 {
+				open.State, open.Kind = string(stateWorking), onlyWorkers
+				sessions[id] = open
 			}
 		}
 		var limits claude.Limits
 		if left != nil {
 			limits = left(oldLimits)
 		}
-		return panesMsg{panes, did, limits, err}
+		return sessionsMsg{sessions, did, limits, err}
 	}
 }
 
@@ -303,7 +303,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A turn of the spinner moves no column and changes nothing that the board reports.
 		cmd = tea.Batch(cmd, next.notify())
 		return next, cmd
-	case loadProjectsMsg, loadPanesMsg:
+	case loadProjectsMsg, loadSessionsMsg:
 		// These start a look, and leave what the board shows as it is.
 	default:
 		if next.drawn != nil {
@@ -330,8 +330,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.foreground = msg.Color
 	case loadProjectsMsg:
 		return m, m.loadProjects()
-	case loadPanesMsg:
-		return m, m.loadPanes()
+	case loadSessionsMsg:
+		return m, m.loadSessions()
 	case projectsMsg:
 		m.refreshed(&m.loadError, msg.err)
 		if len(msg.said) > 0 {
@@ -344,8 +344,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.place(msg.projects)
 		}
 		return m, after(loadProjectsMsg{})
-	case panesMsg:
-		m.refreshed(&m.panesError, msg.err)
+	case sessionsMsg:
+		m.refreshed(&m.sessionsError, msg.err)
 		m.limits = msg.limits
 		if msg.err == nil {
 			var was session
@@ -353,13 +353,13 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			if p := m.card(); p != nil {
 				was, wasOpen = m.session(*p)
 			}
-			m.meet(msg.panes, msg.did)
+			m.meet(msg.sessions, msg.did)
 			m.follow(was.state, wasOpen)
 		}
 		if m.loaded {
 			m.place(m.all)
 		}
-		next := tea.Batch(after(loadPanesMsg{}), m.refreshLimits())
+		next := tea.Batch(after(loadSessionsMsg{}), m.refreshLimits())
 		if !m.spinning && m.moves() {
 			m.spinning = true
 			next = tea.Batch(next, spin())
@@ -508,14 +508,14 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 	return m, nil
 }
 
-// meet takes in what a look found: the panes, and what Claude did in their sessions.
-func (m *model) meet(panes map[string]rex.Pane, did map[string]claude.Activity) {
+// meet takes in what a look found: the open sessions, and what Claude did in them.
+func (m *model) meet(sessions map[string]rex.OpenSession, did map[string]claude.Activity) {
 	m.looked = nil
-	if panes != nil {
-		m.looked = make(map[string]session, len(panes))
+	if sessions != nil {
+		m.looked = make(map[string]session, len(sessions))
 	}
-	for id, pane := range panes {
-		m.looked[id] = newSession(id, pane, did[claudeSession(id, pane)])
+	for id, open := range sessions {
+		m.looked[id] = newSession(id, open, did[claudeSession(id, open)])
 	}
 	m.look()
 }

@@ -18,15 +18,15 @@ import (
 
 func TestFailedLookKeepsSessions(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 	})
-	panes := map[string]rex.Pane{"s": {ID: "b", Label: "loose", State: "working"}}
-	m = update(m, panesMsg{panes: panes})
-	m = update(m, panesMsg{err: errors.New("rex ls: timed out")})
+	sessions := map[string]rex.OpenSession{"s": {Pane: "b", Label: "loose", State: "working"}}
+	m = update(m, sessionsMsg{sessions: sessions})
+	m = update(m, sessionsMsg{err: errors.New("rex ls: timed out")})
 	if len(m.sessions) != 1 || !m.failed {
 		t.Errorf("sessions = %v, failed = %v; want the last known sessions and an error", m.sessions, m.failed)
 	}
-	m = update(m, panesMsg{panes: panes})
+	m = update(m, sessionsMsg{sessions: sessions})
 	if m.failed || m.message != "" {
 		t.Errorf("%q still shows after the next look succeeded", m.message)
 	}
@@ -35,7 +35,7 @@ func TestFailedLookKeepsSessions(t *testing.T) {
 func TestRecoveredLookKeepsOtherErrors(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m = update(m, openedMsg{err: errors.New("no checkpoint")})
-	m = update(m, panesMsg{})
+	m = update(m, sessionsMsg{})
 	m = update(m, m.loadProjects()())
 	if m.message != "no checkpoint" {
 		t.Errorf("message = %q", m.message)
@@ -86,12 +86,12 @@ func TestSlowLoadAfterMove(t *testing.T) {
 func TestFailedSessionNeedsYou(t *testing.T) {
 	var got []Notice
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
-		Notify: func(n Notice) error { got = append(got, n); return nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Notify:   func(n Notice) error { got = append(got, n); return nil },
 	})
 	m.all[0].Session = "s1"
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}}})
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "error", Message: "API error"}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "error", Message: "API error"}}})
 	if cmd := m.notify(); cmd != nil {
 		cmd()
 	}
@@ -120,7 +120,7 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 	t.Cleanup(func() { retryAfter = was })
 	calls, down := 0, true
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 		Notify: func(Notice) error {
 			if calls++; down {
 				return errors.New("network is down")
@@ -129,10 +129,10 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 		},
 	})
 	m.all[0].Session = "s1"
-	// look gives the board the panes, and runs the notice it then asks for. The answer goes
+	// look gives the board the sessions, and runs the notice it then asks for. The answer goes
 	// to handle, since Update would ask for the next notice and leave it for the program to run.
 	look := func(state string) {
-		m.meet(map[string]rex.Pane{"s1": {State: state}}, nil)
+		m.meet(map[string]rex.OpenSession{"s1": {State: state}}, nil)
 		if cmd := m.notify(); cmd != nil {
 			m, _ = m.handle(cmd())
 		}
@@ -167,12 +167,12 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 // user, so its card must not say that it is idle.
 func TestUnknownStateIsNotOpen(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 	})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = onProjects(update(m, panesMsg{panes: map[string]rex.Pane{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
 	out := ansi.Strip(m.render())
 	for _, want := range []string{"? no report", "? paused for a ...", "? unknown 2"} {
 		if !strings.Contains(out, want) {
@@ -190,19 +190,19 @@ func TestNoReportHasNoBar(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m = update(m, tea.BackgroundColorMsg{Color: lipgloss.Color("#121620")})
-	title := func(panes map[string]rex.Pane) string {
-		m = update(m, panesMsg{panes: panes})
+	title := func(sessions map[string]rex.OpenSession) string {
+		m = update(m, sessionsMsg{sessions: sessions})
 		first, _, _ := strings.Cut(m.renderCard(*m.selected(), 40, false), "\n")
 		return first
 	}
 	closed := title(nil)
-	if got := title(map[string]rex.Pane{"s1": {}}); got != closed {
+	if got := title(map[string]rex.OpenSession{"s1": {}}); got != closed {
 		t.Errorf("a card without a report has a bar:\n%s\n%s", got, closed)
 	}
-	if got := title(map[string]rex.Pane{"s1": {State: "paused"}}); got != closed {
+	if got := title(map[string]rex.OpenSession{"s1": {State: "paused"}}); got != closed {
 		t.Errorf("a card with a state that is not known has a bar:\n%s\n%s", got, closed)
 	}
-	if title(map[string]rex.Pane{"s1": {State: "idle"}}) == closed {
+	if title(map[string]rex.OpenSession{"s1": {State: "idle"}}) == closed {
 		t.Error("a session at rest has no bar")
 	}
 }
@@ -214,9 +214,9 @@ func TestNoNoticeUntilAllIsLoaded(t *testing.T) {
 	loaded, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	loaded.all[0].Session = "s1"
 	m := newModel(Options{
-		Load:   func() ([]project.Project, error) { return loaded.all, nil },
-		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
-		Notify: func(n Notice) error { got = append(got, n.Name); return nil },
+		Load:     func() ([]project.Project, error) { return loaded.all, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Notify:   func(n Notice) error { got = append(got, n.Name); return nil },
 	})
 	give := func() {
 		if cmd := m.notify(); cmd != nil {
@@ -227,15 +227,15 @@ func TestNoNoticeUntilAllIsLoaded(t *testing.T) {
 			}
 		}
 	}
-	asks := rex.Pane{State: "blocked", Message: "approve Bash: ls"}
-	m.meet(map[string]rex.Pane{"s1": asks, "s2": asks}, nil)
+	asks := rex.OpenSession{State: "blocked", Message: "approve Bash: ls"}
+	m.meet(map[string]rex.OpenSession{"s1": asks, "s2": asks}, nil)
 	give()
 	m.place(loaded.all)
 	give()
 	if len(got) != 0 {
 		t.Errorf("the projects load after the sessions: notices for %q", got)
 	}
-	m.meet(map[string]rex.Pane{"s1": asks, "s2": asks, "s3": {State: "blocked", Label: "C1 - new"}}, nil)
+	m.meet(map[string]rex.OpenSession{"s1": asks, "s2": asks, "s3": {State: "blocked", Label: "C1 - new"}}, nil)
 	if give(); !slices.Equal(got, []string{"C1 - new"}) {
 		t.Errorf("a session asks after that: notices for %q", got)
 	}

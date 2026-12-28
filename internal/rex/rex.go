@@ -21,26 +21,26 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 )
 
-// errNotFound means that Rex knows no such session or pane.
+// errNotFound means that Rex has no such Rex session or pane.
 var errNotFound = errors.New("not found")
 
-// ErrClosed is the error of Focus for a pane that is not there any more.
+// ErrClosed is the error of Focus for a session whose pane is gone by now.
 var ErrClosed = errors.New("the tab has closed")
 
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 
-// Pane is a terminal pane that runs a Claude Code session.
-type Pane struct {
-	ID      string
-	Claude  string // the Claude Code session, by its ID, or empty when nothing tells it
-	Session string // the Rex session that holds the pane
-	Window  string // the tab that holds the pane
-	Here    bool   // whether that is the Rex session this process runs in
-	Active  bool   // whether its tab is the one that is up in its Rex session
-	Front   bool   // whether that tab is up in a Rex app that shows the session, see panesScript
-	Label   string
-	PID     int // the Claude Code process, or zero when Rex does not tell
+// OpenSession is a Claude Code session that is on a pane in Rex.
+type OpenSession struct {
+	Pane       string // the pane that it is on, by its ID
+	Claude     string // the Claude Code session, by its ID, or empty when nothing tells it
+	RexSession string // the Rex session that holds the pane
+	Tab        string // the tab that holds the pane
+	Here       bool   // whether that is the Rex session this process runs in
+	Active     bool   // whether its tab is the one that is up in its Rex session
+	Front      bool   // whether that tab is up in a Rex app that shows the Rex session, see panesScript
+	Label      string // the pane's label
+	PID        int    // the Claude Code process, or zero when Rex does not tell
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
 	// when there is no report.
@@ -84,7 +84,7 @@ type Worker struct {
 }
 
 // Count returns how many of the session's workers are in a state.
-func (p Pane) Count(state string) int {
+func (p OpenSession) Count(state string) int {
 	n := 0
 	for _, worker := range p.Workers {
 		if worker.State == state {
@@ -97,7 +97,7 @@ func (p Pane) Count(state string) int {
 // unnamed is the name of a worker that reports none.
 const unnamed = "worker"
 
-// panesScript collects the panes that run Claude Code. A session or pane that closed after it
+// panesScript collects the panes that run Claude Code. A Rex session or pane that closed after it
 // was listed has nothing to report, and any other failure ends the script with an error. One
 // script asks for everything, because starting the rex command takes longer than its answer.
 const panesScript = `
@@ -135,7 +135,7 @@ for _, s in ipairs(sessions) do
   local at, here, first = {session_id = s.session_id}, false, #panes + 1
   local list = ask("session.attach", at) and ask("session.list_blocks", at)
   local view = list and ask("session.view", at)
-  -- An app shows the session to someone. A command or an agent that is attached looks at
+  -- An app shows the Rex session to someone. A command or an agent that is attached looks at
   -- nothing, and neither does a client whose connection is lost. Rex tells the tab that is
   -- up on the server, which an app can show another one than, so a tab in front is a guess.
   local shown = false
@@ -172,7 +172,7 @@ end
 return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 `
 
-// ClaudePanes returns the panes that run Claude Code, keyed by Claude Code session ID. It
+// OpenSessions returns the sessions that are open in Rex, keyed by Claude Code session ID. It
 // fails when it cannot look into every pane, because a session that is left out looks like
 // one that is not open.
 //
@@ -182,9 +182,9 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 //
 // A session that is open in several panes is the key of the first of them, and each other
 // one is keyed by its own ID.
-func ClaudePanes() (map[string]Pane, error) { return findPanes(panesScript) }
+func OpenSessions() (map[string]OpenSession, error) { return findSessions(panesScript) }
 
-func findPanes(script string) (map[string]Pane, error) {
+func findSessions(script string) (map[string]OpenSession, error) {
 	args, env, err := lookingAtPanes()
 	if err != nil {
 		return nil, err
@@ -193,7 +193,7 @@ func findPanes(script string) (map[string]Pane, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readPanes(out)
+	return readSessions(out)
 }
 
 // lookingAtPanes returns the arguments and the environment for a script that looks at the
@@ -205,8 +205,8 @@ func lookingAtPanes() (args string, env []string, err error) {
 	return string(here), env, err
 }
 
-// readPanes reads what a script that looks at the panes found.
-func readPanes(out []byte) (map[string]Pane, error) {
+// readSessions reads what a script that looks at the panes found.
+func readSessions(out []byte) (map[string]OpenSession, error) {
 	var found struct {
 		Sessions int `json:"sessions"`
 		Panes    []struct {
@@ -234,15 +234,15 @@ func readPanes(out []byte) (map[string]Pane, error) {
 		return nil, fmt.Errorf("rex do: %w", err)
 	}
 	if found.Sessions == 0 {
-		return nil, errors.New("rex do: no sessions, not even the one this runs in")
+		return nil, errors.New("rex do: no Rex sessions, not even the one this runs in")
 	}
-	panes := map[string]Pane{}
+	sessions := map[string]OpenSession{}
 	for _, f := range found.Panes {
 		// Rex keeps listing a Claude Code that ended for a few seconds.
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		pane := Pane{ID: f.ID, Session: f.Session, Window: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Label: oneLine(f.Label), PID: f.PID}
+		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Label: oneLine(f.Label), PID: f.PID}
 		// The record without an ID is the session's own. One with an ID is of something that
 		// the session started, and has the session's app as well, so the app alone does not
 		// tell the two apart.
@@ -253,30 +253,30 @@ func readPanes(out []byte) (map[string]Pane, error) {
 			case r.ID != "":
 				switch r.State {
 				case "working":
-					pane.Workers = append(pane.Workers, Worker{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Since: r.Updated})
+					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Since: r.Updated})
 				case "blocked":
 					// The message of a worker that waits is what it waits for, and so not its name.
-					pane.Workers = append(pane.Workers, Worker{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Since: r.Updated})
+					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Since: r.Updated})
 				}
 			case !own:
 				own = true
-				pane.State, pane.Since, pane.Message = r.State, r.Updated, oneLine(r.Message)
+				open.State, open.Since, open.Message = r.State, r.Updated, oneLine(r.Message)
 				if r.State == "blocked" {
-					pane.Kind = r.Kind
+					open.Kind = r.Kind
 				}
 			}
 		}
-		if pane.Claude = f.Claude; pane.Claude == "" {
-			pane.Claude = claude.SessionOf(f.PID)
+		if open.Claude = f.Claude; open.Claude == "" {
+			open.Claude = claude.SessionOf(f.PID)
 		}
-		session := cmp.Or(pane.Claude, f.ID)
+		session := cmp.Or(open.Claude, f.ID)
 		// Another pane is under the session already, and this one must not take its place.
-		if _, taken := panes[session]; taken {
+		if _, taken := sessions[session]; taken {
 			session = f.ID
 		}
-		panes[session] = pane
+		sessions[session] = open
 	}
-	return panes, nil
+	return sessions, nil
 }
 
 // oneLine makes one line of text that comes from outside, with nothing in it that a terminal
@@ -298,10 +298,10 @@ func inert(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// Focus brings a pane to the front of its session, and shows its tab in the Rex app, even
-// when that session is not the one on screen.
-func Focus(p Pane) error {
-	if _, err := run("focus", "-s", p.Session, p.ID); errors.Is(err, errNotFound) {
+// Focus brings a session's pane to the front of its Rex session, and shows its tab in the Rex
+// app, even when that Rex session is not the one on screen.
+func Focus(p OpenSession) error {
+	if _, err := run("focus", "-s", p.RexSession, p.Pane); errors.Is(err, errNotFound) {
 		return ErrClosed
 	} else if err != nil {
 		return err
@@ -321,9 +321,9 @@ func Show(id string) error {
 	return show(p)
 }
 
-func show(p Pane) error {
+func show(p OpenSession) error {
 	// The app can stay on another tab when only the server changes tabs.
-	_, err := run("do", "session.select", "session_id="+p.Session, "window_id="+p.Window)
+	_, err := run("do", "session.select", "session_id="+p.RexSession, "window_id="+p.Tab)
 	switch {
 	case err == nil:
 		return nil
@@ -384,15 +384,15 @@ func FocusRunning(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	pane, err := find(id)
+	at, err := find(id)
 	if err != nil {
 		return false, err
 	}
-	return true, Focus(pane)
+	return true, Focus(at)
 }
 
-// find returns where a pane is.
-func find(id string) (Pane, error) {
+// find returns where a pane is, and nothing of the session on it.
+func find(id string) (OpenSession, error) {
 	var pane struct {
 		Session string `json:"session_id"`
 		Block   struct {
@@ -403,16 +403,16 @@ func find(id string) (Pane, error) {
 		Session string `json:"session_id"`
 	}
 	if err := query(&pane, "block", "inspect", id, "--json"); err != nil {
-		return Pane{}, err
+		return OpenSession{}, err
 	}
 	if err := query(&here, "whoami", "--json"); err != nil {
-		return Pane{}, err
+		return OpenSession{}, err
 	}
-	return Pane{ID: id, Session: pane.Session, Window: pane.Block.Window, Here: pane.Session == here.Session}, nil
+	return OpenSession{Pane: id, RexSession: pane.Session, Tab: pane.Block.Window, Here: pane.Session == here.Session}, nil
 }
 
 // Float shows or hides a floating pane, known by its label. The pane runs a command and
-// closes when the command exits. A session has one such pane at most: when it belongs to
+// closes when the command exits. A Rex session has one such pane at most: when it belongs to
 // another tab, it is closed and a new one opens over the current tab. Calls take turns, so
 // that each one sees the pane that the one before it opened.
 func Float(label string, command []string, env map[string]string) error {
@@ -477,7 +477,7 @@ func (l layer) floats(label string) bool {
 		(l.Blocks[0].Label == label || strings.HasSuffix(l.Blocks[0].Label, " - "+label))
 }
 
-// call runs a method of Rex's API on the current session.
+// call runs a method of Rex's API on the current Rex session.
 func call(method string, input map[string]any) error {
 	args, err := json.Marshal(input)
 	if err != nil {

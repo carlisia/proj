@@ -49,7 +49,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		!strings.HasPrefix(detail[at+2], " "+saidHeading) {
 		t.Errorf("what it asks is at line %d of the detail:\n%s", at, strings.Join(detail, "\n"))
 	}
-	// The message ends with it, and the pane has it once.
+	// The message ends with it, and the detail has it once.
 	if n := strings.Count(text, "Paint it green?"); n != 1 {
 		t.Errorf("the detail has what it asks %d times:\n%s", n, text)
 	}
@@ -92,9 +92,9 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 
 	// How long the session has been in its state is in words.
 	look := detailLook()
-	waiting := look.panes["s1"]
+	waiting := look.sessions["s1"]
 	waiting.Since = time.Now().Add(-9*time.Minute - 5*time.Second)
-	look.panes["s1"] = waiting
+	look.sessions["s1"] = waiting
 	if first := detailLines(update(m, look), detailWide, detailTall)[0]; !strings.HasSuffix(first, "! needs you for 9 minutes") {
 		t.Errorf("the detail starts with %q", first)
 	}
@@ -160,19 +160,19 @@ func TestDetailAsksInADimmerHue(t *testing.T) {
 	}
 }
 
-// The pane says once what a message ends with: under what the session asks, as the message
+// The detail says once what a message ends with: under what the session asks, as the message
 // has it, and the message then ends before it. A message that goes on after what it asks
 // is whole, and so is one whose end takes more rows than what a session asks has.
 func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 	m := detailBoard(t)
-	// show returns what the pane has under what the session asks, and under its last
+	// show returns what the detail has under what the session asks, and under its last
 	// message, for a session that asks a text and said these lines.
 	show := func(m model, asked string, said ...string) (asks, message []string) {
 		t.Helper()
 		look := detailLook()
-		pane, did := look.panes["s1"], look.did["s1"]
-		pane.Message, did.Text, did.Said = asked, asked, said
-		look.panes["s1"], look.did["s1"] = pane, did
+		session, did := look.sessions["s1"], look.did["s1"]
+		session.Message, did.Text, did.Said = asked, asked, said
+		look.sessions["s1"], look.did["s1"] = session, did
 		detail := detailLines(update(m, look), detailWide, detailHigh)
 		if asks = under(detail, "Asks"); asks == nil {
 			t.Fatalf("the detail has no label for what is asked:\n%s", strings.Join(detail, "\n"))
@@ -228,9 +228,9 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	look := detailLook()
 	show := func(workers ...rex.Worker) []string {
 		t.Helper()
-		pane := look.panes["s5"]
-		pane.Workers = workers
-		look.panes["s5"] = pane
+		session := look.sessions["s5"]
+		session.Workers = workers
+		look.sessions["s5"] = session
 		return detailLines(detailOn(t, update(m, look), "A1"), detailWide, detailHigh)
 	}
 	resting := rex.Worker{Name: "scan", State: "idle", Note: "between two batches"}
@@ -285,45 +285,45 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 // counts from its report, as a session in any other state does.
 func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 	m := detailBoard(t)
-	first := func(session, tab string, pane rex.Pane, began time.Duration) string {
+	first := func(session, tab string, open rex.OpenSession, began time.Duration) string {
 		t.Helper()
 		look := detailLook()
 		did := look.did[session]
 		if did.Began = (time.Time{}); began > 0 {
 			did.Began = time.Now().Add(-began - 5*time.Second)
 		}
-		look.panes[session], look.did[session] = pane, did
+		look.sessions[session], look.did[session] = open, did
 		return detailLines(detailOn(t, update(m, look), tab), detailWide, detailHigh)[0]
 	}
 	reported := time.Now().Add(-6*time.Minute - 5*time.Second)
-	working := rex.Pane{Label: "A2 - P-002 Bread", State: "working", Since: reported}
-	resting := rex.Pane{Label: "A2 - P-002 Bread", State: "working", Kind: onlyWorkers, Since: reported, Workers: atWork("proof")}
+	working := rex.OpenSession{Label: "A2 - P-002 Bread", State: "working", Since: reported}
+	resting := rex.OpenSession{Label: "A2 - P-002 Bread", State: "working", Kind: onlyWorkers, Since: reported, Workers: atWork("proof")}
 	for name, tt := range map[string]struct {
-		pane  rex.Pane
+		open  rex.OpenSession
 		began time.Duration
 		want  string
 	}{
 		"at work":                         {working, 10 * time.Hour, "* working for 10 hours"},
 		"at work, with no start":          {working, 0, "* working for 6 minutes"},
 		"at work through what it started": {resting, 3 * 24 * time.Hour, "* working for 3 days"},
-		"at work without its own report":  {rex.Pane{Label: "A2 - P-002 Bread", State: "working"}, 2 * time.Minute, "* working for 2 minutes"},
-		"with neither time":               {rex.Pane{Label: "A2 - P-002 Bread", State: "working"}, 0, "* working"},
+		"at work without its own report":  {rex.OpenSession{Label: "A2 - P-002 Bread", State: "working"}, 2 * time.Minute, "* working for 2 minutes"},
+		"with neither time":               {rex.OpenSession{Label: "A2 - P-002 Bread", State: "working"}, 0, "* working"},
 	} {
-		if got := first("s2", "A2", tt.pane, tt.began); !strings.HasSuffix(got, "  "+tt.want) {
+		if got := first("s2", "A2", tt.open, tt.began); !strings.HasSuffix(got, "  "+tt.want) {
 			t.Errorf("a session %s: the detail starts with %q, want %q at its end", name, got, tt.want)
 		}
 	}
 	// A session in another state has been in it since its report, whenever it began.
 	for name, tt := range map[string]struct {
 		session, tab string
-		pane         rex.Pane
+		open         rex.OpenSession
 		want         string
 	}{
-		"that waits":   {"s1", "B1", rex.Pane{Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?", Since: reported}, "! needs you for 6 minutes"},
-		"that rests":   {"s5", "A1", rex.Pane{Label: "A1 - tax forms", State: "idle", Since: reported}, "o idle for 6 minutes"},
-		"that is done": {"s4", "A10", rex.Pane{Label: "A10 - P-004 Kiln", State: "done", Since: reported}, "+ unread for 6 minutes"},
+		"that waits":   {"s1", "B1", rex.OpenSession{Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?", Since: reported}, "! needs you for 6 minutes"},
+		"that rests":   {"s5", "A1", rex.OpenSession{Label: "A1 - tax forms", State: "idle", Since: reported}, "o idle for 6 minutes"},
+		"that is done": {"s4", "A10", rex.OpenSession{Label: "A10 - P-004 Kiln", State: "done", Since: reported}, "+ unread for 6 minutes"},
 	} {
-		if got := first(tt.session, tt.tab, tt.pane, 10*time.Hour); !strings.HasSuffix(got, "  "+tt.want) {
+		if got := first(tt.session, tt.tab, tt.open, 10*time.Hour); !strings.HasSuffix(got, "  "+tt.want) {
 			t.Errorf("a session %s: the detail starts with %q, want %q at its end", name, got, tt.want)
 		}
 	}
@@ -337,9 +337,9 @@ func TestDetailTimesTheWorkersOfASession(t *testing.T) {
 	look := detailLook()
 	show := func(workers ...rex.Worker) (model, []string) {
 		t.Helper()
-		pane := look.panes["s5"]
-		pane.Workers = workers
-		look.panes["s5"] = pane
+		session := look.sessions["s5"]
+		session.Workers = workers
+		look.sessions["s5"] = session
 		on := detailOn(t, update(m, look), "A1")
 		return on, under(detailLines(on, detailWide, detailHigh)[:detailHigh-1], workersLabel)
 	}
@@ -445,17 +445,17 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 
 // spareLook is a look in which the session in tab B1 runs as many workers as named, each at
 // work, and its latest message has a number of lines, of which some more come earlier.
-func spareLook(workers, lines, earlier int) panesMsg {
+func spareLook(workers, lines, earlier int) sessionsMsg {
 	look := detailLook()
-	pane, did := look.panes["s1"], look.did["s1"]
+	session, did := look.sessions["s1"], look.did["s1"]
 	did.Said, did.Earlier = nil, earlier
 	for i := range lines {
 		did.Said = append(did.Said, fmt.Sprintf("Line %d of it.", i+1))
 	}
 	for i := range workers {
-		pane.Workers = append(pane.Workers, rex.Worker{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
+		session.Workers = append(session.Workers, rex.Worker{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
 	}
-	look.panes["s1"], look.did["s1"] = pane, did
+	look.sessions["s1"], look.did["s1"] = session, did
 	return look
 }
 
@@ -554,8 +554,8 @@ func TestDetailSpareRows(t *testing.T) {
 	}
 	// A worker keeps its name over the message where its note has to give up its second row.
 	noted7 := spareLook(7, 40, 0)
-	for i := range noted7.panes["s1"].Workers {
-		noted7.panes["s1"].Workers[i].Note = strings.Repeat("mixing the paint ", 5)
+	for i := range noted7.sessions["s1"].Workers {
+		noted7.sessions["s1"].Workers[i].Note = strings.Repeat("mixing the paint ", 5)
 	}
 	if detail := detailLines(update(m, noted7), detailWide, 21); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(quotedText(t, detail)) != 3 {
 		t.Errorf("seven workers with notes over a message:\n%s", strings.Join(detail, "\n"))
@@ -567,11 +567,11 @@ func TestDetailSpareRows(t *testing.T) {
 
 	// Each worker has a row before one has a second for its note.
 	look := spareLook(4, 0, 0)
-	pane := look.panes["s1"]
-	for i := range pane.Workers {
-		pane.Workers[i].Note = strings.Repeat("mixing the paint ", 5)
+	session := look.sessions["s1"]
+	for i := range session.Workers {
+		session.Workers[i].Note = strings.Repeat("mixing the paint ", 5)
 	}
-	look.panes["s1"] = pane
+	look.sessions["s1"] = session
 	noted := update(m, look)
 	for height, want := range map[int]int{12: 4, 13: 5, 15: 7, 17: 9, 18: 9} {
 		got := under(detailLines(noted, detailWide, height), workersLabel)
@@ -604,9 +604,9 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	show := func(m model, workers ...rex.Worker) (model, []string) {
 		t.Helper()
 		look := detailLook()
-		pane, did := look.panes["s5"], look.did["s5"]
-		pane.Workers, did.Model = workers, "Fable 5.2"
-		look.panes["s5"], look.did["s5"] = pane, did
+		session, did := look.sessions["s5"], look.did["s5"]
+		session.Workers, did.Model = workers, "Fable 5.2"
+		look.sessions["s5"], look.did["s5"] = session, did
 		on := detailOn(t, update(m, look), "A1")
 		return on, under(detailLines(on, detailWide, detailHigh), workersLabel)
 	}
@@ -857,15 +857,15 @@ func TestDetailNextMayBeDone(t *testing.T) {
 // the session itself works.
 func TestDetailDoing(t *testing.T) {
 	m := detailBoard(t)
-	doing := func(pane rex.Pane, steps ...claude.Step) []string {
+	doing := func(session rex.OpenSession, steps ...claude.Step) []string {
 		t.Helper()
 		look := detailLook()
 		did := look.did["s2"]
 		did.Steps = steps
-		look.panes["s2"], look.did["s2"] = pane, did
+		look.sessions["s2"], look.did["s2"] = session, did
 		return under(detailLines(detailOn(t, update(m, look), "A2"), detailWide, detailHigh), doingLabel)
 	}
-	working := detailLook().panes["s2"]
+	working := detailLook().sessions["s2"]
 	read, weigh := claude.Step{Text: "Read recipe.md"}, claude.Step{Command: true, Note: "Weigh the flour", Text: "scale --grams 500"}
 	if got := doing(working, read, weigh, claude.Step{Said: true, Text: "Kneading now."}); !slices.Equal(got, []string{"Weigh the flour"}) {
 		t.Errorf("of two steps and what it said after them, the detail has %q", got)
@@ -879,12 +879,12 @@ func TestDetailDoing(t *testing.T) {
 	if len(long) != maxDoingRows || !strings.HasPrefix(long[0], "Fold the dough") || !strings.HasSuffix(long[maxDoingRows-1], "...") {
 		t.Errorf("a step of too many rows is %q", long)
 	}
-	for name, pane := range map[string]rex.Pane{
+	for name, session := range map[string]rex.OpenSession{
 		"an idle session":              {Label: working.Label, State: "idle"},
 		"a session that needs you":     {Label: working.Label, State: "blocked", Kind: "question", Message: "Knead it more?"},
 		"a session whose workers work": {Label: working.Label, State: "working", Kind: onlyWorkers, Workers: atWork("proof the dough")},
 	} {
-		if got := doing(pane, read, weigh); got != nil {
+		if got := doing(session, read, weigh); got != nil {
 			t.Errorf("%s has %q under %s", name, got, doingLabel)
 		}
 	}
@@ -912,9 +912,9 @@ func TestDetailHeadings(t *testing.T) {
 
 	m := detailBoard(t)
 	look := detailLook()
-	pane, did := look.panes["s1"], look.did["s1"]
-	pane.Since, did.SaidAt = time.Now().Add(-3*time.Hour-time.Minute), time.Now().Add(-26*time.Hour)
-	look.panes["s1"], look.did["s1"] = pane, did
+	session, did := look.sessions["s1"], look.did["s1"]
+	session.Since, did.SaidAt = time.Now().Add(-3*time.Hour-time.Minute), time.Now().Add(-26*time.Hour)
+	look.sessions["s1"], look.did["s1"] = session, did
 	m = update(m, look)
 	detail := detailLines(m, detailWide, detailHigh)
 	width := min(detailWide-2, maxDetailText)

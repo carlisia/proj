@@ -47,9 +47,9 @@ func startServer(t *testing.T) {
 	t.Fatal("the Rex server did not start")
 }
 
-func same(a, b Pane) bool { return reflect.DeepEqual(a, b) }
+func same(a, b OpenSession) bool { return reflect.DeepEqual(a, b) }
 
-// stub answers the script's calls in place of the server. Its session s1 has a pane with
+// stub answers the script's calls in place of the server. Its Rex session s1 has a pane with
 // Claude Code, an ended one, one that closed, and a shell; s2 closed after being listed.
 // Claude Code reports what it started in the background before it reports itself. The tab of
 // s1 is up, and a command and an app are attached to it.
@@ -92,9 +92,9 @@ rex.call = function(method, a)
 end
 `
 
-func TestFindPanes(t *testing.T) {
+func TestFindSessions(t *testing.T) {
 	startServer(t)
-	want := Pane{ID: "claude", Claude: "id1", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
 	// A worker has the time of its record, and none where Rex tells none.
@@ -109,7 +109,7 @@ func TestFindPanes(t *testing.T) {
 	unwatched.Front = false
 	// Neither does Rex not telling what a pane with a session to resume reports. The reports
 	// of any other pane are what tells whether Claude Code runs there.
-	for failing, want := range map[string]*Pane{
+	for failing, want := range map[string]*OpenSession{
 		"":                       &seen,
 		"program_status claude":  &want,
 		"program_status shell":   nil,
@@ -120,7 +120,7 @@ func TestFindPanes(t *testing.T) {
 		"program_resume_records": nil,
 	} {
 		t.Run(failing, func(t *testing.T) {
-			got, err := findPanes(strings.Replace(stub, "%", failing, 1) + panesScript)
+			got, err := findSessions(strings.Replace(stub, "%", failing, 1) + panesScript)
 			if want == nil {
 				if err == nil || !strings.Contains(err.Error(), "timed out") {
 					t.Errorf("got %v, %v; want the error", got, err)
@@ -140,8 +140,8 @@ func TestSessionWithoutAReport(t *testing.T) {
 	startServer(t)
 	asked := `if a.method == "program_status" then`
 	quiet := strings.Replace(stub, asked, asked+" return {records = {}} end\n  if false then", 1)
-	got, err := findPanes(strings.Replace(quiet, "%", "", 1) + panesScript)
-	want := Pane{ID: "claude", Claude: "id1", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	got, err := findSessions(strings.Replace(quiet, "%", "", 1) + panesScript)
+	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
@@ -161,7 +161,7 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	if !strings.Contains(stub, resumed) || !strings.Contains(stub, own) {
 		t.Fatal("the stub has changed")
 	}
-	want := Pane{ID: "claude", Session: "s1", Window: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := OpenSession{Pane: "claude", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	want.State, want.Kind, want.Message = "blocked", "permission", "approve it"
 	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
 	want.Workers = []Worker{
@@ -171,18 +171,18 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	want.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 
 	t.Run("no process", func(t *testing.T) {
-		got, err := findPanes(script + panesScript)
+		got, err := findSessions(script + panesScript)
 		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["claude"], want) {
-			t.Errorf("got %+v, %v; want the pane under its own ID: %+v", got, err, want)
+			t.Errorf("got %+v, %v; want it under its pane's ID: %+v", got, err, want)
 		}
 	})
 
 	script = strings.Replace(script, own, own+fmt.Sprintf("owner = {pid = %d}, ", me), 1)
 	want.PID = me
 	t.Run("a process without a session", func(t *testing.T) {
-		got, err := findPanes(script + panesScript)
+		got, err := findSessions(script + panesScript)
 		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["claude"], want) {
-			t.Errorf("got %+v, %v; want the pane under its own ID: %+v", got, err, want)
+			t.Errorf("got %+v, %v; want it under its pane's ID: %+v", got, err, want)
 		}
 	})
 
@@ -195,20 +195,20 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	}
 	want.Claude = "id1"
 	t.Run("a process with a session", func(t *testing.T) {
-		got, err := findPanes(script + panesScript)
+		got, err := findSessions(script + panesScript)
 		if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
-			t.Errorf("got %+v, %v; want the pane under its session: %+v", got, err, want)
+			t.Errorf("got %+v, %v; want it under its session's ID: %+v", got, err, want)
 		}
 	})
 
 	// What another program reports makes no session of its pane.
 	other := strings.ReplaceAll(script, `effective_app = "claude-code"`, `effective_app = "proj"`)
-	if got, err := findPanes(other + panesScript); err != nil || len(got) != 0 {
-		t.Errorf("with the reports of another program: got %+v, %v; want no panes", got, err)
+	if got, err := findSessions(other + panesScript); err != nil || len(got) != 0 {
+		t.Errorf("with the reports of another program: got %+v, %v; want no sessions", got, err)
 	}
 }
 
-// A tab is in front when an app shows its session: not a command, not an agent, and not a
+// A tab is in front when an app shows its Rex session: not a command, not an agent, and not a
 // client that Rex has lost.
 func TestFrontTakesAnApp(t *testing.T) {
 	startServer(t)
@@ -223,26 +223,26 @@ func TestFrontTakesAnApp(t *testing.T) {
 		`nil`: false,
 	} {
 		script := strings.Replace(strings.Replace(stub, "%", "", 1), "local clients = "+app, "local clients = "+clients, 1)
-		got, err := findPanes(script + panesScript)
+		got, err := findSessions(script + panesScript)
 		if err != nil || !got["id1"].Active || got["id1"].Front != want {
 			t.Errorf("with clients %s: front %v, active %v, %v; want front %v", clients, got["id1"].Front, got["id1"].Active, err, want)
 		}
 	}
 }
 
-// A Watcher finds what findPanes finds, look after look and through one rex command, and makes
+// A Watcher finds what findSessions finds, look after look and through one rex command, and makes
 // a look with a command of its own when the script fails or its command has ended.
 func TestWatcher(t *testing.T) {
 	startServer(t)
-	want, err := findPanes(strings.Replace(stub, "%", "", 1) + panesScript)
+	want, err := findSessions(strings.Replace(stub, "%", "", 1) + panesScript)
 	if err != nil || len(want) != 1 {
-		t.Fatalf("findPanes: %v, %v", want, err)
+		t.Fatalf("findSessions: %v, %v", want, err)
 	}
 	w := &Watcher{script: strings.Replace(stub, "%", "", 1) + panesScript}
 	defer w.Close()
 	var first *os.Process
 	for look := range 4 {
-		got, err := w.ClaudePanes()
+		got, err := w.OpenSessions()
 		if err != nil || !maps.EqualFunc(got, want, same) {
 			t.Fatalf("look %d: got %+v, %v; want %+v", look, got, err, want)
 		}
@@ -255,18 +255,18 @@ func TestWatcher(t *testing.T) {
 	// The command is ended from outside, as when the server restarts.
 	_ = first.Kill()
 	time.Sleep(100 * time.Millisecond)
-	if got, err := w.ClaudePanes(); err != nil || !maps.EqualFunc(got, want, same) {
+	if got, err := w.OpenSessions(); err != nil || !maps.EqualFunc(got, want, same) {
 		t.Errorf("after the command ended: got %+v, %v", got, err)
 	}
-	if got, err := w.ClaudePanes(); err != nil || !maps.EqualFunc(got, want, same) || w.cmd == nil || w.cmd.Process == first {
+	if got, err := w.OpenSessions(); err != nil || !maps.EqualFunc(got, want, same) || w.cmd == nil || w.cmd.Process == first {
 		t.Errorf("the look after that: got %+v, %v, and no other command", got, err)
 	}
 
 	failing := &Watcher{script: strings.Replace(stub, "%", "session.attach", 1) + panesScript}
 	defer failing.Close()
 	for look := range 2 {
-		if got, err := failing.ClaudePanes(); err == nil || !strings.Contains(err.Error(), "timed out") {
-			t.Errorf("look %d of a script that fails: got %v, %v; want the error of findPanes", look, got, err)
+		if got, err := failing.OpenSessions(); err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("look %d of a script that fails: got %v, %v; want the error of findSessions", look, got, err)
 		}
 	}
 	if failing.cmd == nil {
@@ -277,7 +277,7 @@ func TestWatcher(t *testing.T) {
 	gone := new(Watcher)
 	defer gone.Close()
 	for look := range 2 {
-		if _, err := gone.ClaudePanes(); err == nil {
+		if _, err := gone.OpenSessions(); err == nil {
 			t.Errorf("look %d without a server: no error", look)
 		}
 	}
@@ -287,9 +287,9 @@ func TestWatcher(t *testing.T) {
 }
 
 // The calls themselves, against a real server and for a pane that is gone.
-func TestClaudePanesOnAServer(t *testing.T) {
+func TestOpenSessionsOnAServer(t *testing.T) {
 	startServer(t)
-	if _, err := ClaudePanes(); err == nil {
+	if _, err := OpenSessions(); err == nil {
 		t.Error("no error without a session, though this has to run in one")
 	}
 	for _, name := range []string{"one", "two"} {
@@ -297,15 +297,15 @@ func TestClaudePanesOnAServer(t *testing.T) {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
-	if got, err := ClaudePanes(); err != nil || len(got) != 0 {
-		t.Errorf("got %v, %v; want no panes", got, err)
+	if got, err := OpenSessions(); err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v; want no sessions", got, err)
 	}
 }
 
 // Against a real server: a program that reports the status of Claude Code from the front of a
 // pane makes a session of the pane, though Rex has no session to resume there. Rex keeps the
 // report only while the program runs, so the pane is none once the program has ended.
-func TestClaudePanesByAReportOnAServer(t *testing.T) {
+func TestOpenSessionsByAReportOnAServer(t *testing.T) {
 	startServer(t)
 	config := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
@@ -317,25 +317,25 @@ func TestClaudePanesByAReportOnAServer(t *testing.T) {
 	if out, err := exec.Command("rex", "run", "-s", "one", "--shell=none", "--", "/bin/sh", "-c", reporter).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	look := func(want int) map[string]Pane {
+	look := func(want int) map[string]OpenSession {
 		t.Helper()
-		var got map[string]Pane
+		var got map[string]OpenSession
 		var err error
 		for range 100 {
-			if got, err = ClaudePanes(); err != nil || len(got) == want {
+			if got, err = OpenSessions(); err != nil || len(got) == want {
 				break
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
 		if err != nil || len(got) != want {
-			t.Fatalf("got %+v, %v; want %d panes", got, err, want)
+			t.Fatalf("got %+v, %v; want %d sessions", got, err, want)
 		}
 		return got
 	}
-	var pane Pane
+	var session OpenSession
 	for id, found := range look(1) {
-		if pane = found; id != pane.ID || pane.State != "working" || pane.PID <= 0 || pane.Session == "" {
-			t.Fatalf("got %+v under %q; want a working pane with a process, under its own ID", pane, id)
+		if session = found; id != session.Pane || session.State != "working" || session.PID <= 0 || session.RexSession == "" {
+			t.Fatalf("got %+v under %q; want a working session with a process, under its pane's ID", session, id)
 		}
 	}
 
@@ -343,16 +343,16 @@ func TestClaudePanesByAReportOnAServer(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(config, "sessions"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	record := fmt.Appendf(nil, `{"pid":%d,"sessionId":"id1"}`, pane.PID)
-	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(pane.PID)+".json"), record, 0o600); err != nil {
+	record := fmt.Appendf(nil, `{"pid":%d,"sessionId":"id1"}`, session.PID)
+	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(session.PID)+".json"), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pane.Claude = "id1"
-	if got := look(1); !reflect.DeepEqual(got["id1"], pane) {
-		t.Errorf("got %+v; want the same pane under its session: %+v", got, pane)
+	session.Claude = "id1"
+	if got := look(1); !reflect.DeepEqual(got["id1"], session) {
+		t.Errorf("got %+v; want the same one under its session's ID: %+v", got, session)
 	}
 
-	if err := syscall.Kill(pane.PID, syscall.SIGTERM); err != nil {
+	if err := syscall.Kill(session.PID, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	look(0)
@@ -435,10 +435,10 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 	was := callLimit
 	callLimit = 300 * time.Millisecond
 	t.Cleanup(func() { callLimit = was })
-	pane := Pane{ID: "p", Session: "s", Window: "w", Here: true}
+	session := OpenSession{Pane: "p", RexSession: "s", Tab: "w", Here: true}
 	calls := map[string]func() error{
-		"do":     func() error { _, err := ClaudePanes(); return err },
-		"focus":  func() error { return Focus(pane) },
+		"do":     func() error { _, err := OpenSessions(); return err },
+		"focus":  func() error { return Focus(session) },
 		"block":  func() error { return Show("p") },
 		"window": func() error { _, err := OpenTab("x", t.TempDir(), "", []string{"true"}); return err },
 		"api":    func() error { return Float("x", []string{"true"}, nil) },
@@ -459,14 +459,14 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 
 // The session's own record is the one without an ID, wherever it stands, and its kind counts
 // only while it is blocked.
-func TestReadPanes(t *testing.T) {
-	read := func(records string) Pane {
+func TestReadSessions(t *testing.T) {
+	read := func(records string) OpenSession {
 		t.Helper()
-		panes, err := readPanes([]byte(`{"sessions":1,"panes":[{"claude":"id1","records":[` + records + `]}]}`))
+		sessions, err := readSessions([]byte(`{"sessions":1,"panes":[{"claude":"id1","records":[` + records + `]}]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return panes["id1"]
+		return sessions["id1"]
 	}
 	own := func(state, more string) string {
 		return `{"effective_app":"claude-code","state":"` + state + `"` + more + `}`
@@ -476,19 +476,19 @@ func TestReadPanes(t *testing.T) {
 	}
 	for name, tt := range map[string]struct {
 		records string
-		want    Pane
+		want    OpenSession
 	}{
-		"only the session":             {own("done", ""), Pane{State: "done"}},
-		"a worker before the session":  {worker("a", "working", "serve") + "," + own("done", ""), Pane{State: "done", Workers: []Worker{{Name: "serve", State: "working"}}}},
-		"a worker after the session":   {own("idle", "") + "," + worker("a", "working", "serve"), Pane{State: "idle", Workers: []Worker{{Name: "serve", State: "working"}}}},
-		"a worker that ended":          {own("done", "") + "," + worker("a", "done", "serve") + "," + worker("b", "error", "x"), Pane{State: "done"}},
-		"a worker without the session": {worker("a", "working", "serve"), Pane{Workers: []Worker{{Name: "serve", State: "working"}}}},
-		"a worker that waits":          {own("working", "") + "," + worker("a", "blocked", "review"), Pane{State: "working", Workers: []Worker{{Name: "review", State: "blocked"}}}},
-		"a worker that waits unnamed":  {`{"id":"a","effective_app":"claude-code","state":"blocked","msg":"approve Bash"},` + own("idle", ""), Pane{State: "idle", Workers: []Worker{{Name: unnamed, State: "blocked", Note: "approve Bash"}}}},
-		"a question":                   {own("blocked", `,"kind":"question","msg":"Which one?"`), Pane{State: "blocked", Kind: "question", Message: "Which one?"}},
-		"a kind left on a report":      {own("working", `,"kind":"permission"`), Pane{State: "working"}},
-		"another program's report":     {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), Pane{State: "working"}},
-		"no report":                    {"", Pane{}},
+		"only the session":             {own("done", ""), OpenSession{State: "done"}},
+		"a worker before the session":  {worker("a", "working", "serve") + "," + own("done", ""), OpenSession{State: "done", Workers: []Worker{{Name: "serve", State: "working"}}}},
+		"a worker after the session":   {own("idle", "") + "," + worker("a", "working", "serve"), OpenSession{State: "idle", Workers: []Worker{{Name: "serve", State: "working"}}}},
+		"a worker that ended":          {own("done", "") + "," + worker("a", "done", "serve") + "," + worker("b", "error", "x"), OpenSession{State: "done"}},
+		"a worker without the session": {worker("a", "working", "serve"), OpenSession{Workers: []Worker{{Name: "serve", State: "working"}}}},
+		"a worker that waits":          {own("working", "") + "," + worker("a", "blocked", "review"), OpenSession{State: "working", Workers: []Worker{{Name: "review", State: "blocked"}}}},
+		"a worker that waits unnamed":  {`{"id":"a","effective_app":"claude-code","state":"blocked","msg":"approve Bash"},` + own("idle", ""), OpenSession{State: "idle", Workers: []Worker{{Name: unnamed, State: "blocked", Note: "approve Bash"}}}},
+		"a question":                   {own("blocked", `,"kind":"question","msg":"Which one?"`), OpenSession{State: "blocked", Kind: "question", Message: "Which one?"}},
+		"a kind left on a report":      {own("working", `,"kind":"permission"`), OpenSession{State: "working"}},
+		"another program's report":     {`{"effective_app":"proj","state":"blocked"},` + own("working", ""), OpenSession{State: "working"}},
+		"no report":                    {"", OpenSession{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tt.want.Claude = "id1"
@@ -500,26 +500,26 @@ func TestReadPanes(t *testing.T) {
 
 	// A pane names the process of its Claude Code, when Rex tells it.
 	me := os.Getpid()
-	panes, err := readPanes(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","pid":%d},{"claude":"id2"}]}`, me))
-	if err != nil || panes["id1"].PID != me || panes["id2"].PID != 0 {
-		t.Errorf("the panes name the processes %d and %d, want %d and none: %v", panes["id1"].PID, panes["id2"].PID, me, err)
+	sessions, err := readSessions(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","pid":%d},{"claude":"id2"}]}`, me))
+	if err != nil || sessions["id1"].PID != me || sessions["id2"].PID != 0 {
+		t.Errorf("the sessions name the processes %d and %d, want %d and none: %v", sessions["id1"].PID, sessions["id2"].PID, me, err)
 	}
 }
 
 // A session that is open in several panes has one of them under its ID and each other one
 // under that pane's own, so that none hides what another waits for.
-func TestReadPanesOfOneSession(t *testing.T) {
+func TestReadSessionsOnSeveralPanes(t *testing.T) {
 	pane := func(id, state string) string {
 		return `{"claude":"id1","block_id":"` + id + `","records":[{"effective_app":"claude-code","state":"` + state + `"}]}`
 	}
-	panes, err := readPanes([]byte(`{"sessions":1,"panes":[` + pane("b1", "blocked") + "," + pane("b2", "idle") + "," + pane("b3", "working") + `]}`))
-	want := map[string]Pane{
-		"id1": {ID: "b1", Claude: "id1", State: "blocked"},
-		"b2":  {ID: "b2", Claude: "id1", State: "idle"},
-		"b3":  {ID: "b3", Claude: "id1", State: "working"},
+	sessions, err := readSessions([]byte(`{"sessions":1,"panes":[` + pane("b1", "blocked") + "," + pane("b2", "idle") + "," + pane("b3", "working") + `]}`))
+	want := map[string]OpenSession{
+		"id1": {Pane: "b1", Claude: "id1", State: "blocked"},
+		"b2":  {Pane: "b2", Claude: "id1", State: "idle"},
+		"b3":  {Pane: "b3", Claude: "id1", State: "working"},
 	}
-	if err != nil || !reflect.DeepEqual(panes, want) {
-		t.Errorf("got %+v, %v; want %+v", panes, err, want)
+	if err != nil || !reflect.DeepEqual(sessions, want) {
+		t.Errorf("got %+v, %v; want %+v", sessions, err, want)
 	}
 }
 
@@ -543,17 +543,17 @@ func TestOneLine(t *testing.T) {
 		}
 	}
 	// A tab's name and what its session asks for come that way.
-	panes, err := readPanes([]byte(`{"sessions":1,"panes":[{"claude":"id1","label":"a\u0007tab","records":[` +
+	sessions, err := readSessions([]byte(`{"sessions":1,"panes":[{"claude":"id1","label":"a\u0007tab","records":[` +
 		`{"effective_app":"claude-code","state":"blocked","msg":"approve Bash: printf '\u0008\u009b'"}]}]}`))
-	if got := panes["id1"]; err != nil || got.Label != "a tab" || got.Message != "approve Bash: printf ' '" {
-		t.Errorf("the pane has the label %q and the message %q: %v", got.Label, got.Message, err)
+	if got := sessions["id1"]; err != nil || got.Label != "a tab" || got.Message != "approve Bash: printf ' '" {
+		t.Errorf("the session has the label %q and the message %q: %v", got.Label, got.Message, err)
 	}
 }
 
 func TestCount(t *testing.T) {
-	pane := Pane{Workers: []Worker{{Name: "a", State: "working"}, {Name: "b", State: "blocked"}, {Name: "c", State: "working"}}}
+	session := OpenSession{Workers: []Worker{{Name: "a", State: "working"}, {Name: "b", State: "blocked"}, {Name: "c", State: "working"}}}
 	for state, want := range map[string]int{"working": 2, "blocked": 1, "idle": 0} {
-		if got := pane.Count(state); got != want {
+		if got := session.Count(state); got != want {
 			t.Errorf("%d workers are %s, want %d", got, state, want)
 		}
 	}

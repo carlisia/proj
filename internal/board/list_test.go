@@ -117,7 +117,7 @@ func TestListRows(t *testing.T) {
 	// The counts go by the state of each worker: one that rests is in neither.
 	waiting, resting := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
 	beat := pulse[0] + " "
-	for workers, want := range map[*rex.Pane]string{
+	for workers, want := range map[*rex.OpenSession]string{
 		{}:                                       "",
 		{State: "working", Workers: atWork("a")}: workerMark + "1 in the background",
 		{State: "working", Workers: atWork("a", "b", "c")}:                      workerMark + "3 in the background",
@@ -162,11 +162,11 @@ func TestListRowColumns(t *testing.T) {
 	look := listLook()
 	now := time.Now()
 	for session, since := range map[string]time.Duration{"s5": 5 * time.Minute, "s2": 14 * time.Hour, "s6": 40 * time.Second} {
-		pane := look.panes[session]
-		pane.Since = now.Add(-since)
-		look.panes[session] = pane
+		open := look.sessions[session]
+		open.Since = now.Add(-since)
+		look.sessions[session] = open
 	}
-	look.panes["s3"] = rex.Pane{Label: "F1 - a long name of a session that runs on", State: "idle", Since: now.Add(-3 * 24 * time.Hour)}
+	look.sessions["s3"] = rex.OpenSession{Label: "F1 - a long name of a session that runs on", State: "idle", Since: now.Add(-3 * 24 * time.Hour)}
 	look.did["s5"] = claude.Activity{About: "We filed the forms.", Dir: "/home/taxes", Branch: "2026"}
 	look.did["s3"] = claude.Activity{Dir: "/home/taxes", Branch: "2026"}
 	m = update(m, look)
@@ -230,9 +230,9 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 		"s9": {{Name: "ocr", State: "idle"}},                                                                   // no report
 		"s1": {{Name: "measure", State: "blocked", Note: "approve Bash: tape"}, {Name: "x", State: "working"}}, // needs you
 	} {
-		pane := look.panes[session]
-		pane.Workers = workers
-		look.panes[session] = pane
+		open := look.sessions[session]
+		open.Workers = workers
+		look.sessions[session] = open
 	}
 	m = update(m, look)
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
@@ -325,9 +325,9 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	m, _ := listBoard(t)
 	m = press(m, "j") // the fence quote
 	look := listLook()
-	failed := look.panes["s7"]
+	failed := look.sessions["s7"]
 	failed.State, failed.Message = "working", ""
-	look.panes["s7"] = failed
+	look.sessions["s7"] = failed
 	if m = update(m, look); chosenTab(m) != "C1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
 		t.Errorf("after its session went back to work: selected %s of %s", chosenTab(m), tabs(m))
 	}
@@ -384,9 +384,9 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	}
 	// A name that the columns cut keeps the word: it is cut further, and the row keeps the
 	// columns that it has room for beside minNameWidth of its name.
-	forms := look.panes["s5"]
+	forms := look.sessions["s5"]
 	forms.Label += " for the year and all of the receipts"
-	look.panes["s5"] = forms
+	look.sessions["s5"] = forms
 	look.did["s5"] = claude.Activity{Model: "Fable 5.2", Dir: "/code/taxes", Branch: "main"}
 	long := withCleared(update(m, look), "s5")
 	for _, s := range long.rows {
@@ -435,16 +435,16 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	}
 
 	m = press(m, "g", "j") // the recipe book
-	delete(look.panes, "s8")
+	delete(look.sessions, "s8")
 	if m = update(m, look); chosenTab(m) != "A10" || tabs(m) != "B1 A10 A2 C1 AA1 A1 E1" {
 		t.Errorf("after its session closed: selected %s of %s", chosenTab(m), tabs(m))
 	}
 	m = press(m, "G")
-	delete(look.panes, "s9")
+	delete(look.sessions, "s9")
 	if m = update(m, look); chosenTab(m) != "A1" {
 		t.Errorf("after the last session closed: selected %s", chosenTab(m))
 	}
-	if m = update(m, panesMsg{panes: map[string]rex.Pane{}}); m.selected() != nil ||
+	if m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{}}); m.selected() != nil ||
 		!strings.Contains(ansi.Strip(m.render()), "no session is open; "+viewKey+" shows the projects") {
 		t.Errorf("with no session open the list reads:\n%s", ansi.Strip(m.render()))
 	}
@@ -463,15 +463,15 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 	now := time.Now()
 	look := listLook()
 	for tab, name := range map[string]string{"J1": "plant list", "K1": "bike parts", "L1": "choir notes", "M1": "spare keys", "O1": "soup stock"} {
-		look.panes["of "+tab] = rex.Pane{Label: tab + " - " + name, State: "idle"}
+		look.sessions["of "+tab] = rex.OpenSession{Label: tab + " - " + name, State: "idle"}
 	}
 	// set has each session in its state for so long, and ten seconds more: an age that is
 	// read later says the same.
 	set := func(times map[string]time.Duration) {
 		for session, d := range times {
-			pane := look.panes[session]
-			pane.Since = now.Add(-d - 10*time.Second)
-			look.panes[session] = pane
+			open := look.sessions[session]
+			open.Since = now.Add(-d - 10*time.Second)
+			look.sessions[session] = open
 		}
 	}
 	const day = 24 * time.Hour
@@ -700,14 +700,14 @@ func TestListRowMarksItsWorkers(t *testing.T) {
 	for _, running := range []int{0, 1, 2, 3, 8} {
 		for waits := range 3 {
 			for rests := range 3 {
-				pane := look.panes["s5"]
-				pane.Workers = nil
+				session := look.sessions["s5"]
+				session.Workers = nil
 				for state, n := range map[string]int{"working": running, "blocked": waits, "idle": rests} {
 					for i := range n {
-						pane.Workers = append(pane.Workers, rex.Worker{Name: fmt.Sprint(state, i), State: state, Note: strings.Repeat("approve Bash: paint ", 12)})
+						session.Workers = append(session.Workers, rex.Worker{Name: fmt.Sprint(state, i), State: state, Note: strings.Repeat("approve Bash: paint ", 12)})
 					}
 				}
-				look.panes["s5"] = pane
+				look.sessions["s5"] = session
 				lines := strings.Split(listText(update(m, look)), "\n")
 				at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "tax forms") })
 				if at < 0 || strings.Contains(lines[at], workerMark) != (running+waits > 0) {

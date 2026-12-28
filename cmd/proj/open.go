@@ -145,12 +145,12 @@ func resume(out io.Writer, p project.Project) error {
 // is for launch.
 func resumeSession(out io.Writer, p project.Project, session, note string) error {
 	if rex.Available() {
-		panes, err := rex.ClaudePanes()
+		sessions, err := rex.OpenSessions()
 		if err != nil {
 			return fmt.Errorf("cannot tell whether the session is open: %w", err)
 		}
-		if pane, open := panes[session]; open {
-			err := rex.Focus(pane)
+		if on, open := sessions[session]; open {
+			err := rex.Focus(on)
 			if err == nil {
 				fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.Name)
 				if note != "" {

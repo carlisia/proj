@@ -125,7 +125,7 @@ func (m *model) choose(i int) {
 // session's project, which a filter that hides it gives way to. A view that the user selected
 // nothing in leaves the other as it was, so going there and back changes nothing.
 func (m *model) show(v view) {
-	if m.opts.Panes == nil || v == m.view {
+	if m.opts.Sessions == nil || v == m.view {
 		return
 	}
 	was := m.current()
@@ -233,7 +233,7 @@ func (m *model) nextWaiting() {
 	}
 	for i := range m.rows {
 		at := (from + i) % len(m.rows)
-		if m.opts.Panes != nil && m.rows[at].passes(blocked) {
+		if m.opts.Sessions != nil && m.rows[at].passes(blocked) {
 			m.show(sessionsView)
 			m.choose(at)
 			return
@@ -761,7 +761,7 @@ type viewTab struct {
 // viewTabs lays out the names of the two views, each with how many it has. There are none on
 // a board that does not look at sessions, which has the projects alone.
 func (m model) viewTabs() []viewTab {
-	if m.opts.Panes == nil {
+	if m.opts.Sessions == nil {
 		return nil
 	}
 	tabs := []viewTab{

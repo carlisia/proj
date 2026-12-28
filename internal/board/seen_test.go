@@ -26,7 +26,7 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 	}
 	at := time.Now().Add(-time.Hour)
 	look := func(m model, state string, active bool, since time.Time) (model, string) {
-		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: state, Active: active, Since: since}}})
+		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: state, Active: active, Since: since}}})
 		out := ansi.Strip(m.render())
 		for _, badge := range []string{"+ unread", "o idle", "* working"} {
 			if strings.Contains(out, badge) {
@@ -70,10 +70,10 @@ func TestOpeningFromTheBoardSeesIt(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	panes := map[string]rex.Pane{"s1": {State: "done", Active: true}}
-	m = update(m, panesMsg{panes: panes})
+	sessions := map[string]rex.OpenSession{"s1": {State: "done", Active: true}}
+	m = update(m, sessionsMsg{sessions: sessions})
 	m = update(m, openedMsg{key: key(m.all[0])})
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done", Active: true}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Active: true}}})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "o idle") {
 		t.Errorf("the session still has news after it was opened:\n%s", out)
 	}
@@ -85,7 +85,7 @@ func TestFinishedFilter(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "done"}, "s2": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done"}, "s2": {State: "idle"}}})
 	m.setFilter(finished)
 	out := ansi.Strip(m.render())
 	if !strings.Contains(out, " 1 unread ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
@@ -104,7 +104,7 @@ func TestSessionIsIdleOnceItsCommitIsMade(t *testing.T) {
 		{string(stateCommit), "$ commit ready"},
 		{"done", "o idle"},
 	} {
-		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: step.state, Since: at}}})
+		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: step.state, Since: at}}})
 		if out := ansi.Strip(m.render()); !strings.Contains(out, step.want) {
 			t.Errorf("as %s, the card lacks %q:\n%s", step.state, step.want, out)
 		}
@@ -137,13 +137,13 @@ func clearBoard(t *testing.T, opts Options) (model, func(m model, name string) m
 // user. It needs the user again once its session reports something new.
 func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
-	opts := Options{SeenFile: file, Panes: func() (map[string]rex.Pane, error) { return nil, nil }}
+	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
 	m, pick := clearBoard(t, opts)
 	at := time.Now().Add(-time.Hour)
-	asks := rex.Pane{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at}
-	other := rex.Pane{State: "blocked", Kind: "question", Message: "Which color?", Since: at}
-	look := func(m model, s1 rex.Pane) model {
-		return update(m, panesMsg{panes: map[string]rex.Pane{"s1": s1, "s2": other}})
+	asks := rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at}
+	other := rex.OpenSession{State: "blocked", Kind: "question", Message: "Which color?", Since: at}
+	look := func(m model, s1 rex.OpenSession) model {
+		return update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": s1, "s2": other}})
 	}
 	m = pick(onProjects(look(m, asks)), "P-001 a")
 	if help := m.help(); !strings.Contains(help, clearKey+" clear") {
@@ -191,7 +191,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	rests("on a second board", second)
 
 	// Each of these is something new from the session, and ends the clearing.
-	for what, now := range map[string]rex.Pane{
+	for what, now := range map[string]rex.OpenSession{
 		"a later report":  {State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at.Add(time.Minute)},
 		"another message": {State: "blocked", Kind: "permission", Message: "approve Bash: rm", Since: at},
 		"another kind":    {State: "blocked", Kind: "question", Message: "approve Bash: ls", Since: at},
@@ -211,7 +211,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	}
 	// A turn in between ends it too, even when the session then asks the same thing.
 	m = press(pick(look(m, asks), "P-001 a"), clearKey)
-	m = look(m, rex.Pane{State: "working", Since: at})
+	m = look(m, rex.OpenSession{State: "working", Since: at})
 	if m = look(m, asks); m.count(blocked) != 2 {
 		t.Errorf("after a turn, %d need you", m.count(blocked))
 	}
@@ -221,11 +221,11 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 // there. A notice that the board gives is in retries until its command has answered.
 func TestClearKeyTakesAClearingBack(t *testing.T) {
 	m, pick := clearBoard(t, Options{
-		Panes:  func() (map[string]rex.Pane, error) { return nil, nil },
-		Notify: func(Notice) error { return nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Notify:   func(Notice) error { return nil },
 	})
-	panes := panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}
-	m = pick(update(m, panes), "P-001 a")
+	look := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}
+	m = pick(update(m, look), "P-001 a")
 	for _, step := range []struct{ badge, said string }{
 		{"+ unread", "cleared"},
 		{"! needs you", "needs you again"},
@@ -235,12 +235,12 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 		if out := ansi.Strip(m.render()); !strings.Contains(out, step.badge) || !strings.Contains(m.message, step.said) {
 			t.Errorf("want %s and a line with %q, the board says %q:\n%s", step.badge, step.said, m.message, out)
 		}
-		if m = update(m, panes); len(m.retries) != 0 {
+		if m = update(m, look); len(m.retries) != 0 {
 			t.Errorf("as %s, the board gave a notice: %+v", step.badge, m.retries)
 		}
 	}
 	// A session that starts to need the user by itself does get one.
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}})
 	if _, gave := m.retries["s2/blocked"]; !gave {
 		t.Errorf("a session that needs you gave no notice: %+v", m.retries)
 	}
@@ -250,7 +250,7 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 func TestOnlyAWaitForTheUserCanBeCleared(t *testing.T) {
 	for _, state := range []state{stateCommit, "error", "working", "done", "idle", ""} {
 		m, pick := clearBoard(t, Options{})
-		m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: string(state), Message: "fix: Say why"}}})
+		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: string(state), Message: "fix: Say why"}}})
 		m = pick(m, "P-001 a")
 		if help := m.help(); strings.Contains(help, clearKey+" clear") {
 			t.Errorf("as %q, the keys read %q", state, help)
@@ -274,19 +274,19 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	said := claude.Activity{Text: "Want the rest?", Asks: true}
 	opts := Options{
-		Panes: func() (map[string]rex.Pane, error) {
-			return map[string]rex.Pane{"s1": {State: "done", Since: at}}, nil
+		Sessions: func() (map[string]rex.OpenSession, error) {
+			return map[string]rex.OpenSession{"s1": {State: "done", Since: at}}, nil
 		},
 		Activity: func(string) claude.Activity { return said },
 		Open:     func(p project.Project, _ bool) (string, error) { opened = append(opened, p.Name); return "", nil },
 	}
 	m, pick := clearBoard(t, opts)
-	m = pick(update(m, m.loadPanes()()), "P-001 a")
+	m = pick(update(m, m.loadSessions()()), "P-001 a")
 	if m.count(blocked) != 1 {
 		t.Fatalf("%d need you", m.count(blocked))
 	}
 	m = press(m, clearKey)
-	m = update(m, m.loadPanes()())
+	m = update(m, m.loadSessions()())
 	if out := ansi.Strip(m.render()); m.count(blocked) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
 		t.Errorf("cleared, %d need you:\n%s", m.count(blocked), out)
 	}
@@ -298,7 +298,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	if len(opened) != 1 || opened[0] != "P-001 a" {
 		t.Errorf("enter opened %v", opened)
 	}
-	m = update(m, m.loadPanes()())
+	m = update(m, m.loadSessions()())
 	if !m.looked["s1"].cleared || m.count(blocked) != 0 {
 		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.looked["s1"].cleared, m.count(blocked))
 	}
@@ -308,7 +308,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 	// What Claude says next is new.
 	said = claude.Activity{Text: "And the tests?", Asks: true}
-	if m = update(m, m.loadPanes()()); m.count(blocked) != 1 {
+	if m = update(m, m.loadSessions()()); m.count(blocked) != 1 {
 		t.Errorf("after a new question, %d need you", m.count(blocked))
 	}
 }
@@ -318,11 +318,11 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 // tab and come back.
 func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
-	opts := Options{SeenFile: file, Panes: func() (map[string]rex.Pane, error) { return nil, nil }}
+	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
 	m, pick := clearBoard(t, opts)
 	at := time.Now().Add(-time.Hour)
 	look := func(m model, active bool) model {
-		return update(m, panesMsg{panes: map[string]rex.Pane{
+		return update(m, sessionsMsg{sessions: map[string]rex.OpenSession{
 			"s1": {State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at, Active: active},
 		}})
 	}

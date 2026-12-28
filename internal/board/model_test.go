@@ -28,9 +28,9 @@ func TestListHasAColumnOfModels(t *testing.T) {
 		look.did[session] = did
 	}
 	since := time.Now().Add(-5 * time.Minute)
-	for session, pane := range look.panes {
-		pane.Since = since
-		look.panes[session] = pane
+	for session, open := range look.sessions {
+		open.Since = since
+		look.sessions[session] = open
 	}
 	m = update(update(m, look), tea.WindowSizeMsg{Width: 169, Height: 46})
 	if m.listWidth() != 87 || m.detailWidth() != 82 {
@@ -156,10 +156,10 @@ func TestListHasAColumnOfModels(t *testing.T) {
 	// 73 every column cuts the three, and the one of the seed list leaves the fewest out.
 	wide := func(name string) string { return (name + strings.Repeat(" more", 8))[:40] }
 	for session, tab := range map[string]string{"s7": "C1", "s8": "D1", "s9": "E1"} {
-		pane := look.panes[session]
-		_, name, _ := strings.Cut(pane.Label, " - ")
-		pane.Label = tab + " - " + wide(name)
-		look.panes[session] = pane
+		open := look.sessions[session]
+		_, name, _ := strings.Cut(open.Label, " - ")
+		open.Label = tab + " - " + wide(name)
+		look.sessions[session] = open
 		did := look.did[session]
 		did.Dir = "/home/" + strings.ToLower(tab)
 		look.did[session] = did
@@ -184,9 +184,9 @@ func TestListHasAColumnOfModels(t *testing.T) {
 	// Of two widths that leave as much out, and as many models out of line, the list has
 	// the wider. With a long name for the seed list too, in 100 columns the wider cuts that
 	// name, and the narrower leaves the folder of the tax forms out.
-	pane := look.panes["s6"]
-	pane.Label = "AA1 - " + wide("seed list")
-	look.panes["s6"] = pane
+	open := look.sessions["s6"]
+	open.Label = "AA1 - " + wide("seed list")
+	look.sessions["s6"] = open
 	if got := update(long, look).widths(100); got.chip != 26 {
 		t.Errorf("with a long name for the seed list, in 100 columns the list has the columns %+v, want the folders in 26", got)
 	}

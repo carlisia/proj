@@ -118,9 +118,9 @@ func detailText(m model) []string {
 // listLook is what Rex and Claude Code tell of eight open sessions: three of projects, and
 // five of none. Three need the user, one is unread, two work, one is idle, and one has
 // reported nothing.
-func listLook() panesMsg {
-	return panesMsg{
-		panes: map[string]rex.Pane{
+func listLook() sessionsMsg {
+	return sessionsMsg{
+		sessions: map[string]rex.OpenSession{
 			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
 			"s2": {Label: "A2 - P-002 Bread", State: "working"},
 			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
@@ -158,7 +158,7 @@ func listBoard(t *testing.T) (model, *[]string) {
 		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
 	}, Options{
 		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Panes:    func() (map[string]rex.Pane, error) { return nil, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 		Open: func(p project.Project, fresh bool) (string, error) {
 			if fresh {
 				p.Name += ", fresh"

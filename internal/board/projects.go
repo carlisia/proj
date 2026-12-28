@@ -93,7 +93,7 @@ func (m *model) place(projects []project.Project) {
 		m.started = true
 		// The board comes up on the sessions when any of them is open, with the first row of
 		// their list selected: a session that needs the user, when one does.
-		if m.opts.Panes != nil && len(m.rows) > 0 {
+		if m.opts.Sessions != nil && len(m.rows) > 0 {
 			m.view = sessionsView
 			m.choose(0)
 		}

@@ -25,9 +25,9 @@ type session struct {
 	state    state // the same, but for what the user has seen and cleared, see seen
 	cleared  bool  // whether the user cleared what it waits for, see clearKey
 
-	kind, message string // go with the state, as in rex.Pane, see onlyWorkers
+	kind, message string // go with the state, as in rex.OpenSession, see onlyWorkers
 	since         time.Time
-	active, front bool // whether its tab is up, as in rex.Pane
+	active, front bool // whether its tab is up, as in rex.OpenSession
 
 	workers          []rex.Worker // what it started and that runs apart from its own turn
 	running, waiting int          // how many of those are at work, and how many wait
@@ -48,17 +48,17 @@ type session struct {
 // that was cleared while its workers ran an unread one.
 const onlyWorkers = "background"
 
-// claudeSession returns the ID of the Claude Code session in a pane that a look has under an
-// ID. A pane that names no session goes by that one.
-func claudeSession(id string, pane rex.Pane) string { return cmp.Or(pane.Claude, id) }
+// claudeSession returns the Claude Code session ID of an open session that a look has under an
+// ID. One that tells no such ID goes by that one.
+func claudeSession(id string, session rex.OpenSession) string { return cmp.Or(session.Claude, id) }
 
-// newSession returns the session in a pane that a look has under an ID.
-func newSession(id string, pane rex.Pane, did claude.Activity) session {
+// newSession returns the open session that a look has under an ID.
+func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 	return session{
-		id: id, claude: claudeSession(id, pane),
-		reported: state(pane.State), state: state(pane.State), kind: pane.Kind, message: pane.Message,
-		since: pane.Since, active: pane.Active, front: pane.Front, label: pane.Label,
-		workers: pane.Workers, running: pane.Count(string(stateWorking)), waiting: pane.Count(string(stateAsks)),
+		id: id, claude: claudeSession(id, open),
+		reported: state(open.State), state: state(open.State), kind: open.Kind, message: open.Message,
+		since: open.Since, active: open.Active, front: open.Front, label: open.Label,
+		workers: open.Workers, running: open.Count(string(stateWorking)), waiting: open.Count(string(stateAsks)),
 		did: did,
 	}
 }

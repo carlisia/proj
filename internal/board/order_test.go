@@ -43,13 +43,13 @@ func noted(t *testing.T, root, name string) string {
 func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 	said := map[string]time.Time{"s-c": created.Add(2 * time.Hour), "s-d": created.Add(time.Minute), "s-e": created.Add(2 * time.Hour)}
 	asked := map[string]int{}
-	panes := map[string]rex.Pane{}
+	sessions := map[string]rex.OpenSession{}
 	m, root := newBoard(t, map[string]string{
 		"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active",
 		"P-005 e": "waiting", "P-006 f": "waiting",
 		"P-007 g": "backlog", "P-008 h": "backlog", "P-009 i": "backlog",
 	}, Options{
-		Panes: func() (map[string]rex.Pane, error) { return panes, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return sessions, nil },
 		Activity: func(session string) claude.Activity {
 			asked[session]++
 			return claude.Activity{SaidAt: said[session]}
@@ -66,11 +66,11 @@ func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 	note(t, root, "P-005 e", "status: waiting\nclaude_session: s-e\n", created.Add(4*time.Hour))
 	note(t, root, "P-006 f", "status: waiting\n", created.Add(3*time.Hour))
 	note(t, root, "P-008 h", "status: backlog\nrank: 0.5\n", created.Add(9*time.Hour))
-	panes["s-d"] = rex.Pane{State: "idle", Since: created.Add(5 * time.Hour)}
+	sessions["s-d"] = rex.OpenSession{State: "idle", Since: created.Add(5 * time.Hour)}
 	load := func() {
 		t.Helper()
 		m = update(m, m.loadProjects()())
-		m = onProjects(update(m, m.loadPanes()()))
+		m = onProjects(update(m, m.loadSessions()()))
 	}
 	load()
 	// The open session of d reported last. The session of c spoke after b was written, and
@@ -116,13 +116,13 @@ func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 		t.Errorf("s-a was asked %d more times, and s-c %d times in all", asked["s-a"]-before, asked["s-c"])
 	}
 	// The look at the sessions asks an open one too, so the projects are loaded alone here.
-	panes["s-a"] = rex.Pane{State: "idle"}
+	sessions["s-a"] = rex.OpenSession{State: "idle"}
 	load()
 	before = asked["s-a"]
 	if m.loadProjects()(); asked["s-a"] == before {
 		t.Error("s-a is open and was not asked for the order of the cards")
 	}
-	delete(panes, "s-a")
+	delete(sessions, "s-a")
 
 	// A card that is moved to the column is its first one, and keeps its rank for the way back.
 	m = press(m, "h", "G")
@@ -152,8 +152,8 @@ func TestDoneHasTheProjectsThatWereDoneLast(t *testing.T) {
 	for i := 1; i <= 13; i++ {
 		statuses[name(i)] = "done"
 	}
-	panes := map[string]rex.Pane{}
-	m, root := newBoard(t, statuses, Options{Panes: func() (map[string]rex.Pane, error) { return panes, nil }})
+	sessions := map[string]rex.OpenSession{}
+	m, root := newBoard(t, statuses, Options{Sessions: func() (map[string]rex.OpenSession, error) { return sessions, nil }})
 	for i := 1; i <= 11; i++ {
 		finished := time.Date(2026, 3, i, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
 		note(t, root, name(i), "status: done\nfinished: "+finished+"\n", created)
@@ -164,7 +164,7 @@ func TestDoneHasTheProjectsThatWereDoneLast(t *testing.T) {
 	load := func() {
 		t.Helper()
 		m = update(m, m.loadProjects()())
-		m = onProjects(update(m, m.loadPanes()()))
+		m = onProjects(update(m, m.loadSessions()()))
 	}
 	load()
 	for m.column != done {
@@ -238,7 +238,7 @@ func TestDoneHasTheProjectsThatWereDoneLast(t *testing.T) {
 	}
 
 	// An earlier one whose session is open is a card too.
-	panes["s-l"] = rex.Pane{State: "idle"}
+	sessions["s-l"] = rex.OpenSession{State: "idle"}
 	if load(); order(m) != "k j i h g f e d c b l" || m.older != 2 {
 		t.Errorf("with the session of l open, done has %q and %d more", order(m), m.older)
 	}

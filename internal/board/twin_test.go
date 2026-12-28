@@ -20,17 +20,17 @@ import (
 // open once. The second tabs are B2 and C2. The board adds what it opens to opened.
 func twinBoard(t *testing.T, opened *[]project.Project) model {
 	t.Helper()
-	panes := func() (map[string]rex.Pane, error) {
-		return map[string]rex.Pane{
-			"s1": {ID: "b1", Claude: "s1", Label: "B1 - P-001 Garden shed", State: "idle"},
-			"b2": {ID: "b2", Claude: "s1", Label: "B2 - claude", State: "idle"},
-			"s2": {ID: "a1", Claude: "s2", Label: "A1 - P-002 Bread", State: "idle"},
-			"s3": {ID: "c1", Claude: "s3", Label: "C1 - seed list", State: "idle"},
-			"b3": {ID: "b3", Claude: "s3", Label: "C2 - seeds again", State: "idle"},
+	sessions := func() (map[string]rex.OpenSession, error) {
+		return map[string]rex.OpenSession{
+			"s1": {Pane: "b1", Claude: "s1", Label: "B1 - P-001 Garden shed", State: "idle"},
+			"b2": {Pane: "b2", Claude: "s1", Label: "B2 - claude", State: "idle"},
+			"s2": {Pane: "a1", Claude: "s2", Label: "A1 - P-002 Bread", State: "idle"},
+			"s3": {Pane: "c1", Claude: "s3", Label: "C1 - seed list", State: "idle"},
+			"b3": {Pane: "b3", Claude: "s3", Label: "C2 - seeds again", State: "idle"},
 		}, nil
 	}
 	m, _ := newBoard(t, map[string]string{"P-001 Garden shed": "active", "P-002 Bread": "active"}, Options{
-		Panes: panes,
+		Sessions: sessions,
 		Activity: func(session string) claude.Activity {
 			return map[string]claude.Activity{
 				"s1": {
@@ -50,7 +50,7 @@ func twinBoard(t *testing.T, opened *[]project.Project) model {
 	for i, p := range m.all {
 		m.all[i].Session = "s" + p.Name[4:5]
 	}
-	return update(m, m.loadPanes()())
+	return update(m, m.loadSessions()())
 }
 
 // onTab selects the row of a tab in the list.
@@ -154,12 +154,12 @@ func TestKeysOnASecondTab(t *testing.T) {
 func TestActivityIsReadOncePerSession(t *testing.T) {
 	read := map[string]int{}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) {
-			return map[string]rex.Pane{"s1": {Claude: "s1"}, "b2": {Claude: "s1"}, "b3": {}}, nil
+		Sessions: func() (map[string]rex.OpenSession, error) {
+			return map[string]rex.OpenSession{"s1": {Claude: "s1"}, "b2": {Claude: "s1"}, "b3": {}}, nil
 		},
 		Activity: func(session string) claude.Activity { read[session]++; return claude.Activity{} },
 	})
-	if m.loadPanes()(); len(read) != 2 || read["s1"] != 1 || read["b3"] != 1 {
+	if m.loadSessions()(); len(read) != 2 || read["s1"] != 1 || read["b3"] != 1 {
 		t.Errorf("one look reads %v, want s1 and b3 once each", read)
 	}
 }
@@ -170,12 +170,12 @@ func TestActivityIsReadOncePerSession(t *testing.T) {
 func TestTwoTabsNeedYouOnce(t *testing.T) {
 	question := claude.Activity{Text: "Paint it green?", Asks: true}
 	commit := claude.Activity{Commit: claude.Commit{Title: "feat: Add the shed"}}
-	idle, works := rex.Pane{State: "idle"}, rex.Pane{State: "working"}
-	approval := rex.Pane{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}
-	front := rex.Pane{State: "idle", Active: true, Front: true}
+	idle, works := rex.OpenSession{State: "idle"}, rex.OpenSession{State: "working"}
+	approval := rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}
+	front := rex.OpenSession{State: "idle", Active: true, Front: true}
 	for name, tt := range map[string]struct {
 		did           claude.Activity
-		first, second rex.Pane
+		first, second rex.OpenSession
 		needs         int
 		notices       []string
 	}{
@@ -192,10 +192,10 @@ func TestTwoTabsNeedYouOnce(t *testing.T) {
 			var notices []string
 			first, second, did := works, works, claude.Activity{}
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-				Panes: func() (map[string]rex.Pane, error) {
+				Sessions: func() (map[string]rex.OpenSession, error) {
 					first.Claude, second.Claude = "s1", "s1"
 					first.Label, second.Label = "B1 - a", "B2 - a"
-					return map[string]rex.Pane{"s1": first, "b2": second}, nil
+					return map[string]rex.OpenSession{"s1": first, "b2": second}, nil
 				},
 				Activity: func(string) claude.Activity { return did },
 				Notify: func(n Notice) error {
@@ -204,10 +204,10 @@ func TestTwoTabsNeedYouOnce(t *testing.T) {
 				},
 			})
 			m.all[0].Session = "s1"
-			m = update(m, m.loadPanes()())
+			m = update(m, m.loadSessions()())
 			first, second, did = tt.first, tt.second, tt.did
-			look := m.loadPanes()().(panesMsg)
-			m.meet(look.panes, look.did)
+			look := m.loadSessions()().(sessionsMsg)
+			m.meet(look.sessions, look.did)
 			if cmd := m.notify(); cmd != nil {
 				msgs, several := cmd().(tea.BatchMsg)
 				for _, give := range msgs {
@@ -232,15 +232,15 @@ func TestTwoTabsNeedYouOnce(t *testing.T) {
 // Clearing the question of a session clears it in each of its tabs, and so does taking that
 // back. An approval that another tab waits for stays.
 func TestClearingGoesForEachTab(t *testing.T) {
-	second := rex.Pane{Claude: "s1", Label: "B2 - a", State: "idle"}
+	second := rex.OpenSession{Claude: "s1", Label: "B2 - a", State: "idle"}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) {
-			return map[string]rex.Pane{"s1": {Claude: "s1", Label: "B1 - a", State: "idle"}, "b2": second}, nil
+		Sessions: func() (map[string]rex.OpenSession, error) {
+			return map[string]rex.OpenSession{"s1": {Claude: "s1", Label: "B1 - a", State: "idle"}, "b2": second}, nil
 		},
 		Activity: func(string) claude.Activity { return claude.Activity{Text: "Paint it green?", Asks: true} },
 	})
 	m.all[0].Session = "s1"
-	m = update(m, m.loadPanes()())
+	m = update(m, m.loadSessions()())
 	for _, tab := range []string{"B1", "B2"} {
 		cleared := press(onTab(t, m, tab), clearKey)
 		if n := cleared.running(blocked); n != 0 {
@@ -251,7 +251,7 @@ func TestClearingGoesForEachTab(t *testing.T) {
 		}
 	}
 	second.State, second.Kind, second.Message = "blocked", "permission", "approve Bash: ls"
-	m = press(onTab(t, update(m, m.loadPanes()()), "B1"), clearKey)
+	m = press(onTab(t, update(m, m.loadSessions()()), "B1"), clearKey)
 	if m.looked["s1"].state.waits() || !m.looked["b2"].state.waits() {
 		t.Errorf("the question is cleared: %v, and the approval of the other tab: %v", m.looked["s1"].cleared, m.looked["b2"].cleared)
 	}
@@ -263,16 +263,16 @@ func TestOneNoticeWhenTheTabsRestInTurn(t *testing.T) {
 	var got []string
 	first, did := "working", claude.Activity{}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) {
-			return map[string]rex.Pane{"s1": {Claude: "s1", State: first}, "b2": {Claude: "s1", State: "idle"}}, nil
+		Sessions: func() (map[string]rex.OpenSession, error) {
+			return map[string]rex.OpenSession{"s1": {Claude: "s1", State: first}, "b2": {Claude: "s1", State: "idle"}}, nil
 		},
 		Activity: func(string) claude.Activity { return did },
 		Notify:   func(n Notice) error { got = append(got, n.Name); return nil },
 	})
 	m.all[0].Session = "s1"
 	look := func() {
-		found := m.loadPanes()().(panesMsg)
-		m.meet(found.panes, found.did)
+		found := m.loadSessions()().(sessionsMsg)
+		m.meet(found.sessions, found.did)
 		if cmd := m.notify(); cmd != nil {
 			cmd()
 		}

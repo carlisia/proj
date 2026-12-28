@@ -63,13 +63,13 @@ func boardCmd() *cobra.Command {
 				Load: func() ([]project.Project, error) { return project.Current(root) },
 				Once: once,
 			}
-			panes := new(rex.Watcher)
-			defer panes.Close()
+			watcher := new(rex.Watcher)
+			defer watcher.Close()
 			if rex.Available() {
-				opts.Panes = panes.ClaudePanes
+				opts.Sessions = watcher.OpenSessions
 				if store, err := worker.Open(); err == nil {
-					opts.Panes = func() (map[string]rex.Pane, error) {
-						found, err := panes.ClaudePanes()
+					opts.Sessions = func() (map[string]rex.OpenSession, error) {
+						found, err := watcher.OpenSessions()
 						return withWorkers(store, found), err
 					}
 				}
@@ -97,7 +97,7 @@ func boardCmd() *cobra.Command {
 			if err != nil || choice == nil {
 				return err
 			}
-			panes.Close()
+			watcher.Close()
 			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
 		},
 	}
@@ -108,40 +108,40 @@ func boardCmd() *cobra.Command {
 	return cmd
 }
 
-// withWorkers adds to each pane the work that its session handed to processes that Claude Code
+// withWorkers adds to each session the work that it handed to processes that Claude Code
 // does not run, as the worker store has it, after what Claude Code itself reports. A worker goes
-// to the pane where the Claude Code that it was reported from runs, and else to the pane of
+// to the session where the Claude Code that it was reported from runs, and else to
 // the session that it was reported for, which can be open elsewhere by now. A worker whose
-// session is not open is on no pane.
-func withWorkers(store worker.Store, panes map[string]rex.Pane) map[string]rex.Pane {
+// session is not open goes to none.
+func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) map[string]rex.OpenSession {
 	workers, err := store.List()
 	if err != nil {
 		// The sessions themselves are worth showing without them.
-		return panes
+		return sessions
 	}
 	for _, w := range workers {
-		session, open := sessionOf(w.Parent, panes)
+		session, open := sessionOf(w.Parent, sessions)
 		if !open {
 			continue
 		}
-		pane := panes[session]
-		pane.Workers = append(pane.Workers, rex.Worker{Name: w.Name(), State: w.State, Note: w.Note, Model: w.Model, Since: w.Since})
-		panes[session] = pane
+		on := sessions[session]
+		on.Workers = append(on.Workers, rex.Worker{Name: w.Name(), State: w.State, Note: w.Note, Model: w.Model, Since: w.Since})
+		sessions[session] = on
 		// A clear gives the session another ID, and resuming it another pane and process.
 		// The record takes what the session has now, so that the next such change finds it.
-		_ = store.Rehome(w.ID, w.Parent, w.Parent.Moved(cmp.Or(pane.Claude, session), pane.ID, pane.PID))
+		_ = store.Rehome(w.ID, w.Parent, w.Parent.Moved(cmp.Or(on.Claude, session), on.Pane, on.PID))
 	}
-	return panes
+	return sessions
 }
 
-// sessionOf returns the session of the pane that a worker's parent runs in.
-func sessionOf(parent worker.Parent, panes map[string]rex.Pane) (session string, open bool) {
-	for session, pane := range panes {
-		if parent.In(pane.ID, pane.PID) {
+// sessionOf returns the session that is on the pane of a worker's parent.
+func sessionOf(parent worker.Parent, sessions map[string]rex.OpenSession) (session string, open bool) {
+	for session, on := range sessions {
+		if parent.In(on.Pane, on.PID) {
 			return session, true
 		}
 	}
-	_, open = panes[parent.Session]
+	_, open = sessions[parent.Session]
 	return parent.Session, open && parent.Session != ""
 }
 

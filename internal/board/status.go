@@ -10,7 +10,7 @@ import (
 // idle otherwise. The terminal decides how to show that, such as on the tab of the board.
 // It is empty when the board does not look at sessions, and so has nothing to report.
 func (m model) statusReport() string {
-	if m.opts.Panes == nil {
+	if m.opts.Sessions == nil {
 		return ""
 	}
 	pairs := "state=idle:app=proj"

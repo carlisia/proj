@@ -17,7 +17,7 @@ So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/r
 
 ## Answers
 
-- `rex window new --json` names the window and its panes, but not the session. `rex block inspect PANE --json` gives both, and exits 3 once the pane has closed.
+- `rex window new --json` names the window and its panes, but not the Rex session. `rex block inspect PANE --json` gives both, and exits 3 once the pane has closed.
 - Exit code 3 means that something was not found.
 
 ## Testing

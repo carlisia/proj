@@ -20,7 +20,7 @@ func TestFilter(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked"}, "s3": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked"}, "s3": {State: "idle"}}})
 	shown := func() int { return len(slices.Concat(m.cards...)) }
 	if m.filter != everything || shown() != 3 {
 		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())
@@ -42,7 +42,7 @@ func TestFilter(t *testing.T) {
 		t.Errorf("clicking All shows %d", shown())
 	}
 	m = press(m, "shift+tab")
-	m = update(m, panesMsg{})
+	m = update(m, sessionsMsg{})
 	if m.filter != everything || shown() != 3 {
 		t.Errorf("a filter with nothing left stays: %d shows %d", m.filter, shown())
 	}
@@ -55,8 +55,8 @@ func TestNeedsYouFilter(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	at := func(first string) panesMsg {
-		return panesMsg{panes: map[string]rex.Pane{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: string(stateCommit)}}}
+	at := func(first string) sessionsMsg {
+		return sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: string(stateCommit)}}}
 	}
 	m = update(m, at("blocked"))
 	if m.setFilter(blocked); m.filter != blocked || order(m) != "c a" {
@@ -67,7 +67,7 @@ func TestNeedsYouFilter(t *testing.T) {
 		t.Errorf("after an answer: filter %d shows %q", m.filter, order(m))
 	}
 	gone := at("working")
-	gone.panes["s3"] = rex.Pane{State: "done"}
+	gone.sessions["s3"] = rex.OpenSession{State: "done"}
 	// The selected card's commit was made, so the view goes with it to where it is now.
 	if m = update(update(m, gone), gone); m.filter != open || m.selected().Name != "P-003 c" {
 		t.Errorf("with nothing left to wait for: filter %d, selected %s", m.filter, m.selected().Name)
@@ -84,12 +84,12 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		}
 		return m
 	}
-	at := func(first, second string) panesMsg {
-		panes := map[string]rex.Pane{"s1": {State: first, Message: "ok?"}, "s2": {State: second}, "s3": {State: "blocked"}}
+	at := func(first, second string) sessionsMsg {
+		sessions := map[string]rex.OpenSession{"s1": {State: first, Message: "ok?"}, "s2": {State: second}, "s3": {State: "blocked"}}
 		if first == "closed" {
-			delete(panes, "s1")
+			delete(sessions, "s1")
 		}
-		return panesMsg{panes: panes}
+		return sessionsMsg{sessions: sessions}
 	}
 	m := update(board(), at("working", "working"))
 	m.setFilter(working)
@@ -174,8 +174,8 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	panes := panesMsg{panes: map[string]rex.Pane{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
-	m = update(m, panes)
+	look := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
+	m = update(m, look)
 	m.setFilter(blocked)
 	m.picked = key(m.all[0])
 	if m.filter != blocked || m.selected().Name != "P-001 a" {
@@ -186,10 +186,10 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 		if m.filter != blocked || m.selected().Name != "P-001 a" || !m.looked["s1"].cleared || order(m) != "b a" {
 			t.Errorf("%s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
 		}
-		m = update(m, panes)
+		m = update(m, look)
 	}
 	// It leaves the filter with the selection, which goes on to what does need you.
-	if m = update(press(m, "k"), panes); m.selected().Name != "P-002 b" || order(m) != "b" {
+	if m = update(press(m, "k"), look); m.selected().Name != "P-002 b" || order(m) != "b" {
 		t.Errorf("with the other card selected: %s selected, %q shown", m.selected().Name, order(m))
 	}
 	// The last one that needs you: the view goes with it to what is unread.
@@ -198,7 +198,7 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 		if m.filter != finished || m.selected().Name != "P-002 b" || order(m) != "b a" || m.count(blocked) != 0 {
 			t.Errorf("the last one cleared, %s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
 		}
-		m = update(m, panes)
+		m = update(m, look)
 	}
 	// Taking one back there leaves the view with the other unread card.
 	if m = press(m, clearKey); m.filter != finished || m.selected().Name != "P-002 b" || m.count(blocked) != 1 {
@@ -215,17 +215,17 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 // A filter that lets nothing through gives way to the nearest one on its left that has cards,
 // and to all cards at the end. The view that follows the selected card comes first.
 func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
-	board := func(states map[string]string) (model, func(states map[string]string) panesMsg) {
+	board := func(states map[string]string) (model, func(states map[string]string) sessionsMsg) {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active"}, Options{})
 		for i := range m.all {
 			m.all[i].Session = "s" + m.all[i].Name[4:5]
 		}
-		at := func(states map[string]string) panesMsg {
-			panes := map[string]rex.Pane{}
+		at := func(states map[string]string) sessionsMsg {
+			sessions := map[string]rex.OpenSession{}
 			for session, state := range states {
-				panes[session] = rex.Pane{State: state, Message: "ok?"}
+				sessions[session] = rex.OpenSession{State: state, Message: "ok?"}
 			}
-			return panesMsg{panes: panes}
+			return sessionsMsg{sessions: sessions}
 		}
 		m = update(m, at(states))
 		m.setFilter(blocked)
@@ -293,13 +293,13 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 // A terminal too low for the header keeps the filters, on one line, where a click reaches them.
 func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
-		Panes: func() (map[string]rex.Pane, error) { return nil, nil },
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
 	})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
-	m = onProjects(update(m, panesMsg{panes: map[string]rex.Pane{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}}))
 	m.setFilter(blocked)
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if len(lines) != 20 {
@@ -359,7 +359,7 @@ func TestLimits(t *testing.T) {
 		Limits: func(time.Duration) claude.Limits { return limits },
 	})
 	top := func() string {
-		m = update(m, panesMsg{limits: m.opts.Limits(oldLimits)})
+		m = update(m, sessionsMsg{limits: m.opts.Limits(oldLimits)})
 		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:maxMeters], "\n")
 	}
 	bar := func(used, later int) string {

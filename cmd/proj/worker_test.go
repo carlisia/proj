@@ -190,7 +190,7 @@ func TestWorkerIsReportedStepByStep(t *testing.T) {
 	}
 }
 
-// The board gets the model that a worker is reported with, on the pane of its session.
+// The board gets the model that a worker is reported with, on its session.
 func TestWorkerModelReachesTheBoard(t *testing.T) {
 	store := workersOf(t, "s1")
 	for _, args := range [][]string{{"start", "a", "--model", "Opus 5.6"}, {"start", "b"}} {
@@ -198,9 +198,9 @@ func TestWorkerModelReachesTheBoard(t *testing.T) {
 			t.Fatal(err, out)
 		}
 	}
-	panes := withWorkers(store, map[string]rex.Pane{"s1": {ID: "block:b1", PID: nobody}})
-	if got := panes["s1"].Workers; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
-		t.Errorf("the pane of the session has %+v", got)
+	sessions := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
+	if got := sessions["s1"].Workers; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
+		t.Errorf("the session has %+v", got)
 	}
 }
 
@@ -571,9 +571,9 @@ func TestWorkerReportTakesOlderWorkersAlong(t *testing.T) {
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}
-	resumed := map[string]rex.Pane{"s2": {ID: "block:b2", PID: another}}
+	resumed := map[string]rex.OpenSession{"s2": {Pane: "block:b2", PID: another}}
 	if got := workersOn(store, resumed); got != "s2: after working, s2: before working" {
-		t.Errorf("on the resumed session's pane: %s", got)
+		t.Errorf("on the resumed session: %s", got)
 	}
 	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
 		t.Fatal(err)

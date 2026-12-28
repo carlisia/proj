@@ -19,11 +19,11 @@ func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 		"s4": atWork("glaze", "fire"),            // its turn is over
 		"s5": {{Name: "scan", State: "blocked"}}, // idle, and nothing of it works
 	} {
-		pane := look.panes[session]
-		if pane.Workers = workers; session == "s4" {
-			pane.State, pane.Kind = "working", onlyWorkers
+		open := look.sessions[session]
+		if open.Workers = workers; session == "s4" {
+			open.State, open.Kind = "working", onlyWorkers
 		}
-		look.panes[session] = pane
+		look.sessions[session] = open
 	}
 	m = update(m, look)
 	if got, want := tabs(m), "B1 C1 D1 A2 A10 AA1 A1 E1"; got != want {
@@ -72,7 +72,7 @@ func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 
 	// The pulse moves while no session works itself, and nothing moves once the workers are over.
 	for _, session := range []string{"s2", "s4", "s6"} {
-		look.panes[session] = rex.Pane{Label: look.panes[session].Label, State: "idle"}
+		look.sessions[session] = rex.OpenSession{Label: look.sessions[session].Label, State: "idle"}
 	}
 	if m = update(m, look); !m.moves() || !m.spinning {
 		t.Errorf("with one worker at work and no session: moves %v, spinning %v", m.moves(), m.spinning)
@@ -81,7 +81,7 @@ func TestASessionThatRestsWithWorkersHasThePulse(t *testing.T) {
 	if m = update(m, spinMsg{}); m.frame != before+1 || !m.spinning {
 		t.Errorf("a turn went from frame %d to %d, spinning %v", before, m.frame, m.spinning)
 	}
-	look.panes["s1"] = rex.Pane{Label: look.panes["s1"].Label, State: "blocked", Kind: "question", Message: "Paint it green?"}
+	look.sessions["s1"] = rex.OpenSession{Label: look.sessions["s1"].Label, State: "blocked", Kind: "question", Message: "Paint it green?"}
 	if m = update(update(m, look), spinMsg{}); m.moves() || m.spinning {
 		t.Errorf("with nothing at work: moves %v, spinning %v", m.moves(), m.spinning)
 	}

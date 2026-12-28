@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// Watcher answers ClaudePanes again and again through one rex command that stays up, because
+// Watcher answers OpenSessions again and again through one rex command that stays up, because
 // starting the rex command takes longer than its answer. Whatever goes wrong with that
-// command, the look is made by a rex command of its own, as ClaudePanes makes it. The zero
+// command, the look is made by a rex command of its own, as OpenSessions makes it. The zero
 // value is ready to use.
 type Watcher struct {
 	mu      sync.Mutex
@@ -40,15 +40,15 @@ while read("*l") do
 end
 `
 
-// ClaudePanes is ClaudePanes of the package.
-func (w *Watcher) ClaudePanes() (map[string]Pane, error) {
+// OpenSessions is OpenSessions of the package.
+func (w *Watcher) OpenSessions() (map[string]OpenSession, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	script := cmp.Or(w.script, panesScript)
 	if found, ok := w.look(script); ok {
-		return readPanes(found)
+		return readSessions(found)
 	}
-	return findPanes(script)
+	return findSessions(script)
 }
 
 // Close ends the rex command. The Watcher starts another one at its next look.

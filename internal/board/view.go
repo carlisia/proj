@@ -212,7 +212,7 @@ func (m model) shownKeys() []shortcut {
 	switch {
 	case m.view == sessionsView:
 		keys = listKeys
-	case m.opts.Panes == nil:
+	case m.opts.Sessions == nil:
 		// A board that does not look at sessions has no list of them to go to.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == viewKey })
 	}

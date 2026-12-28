@@ -505,7 +505,7 @@ func (m model) renderDetail(width, height int) []string {
 	if s.state.waits() || s.cleared {
 		asks = s.asks()
 	}
-	// The pane says nothing twice. Where the message ends with what the session asks, and
+	// The detail says nothing twice. Where the message ends with what the session asks, and
 	// that fits here whole, it is here as the message has it, and the message ends before it.
 	message := did.Said
 	if asks != "" {
