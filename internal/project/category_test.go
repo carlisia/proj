@@ -241,6 +241,41 @@ func TestDeactivateRefusesALink(t *testing.T) {
 	}
 }
 
+// A move keeps a link that leads to its folder from the new place too, and refuses any other.
+func TestMoveToKeepsALinkWorking(t *testing.T) {
+	for _, test := range []struct {
+		is, at, target, to string
+		moves              bool
+	}{
+		{"up and out", "personal/P-001 a", "../../code/shed", "work", true},
+		{"an inactive one", "personal/x_inActive/P-001 a", "../../../code/shed", "work", true},
+		{"an absolute path", "personal/P-001 a", "/", "work", true},
+		{"in its category", "personal/P-001 a", "shed", "work", false},
+		{"a namesake there", "personal/P-001 a", "both", "work", false},
+		{"into a linked category", "personal/P-001 a", "../../code/shed", "linked", false},
+	} {
+		root := filed(t, "personal/x_inActive", "personal/shed", "personal/both", "work/both", "../code/shed", "../disk/deep/er")
+		if err := os.Symlink("../disk/deep/er", filepath.Join(root, "linked")); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(root, test.at)
+		if err := os.Symlink(test.target, link); err != nil {
+			t.Fatal(err)
+		}
+		p, err := Load(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := p.MoveTo(test.to)
+		if test.moves && (err != nil || now.Category != test.to || !os.SameFile(p.folder, now.folder)) {
+			t.Errorf("%s: MoveTo = %+v, %v", test.is, now, err)
+		}
+		if !test.moves && (err == nil || !strings.Contains(err.Error(), "move it by hand") || !isFolder(link)) {
+			t.Errorf("%s: MoveTo = %+v, %v; want a refusal", test.is, now, err)
+		}
+	}
+}
+
 // A README.md that cannot be read does not make a move that was done look like one that failed.
 func TestAMoveOfAnUnreadableProject(t *testing.T) {
 	root := filed(t, "work/P-004 x")

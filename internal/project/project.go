@@ -326,6 +326,10 @@ func (p Project) moved(dir, category string) (Project, error) {
 	if err := os.Mkdir(filepath.Dir(dir), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return p, err
 	}
+	// Joined as text, so that the ".." of the target go up from where the new parent really is.
+	if target, err := os.Readlink(p.Dir); err == nil && !filepath.IsAbs(target) && !Same(filepath.Dir(dir)+"/"+target, p.Dir) {
+		return p, fmt.Errorf("%s is a link that would not lead to its folder from there; move it by hand", p.Name)
+	}
 	// This never goes over a folder that is there.
 	if err := os.Rename(p.Dir, dir); err != nil {
 		return p, err
