@@ -84,6 +84,10 @@ _Avoid_: waiting, by itself
 Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj worker`.
 _Avoid_: task, background task, background (as a noun)
 
+**Shell**:
+A worker that is a shell command, which no model runs: a command that a session runs in the background, or a monitor that runs one. The detail says "shell" where the model of another worker stands.
+_Avoid_: job, script, command (by itself)
+
 ### What a session is to the user
 
 **Needs you**:

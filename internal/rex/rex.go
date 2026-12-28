@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -77,6 +78,9 @@ type Worker struct {
 	// record tells.
 	Model string
 
+	// Shell is whether the worker is a shell command, which no model runs.
+	Shell bool
+
 	// Since is when the worker began, as its record tells. A worker that Claude Code reports to
 	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
 	// zero when no record tells.
@@ -100,6 +104,11 @@ func (p OpenSession) Count(state string) int {
 
 // unnamed is the name of a worker that reports none.
 const unnamed = "worker"
+
+// shellTask is the form of the ID that Claude Code gives a shell command in the background, a
+// monitor that runs one included. The ID of each of its tasks starts with a letter for the
+// kind of the task, and b is a shell command.
+var shellTask = regexp.MustCompile(`^b[0-9a-z]{8}$`)
 
 // panesScript collects the panes that run Claude Code. A Rex session or pane that closed after it
 // was listed has nothing to report, and any other failure ends the script with an error. One
@@ -257,10 +266,10 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 			case r.ID != "":
 				switch r.State {
 				case "working":
-					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Since: r.Updated})
+					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Shell: shellTask.MatchString(r.ID), Since: r.Updated})
 				case "blocked":
 					// The message of a worker that waits is what it waits for, and so not its name.
-					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Since: r.Updated})
+					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Shell: shellTask.MatchString(r.ID), Since: r.Updated})
 				}
 			case !own:
 				own = true

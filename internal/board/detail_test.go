@@ -710,6 +710,47 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	}
 }
 
+// A shell command has "shell" where the model of another worker stands, in the same ink, and
+// the names line up whatever the kinds are. A worker of no known model has nothing there.
+func TestDetailTellsTheShellsOfASession(t *testing.T) {
+	m := detailBoard(t)
+	show := func(workers ...rex.Worker) (model, []string) {
+		t.Helper()
+		look := detailLook()
+		session := look.sessions["s5"]
+		session.Workers = workers
+		look.sessions["s5"] = session
+		on := detailOn(t, update(m, look), "A1")
+		return on, under(detailLines(on, detailWide, detailHigh), workersLabel)
+	}
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
+	builder := rex.Worker{Name: "brew the tea", State: "working", Model: "Opus 5.6", Since: ago(12 * time.Minute)}
+	shell := rex.Worker{Name: "watch the kettle", State: "working", Shell: true, Since: ago(4 * time.Minute)}
+	waits := rex.Worker{Name: "pour", State: "blocked", Note: "approve " + strings.Repeat("cup ", 7) + "now", Shell: true, Since: ago(time.Minute)}
+	bare := rex.Worker{Name: "count the cups", State: "working", Since: ago(2 * time.Hour)}
+	on, got := show(builder, shell, bare, waits)
+	if want := []string{
+		pulse[0] + " 3 running, 1 waits",
+		" 1m  shell     pour  waits: approve cup cup cup",
+		"               cup cup cup cup now",
+		"12m  opus 5.6  brew the tea",
+		" 4m  shell     watch the kettle",
+		" 2h            count the cups",
+	}; !slices.Equal(got, want) {
+		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if drawn := detailDrawn(on, detailWide, detailHigh); !strings.Contains(drawn, on.modelInk().Render(shellNote)) {
+		t.Errorf("the detail lacks %q in the ink of a model:\n%q", shellNote, drawn)
+	}
+	// Shells alone have the column, and a worker of no known model alone has none.
+	if _, got := show(shell); !slices.Equal(got[1:], []string{"4m  shell  watch the kettle"}) {
+		t.Errorf("a shell alone has %q", got)
+	}
+	if _, got := show(bare); !slices.Equal(got[1:], []string{"2h  count the cups"}) {
+		t.Errorf("a worker of no known model alone has %q", got)
+	}
+}
+
 // The end of a message shows, under a line that counts what comes before it.
 func TestLastLines(t *testing.T) {
 	lines := func(texts ...string) [][]span {

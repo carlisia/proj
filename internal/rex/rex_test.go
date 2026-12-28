@@ -506,6 +506,35 @@ func TestReadSessions(t *testing.T) {
 	}
 }
 
+// The ID of a worker tells a shell command from every other kind, whatever its state.
+func TestReadSessionsTellsAShell(t *testing.T) {
+	for name, tt := range map[string]struct {
+		id    string
+		shell bool
+	}{
+		"a command in the background": {"bd145y3mc", true},
+		"a monitor of a websocket":    {"sgzi1g681", false},
+		"a subagent":                  {"af7c5950f5a82cef5", false},
+		"a workflow":                  {"wc7db5gp0", false},
+		"a word that starts with b":   {"build", false},
+		"a longer ID":                 {"bd145y3mc0", false},
+		"a path":                      {"task/bd145y3mc", false},
+		"a path under a command":      {"bd145y3mc/1", false},
+		"capitals":                    {"bD145Y3MC", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, state := range []string{"working", "blocked"} {
+				sessions, err := readSessions(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","records":[`+
+					`{"id":%q,"effective_app":"claude-code","state":%q,"title":"steep the tea"}]}]}`, tt.id, state))
+				want := []Worker{{Name: "steep the tea", State: state, Shell: tt.shell}}
+				if got := sessions["id1"].Workers; err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: got %+v, %v; want %+v", state, got, err, want)
+				}
+			}
+		})
+	}
+}
+
 // A session that is open in several panes has one of them under its ID and each other one
 // under that pane's own, so that none hides what another waits for.
 func TestReadSessionsOnSeveralPanes(t *testing.T) {

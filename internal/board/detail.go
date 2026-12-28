@@ -41,6 +41,7 @@ const (
 
 	saidHeading = "Last message"
 	restsNote   = " rests" // goes after the name of a worker that rests
+	shellNote   = "shell"  // is where the model of a worker stands, for a shell command
 
 	// The labels of what a recap tells of a session: what its work is, the step to take
 	// next, and what it waits on. Their texts start labelGap past the longest of them.
@@ -345,7 +346,8 @@ func workerSince(worker rex.Worker) time.Time {
 //
 // Before its name a worker has the time of workerSince, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
-// worker tells has no such column. The model that a worker runs on has a column like it, next.
+// worker tells has no such column. The model that a worker runs on has a column like it, next,
+// where a shell command has shellNote.
 //
 // It takes no more rows than most. Each worker has one before any has a second for its note,
 // and where not every worker has one, the last row says how many are left out.
@@ -390,6 +392,9 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 			column = max(column, lipgloss.Width(times[i]))
 		}
 		models[i] = ansi.Truncate(modelText(worker.Model), maxWorkerModel, "...")
+		if worker.Shell {
+			models[i] = shellNote
+		}
 		named = max(named, lipgloss.Width(models[i]))
 	}
 	// led puts a time and a model before the first of a worker's rows, and their widths before
