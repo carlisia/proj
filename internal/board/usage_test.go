@@ -96,6 +96,9 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 				t.Errorf("%s: the help line is %q", tt.what, line)
 			}
 			line = strings.Replace(line, "u usage", "       ", 1)
+			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   u usage   p sessions   q quit") {
+				t.Errorf("%s: the help line of the projects is %q", tt.what, projects)
+			}
 		}
 		if line != without {
 			t.Errorf("%s: the help line is\n%q, want\n%q", tt.what, line, without)
