@@ -23,7 +23,8 @@ const (
 	maxMeters      = 4   // with their title
 	meterWidth     = 20
 
-	weekTitle = "Weekly limit"
+	// titleEnd is what the title of the limits of one window ends its first part with.
+	titleEnd = " limit"
 
 	// metersMargin is between the limits of the plan and the right edge.
 	metersMargin = "  "
@@ -209,7 +210,7 @@ func (m model) title() []span {
 }
 
 // meters shows what is used of the user's plan, a line for each limit, up to maxMeters
-// lines. The limits of the week come under a title, which says when they reset,
+// lines. Those longer than a day come under a title, which says when they reset,
 // and has a nil line after it when the header is roomy.
 // One that has been reset since it was read is left out.
 func (m model) meters() [][]span {
@@ -218,20 +219,26 @@ func (m model) meters() [][]span {
 	}
 	now, limits := time.Now(), m.provider().limits
 	var each []usage.Limit
-	nameWidth := 0
 	for _, l := range limits.Each {
 		if l.Resets.After(now) {
 			each = append(each, l)
-			nameWidth = max(nameWidth, lipgloss.Width(l.Name))
 		}
+	}
+	title := "" // the length of the window that has the title
+	if i := slices.IndexFunc(each, hasTitle); i >= 0 {
+		title = windowName(each[i].Window)
+	}
+	nameWidth := 0
+	for _, l := range each {
+		nameWidth = max(nameWidth, lipgloss.Width(limitName(l, title)))
 	}
 	var block [][]span
 	var titled time.Time // when the limits under the title reset
 	for _, l := range each {
-		if l.Window > 24*time.Hour && titled.IsZero() {
+		if hasTitle(l) && titled.IsZero() {
 			titled = l.Resets
 			block = append(block, []span{
-				{weekTitle, normal},
+				{title + titleEnd, normal},
 				{", resets " + clock(titled, now), dim},
 				{"  " + left(titled.Sub(now)) + " left", dim},
 			})
@@ -239,7 +246,7 @@ func (m model) meters() [][]span {
 				block = append(block, nil)
 			}
 		}
-		line := append([]span{{fmt.Sprintf("%-*s  ", nameWidth, l.Name), dim}}, m.meter(l, now)...)
+		line := append([]span{{fmt.Sprintf("%-*s  ", nameWidth, limitName(l, title)), dim}}, m.meter(l, now)...)
 		if m.width >= minWordsWidth {
 			line = append(line, m.outlook(l, now)...)
 			if !l.Resets.Equal(titled) {
@@ -267,7 +274,7 @@ func (m model) meters() [][]span {
 		}
 		// The last part of the title goes to the right edge, and other lines start at the left.
 		at, room := len(line), span{strings.Repeat(" ", widest-widths[i]), normal}
-		if line[0].text == weekTitle {
+		if strings.HasSuffix(line[0].text, titleEnd) {
 			at--
 		}
 		line = slices.Insert(line, at, room)
@@ -277,6 +284,40 @@ func (m model) meters() [][]span {
 		block[i] = line
 	}
 	return block
+}
+
+// hasTitle tells whether a limit is of a window that is long enough to come under a title.
+func hasTitle(l usage.Limit) bool { return l.Window > 24*time.Hour }
+
+// windowName is the length of a window in words: "5-hour", "Weekly" or "30-day". It is
+// rounded, since a provider can be a minute off, and empty when the length is not known.
+func windowName(w time.Duration) string {
+	const day = 24 * time.Hour
+	switch {
+	case w <= 0:
+		return ""
+	case w < 2*time.Hour:
+		return fmt.Sprintf("%d-minute", w.Round(time.Minute)/time.Minute)
+	case w < 2*day:
+		return fmt.Sprintf("%d-hour", w.Round(time.Hour)/time.Hour)
+	case w.Round(day) == 7*day:
+		return "Weekly"
+	}
+	return fmt.Sprintf("%d-day", w.Round(day)/day)
+}
+
+// limitName is what stands before the bar of a limit: what counts toward it, after the length
+// of its window unless the title over it has that, or the name itself is one, such as "5h".
+func limitName(l usage.Limit, title string) string {
+	length := windowName(l.Window)
+	number, unit, _ := strings.Cut(length, "-")
+	switch {
+	case length == "", length == title, strings.EqualFold(l.Name, length), l.Name == number+unit[:min(1, len(unit))]:
+		return l.Name
+	case l.Name == "":
+		return length
+	}
+	return length + ": " + l.Name
 }
 
 // meter shows a limit as a bar and a number. The bar has a stroke of its own for what is
@@ -361,12 +402,15 @@ func left(d time.Duration) string {
 	return fmt.Sprintf("%dh %dm", hours, minutes)
 }
 
-// clock is a time within a week from now, with its weekday unless that is today. Beyond
-// today it is a whole hour.
+// clock is a time from now on. Beyond today it is a whole hour, with its weekday, and it
+// is a date beyond a week.
 func clock(t, now time.Time) string {
 	t, now = t.Local(), now.Local()
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
 		return t.Format("3:04 PM")
+	}
+	if t.Sub(now) > 7*24*time.Hour {
+		return t.Format("Jan 2")
 	}
 	return t.Format("Mon 3 PM")
 }
