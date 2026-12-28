@@ -1,0 +1,3 @@
+{"id":0,"result":{"userAgent":"removed","codexHome":"removed","platformFamily":"unix","platformOs":"macos"}}
+{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"removed","installationId":"removed","environmentId":null},"emittedAtMs":1798480546576}
+{"error":{"code":-32600,"message":"codex account authentication required to read rate limits"},"id":1}
