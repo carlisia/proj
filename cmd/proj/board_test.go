@@ -16,7 +16,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/rex"
-	"github.com/carlisia/rex-proj/internal/task"
+	"github.com/carlisia/rex-proj/internal/worker"
 )
 
 func TestFloatTwiceMakesOnePane(t *testing.T) {
@@ -238,10 +238,10 @@ func TestOneBoardGivesTheNotices(t *testing.T) {
 	}
 }
 
-// tasksOn says what the board is given: each pane's tasks as "session: name state note".
-func tasksOn(store task.Store, panes map[string]rex.Pane) string {
+// workersOn says what the board is given: each pane's workers as "session: name state note".
+func workersOn(store worker.Store, panes map[string]rex.Pane) string {
 	var all []string
-	for session, pane := range withTasks(store, panes) {
+	for session, pane := range withWorkers(store, panes) {
 		for _, on := range pane.Tasks {
 			all = append(all, strings.TrimSpace(session+": "+on.Name+" "+on.State+" "+on.Note))
 		}
@@ -252,17 +252,17 @@ func tasksOn(store task.Store, panes map[string]rex.Pane) string {
 
 // A session's card gets the workers that were reported for it, each with its state, after
 // what Claude Code itself runs. Workers of a session that is not open are on no card.
-func TestBoardGetsReportedTasks(t *testing.T) {
-	store := tasksOf(t, "")
-	mine := task.Parent{Session: "s1", Block: "b1", PID: nobody}
+func TestBoardGetsReportedWorkers(t *testing.T) {
+	store := workersOf(t, "")
+	mine := worker.Parent{Session: "s1", Block: "b1", PID: nobody}
 	at := time.Now()
-	for i, reported := range []task.Task{
-		{ID: "fm/api", Title: "api tests", State: task.Working, Parent: mine},
-		{ID: "fm/docs", State: task.Blocked, Note: "approve Bash: git push", Parent: mine},
-		{ID: "fm/idle", State: task.Idle, Parent: mine},
-		{ID: "fm/over", State: task.Working, Parent: mine, PID: nobody},
-		{ID: "fm/late", State: task.Working, Parent: mine, Until: at.Add(-time.Minute)},
-		{ID: "closed", State: task.Working, Parent: task.Parent{Session: "s9", Block: "b9", PID: another}},
+	for i, reported := range []worker.Worker{
+		{ID: "fm/api", Title: "api tests", State: worker.Working, Parent: mine},
+		{ID: "fm/docs", State: worker.Blocked, Note: "approve Bash: git push", Parent: mine},
+		{ID: "fm/idle", State: worker.Idle, Parent: mine},
+		{ID: "fm/over", State: worker.Working, Parent: mine, PID: nobody},
+		{ID: "fm/late", State: worker.Working, Parent: mine, Until: at.Add(-time.Minute)},
+		{ID: "closed", State: worker.Working, Parent: worker.Parent{Session: "s9", Block: "b9", PID: another}},
 	} {
 		reported.Since = at.Add(time.Duration(i) * time.Second)
 		if err := store.Put(reported); err != nil {
@@ -273,7 +273,7 @@ func TestBoardGetsReportedTasks(t *testing.T) {
 		"s1": {ID: "block:b1", PID: nobody, State: "done", Tasks: []rex.Task{{Name: "npm run dev", State: "working"}}},
 		"s2": {ID: "block:b2", PID: another, State: "done"},
 	}
-	got := withTasks(store, panes)
+	got := withWorkers(store, panes)
 	// A worker has the time that it was reported at, whatever its state is. What Claude
 	// Code runs has the time that Rex gave it, which here is none.
 	want := []rex.Task{
@@ -295,26 +295,26 @@ func TestBoardGetsReportedTasks(t *testing.T) {
 		t.Errorf("%d at work and %d that wait", got["s1"].Count("working"), got["s1"].Count("blocked"))
 	}
 	// The worker of the closed session stays on record for when the session is back.
-	if on := tasksOn(store, map[string]rex.Pane{"s9": {ID: "block:b7", PID: nobody}}); on != "s9: closed working" {
+	if on := workersOn(store, map[string]rex.Pane{"s9": {ID: "block:b7", PID: nobody}}); on != "s9: closed working" {
 		t.Errorf("after its session was resumed: %s", on)
 	}
-	if on := tasksOn(store, nil); on != "" {
+	if on := workersOn(store, nil); on != "" {
 		t.Errorf("with no pane: %s", on)
 	}
 }
 
 // A worker stays on its session's card when a clear gives the session another ID, and when
 // the session is closed and resumed in another pane, in whatever order.
-func TestBoardKeepsTasksThroughClearAndResume(t *testing.T) {
-	store := tasksOf(t, "")
-	put := func(id string, parent task.Parent) {
+func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
+	store := workersOf(t, "")
+	put := func(id string, parent worker.Parent) {
 		t.Helper()
-		if err := store.Put(task.Task{ID: id, State: task.Working, Parent: parent, Since: time.Now()}); err != nil {
+		if err := store.Put(worker.Worker{ID: id, State: worker.Working, Parent: parent, Since: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	pane := func(block string, pid int) rex.Pane { return rex.Pane{ID: "block:" + block, PID: pid, State: "done"} }
-	put("w", task.Parent{Session: "s1", Block: "b1", PID: nobody})
+	put("w", worker.Parent{Session: "s1", Block: "b1", PID: nobody})
 	for _, step := range []struct {
 		name  string
 		panes map[string]rex.Pane
@@ -330,25 +330,25 @@ func TestBoardKeepsTasksThroughClearAndResume(t *testing.T) {
 			map[string]rex.Pane{"s3": pane("b2", another), "s2": pane("b5", 1)}, "s3: w working"},
 		{"resumed where Rex does not tell the process", map[string]rex.Pane{"s3": pane("b6", 0)}, "s3: w working"},
 	} {
-		if got := tasksOn(store, step.panes); got != step.want {
+		if got := workersOn(store, step.panes); got != step.want {
 			t.Fatalf("%s: %q, want %q", step.name, got, step.want)
 		}
 	}
-	tasks, err := store.List()
-	if err != nil || len(tasks) != 1 || tasks[0].Parent != (task.Parent{Session: "s3", Block: "b2", PID: another}) {
-		t.Errorf("on record at the end: %+v, %v", tasks, err)
+	workers, err := store.List()
+	if err != nil || len(workers) != 1 || workers[0].Parent != (worker.Parent{Session: "s3", Block: "b2", PID: another}) {
+		t.Errorf("on record at the end: %+v, %v", workers, err)
 	}
 
 	// The process counts for more than the session ID: the Claude Code that reported the
 	// worker keeps it when the session it had before is open in another pane.
-	put("x", task.Parent{Session: "s1", Block: "b1", PID: nobody})
-	if got := tasksOn(store, map[string]rex.Pane{"s2": pane("b1", nobody), "s1": pane("b4", 1)}); got != "s2: x working" {
+	put("x", worker.Parent{Session: "s1", Block: "b1", PID: nobody})
+	if got := workersOn(store, map[string]rex.Pane{"s2": pane("b1", nobody), "s1": pane("b4", 1)}); got != "s2: x working" {
 		t.Errorf("with the old session open elsewhere: %s", got)
 	}
 	// A pane of another Claude Code that got the same process ID is not the parent.
 	me := os.Getpid()
-	put("y", task.Parent{Session: "gone", Block: "b3", PID: me, Born: "1.000000"})
-	if got := tasksOn(store, map[string]rex.Pane{"s7": pane("b3", me)}); got != "" {
+	put("y", worker.Parent{Session: "gone", Block: "b3", PID: me, Born: "1.000000"})
+	if got := workersOn(store, map[string]rex.Pane{"s7": pane("b3", me)}); got != "" {
 		t.Errorf("with a later process under the parent's ID: %s", got)
 	}
 }

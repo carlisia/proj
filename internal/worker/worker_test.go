@@ -1,4 +1,4 @@
-package task
+package worker
 
 import (
 	"errors"
@@ -12,8 +12,8 @@ import (
 	"unicode"
 )
 
-// worker starts a process that runs until the test ends it.
-func worker(t *testing.T) *exec.Cmd {
+// sleeper starts a process that runs until the test ends it.
+func sleeper(t *testing.T) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command("sleep", "600")
 	if err := cmd.Start(); err != nil {
@@ -34,7 +34,7 @@ const (
 
 func newStore(t *testing.T) Store {
 	t.Helper()
-	return Store{filepath.Join(t.TempDir(), "tasks")}
+	return Store{filepath.Join(t.TempDir(), "workers")}
 }
 
 func must(t *testing.T, err error) {
@@ -44,14 +44,14 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// ids returns the IDs of the tasks that the store lists.
+// ids returns the IDs of the workers that the store lists.
 func ids(t *testing.T, s Store) string {
 	t.Helper()
-	tasks, err := s.List()
+	workers, err := s.List()
 	must(t, err)
 	var all []string
-	for _, task := range tasks {
-		all = append(all, task.ID)
+	for _, worker := range workers {
+		all = append(all, worker.ID)
 	}
 	return strings.Join(all, " ")
 }
@@ -152,11 +152,11 @@ func TestParentIn(t *testing.T) {
 	}
 }
 
-// A task is over when its process is gone, when another process has that ID, or when its
+// A worker is over when its process is gone, when another process has that ID, or when its
 // time is up, with nobody saying so.
 func TestAlive(t *testing.T) {
 	now := time.Now()
-	running, err := Task{}.Bound(worker(t).Process.Pid)
+	running, err := Worker{}.Bound(sleeper(t).Process.Pid)
 	must(t, err)
 	if running.Born == "" {
 		t.Error("a process does not tell when it started")
@@ -166,46 +166,46 @@ func TestAlive(t *testing.T) {
 	timed := running
 	timed.Until = now.Add(-time.Second)
 	for name, tt := range map[string]struct {
-		task Task
-		want bool
+		worker Worker
+		want   bool
 	}{
 		"a process that runs":         {running, true},
 		"another process with its ID": {reused, false},
 		"a process and a time, past":  {timed, false},
-		"a process that never was":    {Task{PID: nobody}, false},
-		"no process and no time":      {Task{}, true},
-		"a time to come":              {Task{Until: now.Add(time.Minute)}, true},
-		"a time that has come":        {Task{Until: now}, false},
+		"a process that never was":    {Worker{PID: nobody}, false},
+		"no process and no time":      {Worker{}, true},
+		"a time to come":              {Worker{Until: now.Add(time.Minute)}, true},
+		"a time that has come":        {Worker{Until: now}, false},
 	} {
-		if got := tt.task.Alive(now); got != tt.want {
+		if got := tt.worker.Alive(now); got != tt.want {
 			t.Errorf("%s: alive %v, want %v", name, got, tt.want)
 		}
 	}
 
 	// Killed, with nobody to report it.
-	killed := worker(t)
-	task, err := Task{}.Bound(killed.Process.Pid)
+	killed := sleeper(t)
+	worker, err := Worker{}.Bound(killed.Process.Pid)
 	must(t, err)
 	must(t, killed.Process.Kill())
 	// Until its parent asks how it ended, the process is still listed, and is over all the same.
 	for range 200 {
-		if !task.Alive(time.Now()) {
+		if !worker.Alive(time.Now()) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if task.Alive(time.Now()) {
+	if worker.Alive(time.Now()) {
 		t.Error("a killed process that nobody has waited for counts as running")
 	}
 	_ = killed.Wait()
-	if task.Alive(time.Now()) {
+	if worker.Alive(time.Now()) {
 		t.Error("a process that is gone counts as running")
 	}
-	if _, err := (Task{}).Bound(killed.Process.Pid); err == nil {
-		t.Error("a task was bound to a process that is gone")
+	if _, err := (Worker{}).Bound(killed.Process.Pid); err == nil {
+		t.Error("a worker was bound to a process that is gone")
 	}
-	if _, err := (Task{}).Bound(0); err == nil {
-		t.Error("a task was bound to no process")
+	if _, err := (Worker{}).Bound(0); err == nil {
+		t.Error("a worker was bound to no process")
 	}
 }
 
@@ -215,27 +215,27 @@ func TestStore(t *testing.T) {
 		t.Fatalf("a store that was never written lists %q", got)
 	}
 	at := time.Now()
-	must(t, s.Put(Task{ID: "fm/b", State: Working, Since: at.Add(time.Second)}))
-	must(t, s.Put(Task{ID: "fm/a", State: Working, Since: at.Add(time.Second)}))
-	must(t, s.Put(Task{ID: "old", Title: "The old one", State: Idle, Since: at}))
-	must(t, s.Put(Task{ID: "over", State: Working, Until: at.Add(-time.Hour), Since: at}))
+	must(t, s.Put(Worker{ID: "fm/b", State: Working, Since: at.Add(time.Second)}))
+	must(t, s.Put(Worker{ID: "fm/a", State: Working, Since: at.Add(time.Second)}))
+	must(t, s.Put(Worker{ID: "old", Title: "The old one", State: Idle, Since: at}))
+	must(t, s.Put(Worker{ID: "over", State: Working, Until: at.Add(-time.Hour), Since: at}))
 	if got := ids(t, s); got != "old fm/a fm/b" {
 		t.Errorf("listed %q, want the ones that run, oldest first", got)
 	}
-	// A task with an ID takes the place of the one before it.
-	must(t, s.Put(Task{ID: "old", State: Blocked, Note: "approve it", Since: at}))
-	tasks, err := s.List()
+	// A worker with an ID takes the place of the one before it.
+	must(t, s.Put(Worker{ID: "old", State: Blocked, Note: "approve it", Since: at}))
+	workers, err := s.List()
 	must(t, err)
-	if got := tasks[0]; got.State != Blocked || got.Title != "" || got.Name() != "old" {
-		t.Errorf("the task that was put again is %+v", got)
+	if got := workers[0]; got.State != Blocked || got.Title != "" || got.Name() != "old" {
+		t.Errorf("the worker that was put again is %+v", got)
 	}
 
-	got, err := s.Change("old", func(task *Task) { task.State, task.ID = Working, "another" })
+	got, err := s.Change("old", func(worker *Worker) { worker.State, worker.ID = Working, "another" })
 	if err != nil || got.State != Working || got.Note != "approve it" || got.ID != "old" {
-		t.Errorf("the changed task is %+v, %v", got, err)
+		t.Errorf("the changed worker is %+v, %v", got, err)
 	}
 	for _, id := range []string{"none", "over"} {
-		if _, err := s.Change(id, func(*Task) { t.Errorf("%s was changed", id) }); !errors.Is(err, ErrNone) {
+		if _, err := s.Change(id, func(*Worker) { t.Errorf("%s was changed", id) }); !errors.Is(err, ErrNone) {
 			t.Errorf("a change to %s: %v", id, err)
 		}
 	}
@@ -247,8 +247,8 @@ func TestStore(t *testing.T) {
 		t.Errorf("listed %q after one was dropped", got)
 	}
 	for _, id := range []string{"", " x", "a  b", "a\tb", "a\x1b[31mb", strings.Repeat("x", maxID+1)} {
-		if err := s.Put(Task{ID: id}); err == nil {
-			t.Errorf("a task was put with the ID %q", id)
+		if err := s.Put(Worker{ID: id}); err == nil {
+			t.Errorf("a worker was put with the ID %q", id)
 		}
 	}
 	if info, err := os.Stat(s.dir); err != nil || info.Mode().Perm() != 0o700 {
@@ -256,11 +256,11 @@ func TestStore(t *testing.T) {
 	}
 }
 
-// Changes to one task at the same time all count, and whoever reads meanwhile reads a whole
-// task.
+// Changes to one worker at the same time all count, and whoever reads meanwhile reads a whole
+// worker.
 func TestChangesTakeTurns(t *testing.T) {
 	s := newStore(t)
-	must(t, s.Put(Task{ID: "x", State: Working}))
+	must(t, s.Put(Worker{ID: "x", State: Working}))
 	const writers, each = 8, 25
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -273,7 +273,7 @@ func TestChangesTakeTurns(t *testing.T) {
 				misses <- missed
 				return
 			default:
-				if tasks, err := s.List(); err != nil || len(tasks) != 1 {
+				if workers, err := s.List(); err != nil || len(workers) != 1 {
 					missed++
 				}
 			}
@@ -284,9 +284,9 @@ func TestChangesTakeTurns(t *testing.T) {
 			for range each {
 				var err error
 				if w%2 == 0 {
-					_, err = s.Change("x", func(task *Task) { task.Note += "n" })
+					_, err = s.Change("x", func(worker *Worker) { worker.Note += "n" })
 				} else {
-					_, err = s.Change("x", func(task *Task) { task.Title += "t" })
+					_, err = s.Change("x", func(worker *Worker) { worker.Title += "t" })
 				}
 				if err != nil {
 					t.Error(err)
@@ -297,26 +297,26 @@ func TestChangesTakeTurns(t *testing.T) {
 	wg.Wait()
 	close(stop)
 	if missed := <-misses; missed > 0 {
-		t.Errorf("%d reads found no whole task", missed)
+		t.Errorf("%d reads found no whole worker", missed)
 	}
-	tasks, err := s.List()
+	workers, err := s.List()
 	must(t, err)
-	if want := writers / 2 * each; len(tasks) != 1 || len(tasks[0].Note) != want || len(tasks[0].Title) != want {
-		t.Errorf("after %d changes to each, the note has %d and the title %d", want, len(tasks[0].Note), len(tasks[0].Title))
+	if want := writers / 2 * each; len(workers) != 1 || len(workers[0].Note) != want || len(workers[0].Title) != want {
+		t.Errorf("after %d changes to each, the note has %d and the title %d", want, len(workers[0].Note), len(workers[0].Title))
 	}
 	if left, _ := filepath.Glob(filepath.Join(s.dir, ".put-*")); len(left) > 0 {
 		t.Errorf("files left from writing: %q", left)
 	}
 }
 
-// What a task says is shown on a board, so it is read as one line of plain text. A file
-// that is no task of the store is passed over.
+// What a worker says is shown on a board, so it is read as one line of plain text. A file
+// that is no worker of the store is passed over.
 func TestReadMakesTextSafe(t *testing.T) {
 	s := newStore(t)
-	must(t, s.Put(Task{ID: "x", Title: "red \x1b[31malert\x1b[0m\nnow", Note: "a\tb  c\x07", Model: "\x1b[2JOpus\n5.6", State: Working}))
-	tasks, err := s.List()
+	must(t, s.Put(Worker{ID: "x", Title: "red \x1b[31malert\x1b[0m\nnow", Note: "a\tb  c\x07", Model: "\x1b[2JOpus\n5.6", State: Working}))
+	workers, err := s.List()
 	must(t, err)
-	if got := tasks[0]; got.Title != "red alert now" || got.Note != "a b c" || got.Model != "Opus 5.6" {
+	if got := workers[0]; got.Title != "red alert now" || got.Note != "a b c" || got.Model != "Opus 5.6" {
 		t.Errorf("read the title %q, the note %q and the model %q", got.Title, got.Note, got.Model)
 	}
 	// No control character gets through, the one-character form of "escape [" among them,
@@ -325,21 +325,36 @@ func TestReadMakesTextSafe(t *testing.T) {
 	for r := range rune(0xa0) {
 		every.WriteString("x" + string(r))
 	}
-	must(t, s.Put(Task{ID: "x", Title: every.String(), Note: every.String(), Model: every.String(), State: Working}))
+	must(t, s.Put(Worker{ID: "x", Title: every.String(), Note: every.String(), Model: every.String(), State: Working}))
 	for range 2 {
-		tasks, err := s.List()
+		workers, err := s.List()
 		must(t, err)
-		got := tasks[0]
+		got := workers[0]
 		for _, text := range []string{got.Title, got.Name(), got.Note, got.Model} {
 			if text == "" || strings.ContainsFunc(text, unicode.IsControl) {
 				t.Errorf("read %q, want its text without the control characters", text)
 			}
 		}
-		got, err = s.Change("x", func(task *Task) { task.Title, task.Note = "a\u009b31mred", "b\bc" })
+		got, err = s.Change("x", func(worker *Worker) { worker.Title, worker.Note = "a\u009b31mred", "b\bc" })
 		must(t, err)
 	}
 	if got, err := s.List(); err != nil || strings.ContainsFunc(got[0].Name()+got[0].Note, unicode.IsControl) {
 		t.Errorf("after a change it reads %+v, %v", got, err)
+	}
+	// Nor does a mark that reorders text, which can make a command read as another one. The
+	// character that joins two emoji into one is no such mark, and stays.
+	for r := range unicode.MaxRune + 1 {
+		if joined := "a" + string(r) + "b"; unicode.Is(unicode.Bidi_Control, r) && clean(joined) != "ab" {
+			t.Errorf("%U gets through: %q", r, clean(joined))
+		}
+	}
+	const pair = "\U0001f469\u200d\U0001f4bb"
+	must(t, s.Put(Worker{ID: "x", Title: "left \u202eright " + pair, Note: "approve \u2066Bash\u2069", Model: "Opus\u200f 5.6", State: Working}))
+	if got, err := s.List(); err != nil || got[0].Title != "left right "+pair || got[0].Note != "approve Bash" || got[0].Model != "Opus 5.6" {
+		t.Errorf("with marks that reorder text it reads %q, %v", ids(t, s), err)
+	}
+	if err := CheckID("fm/\u202eapi"); err == nil {
+		t.Error("a mark that reorders text was taken in an ID")
 	}
 	for name, text := range map[string]string{
 		"junk.json":                "{",
@@ -356,16 +371,16 @@ func TestReadMakesTextSafe(t *testing.T) {
 	}
 }
 
-// A record written before tasks had a model reads as one that names none, and is written
+// A record written before workers had a model reads as one that names none, and is written
 // back without one.
 func TestModelIsOptional(t *testing.T) {
 	s := newStore(t)
-	must(t, s.Put(Task{ID: "new", Model: "Opus 5.6", State: Working}))
+	must(t, s.Put(Worker{ID: "new", Model: "Opus 5.6", State: Working}))
 	old := `{"id":"old","title":"api tests","state":"working","parent":{"session":"s1"},"since":"2026-01-02T03:04:05Z"}`
 	must(t, os.WriteFile(s.path("old"), []byte(old), 0o600))
 	for id, want := range map[string]string{"old": "", "new": "Opus 5.6"} {
-		if got, err := s.Change(id, func(task *Task) { task.Note = "seen" }); err != nil || got.Model != want || got.Note != "seen" {
-			t.Errorf("the task %s is %+v, %v, want the model %q", id, got, err, want)
+		if got, err := s.Change(id, func(worker *Worker) { worker.Note = "seen" }); err != nil || got.Model != want || got.Note != "seen" {
+			t.Errorf("the worker %s is %+v, %v, want the model %q", id, got, err, want)
 		}
 		data, err := os.ReadFile(s.path(id))
 		must(t, err)
@@ -375,12 +390,45 @@ func TestModelIsOptional(t *testing.T) {
 	}
 }
 
+// Open takes over the records in the folder "tasks", and leaves them where they are when the
+// store has records of its own.
+func TestOpenTakesOverTheFolderTasks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	first, err := Open()
+	must(t, err)
+	if got := ids(t, first); got != "" {
+		t.Errorf("a store that nothing was put in has %q", got)
+	}
+	tasks := Store{filepath.Join(filepath.Dir(first.dir), "tasks")}
+	must(t, tasks.Put(Worker{ID: "before", Title: "api tests", State: Working}))
+	s, err := Open()
+	must(t, err)
+	if _, err := s.Change("before", func(worker *Worker) { worker.State = Idle }); err != nil {
+		t.Errorf("a worker of that folder cannot be changed: %v", err)
+	}
+	if got, err := s.List(); err != nil || len(got) != 1 || got[0].Title != "api tests" || got[0].State != Idle {
+		t.Errorf("the store has %+v, %v; want the worker of that folder", got, err)
+	}
+	if _, err := os.Stat(tasks.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("that folder is still there: %v", err)
+	}
+
+	must(t, tasks.Put(Worker{ID: "late", State: Working}))
+	s, err = Open()
+	must(t, err)
+	if got, late := ids(t, s), ids(t, tasks); got != "before" || late != "late" {
+		t.Errorf("beside records of its own, the store has %q and that folder %q", got, late)
+	}
+}
+
 func TestSweep(t *testing.T) {
 	s := newStore(t)
 	must(t, s.Sweep())
-	must(t, s.Put(Task{ID: "runs", State: Working}))
-	must(t, s.Put(Task{ID: "over", State: Working, Until: time.Now().Add(-time.Minute)}))
-	must(t, s.Put(Task{ID: "dead", State: Working, PID: nobody}))
+	must(t, s.Put(Worker{ID: "runs", State: Working}))
+	must(t, s.Put(Worker{ID: "over", State: Working, Until: time.Now().Add(-time.Minute)}))
+	must(t, s.Put(Worker{ID: "dead", State: Working, PID: nobody}))
 	long := time.Now().Add(-2 * stale)
 	for _, name := range []string{".put-old", "junk-old.json", ".put-new", "junk-new.json"} {
 		file := filepath.Join(s.dir, name)
@@ -402,22 +450,22 @@ func TestSweep(t *testing.T) {
 	}
 }
 
-// A task stays with its Claude Code when that gets another session ID, and nobody's change
+// A worker stays with its Claude Code when that gets another session ID, and nobody's change
 // in between is undone.
 func TestRehomeAndFollow(t *testing.T) {
 	s := newStore(t)
 	first := Parent{Session: "s1", Block: "b1", PID: nobody}
-	must(t, s.Put(Task{ID: "mine", State: Working, Parent: first}))
-	must(t, s.Put(Task{ID: "other pane", State: Working, Parent: Parent{Session: "s1", Block: "b2", PID: nobody}}))
-	must(t, s.Put(Task{ID: "other process", State: Working, Parent: Parent{Session: "s1", Block: "b1", PID: another}}))
-	must(t, s.Put(Task{ID: "no pane", State: Working, Parent: Parent{Session: "s1"}}))
+	must(t, s.Put(Worker{ID: "mine", State: Working, Parent: first}))
+	must(t, s.Put(Worker{ID: "other pane", State: Working, Parent: Parent{Session: "s1", Block: "b2", PID: nobody}}))
+	must(t, s.Put(Worker{ID: "other process", State: Working, Parent: Parent{Session: "s1", Block: "b1", PID: another}}))
+	must(t, s.Put(Worker{ID: "no pane", State: Working, Parent: Parent{Session: "s1"}}))
 	parents := func() string {
 		t.Helper()
-		tasks, err := s.List()
+		workers, err := s.List()
 		must(t, err)
 		var all []string
-		for _, task := range tasks {
-			all = append(all, task.ID+"="+task.Parent.Session)
+		for _, worker := range workers {
+			all = append(all, worker.ID+"="+worker.Parent.Session)
 		}
 		return strings.Join(all, ", ")
 	}
@@ -442,9 +490,9 @@ func TestRehomeAndFollow(t *testing.T) {
 	}
 	// The session was resumed in another pane, by another process.
 	must(t, s.Rehome("mine", second, second.Moved("s2", "block:b9", another)))
-	tasks, err := s.List()
+	workers, err := s.List()
 	must(t, err)
-	if got := tasks[0].Parent; got != (Parent{Session: "s2", Block: "b9", PID: another}) {
+	if got := workers[0].Parent; got != (Parent{Session: "s2", Block: "b9", PID: another}) {
 		t.Errorf("after the resume the parent is %+v", got)
 	}
 	// A pane that does not tell its process keeps what is known of the last one.

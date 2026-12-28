@@ -77,7 +77,7 @@ What a session's recap says the session waits on.
 _Avoid_: waiting, by itself
 
 **Worker**:
-Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj task`. "Task" is the name of that command and of nothing else.
+Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj worker`.
 _Avoid_: task, background task, background (as a noun)
 
 ### What a session is to the user

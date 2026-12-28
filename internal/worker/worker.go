@@ -1,6 +1,6 @@
-// Package task keeps the work that a Claude Code session has handed to a process outside of
-// it, such as a worker in tmux, for the board to show on that session's card.
-package task
+// Package worker keeps the work that a Claude Code session has handed to a process outside of
+// it, such as a script in tmux, for the board to show on that session's card.
+package worker
 
 import (
 	"crypto/sha256"
@@ -23,11 +23,11 @@ import (
 
 // The environment of a worker names the session that it works for, and the worker itself.
 const (
-	ParentEnv = "PROJ_TASK_PARENT"
-	IDEnv     = "PROJ_TASK_ID"
+	ParentEnv = "PROJ_WORKER_PARENT"
+	IDEnv     = "PROJ_WORKER_ID"
 )
 
-// The states of a task.
+// The states of a worker.
 const (
 	Working = "working" // in a turn
 	Blocked = "blocked" // waits for an answer
@@ -40,10 +40,10 @@ const States = Working + ", " + Blocked + " or " + Idle
 // IsState reports whether a word names a state.
 func IsState(word string) bool { return word == Working || word == Blocked || word == Idle }
 
-// ErrNone is the error for a task that is not on record, or is over.
-var ErrNone = errors.New("no such task")
+// ErrNone is the error for a worker that is not on record, or is over.
+var ErrNone = errors.New("no such worker")
 
-// Parent names the Claude Code session that a task belongs to. The session ID is the same
+// Parent names the Claude Code session that a worker belongs to. The session ID is the same
 // wherever the session is resumed, but a new one takes its place when the user clears the
 // conversation. The pane and the process stay the same then, so the two together name the
 // session as well, for as long as that Claude Code runs.
@@ -160,8 +160,8 @@ func ParentHere(named string) (Parent, error) {
 	return Parent{}, errors.New("no session to report to: pass --parent, set " + ParentEnv + ", or run this from Claude Code")
 }
 
-// Task is one piece of handed-off work.
-type Task struct {
+// Worker is one piece of handed-off work.
+type Worker struct {
 	ID     string `json:"id"`
 	Title  string `json:"title,omitempty"`
 	State  string `json:"state"`
@@ -169,74 +169,78 @@ type Task struct {
 	Parent Parent `json:"parent"`
 
 	// Model is the model that it runs on, by the name to show, such as "Opus 5.6". It is
-	// empty when whoever reported the task named none.
+	// empty when whoever reported the worker named none.
 	Model string `json:"model,omitempty"`
 
-	// PID is the process whose life is the task's, and Born is when it started, as process
-	// tells it. Without a PID no process ends the task.
+	// PID is the process whose life is the worker's, and Born is when it started, as process
+	// tells it. Without a PID no process ends the worker.
 	PID  int    `json:"pid,omitempty"`
 	Born string `json:"born,omitempty"`
 
-	// Until is when the task ends without anyone saying so. The zero time is never.
+	// Until is when the worker ends without anyone saying so. The zero time is never.
 	Until time.Time `json:"until,omitzero"`
 
 	Since time.Time `json:"since"` // when it was reported
 }
 
-// Name is what the task is called where it is shown.
-func (t Task) Name() string {
-	if t.Title != "" {
-		return t.Title
+// Name is what the worker is called where it is shown.
+func (w Worker) Name() string {
+	if w.Title != "" {
+		return w.Title
 	}
-	return t.ID
+	return w.ID
 }
 
-// Bound ties the task's life to a process. It fails when the process does not run, since a
-// task that is over the moment it is reported says nothing.
-func (t Task) Bound(pid int) (Task, error) {
+// Bound ties the worker's life to a process. It fails when the process does not run, since a
+// worker that is over the moment it is reported says nothing.
+func (w Worker) Bound(pid int) (Worker, error) {
 	born, runs := process(pid)
 	if pid <= 0 || !runs {
-		return t, fmt.Errorf("process %d does not run", pid)
+		return w, fmt.Errorf("process %d does not run", pid)
 	}
-	t.PID, t.Born = pid, born
-	return t, nil
+	w.PID, w.Born = pid, born
+	return w, nil
 }
 
-// Alive reports whether the task still runs.
-func (t Task) Alive(now time.Time) bool {
-	if !t.Until.IsZero() && !now.Before(t.Until) {
+// Alive reports whether the worker still runs.
+func (w Worker) Alive(now time.Time) bool {
+	if !w.Until.IsZero() && !now.Before(w.Until) {
 		return false
 	}
-	if t.PID <= 0 {
+	if w.PID <= 0 {
 		return true
 	}
-	born, runs := process(t.PID)
+	born, runs := process(w.PID)
 	// Another process can have the ID by now. It started at another time.
-	return runs && (t.Born == "" || born == "" || born == t.Born)
+	return runs && (w.Born == "" || born == "" || born == w.Born)
 }
 
 // maxID is how long an ID can be, in bytes.
 const maxID = 200
 
-// CheckID tells why a text cannot be the ID of a task.
+// CheckID tells why a text cannot be the ID of a worker.
 func CheckID(id string) error {
 	switch {
 	case id == "":
-		return errors.New("a task needs an ID")
+		return errors.New("a worker needs an ID")
 	case len(id) > maxID:
-		return fmt.Errorf("the ID of a task has %d bytes at most", maxID)
+		return fmt.Errorf("the ID of a worker has %d bytes at most", maxID)
 	case id != clean(id):
-		return fmt.Errorf("%q cannot be the ID of a task: it has a control character, or spaces at an end or in a row", id)
+		return fmt.Errorf("%q cannot be the ID of a worker: it has a control character, a mark that reorders text, or spaces at an end or in a row", id)
 	}
 	return nil
 }
 
 // clean makes a text one line that is safe to print: without escape sequences and control
-// characters, and with single spaces.
+// characters, with single spaces, and without the marks that reorder text, which can make a
+// command read as another one.
 func clean(text string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case unicode.Is(unicode.Bidi_Control, r):
+			return -1
 		}
 		return r
 	}, ansi.Strip(text))
@@ -246,7 +250,7 @@ func clean(text string) string {
 // gone reports whether no process has an ID.
 func gone(pid int) bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
-// Store is the folder that holds the tasks, each in a file of its own. A task is read
+// Store is the folder that holds the workers, each in a file of its own. A worker is read
 // without a lock, because its file is put in place whole. Whatever changes one takes turns.
 type Store struct{ dir string }
 
@@ -256,14 +260,18 @@ func Open() (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	return Store{filepath.Join(cache, "proj", "tasks")}, nil
+	dir := filepath.Join(cache, "proj", "workers")
+	// Records of the same form can be in a folder that is named after "proj task", the command
+	// that wrote them. It moves whole, and stays as it is where dir holds something already.
+	_ = os.Rename(filepath.Join(cache, "proj", "tasks"), dir)
+	return Store{dir}, nil
 }
 
-// suffix ends the name of a task's file.
+// suffix ends the name of a worker's file.
 const suffix = ".json"
 
-// path is the file of the task with an ID. An ID names one task on this computer, whatever
-// session it belongs to, so that whoever ends or changes a task need not know its parent.
+// path is the file of the worker with an ID. An ID names one worker on this computer, whatever
+// session it belongs to, so that whoever ends or changes a worker need not know its parent.
 func (s Store) path(id string) string {
 	return filepath.Join(s.dir, fmt.Sprintf("%x", sha256.Sum256([]byte(id)))[:32]+suffix)
 }
@@ -277,9 +285,9 @@ func (s Store) turn() (*os.File, error) {
 	return lock.On(s.dir)
 }
 
-// Put writes a task, in place of the one that has the same ID.
-func (s Store) Put(t Task) error {
-	if err := CheckID(t.ID); err != nil {
+// Put writes a worker, in place of the one that has the same ID.
+func (s Store) Put(w Worker) error {
+	if err := CheckID(w.ID); err != nil {
 		return err
 	}
 	turn, err := s.turn()
@@ -287,15 +295,15 @@ func (s Store) Put(t Task) error {
 		return err
 	}
 	defer turn.Close()
-	return s.write(t)
+	return s.write(w)
 }
 
-func (s Store) write(t Task) error {
-	data, err := json.Marshal(t)
+func (s Store) write(w Worker) error {
+	data, err := json.Marshal(w)
 	if err != nil {
 		return err
 	}
-	// A reader sees the old task or the new one, and never half of one.
+	// A reader sees the old worker or the new one, and never half of one.
 	tmp, err := os.CreateTemp(s.dir, ".put-*")
 	if err != nil {
 		return err
@@ -308,39 +316,39 @@ func (s Store) write(t Task) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), s.path(t.ID))
+	return os.Rename(tmp.Name(), s.path(w.ID))
 }
 
-// read returns the task in a file, with its texts made safe to print. It is false for a file
-// that holds no task of the store.
-func (s Store) read(file string) (Task, bool) {
-	var t Task
+// read returns the worker in a file, with its texts made safe to print. It is false for a file
+// that holds no worker of the store.
+func (s Store) read(file string) (Worker, bool) {
+	var w Worker
 	data, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(data, &t) != nil || CheckID(t.ID) != nil || s.path(t.ID) != file {
-		return Task{}, false
+	if err != nil || json.Unmarshal(data, &w) != nil || CheckID(w.ID) != nil || s.path(w.ID) != file {
+		return Worker{}, false
 	}
-	t.Title, t.Note, t.State, t.Model = clean(t.Title), clean(t.Note), clean(t.State), clean(t.Model)
-	return t, true
+	w.Title, w.Note, w.State, w.Model = clean(w.Title), clean(w.Note), clean(w.State), clean(w.Model)
+	return w, true
 }
 
-// Change makes a change to a task that still runs, and returns the task as it is then. It
-// reads the task and writes it in one turn, so that of two changes at once neither is lost.
-func (s Store) Change(id string, change func(*Task)) (Task, error) {
+// Change makes a change to a worker that still runs, and returns the worker as it is then. It
+// reads the worker and writes it in one turn, so that of two changes at once neither is lost.
+func (s Store) Change(id string, change func(*Worker)) (Worker, error) {
 	turn, err := s.turn()
 	if err != nil {
-		return Task{}, err
+		return Worker{}, err
 	}
 	defer turn.Close()
-	t, ok := s.read(s.path(id))
-	if !ok || !t.Alive(time.Now()) {
-		return Task{}, ErrNone
+	w, ok := s.read(s.path(id))
+	if !ok || !w.Alive(time.Now()) {
+		return Worker{}, ErrNone
 	}
-	change(&t)
-	t.ID = id
-	return t, s.write(t)
+	change(&w)
+	w.ID = id
+	return w, s.write(w)
 }
 
-// Drop removes a task. One that is not there is no error.
+// Drop removes a worker. One that is not there is no error.
 func (s Store) Drop(id string) error {
 	turn, err := s.turn()
 	if err != nil {
@@ -353,39 +361,39 @@ func (s Store) Drop(id string) error {
 	return nil
 }
 
-// List reads every task that still runs, oldest first. It changes nothing, so any number of
+// List reads every worker that still runs, oldest first. It changes nothing, so any number of
 // readers can run at once.
-func (s Store) List() ([]Task, error) {
+func (s Store) List() ([]Worker, error) {
 	files, err := filepath.Glob(filepath.Join(s.dir, "*"+suffix))
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	var tasks []Task
+	var workers []Worker
 	for _, file := range files {
 		// A file can be removed after it was listed.
-		if t, ok := s.read(file); ok && t.Alive(now) {
-			tasks = append(tasks, t)
+		if w, ok := s.read(file); ok && w.Alive(now) {
+			workers = append(workers, w)
 		}
 	}
-	slices.SortStableFunc(tasks, func(a, b Task) int {
+	slices.SortStableFunc(workers, func(a, b Worker) int {
 		if order := a.Since.Compare(b.Since); order != 0 {
 			return order
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	return tasks, nil
+	return workers, nil
 }
 
-// Rehome gives a task another parent, unless its parent has changed since the caller read
-// it as was. A task that is gone is no error.
+// Rehome gives a worker another parent, unless its parent has changed since the caller read
+// it as was. A worker that is gone is no error.
 func (s Store) Rehome(id string, was, now Parent) error {
 	if was == now {
 		return nil
 	}
-	_, err := s.Change(id, func(t *Task) {
-		if t.Parent == was {
-			t.Parent = now
+	_, err := s.Change(id, func(w *Worker) {
+		if w.Parent == was {
+			w.Parent = now
 		}
 	})
 	if errors.Is(err, ErrNone) {
@@ -394,26 +402,26 @@ func (s Store) Rehome(id string, was, now Parent) error {
 	return err
 }
 
-// Follow gives the tasks of a Claude Code the session ID that it has now. It has another
-// one after the user clears the conversation, and its tasks stay with it.
+// Follow gives the workers of a Claude Code the session ID that it has now. It has another
+// one after the user clears the conversation, and its workers stay with it.
 func (s Store) Follow(p Parent) error {
 	if p.Session == "" {
 		return nil
 	}
-	tasks, err := s.List()
-	for _, t := range tasks {
-		if t.Parent.Session != p.Session && t.Parent.In(p.Block, p.PID) {
-			err = errors.Join(err, s.Rehome(t.ID, t.Parent, t.Parent.Moved(p.Session, p.Block, p.PID)))
+	workers, err := s.List()
+	for _, w := range workers {
+		if w.Parent.Session != p.Session && w.Parent.In(p.Block, p.PID) {
+			err = errors.Join(err, s.Rehome(w.ID, w.Parent, w.Parent.Moved(p.Session, p.Block, p.PID)))
 		}
 	}
 	return err
 }
 
-// stale is how old a file that holds no task has to be before Sweep removes it. A file that
+// stale is how old a file that holds no worker has to be before Sweep removes it. A file that
 // is being written is younger.
 const stale = time.Minute
 
-// Sweep removes the tasks that are over, and what a writer that was stopped left behind.
+// Sweep removes the workers that are over, and what a writer that was stopped left behind.
 func (s Store) Sweep() error {
 	turn, err := s.turn()
 	if err != nil {
@@ -427,10 +435,10 @@ func (s Store) Sweep() error {
 	now := time.Now()
 	for _, entry := range entries {
 		file := filepath.Join(s.dir, entry.Name())
-		t, ok := s.read(file)
+		w, ok := s.read(file)
 		switch info, err := entry.Info(); {
 		case err != nil || entry.IsDir():
-		case ok && !t.Alive(now), !ok && now.Sub(info.ModTime()) > stale:
+		case ok && !w.Alive(now), !ok && now.Sub(info.ModTime()) > stale:
 			os.Remove(file)
 		}
 	}
