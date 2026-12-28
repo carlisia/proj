@@ -468,7 +468,7 @@ func (p Project) Renamed() (Project, bool) {
 
 // Where returns where a directory of one of the project's sessions is now. That is the same
 // one, unless it is gone and was in the folder that the project had before it was moved or
-// renamed: a folder with the project's number or its title. Then it is the directory in the
+// renamed: a project folder with the same number or title. Then it is the directory in the
 // folder that the project has now, if that one is there.
 func (p Project) Where(dir string) string {
 	if dir == "" || p.Dir == "" {
@@ -481,6 +481,9 @@ func (p Project) Where(dir string) string {
 		name := filepath.Base(home)
 		if n := number(name); n == 0 || n != number(p.Name) && !strings.EqualFold(title(name), title(p.Name)) {
 			continue
+		}
+		if in := (Project{Dir: home}).sequence(); filepath.Base(in) != projectsDir && categoryOf(home) == "" {
+			continue // such as a worktree that is named after the project
 		}
 		within, err := filepath.Rel(home, dir)
 		if now := filepath.Join(p.Dir, within); err == nil && isFolder(now) {

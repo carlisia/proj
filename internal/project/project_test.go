@@ -310,7 +310,8 @@ func TestSetStatusNotesWhenAProjectIsDone(t *testing.T) {
 // A session that was started in the project's own folder is found there after the folder was
 // moved, or got another number or another title. Any other directory stays as it is.
 func TestWhereFollowsTheProjectsFolder(t *testing.T) {
-	root := t.TempDir()
+	vault := t.TempDir()
+	root := filepath.Join(vault, "01 Projects")
 	dir := filepath.Join(root, "work", "P-007 Garden shed")
 	write(t, filepath.Join(dir, "plans", "a.md"), "")
 	write(t, filepath.Join(root, "P-002 Bread", "a.md"), "")
@@ -328,6 +329,11 @@ func TestWhereFollowsTheProjectsFolder(t *testing.T) {
 		filepath.Join(root, "P-002 Bread"):                filepath.Join(root, "P-002 Bread"),
 		filepath.Join(root, "code"):                       filepath.Join(root, "code"),
 		"":                                                "",
+
+		filepath.Join(root, "x_inActive", "P-007 Shed"):           dir,
+		filepath.Join(root, "home", "x_inActive", "P-007 Shed"):   dir,
+		filepath.Join(vault, "worktrees", "P-7-fix-login"):        filepath.Join(vault, "worktrees", "P-7-fix-login"),
+		filepath.Join(root, "P-003 Bike", "trees", "P-7-fix-tap"): filepath.Join(root, "P-003 Bike", "trees", "P-7-fix-tap"),
 	} {
 		if got := p.Where(was); got != want {
 			t.Errorf("Where(%q) = %q, want %q", was, got, want)
