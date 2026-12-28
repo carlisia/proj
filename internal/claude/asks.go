@@ -66,6 +66,35 @@ func request(lines []string) (at int, leads bool) {
 	return at, leads
 }
 
+// Closing returns the end of a message when that end says a text and nothing else, for the
+// lines that Activity.Said has and a text such as Activity.Text. It returns those last lines
+// as one, with the Markdown of their words and without the mark of a heading or of a list
+// item, and how many lines of the message they are, the empty ones among them included.
+// What a message asks is one line of it, or two when the first only leads up to the second.
+//
+// A message that ends with anything else, be it one more line or a fenced block, has no
+// such end: Closing then returns "" and 0.
+func Closing(said []string, text string) (markdown string, lines int) {
+	told := ""
+	for i, found := len(said)-1, 0; i >= 0 && found < 2 && text != ""; i-- {
+		line := strings.TrimSpace(said[i])
+		switch {
+		case line == "":
+			continue
+		case strings.HasPrefix(line, "```"):
+			return "", 0
+		}
+		words := plain(line)
+		if line = lineMarkup.ReplaceAllString(line, ""); found > 0 {
+			line, words = line+" "+markdown, words+" "+told
+		}
+		if markdown, told, found = line, words, found+1; told == text {
+			return markdown, len(said) - i
+		}
+	}
+	return "", 0
+}
+
 // sentences splits a line after each sentence. The dot of "e.g.", "i.e." or "vs." ends none,
 // and neither does a mark that a small letter follows, as after a quoted question.
 func sentences(line string) []string {

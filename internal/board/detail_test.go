@@ -60,7 +60,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	}
 	if lacks := inOrder(detail,
 		"tab B1", "We're building the shed from the kit.", "Asks", "Paint it green?", saidHeading, " The shed", "The kit has two paints:",
-		"| paint | coats |", "| green | 2 |", " "+codeIndent+"paint --color green", "Paint it green?",
+		"| paint | coats |", "| green | 2 |", " "+codeIndent+"paint --color green",
 	); lacks != "" {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
@@ -73,6 +73,10 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " Asks "+floor) })
 	if at < 1 || !slices.Equal(detail[at-1:at+3], []string{"", detail[at], " Paint it green?", ""}) || !strings.HasPrefix(detail[at+3], " "+saidHeading) {
 		t.Errorf("what it asks is at line %d of the detail:\n%s", at, strings.Join(detail, "\n"))
+	}
+	// The message ends with it, and the pane has it once.
+	if n := strings.Count(text, "Paint it green?"); n != 1 {
+		t.Errorf("the detail has what it asks %d times:\n%s", n, text)
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if floor := []rune(lines[m.headerHeight()+m.bodyHeight()]); string(floor[m.listWidth()]) != floorJoint {
@@ -135,6 +139,75 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		if got := lasting(d); got != want {
 			t.Errorf("%v reads %q, want %q", d, got, want)
 		}
+	}
+}
+
+// The pane says once what a message ends with: under what the session asks, as the message
+// has it, and the message then ends before it. A message that goes on after what it asks
+// is whole, and so is one whose end takes more rows than what a session asks has.
+func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
+	m, _ := listBoard(t)
+	// show returns what the pane has under what the session asks, and under its last
+	// message, for a session that asks a text and said these lines.
+	show := func(m model, asked string, said ...string) (asks, message []string) {
+		t.Helper()
+		look := listLook()
+		pane, did := look.panes["s1"], look.did["s1"]
+		pane.Message, did.Text, did.Said = asked, asked, said
+		look.panes["s1"], look.did["s1"] = pane, did
+		detail := detailText(update(m, look))
+		at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " Asks "+floor) })
+		if at < 0 {
+			t.Fatalf("the detail has no heading for what is asked:\n%s", strings.Join(detail, "\n"))
+		}
+		rest := detail[at+1 : len(detail)-1]
+		for len(rest) > 0 && rest[len(rest)-1] == "" {
+			rest = rest[:len(rest)-1]
+		}
+		if i := slices.IndexFunc(rest, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) }); i >= 0 {
+			return rest[:i-1], rest[i+1:]
+		}
+		return rest, nil
+	}
+	long := strings.Repeat("Shall I paint the door of the shed green ", 9) + "now?"
+	for name, tt := range map[string]struct {
+		asked   string
+		said    []string
+		asks    []string
+		message []string
+	}{
+		"the end of a message": {
+			"Paint the door green?", []string{"The shed is up.", "", "- Paint the `door` _green_?"},
+			[]string{" Paint the `door` green?"}, []string{" The shed is up."},
+		},
+		"an end of two lines": {
+			"Waiting for you: the color of the door", []string{"Both coats are dry.", "", "Waiting for you:", "", "- the color of the door"},
+			[]string{" Waiting for you: the color of the door"}, []string{" Both coats are dry."},
+		},
+		"a line after what it asks": {
+			"Paint the door green?", []string{"Paint the door green?", "", "The brush is by the door."},
+			[]string{" Paint the door green?"}, []string{" Paint the door green?", "", " The brush is by the door."},
+		},
+		"what Claude Code asks for": {
+			"approve Bash: ls", []string{"I need to look.", "", "Paint the door green?"},
+			[]string{" approve Bash: ls"}, []string{" I need to look.", "", " Paint the door green?"},
+		},
+		"the message alone": {"Paint the door green?", []string{"Paint the **door** green?"}, []string{" Paint the door green?"}, nil},
+	} {
+		if asks, message := show(m, tt.asked, tt.said...); !slices.Equal(asks, tt.asks) || !slices.Equal(message, tt.message) {
+			t.Errorf("%s: it asks %q under a message of %q, want %q and %q", name, asks, message, tt.asks, tt.message)
+		}
+	}
+	// An end too long for what a session asks is cut off there, and whole in the message.
+	asks, message := show(m, long, "The shed is up.", "", long)
+	if len(asks) != maxAskLines || !strings.HasSuffix(asks[len(asks)-1], "...") || len(message) < 3 || !strings.HasSuffix(message[len(message)-1], "now?") {
+		t.Errorf("a long end: it asks %q under a message of %q", asks, message)
+	}
+	// On a known background what it asks has its code on a band, as the message has.
+	on := update(m, tea.BackgroundColorMsg{Color: color.Black})
+	asks, message = show(on, "Paint the door green?", "The shed is up.", "", "Paint the `door` green?")
+	if !slices.Equal(asks, []string{" Paint the door green?"}) || !slices.Equal(message, []string{" The shed is up."}) {
+		t.Errorf("on a known background: it asks %q under a message of %q", asks, message)
 	}
 }
 

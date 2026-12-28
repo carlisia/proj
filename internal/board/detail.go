@@ -345,17 +345,32 @@ func (m model) renderDetail(width, height int) []string {
 	if waits(pane.State) || m.set[p.Session] {
 		asks = cmp.Or(strings.TrimPrefix(pane.Message, "answer: "), did.Text)
 	}
+	// The pane says nothing twice. Where the message ends with what the session asks, and
+	// that fits here whole, it is here as the message has it, and the message ends before it.
+	message := did.Said
 	if asks != "" {
-		asked = append(asked, line(heading(cmp.Or(asksHeadings[pane.State], clearedHeading), pane.Since, text), nil))
+		ink := bold.Foreground(tint)
+		var rows [][]span
 		for _, part := range wrap(asks, text, maxAskLines) {
-			asked = append(asked, line([]span{{part, bold.Foreground(tint)}}, nil))
+			rows = append(rows, []span{{part, ink}})
+		}
+		closing, lines := claude.Closing(did.Said, asks)
+		if whole := wrapSpans(dressed(closing, ink, m.mix(m.ink(gray), codeShare)), text); lines > 0 && len(whole) <= maxAskLines {
+			rows, message = whole, did.Said[:len(did.Said)-lines]
+			for len(message) > 0 && strings.TrimSpace(message[len(message)-1]) == "" {
+				message = message[:len(message)-1]
+			}
+		}
+		asked = append(asked, line(heading(cmp.Or(asksHeadings[pane.State], clearedHeading), pane.Since, text), nil))
+		for _, spans := range rows {
+			asked = append(asked, line(spans, nil))
 		}
 	}
 	keys := line(m.detailKeys(*p, pane), nil)
 	// A heading says nothing without its text, so what the session asks is there whole,
 	// under a line of the top at least, or not at all.
 	if len(asked) > max(0, height-2) {
-		asked = nil
+		asked, message = nil, did.Said
 	}
 	room := height - len(top) - len(asked) - 1
 	// A detail too low for all of it gives up its latest message first, then what the
@@ -375,7 +390,7 @@ func (m model) renderDetail(width, height int) []string {
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
-	if lines := m.saidLines(did.Said, text); room-1 >= minDetailSaid && len(lines) > 0 && (len(did.Said) > 1 || undressed(did.Said[0]) != asks) {
+	if lines := m.saidLines(message, text); room-1 >= minDetailSaid && len(lines) > 0 {
 		if len(asked) > 0 {
 			said = append(said, "")
 		}

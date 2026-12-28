@@ -68,3 +68,46 @@ func TestGistFirstLine(t *testing.T) {
 		t.Errorf("an empty message: %q, asks %v", line, asks)
 	}
 }
+
+// What a message asks is its end when nothing comes after it. It is then told with the
+// Markdown of its words, without the mark of its line, and with how many lines it takes.
+func TestClosing(t *testing.T) {
+	fence := "```"
+	for name, tt := range map[string]struct {
+		message string
+		want    string // the end as one line, or "" when the message ends with something else
+		lines   int
+	}{
+		"a closing question":             {"Built it.\n\nShall I open a PR?", "Shall I open a PR?", 1},
+		"with the Markdown of its words": {"Built it.\n\nShall I run `go test` on _all_ of **it**?", "Shall I run `go test` on _all_ of **it**?", 1},
+		"with a link, by its text":       {"Shall I open [the PR](https://example.com/pr/1)?", "Shall I open the PR?", 1},
+		"an item of a list":              {"Two things are left.\n\n- Shall I open a PR?", "Shall I open a PR?", 1},
+		"a numbered item, indented":      {"Two things are left.\n\n  2. Shall I open a PR?", "Shall I open a PR?", 1},
+		"a heading":                      {"Built it.\n\n## Shall I open a PR?", "Shall I open a PR?", 1},
+		"a quoted line":                  {"> Which name do you want?", "Which name do you want?", 1},
+		"the message alone":              {"Shall I open a PR?", "Shall I open a PR?", 1},
+		"a line that leads up to it":     {"Both pass.\n\nWaiting for you:\n\n- the `color` of the door", "Waiting for you: the `color` of the door", 3},
+		"a line after the question":      {"Do you want the blue one?\n\nI left the old one in place.", "", 0},
+		"a fenced block after it":        {"Shall I run this?\n\n" + fence + "\ngo test ./...\n" + fence, "", 0},
+		"a question in its first line":   {"Shall I open a PR? It would hold both.\n\nThe rest is done.\n\nAnd so is this.", "", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text, asks := gist(tt.message)
+			lines, _ := said(tt.message)
+			if got, n := Closing(lines, text); !asks || got != tt.want || n != tt.lines {
+				t.Errorf("asks %v, and ends with %q in %d lines of %q, want %q in %d", asks, got, n, lines, tt.want, tt.lines)
+			}
+		})
+	}
+	// A text that the message does not end with, one that takes three of its lines, and no
+	// text at all.
+	lines := []string{"All of it.", "Built it.", "", "Shall I open a PR?"}
+	for _, text := range []string{"", "Built it.", "open a PR?", "All of it. Built it. Shall I open a PR?"} {
+		if got, n := Closing(lines, text); got != "" || n != 0 {
+			t.Errorf("for %q: %q in %d lines", text, got, n)
+		}
+	}
+	if got, n := Closing(nil, "Shall I open a PR?"); got != "" || n != 0 {
+		t.Errorf("of no lines: %q in %d lines", got, n)
+	}
+}
