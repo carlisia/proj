@@ -20,6 +20,8 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ### Changed
 
+- **Order of the cards:** `Active` and `Waiting` are in the order of activity, the latest first: that of a project's open session, or else of the last message of the session on its record, or else of its `README.md`. A card that you just moved to one of them is its first. `J` `K` reorder only `Unsorted` and `Backlog`, which stay in your order, and a card that goes back to `Backlog` is where its rank puts it. Every column used to be in the order of `rank`.
+- **Done:** the column has the ten projects that were done last, the latest first, and counts the earlier ones under them. `/` still finds every one of them and `proj open` opens it. It had every done project, in the order of `rank`.
 - **Search:** `/` also finds a card by what it says of its open session: the tab's label, the working folder, what Claude asks for or said last, and its background tasks. It looked only at the project's number and title.
 - **Alerts:** a session whose tab is in front in the Rex app sends no alert, since you are looking at it. If you leave the tab while it still waits, the alert is sent then.
 - **Filters follow your card:** with a filter on, when the selected card's session changes state, the filter switches to the one the card is now in and keeps it selected, as from `Working` to `unread` when its turn ends. The card used to stay behind under a filter that no longer matched it. Clearing a card with `c` leaves the filter where it is while other cards need you, and goes to `unread` with the card when it was the last.

@@ -27,12 +27,18 @@ func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, st
 	t.Helper()
 	root := t.TempDir()
 	for name, status := range statuses {
-		p := project.Project{Dir: filepath.Join(root, name)}
-		if err := os.Mkdir(p.Dir, 0o755); err != nil {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if status != "" {
-			if err := p.SetStatus(status); err != nil {
+			// The notes are all of one time and tell of no day when a project was done, so
+			// the cards of every column are in the order of their ranks.
+			readme := filepath.Join(dir, "README.md")
+			if err := os.WriteFile(readme, []byte("---\nstatus: "+status+"\n---\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(readme, created, created); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -42,6 +48,9 @@ func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, st
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
 	return update(m, m.loadProjects()()), root
 }
+
+// created is when newBoard wrote the README.md of each of its projects.
+var created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func update(m model, msg tea.Msg) model {
 	next, _ := m.Update(msg)
@@ -166,7 +175,7 @@ func order(m model) string {
 
 func TestReorder(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{
-		"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active",
+		"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "backlog", "P-004 d": "backlog",
 	}, Options{})
 	for _, step := range []struct{ key, want string }{
 		{"J", "c d b a"},
@@ -187,7 +196,7 @@ func TestReorder(t *testing.T) {
 }
 
 func TestReorderPastEqualRanks(t *testing.T) {
-	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-002 c": "active"}, Options{})
+	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-002 c": "backlog"}, Options{})
 	m = press(m, "G", "K")
 	if got := order(m); got != "a c b" {
 		t.Errorf("up: %q", got)
@@ -1195,7 +1204,7 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if w := lipgloss.Width(lines[27]); w != 92 {
 		t.Errorf("the selection is %d wide, want the whole 92", w)
 	}
-	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"HJKL move") {
+	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"HL move") {
 		t.Errorf("the keys read %q", lines[29])
 	}
 }
@@ -1507,7 +1516,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	}
 	// The hints of several keys, and the gaps, take no click. Nor does the line above.
 	before := m
-	for _, text := range []string{"hjkl gG select", "HJKL move"} {
+	for _, text := range []string{"hjkl gG select", "HL move"} {
 		if next, cmd := tap(m, text); cmd != nil || next.picked != before.picked || next.column != before.column || next.filter != before.filter {
 			t.Errorf("a click on %q does something", text)
 		}
@@ -1675,8 +1684,9 @@ func TestDraggingACard(t *testing.T) {
 		t.Errorf("to another column: %q, %v", p.Status, err)
 	}
 	drag("P-001", "P-001")
+	// The project that was done last is the first of those that are done.
 	drag("P-003", "P-005")
-	if names(backlog) != "21" || names(len(columns)-1) != "53" {
+	if names(backlog) != "21" || names(len(columns)-1) != "35" {
 		t.Errorf("at the end: %s, %s", names(backlog), names(len(columns)-1))
 	}
 }

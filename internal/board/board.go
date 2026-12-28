@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -108,11 +109,18 @@ type model struct {
 	loose  []project.Project // stand-ins for sessions of no project, see looseSessions
 	filter filter
 	cards  [][]project.Project        // those the filter lets through, one slice per column
+	older  int                        // how many more are done, and not among the cards, see maxDone
 	panes  map[string]rex.Pane        // by Claude Code session ID
 	raw    map[string]rex.Pane        // the same, as they were before seen changed their states
 	set    map[string]bool            // the sessions whose wait the user cleared, see clearKey
 	did    map[string]claude.Activity // the same
 	limits claude.Limits
+
+	// said is when the last message of each session on record was said, by its ID. It is the
+	// zero time for a session that does not tell. It has the sessions of the cards that
+	// are in the order of activity.
+	said    map[string]time.Time
+	reading *sync.Mutex // held while Options.Activity is called
 
 	asked      time.Time // when the limits were last refreshed
 	refreshing bool      // whether they are being refreshed
@@ -178,6 +186,7 @@ type (
 		projects []project.Project
 		err      error
 		edits    int
+		said     map[string]time.Time // see model.said
 	}
 	panesMsg struct {
 		panes  map[string]rex.Pane
@@ -197,7 +206,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -205,15 +214,41 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) loadProjects() tea.Cmd {
-	load, edits := m.opts.Load, m.edits
+	load, edits, read, known, open := m.opts.Load, m.edits, m.reader(), m.said, m.raw
 	return func() tea.Msg {
 		projects, err := load()
-		return projectsMsg{projects, err, edits}
+		said := map[string]time.Time{}
+		// The sessions on record tell when their projects were last worked on, for the order
+		// of the cards, whether they are open or not.
+		for _, p := range projects {
+			// A session that did not tell is asked again only while it is open: it has
+			// nothing new to tell before that.
+			at, asked := known[p.Session]
+			if _, isOpen := open[p.Session]; read == nil || p.Session == "" || !byActivity(p) || asked && at.IsZero() && !isOpen {
+				continue
+			}
+			said[p.Session] = read(p.Session).SaidAt
+		}
+		return projectsMsg{projects, err, edits, said}
+	}
+}
+
+// reader returns Options.Activity for one call at a time, whichever command makes it. It is
+// nil when the board has none.
+func (m model) reader() func(session string) claude.Activity {
+	read, one := m.opts.Activity, m.reading
+	if read == nil {
+		return nil
+	}
+	return func(session string) claude.Activity {
+		one.Lock()
+		defer one.Unlock()
+		return read(session)
 	}
 }
 
 func (m model) loadPanes() tea.Cmd {
-	find, read, committed, left := m.opts.Panes, m.opts.Activity, m.opts.Committed, m.opts.Limits
+	find, read, committed, left := m.opts.Panes, m.reader(), m.opts.Committed, m.opts.Limits
 	if find == nil {
 		return nil
 	}
@@ -302,6 +337,12 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		return m, m.loadPanes()
 	case projectsMsg:
 		m.refreshed(&m.loadError, msg.err)
+		if len(msg.said) > 0 {
+			said := make(map[string]time.Time, len(m.said)+len(msg.said))
+			maps.Copy(said, m.said)
+			maps.Copy(said, msg.said)
+			m.said = said
+		}
 		if msg.edits == m.edits && (msg.err == nil || msg.projects != nil) {
 			m.place(msg.projects)
 		}
@@ -719,10 +760,38 @@ func (m *model) place(projects []project.Project) {
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
-	for _, cards := range m.cards {
-		slices.SortFunc(cards, func(a, b project.Project) int {
+	for c, cards := range m.cards {
+		byRank := func(a, b project.Project) int {
 			return cmp.Or(cmp.Compare(b.Rank, a.Rank), cmp.Compare(b.Name, a.Name))
+		}
+		if sorted[c] == "" {
+			slices.SortFunc(cards, byRank)
+			continue
+		}
+		at := make(map[string]time.Time, len(cards))
+		for _, p := range cards {
+			at[key(p)] = m.activity(p)
+		}
+		// A project that does not tell when it was done comes after those that do. The rank
+		// orders the cards of one time, and none of them otherwise.
+		slices.SortFunc(cards, func(a, b project.Project) int {
+			return cmp.Or(b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
 		})
+	}
+	// The cards that are done are those of the projects that were done last. One that is
+	// selected or has an open session is a card too, and so is every one that a search finds.
+	m.older = 0
+	searching := m.view == projectsView && len(strings.Fields(m.query)) > 0
+	if cards := m.cards[done]; len(cards) > maxDone && !searching {
+		kept := cards[:maxDone:maxDone]
+		for _, p := range cards[maxDone:] {
+			if _, isOpen := m.pane(p); isOpen || key(p) == m.picked {
+				kept = append(kept, p)
+				continue
+			}
+			m.older++
+		}
+		m.cards[done] = kept
 	}
 	if !m.loaded {
 		m.loaded = true
@@ -750,6 +819,40 @@ func (m model) firstFull() int {
 
 func columnOf(status string) int {
 	return max(unsorted, slices.Index(columns, strings.ToLower(status)))
+}
+
+// sorted says how the cards of a column are in order, for each column that the board keeps
+// in order itself. The cards of the other columns are in the order that the user gives them,
+// which is their rank.
+var sorted = map[int]string{active: "by activity", waiting: "by activity", done: "by when its projects were done"}
+
+// maxDone is how many cards the Done column has: those of the projects that were done last.
+// The other projects that are done are counted under them.
+const maxDone = 10
+
+// movesCount is whether a move to another column counts as activity of a project, so that
+// its card comes first where it is moved to. No time of a move is kept: a move writes the
+// project's README.md, and so does every other change of that file, by the board or by hand.
+const movesCount = true
+
+// byActivity reports whether a project's card is in the order of what activity returns.
+func byActivity(p project.Project) bool {
+	return sorted[columnOf(p.Status)] != "" && p.Finished.IsZero()
+}
+
+// activity returns when a project was last active: when its open session last reported, or
+// else when the session that it has on record said its last message, or else when its
+// README.md was last written. With movesCount, a README.md that was written later than the
+// session tells counts for more. It is the zero time for a project that tells none of them.
+func (m model) activity(p project.Project) time.Time {
+	at := m.said[p.Session]
+	if pane, isOpen := m.pane(p); isOpen && !pane.Since.IsZero() {
+		at = pane.Since
+	}
+	if at.IsZero() || movesCount && p.Changed.After(at) {
+		at = p.Changed
+	}
+	return at
 }
 
 // selectColumn goes to the next column that has cards, to the left (-1) or right (1). It
@@ -846,6 +949,12 @@ func (m *model) move(by int) {
 func (m *model) reorder(by, past int) {
 	p := m.selected()
 	if p == nil {
+		return
+	}
+	// The cards of such a column have no place but the one that the board gives them.
+	if order := sorted[m.column]; order != "" {
+		name := columns[m.column]
+		m.report(strings.ToUpper(name[:1])+name[1:]+" is sorted "+order+"; "+moveKeys+" move a card", nil)
 		return
 	}
 	cards := m.cards[m.column]

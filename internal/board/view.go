@@ -58,6 +58,10 @@ type shortcut struct {
 	rank        int
 }
 
+// moveKeys are the keys that move a card to a column beside its own. They are all that the
+// help line names for a column whose cards the board keeps in order.
+const moveKeys = "HL"
+
 const (
 	keyGap = "   "
 	// floor is the line between the columns and the footer, and floorJoint is where the rule
@@ -373,6 +377,10 @@ func (m model) shownKeys() []shortcut {
 		// A board that does not look at sessions has no list of them to go to.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == viewKey })
 	}
+	if m.view == projectsView && sorted[m.column] != "" {
+		keys = slices.Clone(keys)
+		keys[slices.IndexFunc(keys, func(k shortcut) bool { return k.does == "move" })].press = moveKeys
+	}
 	if does := m.clears(); does != "" {
 		at := slices.IndexFunc(keys, func(k shortcut) bool { return k.press == "n" }) + 1
 		keys = slices.Insert(slices.Clone(keys), at, shortcut{clearKey, does, 1})
@@ -493,8 +501,21 @@ func (m model) visible(l lane) (cards []string, from, to int) {
 		picked = m.index()
 	}
 	// The heading, and a line above and below the cards for the counts of hidden ones.
-	from, to = window(cards, m.first[l.column], picked, m.bodyHeight()-3)
+	height := m.bodyHeight() - 3
+	if m.earlier(l) != "" {
+		height--
+	}
+	from, to = window(cards, m.first[l.column], picked, height)
 	return cards, from, to
+}
+
+// earlier is the line under the cards of a lane that counts the projects which were done
+// before those of the cards. It is empty for a lane that has all its cards.
+func (m model) earlier(l lane) string {
+	if l.column != done || m.older == 0 {
+		return ""
+	}
+	return dim.Render(fmt.Sprintf("  %d done earlier", m.older))
 }
 
 func (m model) renderLane(l lane) string {
@@ -516,7 +537,14 @@ func (m model) renderLane(l lane) string {
 		heading += bold.Render(moreRight)
 	}
 	lines := append([]string{ansi.Truncate(heading, l.width, ""), above}, cards[from:to]...)
-	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(append(lines, below), "\n"))
+	// The count of the earlier ones is the last line, right under the cards when they all show.
+	if below != "" || m.earlier(l) == "" {
+		lines = append(lines, below)
+	}
+	if earlier := m.earlier(l); earlier != "" {
+		lines = append(lines, earlier)
+	}
+	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(lines, "\n"))
 }
 
 // at returns the column and the card at a point of the screen, or -1 for either, and
