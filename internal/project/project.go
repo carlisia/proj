@@ -161,24 +161,39 @@ func Create(root, title string) (string, error) {
 
 // highestNumber returns the highest number of a folder in root or its inactive folder. A link
 // counts wherever it leads, since a project on a disk that is away keeps its number.
+//
+// The two folders are read one after the other, so a project that leaves the inactive one in
+// between is in neither reading. Its arrival changes root, and both are then read again. A
+// number that any reading saw counts, so that a root which keeps changing ends the tries with
+// the highest of them all.
 func highestNumber(root string) (int, error) {
 	highest := 0
-	for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
-		entries, err := os.ReadDir(parent)
-		if errors.Is(err, fs.ErrNotExist) && parent != root {
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		for _, e := range entries {
-			if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
-				highest = max(highest, number(e.Name()))
+	for range maxTries {
+		before := changed(root)
+		for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
+			entries, err := os.ReadDir(parent)
+			if errors.Is(err, fs.ErrNotExist) && parent != root {
+				continue
 			}
+			if err != nil {
+				return 0, err
+			}
+			for _, e := range entries {
+				if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+					highest = max(highest, number(e.Name()))
+				}
+			}
+			afterReading(parent)
+		}
+		if changed(root).Equal(before) {
+			break
 		}
 	}
 	return highest, nil
 }
+
+// afterReading runs when highestNumber has read a folder, for a test to move a project then.
+var afterReading = func(dir string) {}
 
 // Current returns the projects in root, leaving out the inactive folder. The error names
 // projects that cannot be read, and the others are returned all the same.

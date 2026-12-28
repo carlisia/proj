@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Every writer changes a different property, so all of the changes must be there afterwards.
@@ -233,6 +234,47 @@ func TestCreateCountsALinkToNowhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	if dir, err := Create(root, "t"); err != nil || filepath.Base(dir) != "P-003 t" {
+		t.Errorf("Create = %q, %v", dir, err)
+	}
+}
+
+// A project that stops being inactive while the next number is looked for keeps its own: it is
+// in neither folder when each is read, the active one first.
+func TestCreateCountsAProjectThatMovesMeanwhile(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "P-001 here", "a.md"), "")
+	inactive, active := filepath.Join(root, "x_inActive", "P-007 back"), filepath.Join(root, "P-007 back")
+	write(t, filepath.Join(inactive, "a.md"), "")
+	moves := 0
+	afterReading = func(dir string) {
+		if dir != root || moves > 0 {
+			return
+		}
+		moves++
+		if err := os.Rename(inactive, active); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterReading = func(string) {} })
+	if dir, err := Create(root, "t"); err != nil || filepath.Base(dir) != "P-008 t" || moves != 1 {
+		t.Errorf("Create = %q, %v, after %d moves", dir, err, moves)
+	}
+}
+
+// A folder that changes at every reading does not hold a new project up.
+func TestCreateEndsWhileTheFolderKeepsChanging(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "x_inActive", "P-007 old", "a.md"), "")
+	changes := 0
+	afterReading = func(dir string) {
+		changes++
+		at := time.Now().Add(time.Duration(changes) * time.Second)
+		if err := os.Chtimes(root, at, at); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterReading = func(string) {} })
+	if dir, err := Create(root, "t"); err != nil || filepath.Base(dir) != "P-008 t" {
 		t.Errorf("Create = %q, %v", dir, err)
 	}
 }
