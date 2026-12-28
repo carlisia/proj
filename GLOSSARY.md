@@ -102,6 +102,16 @@ _Avoid_: done, finished
 A session of which the user has told the board that they have seen what it needs. It stops counting as one that needs them until it says something new.
 _Avoid_: set aside
 
+### What is used
+
+**Provider**:
+A service that models are used through, and that tells how much of it the user has used: Claude, Codex or Amp. The header shows what one of them tells.
+_Avoid_: plan, account, model, agent
+
+**Limit**:
+What a provider lets the user use in one window of time, such as a week, told as the share that is used. A provider can have several. One that tells of an amount that is left has a balance, and no limit.
+_Avoid_: quota, meter (the bar that a limit is drawn as), window by itself
+
 ### Words of the projects alone
 
 **Waiting**:
