@@ -144,6 +144,9 @@ func (m *model) show(v view) {
 		}
 	default:
 		if i := slices.IndexFunc(m.all, is); i >= 0 {
+			if !m.here(m.all[i]) {
+				m.showCategory(m.all[i].Category)
+			}
 			m.goWith(m.all[i])
 			m.place(m.all)
 		}
@@ -766,7 +769,7 @@ func (m model) viewNames() []viewName {
 	}
 	names := []viewName{
 		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.countOpen(open))},
-		{view: projectsView, text: fmt.Sprintf("PROJECTS %d", len(m.all))},
+		{view: projectsView, text: fmt.Sprintf("PROJECTS %d", m.count(everything))},
 	}
 	x := 0
 	for i := range names {

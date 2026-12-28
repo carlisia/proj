@@ -60,8 +60,12 @@ func boardCmd() *cobra.Command {
 			}
 
 			opts := board.Options{
-				Load: func() ([]project.Project, error) { return project.Current(root) },
-				Once: once,
+				Load:       func() ([]project.Project, error) { return project.Current(root) },
+				Categories: func() ([]string, error) { return project.Categories(root) },
+				Once:       once,
+			}
+			if file, err := categoryFile(); err == nil {
+				opts.CategoryFile = file
 			}
 			watcher := new(rex.Watcher)
 			defer watcher.Close()

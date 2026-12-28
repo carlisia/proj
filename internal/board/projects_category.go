@@ -1,0 +1,181 @@
+package board
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/carlisia/rex-proj/internal/project"
+)
+
+// noCategory is what the board calls the place of the projects that are in no category.
+const noCategory = "no category"
+
+// here reports whether a project is in the category that the projects view shows. The whole
+// vault is, where there are no categories.
+func (m model) here(p project.Project) bool {
+	return len(m.categories) == 0 || p.Category == m.category
+}
+
+// in says which category a project of this one is in, for after another word. It is empty in a
+// vault without categories.
+func (m model) in(category string) string {
+	switch {
+	case len(m.categories) == 0:
+		return ""
+	case category == "":
+		return " in " + noCategory
+	}
+	return " in " + category
+}
+
+// named tells in the header which category is up. It is nil in a vault without categories.
+func (m model) named(style lipgloss.Style) []span {
+	if len(m.categories) == 0 {
+		return nil
+	}
+	return []span{{m.in(m.category), style}}
+}
+
+// showCategory has the projects view show a category, with the card that was selected there
+// last, and notes it for the next board and for the commands. The caller places the cards.
+func (m *model) showCategory(category string) {
+	m.picks = maps.Clone(m.picks)
+	if m.picks == nil {
+		m.picks = map[string]string{}
+	}
+	m.picks[m.category] = m.picked
+	m.category, m.picked = category, m.picks[category]
+	m.home, m.landed = "", ""
+	file := m.opts.CategoryFile
+	if file == "" {
+		return
+	}
+	// One that cannot be written costs the next board its start, which is not worth an error.
+	tmp := file + ".tmp"
+	if os.MkdirAll(filepath.Dir(file), 0o755) == nil && os.WriteFile(tmp, []byte(category), 0o644) == nil {
+		_ = os.Rename(tmp, file)
+	}
+}
+
+// keepCategory settles which category is up, and reports whether that is another one. The
+// board comes up on the one that was seen last. One that is gone gives way to the one that has
+// the selected project, or else to the first.
+func (m *model) keepCategory() bool {
+	if len(m.categories) == 0 {
+		m.category = ""
+		return false
+	}
+	to, found := m.category, m.loaded
+	if !m.loaded && m.opts.CategoryFile != "" {
+		last, err := os.ReadFile(m.opts.CategoryFile)
+		to, found = string(last), err == nil
+	}
+	if !found || !slices.Contains(m.categories, to) {
+		to = m.categories[0]
+		if i := slices.IndexFunc(m.all, func(p project.Project) bool { return key(p) == m.picked }); i >= 0 && slices.Contains(m.categories, m.all[i].Category) {
+			to = m.all[i].Category
+		}
+	}
+	if to == m.category {
+		return false
+	}
+	picked := m.picked
+	m.showCategory(to)
+	if i := slices.IndexFunc(m.all, func(p project.Project) bool { return key(p) == picked }); i >= 0 && m.here(m.all[i]) {
+		m.picked = picked
+	}
+	return true
+}
+
+// nextCategory goes to the next category, and from the last one to the first.
+func (m *model) nextCategory() {
+	if len(m.categories) == 1 {
+		m.report(m.category+" is the only category", nil)
+		return
+	}
+	at := slices.Index(m.categories, m.category) + 1
+	m.showCategory(m.categories[at%len(m.categories)])
+	m.place(m.all)
+	if m.card() == nil {
+		m.column = m.firstFull()
+		m.selectCard(0)
+	}
+}
+
+// aim asks the user whether to move the selected project to the category after another one,
+// among those that it can go to.
+func (m *model) aim(after string) {
+	p := m.card()
+	if p == nil {
+		return
+	}
+	if p.Category == "" {
+		m.report(p.Name+" is in no category yet; drag its folder into one in Obsidian, which keeps its number", nil)
+		return
+	}
+	to := m.aims(*p)
+	if len(to) == 0 {
+		m.report("there is no category but "+p.Category+"; a folder beside it makes one", nil)
+		return
+	}
+	m.aimed.key, m.aimed.to = key(*p), to[(slices.Index(to, after)+1)%len(to)]
+}
+
+// aims returns the categories that a project can move to.
+func (m model) aims(p project.Project) []string {
+	return slices.DeleteFunc(slices.Clone(m.categories), func(c string) bool { return c == "" || c == p.Category })
+}
+
+// aimKey does what a key means while the board asks where a project goes, and reports whether
+// it took the key. Any other key leaves the project where it is, and does what it always does.
+func (m *model) aimKey(key string) bool {
+	aimed := m.aimed
+	m.aimed = aim{}
+	if aimed.key == "" {
+		return false
+	}
+	switch key {
+	case openKey:
+		m.moveTo(aimed)
+	case moveToKey:
+		m.aim(aimed.to)
+	case escKey:
+	default:
+		return false
+	}
+	return true
+}
+
+// aim is a move of a project to another category that the user is asked about. It is the zero
+// one while there is none.
+type aim struct {
+	key string // of the card
+	to  string // the category
+}
+
+// moveTo moves the selected project to another category. The view stays, with the card beside
+// it selected.
+func (m *model) moveTo(aimed aim) {
+	p := m.card()
+	if p == nil || key(*p) != aimed.key {
+		m.report("another card is selected now, so nothing was moved", nil)
+		return
+	}
+	was := *p
+	now, err := was.MoveTo(aimed.to)
+	if err != nil {
+		m.report("", err)
+		return
+	}
+	said := was.FullName() + " is now " + now.FullName()
+	if _, isOpen := m.session(was); isOpen {
+		said += "; its open session still has the old folder"
+	}
+	m.picked = m.neighbor()
+	m.replace(&was, now)
+	m.report(said, nil)
+}

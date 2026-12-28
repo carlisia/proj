@@ -80,6 +80,7 @@ func (m *model) place(projects []project.Project) {
 		}
 	}
 	m.all = projects
+	switched := m.keepCategory()
 	m.sessions = m.joined()
 	// The selected row of the list stays so wherever its session now is in it. When the
 	// session has closed, the row that took its place is selected.
@@ -110,7 +111,7 @@ func (m *model) place(projects []project.Project) {
 	}
 	m.cards = make([][]project.Project, len(columns))
 	for _, p := range projects {
-		if !shows(p) {
+		if !m.here(p) || !shows(p) {
 			continue
 		}
 		c := columnOf(p.Status)
@@ -162,7 +163,7 @@ func (m *model) place(projects []project.Project) {
 			return
 		}
 	}
-	if len(m.cards[m.column]) == 0 && (m.filter != everything || m.query != "") {
+	if len(m.cards[m.column]) == 0 && (switched || m.filter != everything || m.query != "") {
 		m.column = m.firstFull()
 	}
 	m.selectCard(0)
@@ -235,6 +236,15 @@ func (m *model) projectsKey(key string) bool {
 		m.nextFilter(1)
 	case backTabKey:
 		m.nextFilter(-1)
+	case categoryKey, moveToKey:
+		if len(m.categories) == 0 {
+			return false
+		}
+		if key == moveToKey {
+			m.aim("")
+			return true
+		}
+		m.nextCategory()
 	default:
 		return false
 	}
@@ -284,6 +294,19 @@ func (m model) card() *project.Project {
 	return &cards[m.index()]
 }
 
+// neighbor returns the key of the card after the selected one in its column, or of the one before
+// the last. It is empty when the selected card is the only one.
+func (m model) neighbor() string {
+	cards, i := m.cards[m.column], m.index()
+	if len(cards) < 2 {
+		return ""
+	}
+	if i++; i == len(cards) {
+		i -= 2
+	}
+	return key(cards[i])
+}
+
 // move changes the selected project's status to that of a neighboring column.
 func (m *model) move(by int) {
 	p, to := m.selected(), m.column+by
@@ -306,12 +329,9 @@ func (m *model) move(by int) {
 		return
 	}
 	// Coming back to this column then selects the card after the moved one.
-	if cards, i := m.cards[m.column], m.index(); len(cards) > 1 {
-		if i++; i == len(cards) {
-			i -= 2
-		}
+	if near := m.neighbor(); near != "" {
 		m.left = slices.Clone(m.left)
-		m.left[m.column] = key(cards[i])
+		m.left[m.column] = near
 	}
 	m.replace(p, moved)
 	m.report(moved.Name+" -> "+cmp.Or(columns[to], "unsorted"), nil)

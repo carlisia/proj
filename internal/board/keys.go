@@ -24,6 +24,9 @@ const (
 	tabKey     = "tab"          // the next filter of the projects, or group of the list
 	backTabKey = shift + tabKey // the one before
 
+	categoryKey = "s" // shows the projects of the next category
+	moveToKey   = "m" // moves the selected project to another category, which it asks for
+
 	openKey     = "enter"     // opens the session of what is selected
 	freshKey    = "F"         // starts a new session of the project, from its checkpoint
 	findKey     = "/"         // starts a search
@@ -93,6 +96,8 @@ var projectsKeys = []shortcut{
 	{findKey, "find", 2},
 	{needsYouKey, "needs you", 1},
 	{tabKey, "filter", 3},
+	{categoryKey, "category", 2},
+	{moveToKey, "move to", 5},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", 0},
 }
@@ -116,6 +121,13 @@ var findKeys = []shortcut{
 	{escKey, "back to the board", 0},
 }
 
+// aimKeys is the help line while the board asks where a project goes.
+var aimKeys = []shortcut{
+	{openKey, "move it", 0},
+	{moveToKey, "another category", 0},
+	{escKey, "leave it", 0},
+}
+
 // moveKeys are the keys that move a card to a column beside its own. They are all that the
 // help line names for a column whose cards the board keeps in order.
 const moveKeys = moveLeftKey + moveRightKey
@@ -132,6 +144,8 @@ var taps = map[string]tea.KeyPressMsg{
 	quitKey:     {Code: rune(quitKey[0]), Text: quitKey},
 	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
+	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
+	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
 }
 
 // press takes a key on the board, as the terminal tells of it. The area that owns the view
@@ -140,7 +154,7 @@ var taps = map[string]tea.KeyPressMsg{
 func (m model) press(key string) (model, tea.Cmd) {
 	m.report("", nil)
 	key = keyName(key)
-	if m.areaKey(key) {
+	if m.aimKey(key) || m.areaKey(key) {
 		return m, nil
 	}
 	switch key {

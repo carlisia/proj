@@ -40,11 +40,11 @@ func (m model) passes(p project.Project, f filter) bool {
 	return f == everything || isOpen && s.passes(f)
 }
 
-// count returns how many cards a filter lets through.
+// count returns how many cards here a filter lets through.
 func (m model) count(f filter) int {
 	n := 0
 	for _, p := range m.all {
-		if m.passes(p, f) {
+		if m.here(p) && m.passes(p, f) {
 			n++
 		}
 	}
@@ -128,7 +128,7 @@ func (m model) chips() []chip {
 				texts[f] = ""
 			}
 		}
-		for f := open; f < needsYou && width() > m.width; f++ {
+		for f := open; f < needsYou && width() > m.width-lipgloss.Width(m.in(m.category)); f++ {
 			if f != m.filter {
 				texts[f] = ""
 			}

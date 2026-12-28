@@ -1,0 +1,275 @@
+package board
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
+)
+
+// filedBoard returns a loaded board over a vault with these folders in its projects folder,
+// each an active project unless its name is that of a category, and that folder. The session
+// of a project has the last letter of its name.
+func filedBoard(t *testing.T, opts Options, folders ...string) (model, string) {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "01 Projects")
+	for _, folder := range folders {
+		dir := filepath.Join(root, folder)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(filepath.Base(folder), "P-") {
+			continue
+		}
+		note := "---\nstatus: active\nclaude_session: " + folder[len(folder)-1:] + "\n---\n"
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(note), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(dir, "README.md"), created, created); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts.Load = func() ([]project.Project, error) { return project.Current(root) }
+	opts.Categories = func() ([]string, error) { return project.Categories(root) }
+	m := update(newModel(opts), tea.WindowSizeMsg{Width: 130, Height: 30})
+	return reload(m), root
+}
+
+func reload(m model) model { return update(m, m.loadProjects()()) }
+
+// cards returns the names of the cards that are on the board, sorted.
+func cards(m model) string {
+	var names []string
+	for _, column := range m.cards {
+		for _, p := range column {
+			names = append(names, p.Name)
+		}
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
+}
+
+// topLine returns the first line of the board as text.
+func topLine(m model) string {
+	line, _, _ := strings.Cut(ansi.Strip(m.render()), "\n")
+	return strings.TrimSpace(line)
+}
+
+func footerText(m model) string {
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	return strings.Join(lines[len(lines)-4:], "\n")
+}
+
+func TestACategoryAtATime(t *testing.T) {
+	m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-001 c", "empty")
+	for _, want := range []struct{ top, cards string }{
+		{"PROJECTS in empty", ""},
+		{"PROJECTS in personal", "P-001 a, P-002 b"},
+		{"PROJECTS in work", "P-001 c"},
+		{"PROJECTS in empty", ""},
+	} {
+		if got := cards(m); topLine(m) != want.top || got != want.cards {
+			t.Errorf("%q has %q; want %q with %q", topLine(m), got, want.top, want.cards)
+		}
+		if m.count(everything) != len(strings.FieldsFunc(want.cards, func(r rune) bool { return r == ',' })) {
+			t.Errorf("%s counts %d", want.top, m.count(everything))
+		}
+		if want.cards == "" && !strings.Contains(footerText(m), "no projects in empty yet") {
+			t.Errorf("an empty category says %q", footerText(m))
+		}
+		if want.cards != "" && m.card() == nil {
+			t.Errorf("%s has no card selected", want.top)
+		}
+		m = press(m, categoryKey)
+	}
+}
+
+// Each category keeps the card that was selected in it.
+func TestACategoryKeepsItsSelection(t *testing.T) {
+	m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-001 c")
+	m = press(m, downKey)
+	was := m.picked
+	m = press(m, categoryKey)
+	if m.card().Name != "P-001 c" {
+		t.Errorf("in work %q is selected", m.card().Name)
+	}
+	if m = press(m, categoryKey); m.picked != was {
+		t.Errorf("back in personal %q is selected, want %q", m.picked, was)
+	}
+}
+
+func TestTheBoardOpensInTheCategorySeenLast(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "proj", "category")
+	opts := Options{CategoryFile: file}
+	folders := []string{"personal/P-001 a", "side/P-001 b", "work/P-001 c"}
+	m, _ := filedBoard(t, opts, folders...)
+	if _, err := os.Stat(file); m.category != "personal" || err != nil {
+		t.Errorf("the first board comes up on %q, and the note of it: %v", m.category, err)
+	}
+	press(m, categoryKey, categoryKey)
+	if m, _ := filedBoard(t, opts, folders...); m.category != "work" || cards(m) != "P-001 c" {
+		t.Errorf("the next board comes up on %q with %q", m.category, cards(m))
+	}
+	if m, _ := filedBoard(t, opts, folders[:2]...); m.category != "personal" {
+		t.Errorf("with that category gone, a board comes up on %q", m.category)
+	}
+}
+
+// A flat vault has no category anywhere: not on the board, not in its keys, not on disk.
+func TestAFlatVaultHasNoCategory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "category")
+	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_inActive/P-003 c")
+	was := m.render()
+	for _, key := range []string{categoryKey, moveToKey} {
+		if m = press(m, key); m.render() != was {
+			t.Errorf("%s changes the board to\n%s", key, ansi.Strip(m.render()))
+		}
+	}
+	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") {
+		t.Errorf("top %q, help %q, the file: %v", topLine(m), m.help(), err)
+	}
+}
+
+// While a vault is half moved, the projects in no category have a place of their own, and the
+// board says so. It follows the last of them into the category that they went to.
+func TestAHalfMovedVaultOnTheBoard(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "P-001 a", "P-002 b", "personal/P-003 c")
+	if topLine(m) != "PROJECTS in no category" || cards(m) != "P-001 a, P-002 b" {
+		t.Fatalf("%q has %q", topLine(m), cards(m))
+	}
+	if m := press(m, categoryKey); topLine(m) != "PROJECTS in personal" || cards(m) != "P-003 c" {
+		t.Errorf("%q has %q", topLine(m), cards(m))
+	}
+	if m := press(m, moveToKey); m.aimed.to != "" || !strings.Contains(m.message, "drag its folder") {
+		t.Errorf("a project in no category can go to %q: %q", m.aimed.to, m.message)
+	}
+	for _, name := range []string{"P-002 b", "P-001 a"} {
+		if err := os.Rename(filepath.Join(root, name), filepath.Join(root, "personal", name)); err != nil {
+			t.Fatal(err)
+		}
+		m = reload(m)
+	}
+	if topLine(m) != "PROJECTS in personal" || cards(m) != "P-001 a, P-002 b, P-003 c" || m.card().Name != "P-001 a" {
+		t.Errorf("moved, %q has %q with %q selected", topLine(m), cards(m), m.card().Name)
+	}
+	if m = press(m, categoryKey); m.message != "personal is the only category" || strings.Contains(m.help(), "category") {
+		t.Errorf("with one category: %q, help %q", m.message, m.help())
+	}
+}
+
+func openIn(ids ...string) Options {
+	return Options{Sessions: func() (map[string]rex.OpenSession, error) {
+		open := map[string]rex.OpenSession{}
+		for _, id := range ids {
+			open[id] = rex.OpenSession{Label: "A1 - " + id, State: "idle"}
+		}
+		return open, nil
+	}}
+}
+
+// The list has the sessions of every category, and the way from one to its card goes to the
+// category of its project.
+func TestTheListHasEveryCategory(t *testing.T) {
+	m, _ := filedBoard(t, openIn("a", "c", "z"), "personal/P-001 a", "work/P-001 c")
+	m = update(m, m.loadSessions()())
+	if len(m.rows) != 3 || m.view != sessionsView || !strings.HasPrefix(topLine(m), "SESSIONS 3   PROJECTS 1 in personal") {
+		t.Fatalf("%d rows in view %d under %q", len(m.rows), m.view, topLine(m))
+	}
+	for m.rows[m.row()].project.Name != "P-001 c" {
+		m = press(m, downKey)
+	}
+	if !strings.Contains(footerText(m), "c in work") {
+		t.Errorf("the footer says %q", footerText(m))
+	}
+	m = press(m, viewKey)
+	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3   PROJECTS 1 in work" {
+		t.Errorf("its card is in %q, with %+v selected, under %q", m.category, m.card(), topLine(m))
+	}
+	if m = press(m, categoryKey); len(m.sessions) != 3 || m.count(open) != 1 {
+		t.Errorf("personal has %d sessions and %d open cards", len(m.sessions), m.count(open))
+	}
+}
+
+func TestASearchStaysInTheCategory(t *testing.T) {
+	m, _ := filedBoard(t, Options{}, "personal/P-001 shed", "work/P-001 shed plan", "work/P-002 api")
+	m = typed(press(m, findKey), "shed")
+	if cards(m) != "P-001 shed" {
+		t.Errorf("found %q", cards(m))
+	}
+}
+
+func TestMoveToAnotherCategory(t *testing.T) {
+	m, root := filedBoard(t, openIn("a"), "personal/P-001 a", "personal/P-002 b", "side/x", "work/P-007 c")
+	m = onProjects(update(m, m.loadSessions()()))
+	for m.card().Name != "P-001 a" {
+		m = press(m, downKey)
+	}
+	m = press(m, moveToKey)
+	if said := footerText(m); !strings.Contains(said, "move P-001 a to side?") || !strings.Contains(said, "enter move it   m another category   esc leave it") {
+		t.Fatalf("it asks %q", said)
+	}
+	// Any other key, and a click beside the keys, leaves the project where it is.
+	for what, left := range map[string]model{"esc": press(m, escKey), "another key": press(m, upKey), "a click": update(m, tea.MouseClickMsg{X: 60, Y: 20, Button: tea.MouseLeft})} {
+		if left.aimed.to != "" || left.count(everything) != 2 {
+			t.Errorf("%s leaves %+v", what, left.aimed)
+		}
+	}
+	m = press(m, moveToKey)
+	if !strings.Contains(footerText(m), "to work?") {
+		t.Fatalf("it asks %q", footerText(m))
+	}
+	if m = press(m, openKey); m.message != "personal/P-001 a is now work/P-008 a; its open session still has the old folder" {
+		t.Errorf("it says %q", m.message)
+	}
+	if _, err := os.Stat(filepath.Join(root, "work", "P-008 a", "README.md")); err != nil {
+		t.Error(err)
+	}
+	if m.category != "personal" || cards(m) != "P-002 b" || m.card().Name != "P-002 b" {
+		t.Errorf("%s has %q", m.category, cards(m))
+	}
+	// The board reads the folders again, and has the same.
+	if m = reload(m); m.category != "personal" || cards(m) != "P-002 b" {
+		t.Errorf("read again, %s has %q", m.category, cards(m))
+	}
+	m = press(press(m, categoryKey, categoryKey), moveToKey, moveToKey, moveToKey)
+	if !strings.Contains(footerText(m), "to personal?") {
+		t.Errorf("round the categories it asks %q", footerText(m))
+	}
+}
+
+// The board never moves a card but the one that it asked about.
+func TestAMoveIsOfTheCardThatWasAskedAbout(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
+	m = press(m, moveToKey)
+	asked := m.card().Name
+	if err := os.RemoveAll(filepath.Join(root, "personal", asked)); err != nil {
+		t.Fatal(err)
+	}
+	m = press(reload(m), openKey)
+	if !strings.Contains(m.message, "nothing was moved") || m.count(everything) != 1 {
+		t.Errorf("%q, and %q is left", m.message, cards(m))
+	}
+}
+
+// The category is named at every height of the terminal, and leaves the filters their room.
+func TestTheCategoryIsNamedAtEveryHeight(t *testing.T) {
+	m, _ := filedBoard(t, openIn("a", "b"), "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
+	m = onProjects(update(m, m.loadSessions()()))
+	for height := 8; height <= 40; height++ {
+		m = update(m, tea.WindowSizeMsg{Width: 60, Height: height})
+		text := ansi.Strip(m.render())
+		if !strings.Contains(text, " in personal") {
+			t.Errorf("at height %d the board does not name the category:\n%s", height, text)
+		}
+		if lines := strings.Count(text, "\n") + 1; lines != height {
+			t.Errorf("at height %d the board has %d lines", height, lines)
+		}
+	}
+}

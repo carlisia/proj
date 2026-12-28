@@ -119,7 +119,7 @@ func (m model) header() string {
 		if m.view == sessionsView {
 			return row(m.width, nil, m.counts(), nil)
 		}
-		return row(m.width, nil, m.filters(), nil)
+		return row(m.width, nil, m.filters(), m.named(bold))
 	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit.
 	count, name := m.summaryHeight(), m.viewRow()
@@ -149,7 +149,7 @@ func (m model) header() string {
 func (m model) title() []span {
 	views := m.viewNames()
 	if len(views) == 0 {
-		return []span{{"PROJECTS", dim}}
+		return append([]span{{"PROJECTS", dim}}, m.named(bold)...)
 	}
 	var spans []span
 	for i, v := range views {
@@ -163,7 +163,11 @@ func (m model) title() []span {
 		}
 		spans = append(spans, span{name, style}, span{" " + count, dim})
 	}
-	return spans
+	// The projects come last, and with them the category that is up.
+	if m.view == projectsView {
+		return append(spans, m.named(bold)...)
+	}
+	return append(spans, m.named(dim)...)
 }
 
 // refreshLimits looks for new limits when the last look at all of them is too old. One that
@@ -368,13 +372,15 @@ func (m model) filters() []span {
 func (m model) shares() string {
 	counts := make([]int, len(columns))
 	for _, p := range m.all {
-		counts[columnOf(p.Status)]++
+		if m.here(p) {
+			counts[columnOf(p.Status)]++
+		}
 	}
 	var spans []span
 	seen, drawn := 0, 0
 	for c := len(columns) - 1; c >= unsorted; c-- {
 		seen += counts[c]
-		to := m.width * seen / max(1, len(m.all))
+		to := m.width * seen / max(1, m.count(everything))
 		spans = append(spans, span{strings.Repeat("\u2584", to-drawn), normal.Foreground(m.ink(shades[c-unsorted]))})
 		drawn = to
 	}

@@ -60,8 +60,8 @@ func (m model) render() string {
 	name := ""
 	if p := m.selected(); p != nil {
 		name = p.Name
-	} else if len(m.all) == 0 && m.view == projectsView {
-		name = "no projects yet; \"proj new TITLE\" makes one"
+	} else if m.count(everything) == 0 && m.view == projectsView {
+		name = "no projects" + m.in(m.category) + " yet; \"proj new TITLE\" makes one"
 	}
 	return header + body + "\n" + m.clip(m.footer(name))
 }
@@ -128,9 +128,13 @@ func (m model) footer(name string) string {
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   only%s (%s)", strings.TrimRight(m.chips()[m.filter].text, " "), tabKey)
 		}
+		note = m.selectedIn() + note
 		line := name + dim.Render(note)
 		if m.selected() != nil {
 			line = m.selection(name, note)
+		}
+		if m.aimed.key != "" {
+			line = bold.Render("move "+name+" to "+m.aimed.to+"?") + dim.Render(" It gets the next number there.")
 		}
 		lines = []string{line}
 	}
@@ -141,6 +145,18 @@ func (m model) footer(name string) string {
 	// An empty line keeps the keys apart from what is above them.
 	lines = append([]string{m.floorLine()}, lines...)
 	return strings.Join(append(lines, "", strings.Join(help, keyGap)), "\n")
+}
+
+// selectedIn tells the category of what is selected, where the header does not: for a project's
+// session in the list, which has those of every category, and on a board without a header.
+func (m model) selectedIn() string {
+	if s, listed := m.chosenRow(); listed && !isNoProject(s.project) {
+		return m.in(s.project.Category)
+	}
+	if m.view == projectsView && m.headerHeight() == 0 {
+		return m.in(m.category)
+	}
+	return ""
 }
 
 func (m model) messageLines() []string {
@@ -176,6 +192,8 @@ func (m model) hints() []hint {
 	keys, gap := m.shownKeys(), keyGap
 	if m.finding {
 		keys, gap = findKeys, findKeyGap
+	} else if m.aimed.key != "" {
+		keys = aimKeys
 	}
 	hints := make([]hint, 0, len(keys))
 	x := 0
@@ -215,6 +233,10 @@ func (m model) shownKeys() []shortcut {
 	case m.opts.Sessions == nil:
 		// A board that does not look at sessions has no list of them to go to.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == viewKey })
+	}
+	if m.view == projectsView && len(m.categories) < 2 {
+		// One category has no other to go to, and a vault without any has neither key.
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == categoryKey || k.press == moveToKey })
 	}
 	if m.view == projectsView && sorted[m.column] != "" {
 		keys = slices.Clone(keys)

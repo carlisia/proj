@@ -26,6 +26,15 @@ type Options struct {
 	// Load returns the projects. Those that come with an error are shown too.
 	Load func() ([]project.Project, error)
 
+	// Categories returns the categories of the projects, in the order that the board goes
+	// through them, with "" for the projects in none. When it is nil or returns none, the
+	// projects view shows all projects and tells of no category.
+	Categories func() ([]string, error)
+
+	// CategoryFile is where the board keeps the category that it showed last, for later boards
+	// to come up on. When it is empty, they come up on the first.
+	CategoryFile string
+
 	// Sessions finds the open Claude Code sessions. When it is nil, cards carry no badges
 	// and there is no list of sessions.
 	Sessions func() (map[string]rex.OpenSession, error)
@@ -90,11 +99,16 @@ type model struct {
 	drawn         *drawn             // the board as View last returned it
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
-	all    []project.Project
+	all    []project.Project // those of every category
 	filter filter
-	cards  [][]project.Project // those the filter lets through, one slice per column
+	cards  [][]project.Project // those of the category that the filter lets through, one slice per column
 	older  int                 // how many more are done, and not among the cards, see maxDone
 	limits claude.Limits
+
+	categories []string          // as in Options.Categories
+	category   string            // the one that the projects view shows
+	picks      map[string]string // the picked of each category that was left
+	aimed      aim
 
 	// The open sessions as the last look found them, by their IDs, and with their projects, see
 	// joined. The first are nil before that look, and the second while no project is loaded.
@@ -169,10 +183,11 @@ type model struct {
 
 type (
 	projectsMsg struct {
-		projects []project.Project
-		err      error
-		edits    int
-		said     map[string]time.Time // see model.said
+		projects   []project.Project
+		categories []string
+		err        error
+		edits      int
+		said       map[string]time.Time // see model.said
 	}
 	sessionsMsg struct {
 		sessions map[string]rex.OpenSession // as in Options.Sessions
@@ -201,8 +216,15 @@ func (m model) Init() tea.Cmd {
 
 func (m model) loadProjects() tea.Cmd {
 	load, edits, read, known, open := m.opts.Load, m.edits, m.reader(), m.said, m.looked
+	list, categories := m.opts.Categories, m.categories
 	return func() tea.Msg {
 		projects, err := load()
+		// What keeps the categories from being read keeps the projects too, whose error tells it.
+		if list != nil {
+			if now, err := list(); err == nil {
+				categories = now
+			}
+		}
 		said := map[string]time.Time{}
 		// The sessions on record tell when their projects were last worked on, for the order
 		// of the cards, whether they are open or not.
@@ -215,7 +237,7 @@ func (m model) loadProjects() tea.Cmd {
 			}
 			said[p.Session] = read(p.Session).SaidAt
 		}
-		return projectsMsg{projects, err, edits, said}
+		return projectsMsg{projects, categories, err, edits, said}
 	}
 }
 
@@ -341,6 +363,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.said = said
 		}
 		if msg.edits == m.edits && (msg.err == nil || msg.projects != nil) {
+			m.categories = msg.categories
 			m.place(msg.projects)
 		}
 		return m, after(loadProjectsMsg{})
@@ -426,7 +449,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 // click selects what is under the pointer. A card selected before opens on the release.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.report("", nil)
-	m.held.key = ""
+	m.held.key, m.aimed = "", aim{}
 	if y == m.viewRow() && !m.short() && m.headerHeight() > 0 {
 		for _, name := range m.viewNames() {
 			if x >= name.x && x < name.x+lipgloss.Width(name.text) {
