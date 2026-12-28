@@ -498,13 +498,13 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailLines(update(m, look), detailWide, detailHigh)
-	if lacks := inOrder(detail, "Asks", saidHeading, "... 27 earlier lines", "Line 28 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 27 of it.") {
+	if lacks := inOrder(detail, "Asks", saidHeading, "... 28 earlier lines", "Line 29 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 28 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, saidHeading, "... 227 earlier lines", "Line 28 of it.") != "" {
+	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, saidHeading, "... 228 earlier lines", "Line 29 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 }
@@ -527,8 +527,8 @@ func spareLook(workers, lines, earlier int) sessionsMsg {
 
 // The rows that the detail has to spare go to its workers until each is named, and then to its
 // latest message until that is whole: the message waits for the last name at every height.
-// Neither is cut short while a row is empty, and the keys are on the last row whatever the
-// two take.
+// Neither is cut short for more than the row over the keys, which are on the last row whatever
+// the two take.
 func TestDetailSpareRows(t *testing.T) {
 	m := detailBoard(t)
 	for _, workers := range []int{0, 1, 3, 7, 12} {
@@ -586,8 +586,8 @@ func TestDetailSpareRows(t *testing.T) {
 					if named < workers && len(quoted) > 0 {
 						fail("the message is there before each worker is named")
 					}
-					// No row above the keys is empty while a worker or a line that was read is left out.
-					if cut := named < workers || len(quoted) > 0 && said < lines; cut && detail[height-2] == "" {
+					// No row is empty while a worker is left out, and the one for the keys while a line is.
+					if named < workers && detail[height-2] == "" || len(quoted) > 0 && said < lines && detail[height-3] == "" {
 						fail("a row is empty, and something is left out")
 					}
 				}
@@ -600,7 +600,7 @@ func TestDetailSpareRows(t *testing.T) {
 
 	// Seven workers show with room for them, over the least of a long message.
 	seven := update(m, spareLook(7, 40, 0))
-	detail := detailLines(seven, detailWide, 21)
+	detail := detailLines(seven, detailWide, 22)
 	if got := under(detail, workersLabel); len(got) != 8 || got[7] != "crewmate: lane 7" {
 		t.Errorf("under %s the detail has %q", workersLabel, got)
 	}
@@ -609,7 +609,7 @@ func TestDetailSpareRows(t *testing.T) {
 	}
 	// In fewer rows the workers keep their names, and the message has what it needs or is gone.
 	for height, want := range map[int]struct{ named, quoted int }{
-		14: {4, 0}, 15: {5, 0}, 16: {7, 0}, 17: {7, 0}, 18: {7, 0}, 19: {7, 0}, 20: {7, 0}, 21: {7, 3}, 22: {7, 4},
+		14: {4, 0}, 15: {5, 0}, 16: {7, 0}, 17: {7, 0}, 18: {7, 0}, 19: {7, 0}, 20: {7, 0}, 21: {7, 0}, 22: {7, 3}, 23: {7, 4},
 	} {
 		detail := detailLines(seven, detailWide, height)
 		named, quoted := strings.Count(strings.Join(detail, "\n"), "crewmate: lane "), len(quotedText(t, detail))
@@ -623,12 +623,12 @@ func TestDetailSpareRows(t *testing.T) {
 	for i := range noted7.sessions["s1"].Workers {
 		noted7.sessions["s1"].Workers[i].Note = strings.Repeat("mixing the paint ", 5)
 	}
-	if detail := detailLines(update(m, noted7), detailWide, 21); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(quotedText(t, detail)) != 3 {
+	if detail := detailLines(update(m, noted7), detailWide, 22); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(quotedText(t, detail)) != 3 {
 		t.Errorf("seven workers with notes over a message:\n%s", strings.Join(detail, "\n"))
 	}
-	// Rows past the workers are the message's, down to the keys.
-	if got := quotedText(t, detailLines(seven, detailWide, 31)); len(got) != 13 || got[0] != " ... 28 earlier lines" || got[12] != "Line 40 of it." {
-		t.Errorf("with ten rows more the message is %q", got)
+	// Rows past the workers are the message's, down to the empty one.
+	if got := quotedText(t, detailLines(seven, detailWide, 31)); len(got) != 12 || got[0] != " ... 29 earlier lines" || got[11] != "Line 40 of it." {
+		t.Errorf("with nine rows more the message is %q", got)
 	}
 
 	// Each worker has a row before one has a second for its note.
@@ -639,7 +639,7 @@ func TestDetailSpareRows(t *testing.T) {
 	}
 	look.sessions["s1"] = session
 	noted := update(m, look)
-	for height, want := range map[int]int{12: 4, 13: 5, 15: 7, 17: 9, 18: 9} {
+	for height, want := range map[int]int{12: 4, 13: 5, 14: 5, 15: 6, 17: 8, 18: 9, 19: 9} {
 		got := under(detailLines(noted, detailWide, height), workersLabel)
 		names := 0
 		for _, row := range got {
@@ -980,6 +980,60 @@ func TestDetailDoing(t *testing.T) {
 				t.Errorf("%s with no step to tell has the label %s:\n%s", name, doingLabel, strings.Join(detail, "\n"))
 			}
 		}
+	}
+}
+
+// An empty row keeps the keys apart from what is above them: a message that goes on past the
+// rows there are, one that just fits, or what the session asks. Only two things take that row:
+// a worker that has no other for its name, and the session's own name.
+func TestDetailKeysAreApart(t *testing.T) {
+	m := detailBoard(t)
+	for _, workers := range []int{0, 1, 3, 7, 12} {
+		for _, lines := range []int{0, 1, 2, 3, 40} {
+			on := update(m, spareLook(workers, lines, 0))
+			for height := 2; height <= 70; height++ {
+				detail := detailLines(on, detailWide, height)
+				at := fmt.Sprintf("%d workers and %d lines, in %d rows", workers, lines, height)
+				if len(detail) != height || !strings.Contains(detail[height-1], answerButton) || !strings.HasPrefix(detail[0], " P-001 Garden shed") {
+					t.Errorf("%s: the name or the keys are not in their place:\n%s", at, strings.Join(detail, "\n"))
+				}
+				// Over the workers and under them are the name, the tab, the goal and what it asks,
+				// each with its empty row but the first, and the count of the workers and the keys.
+				allNamed := 3 + 2 + 1 + workers + 1 + 1 + 1
+				isFull := height <= 3 || workers > 0 && height <= allNamed
+				if detail[height-2] != "" && !isFull {
+					t.Errorf("%s: the keys are right under %q:\n%s", at, detail[height-2], strings.Join(detail, "\n"))
+				}
+				// The row does not come from the one that parts what it asks from the texts over it.
+				if asks := slices.Index(detail, " Asks  Paint it green?"); workers == 0 && height > 5 && (asks < 1 || detail[asks-1] != "") {
+					t.Errorf("%s: what it asks is at %d and not apart:\n%s", at, asks, strings.Join(detail, "\n"))
+				}
+				if named := strings.Count(strings.Join(detail, "\n"), "crewmate: lane "); height >= allNamed && named != workers {
+					t.Errorf("%s: %d workers are named:\n%s", at, named, strings.Join(detail, "\n"))
+				}
+			}
+		}
+	}
+
+	// A session that asks nothing has its message, its workers or its goal over the keys.
+	look := detailLook()
+	kiln := look.did["s4"]
+	kiln.Said = nil
+	for i := range 40 {
+		kiln.Said = append(kiln.Said, fmt.Sprintf("- Line %d of it.", i+1))
+	}
+	look.did["s4"] = kiln
+	on := update(m, look)
+	for tab, from := range map[string]int{"A10": 3, "A1": 3, "E1": 3, "AA1": 10} {
+		for height := from; height <= 60; height++ {
+			if detail := detailLines(detailOn(t, on, tab), detailWide, height); detail[height-2] != "" || !strings.HasPrefix(detail[height-1], " enter open") {
+				t.Errorf("in %d rows the detail of %s ends with %q", height, tab, detail[height-2:])
+			}
+		}
+	}
+	// The message gives up one row for it, and no more: its last line is over the empty one.
+	if detail := detailLines(detailOn(t, on, "A10"), detailWide, detailHigh); !strings.HasSuffix(detail[detailHigh-3], "- Line 40 of it.") {
+		t.Errorf("the message ends over %q:\n%s", detail[detailHigh-3:], strings.Join(detail, "\n"))
 	}
 }
 

@@ -444,8 +444,8 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 // it and what it asks, each under a label, and the end of its latest message, in the rows
 // that the rest leaves to it. On the last line of all it has the keys that act on the session.
 //
-// It has empty rows above the keys only once there is no more to tell: every worker that the
-// session started is named, and its message is whole.
+// It has an empty row above the keys, which only a worker's name or the session's own takes,
+// and more of them only once each worker is named.
 func (m model) renderDetail(width, height int) []string {
 	s, isUp := m.chosenRow()
 	if !isUp || height <= 0 {
@@ -583,11 +583,18 @@ func (m model) renderDetail(width, height int) []string {
 		least++
 	}
 	least = 1 + min(least, minDetailSaid) // with its heading
+	// An empty line keeps the keys apart from what is above them. The message and the texts
+	// make room for it. It is left out where a worker needs the row for its name, and where the
+	// first line of the top does.
+	gap := 1
+	if len(s.workers) > 0 && free <= 1+len(s.workers) || height-len(asked) < 3 {
+		gap = 0
+	}
 	// One that is the question alone is said once, and none is said before each worker has a row
 	// for its name, under the count of them.
-	isSaid := len(message) > 0 && free >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
+	isSaid := len(message) > 0 && free-gap >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
 	if len(workers) > 0 {
-		room := free
+		room := free - gap
 		if isSaid {
 			room -= least + 1
 		}
@@ -600,7 +607,7 @@ func (m model) renderDetail(width, height int) []string {
 	}
 	// A detail too low for all of it gives up its latest message first, then the names of
 	// what it runs, then what the work is, and then the lines from the top that are left over.
-	if over := -1 - free; over > 0 {
+	if over := gap - 1 - free; over > 0 {
 		texts = texts[:max(0, len(texts)-over)]
 		for len(texts) > 0 && len(texts[len(texts)-1]) == 0 {
 			texts = texts[:len(texts)-1]
@@ -616,7 +623,7 @@ func (m model) renderDetail(width, height int) []string {
 			lines = append(lines, "")
 		}
 	}
-	lines = lines[:min(len(lines), max(0, height-len(asked)-1))]
+	lines = lines[:min(len(lines), max(0, height-len(asked)-1-gap))]
 	for _, spans := range asked {
 		lines = append(lines, line(spans, nil))
 	}
@@ -625,7 +632,7 @@ func (m model) renderDetail(width, height int) []string {
 			lines = append(lines, "")
 		}
 		lines = append(lines, line(heading(saidHeading, did.SaidAt, text), nil))
-		rows, before := lastLines(all, did.Earlier, free-1)
+		rows, before := lastLines(all, did.Earlier, free-1-gap)
 		if before > 0 {
 			lines = append(lines, line(counted(before), nil))
 		}
