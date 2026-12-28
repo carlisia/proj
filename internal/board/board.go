@@ -48,6 +48,11 @@ type Options struct {
 	// read along with the sessions, so a board without Sessions shows no limits.
 	Providers []Provider
 
+	// ProviderFile is where the board keeps the name of the provider that the user went to
+	// last, for later boards to come up on. When it is empty, or that provider is not among
+	// those that have given their limits, the first of them is shown.
+	ProviderFile string
+
 	// Committed reports whether a commit that Claude left for the user has been made. When
 	// it is nil, such a commit counts as ready until the session's next turn. It is never
 	// called concurrently.
@@ -102,6 +107,7 @@ type model struct {
 	older  int                 // how many more are done, and not among the cards, see maxDone
 
 	providers []provider // as in Options.Providers
+	shown     string     // the name of the one that the user went to last, see cycle
 
 	categories []string          // as in Options.Categories
 	category   string            // the one that the projects view shows
@@ -202,7 +208,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), shown: lastProvider(opts.ProviderFile), seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {

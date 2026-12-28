@@ -37,6 +37,7 @@ const (
 	needsYouKey = "n"         // selects the next session that waits for the user
 	clearKey    = "c"         // clears what the selected session waits for
 	viewKey     = "p"         // goes from one view to the other
+	usageKey    = "u"         // shows the limits of the next provider
 	quitKey     = "q"         // quits the board
 	escKey      = "esc"       // quits the board too, and ends a search
 	stopKey     = "ctrl+c"    // quits the board, in a search as well
@@ -135,6 +136,7 @@ var projectsKeys = []shortcut{
 	{moveLeftKey + moveDownKey + moveUpKey + moveRightKey, "move", 5},
 	{moveToKey, "move to", 5},
 	{inactiveKey, "inactive", 6},
+	{usageKey, "usage", 7},
 	{tabKey, "category", 3},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", lastRank},
@@ -142,6 +144,7 @@ var projectsKeys = []shortcut{
 
 // listKeys is the help line of the list of sessions after leadKeys.
 var listKeys = []shortcut{
+	{usageKey, "usage", 4},
 	{tabKey, "group", 3},
 	{viewKey, "projects", 2},
 	{quitKey, "quit", lastRank},
@@ -149,7 +152,7 @@ var listKeys = []shortcut{
 
 // rightKeys are the keys of the view itself, which the help line sets apart from those of
 // the selection: at the right edge of the board. They come last in the line of each view.
-var rightKeys = []string{tabKey, viewKey, quitKey}
+var rightKeys = []string{usageKey, tabKey, viewKey, quitKey}
 
 // findKeys is the help line while the user names a project.
 var findKeys = []shortcut{
@@ -187,6 +190,7 @@ var taps = map[string]tea.KeyPressMsg{
 	quitKey:     {Code: rune(quitKey[0]), Text: quitKey},
 	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
+	usageKey:    {Code: rune(usageKey[0]), Text: usageKey},
 	filterKey:   {Code: rune(filterKey[0]), Text: filterKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
 	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
@@ -212,6 +216,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.clear()
 	case viewKey:
 		m.show(m.other())
+	case usageKey:
+		m.nextProvider()
 	case openKey:
 		return m.open(false)
 	case freshKey:

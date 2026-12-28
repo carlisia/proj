@@ -1,6 +1,8 @@
 package board
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -29,6 +31,10 @@ type provider struct {
 	Provider
 	limits usage.Limits
 
+	// given tells that it has told of its limits since the board came up. One that has not is
+	// left out of the cycle, and one that has stays in it when it stops.
+	given bool
+
 	asked      time.Time // when the limits were last refreshed
 	refreshing bool      // whether they are being refreshed
 }
@@ -46,15 +52,66 @@ func (m *model) learn(limits []usage.Limits) {
 	m.providers = slices.Clone(m.providers)
 	for i, l := range limits {
 		m.providers[i].limits = l
+		m.providers[i].given = m.providers[i].given || l.Known()
 	}
+}
+
+// cycle returns the providers that usageKey goes through, in order, and the place among them
+// of the one whose limits the header shows: the one that the user went to last, or else the
+// first. It returns none while no provider has given its limits.
+func (m model) cycle() (providers []provider, at int) {
+	for _, p := range m.providers {
+		if p.given {
+			providers = append(providers, p)
+		}
+	}
+	at = slices.IndexFunc(providers, func(p provider) bool { return p.Name == m.shown })
+	return providers, max(at, 0)
 }
 
 // provider returns the one whose limits the header shows. It is the zero one when there is none.
 func (m model) provider() provider {
-	if len(m.providers) == 0 {
+	providers, at := m.cycle()
+	if len(providers) == 0 {
 		return provider{}
 	}
-	return m.providers[0]
+	return providers[at]
+}
+
+// cycles tells whether usageKey does anything: there is another provider to go to, and the
+// terminal has room for the limits.
+func (m model) cycles() bool {
+	providers, _ := m.cycle()
+	return len(providers) > 1 && m.width >= minMetersWidth && m.height >= minHeight
+}
+
+// nextProvider shows the limits of the provider after the one that is up, and round the end,
+// and notes it for the next board.
+func (m *model) nextProvider() {
+	if !m.cycles() {
+		return
+	}
+	providers, at := m.cycle()
+	m.shown = providers[(at+1)%len(providers)].Name
+	file := m.opts.ProviderFile
+	if file == "" {
+		return
+	}
+	// One that cannot be written costs the next board its start, which is not worth an error.
+	tmp := file + ".tmp"
+	if os.MkdirAll(filepath.Dir(file), 0o755) == nil && os.WriteFile(tmp, []byte(m.shown), 0o644) == nil {
+		_ = os.Rename(tmp, file)
+	}
+}
+
+// lastProvider returns the name of the provider that a board showed last, or "" when no board
+// has noted one.
+func lastProvider(file string) string {
+	if file == "" {
+		return ""
+	}
+	name, _ := os.ReadFile(file)
+	return string(name)
 }
 
 // refreshLimits looks for new limits of each provider whose last look at all of them is too

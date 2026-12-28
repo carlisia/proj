@@ -1,0 +1,176 @@
+package board
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/usage"
+)
+
+// weekOf returns the limits of a provider that has one, of a week.
+func weekOf(name string, used int) usage.Limits {
+	return usage.Limits{At: time.Now(), Looked: time.Now(), Each: []usage.Limit{
+		{Name: name, Used: used, Resets: time.Now().Add(80 * time.Hour), Window: 7 * 24 * time.Hour},
+	}}
+}
+
+// providersBoard returns the board of listBoard with providers of these names, which have told of
+// these limits.
+func providersBoard(t *testing.T, names string, limits ...usage.Limits) model {
+	t.Helper()
+	m, _ := listBoard(t)
+	for name := range strings.FieldsSeq(names) {
+		m.providers = append(m.providers, provider{Provider: Provider{Name: name}})
+	}
+	return tell(update(m, tea.WindowSizeMsg{Width: 160, Height: 40}), limits...)
+}
+
+// tell has a look find these limits.
+func tell(m model, limits ...usage.Limits) model {
+	look := listLook()
+	look.limits = limits
+	return update(m, look)
+}
+
+func TestUsageKeyGoesThroughTheProviders(t *testing.T) {
+	claude, codex, amp := weekOf("All of Claude", 59), weekOf("All of Codex", 9), usage.Limits{Balance: "$17.46 of credit left"}
+	none := usage.Limits{Unknown: "signed out"}
+	m := providersBoard(t, "Claude Codex Cursor Amp", claude, codex, none, amp)
+	// Cursor has given nothing, so it is not among them.
+	for _, view := range []view{sessionsView, projectsView} {
+		m.show(view)
+		for _, want := range []string{"Claude", "Codex", "Amp", "Claude"} {
+			if got := m.provider().Name; got != want {
+				t.Errorf("view %d: %s is up, want %s", view, got, want)
+			}
+			if screen := ansi.Strip(m.render()); strings.Contains(screen, "All of "+want) != (want != "Amp") || strings.Count(screen, "All of ") > 1 {
+				t.Errorf("view %d: with %s up the board has the limits of another:\n%s", view, want, screen)
+			}
+			if want != "Claude" || m.shown == "" {
+				m = press(m, usageKey)
+			}
+		}
+		m.shown = ""
+	}
+
+	// One that stops stays, with its reason, and one that starts comes in at its place.
+	m = press(m, usageKey)
+	if m = tell(m, claude, none, amp, amp); m.provider().Name != "Codex" || m.provider().limits.Unknown != "signed out" {
+		t.Errorf("after Codex stopped, %s is up with %+v", m.provider().Name, m.provider().limits)
+	}
+	if m = press(m, usageKey); m.provider().Name != "Cursor" {
+		t.Errorf("after Codex comes %s, want Cursor", m.provider().Name)
+	}
+	if on := update(m, tea.KeyPressMsg{Code: 'u', Text: "u"}); on.provider().Name != "Amp" {
+		t.Errorf("the key as the terminal sends it goes to %s", on.provider().Name)
+	}
+}
+
+// The hint is there while the key does something, and moves none of the others.
+func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
+	two := []usage.Limits{weekOf("All models", 59), weekOf("All models", 9)}
+	for _, tt := range []struct {
+		what          string
+		limits        []usage.Limits
+		width, height int
+		hinted, works bool
+	}{
+		{"two providers", two, 160, 40, true, true},
+		{"a hint that has no room", two, 109, 40, false, true},
+		{"no room for the limits", two, minMetersWidth - 1, 40, false, false},
+		{"no room for the header", two, 160, minHeight - 1, false, false},
+		{"one that gives limits", []usage.Limits{two[0], {}}, 160, 40, false, false},
+		{"none that does", []usage.Limits{{}, {}}, 160, 40, false, false},
+	} {
+		m := update(providersBoard(t, "Claude Codex", tt.limits...), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
+		one := update(providersBoard(t, "Claude", tt.limits[0]), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
+		line, without := helpLine(m), helpLine(one)
+		if tt.hinted {
+			if !strings.Contains(line, "   u usage   tab group   p projects   q quit") {
+				t.Errorf("%s: the help line is %q", tt.what, line)
+			}
+			line = strings.Replace(line, "u usage", "       ", 1)
+		}
+		if line != without {
+			t.Errorf("%s: the help line is\n%q, want\n%q", tt.what, line, without)
+		}
+		if !tt.works && m.render() != one.render() {
+			t.Errorf("%s: the board is not that of one provider", tt.what)
+		}
+		if on := press(m, usageKey); (on.provider().Name == "Codex") != tt.works || !tt.works && on.render() != m.render() {
+			t.Errorf("%s: the key goes to %q", tt.what, on.provider().Name)
+		}
+		if tt.hinted {
+			at := ansi.StringWidth(helpLine(m)[:strings.Index(helpLine(m), "u usage")])
+			if m = update(m, tea.MouseClickMsg{X: at, Y: tt.height - 1, Button: tea.MouseLeft}); m.provider().Name != "Codex" {
+				t.Errorf("%s: a click on the hint leaves %s up", tt.what, m.provider().Name)
+			}
+		}
+	}
+}
+
+func TestTheBoardOpensOnTheProviderSeenLast(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "proj", "provider")
+	limits := []usage.Limits{weekOf("All models", 59), weekOf("All models", 9)}
+	open := func(limits ...usage.Limits) model {
+		t.Helper()
+		m := newModel(Options{ProviderFile: file, Providers: []Provider{{Name: "Claude"}, {Name: "Codex"}}})
+		return tell(update(m, tea.WindowSizeMsg{Width: 160, Height: 40}), limits...)
+	}
+	m := open(limits...)
+	if _, err := os.Stat(file); m.provider().Name != "Claude" || err == nil {
+		t.Errorf("the first board comes up on %s, or notes it before the user has gone to one", m.provider().Name)
+	}
+	press(m, usageKey)
+	if m = open(limits...); m.provider().Name != "Codex" {
+		t.Errorf("the next board comes up on %s", m.provider().Name)
+	}
+	// While that one has given nothing the first is up, and it comes back once it has.
+	if m = open(limits[0], usage.Limits{}); m.provider().Name != "Claude" {
+		t.Errorf("without limits of Codex, %s is up", m.provider().Name)
+	}
+	if m = tell(m, limits...); m.provider().Name != "Codex" {
+		t.Errorf("once Codex has told, %s is up", m.provider().Name)
+	}
+	if err := os.WriteFile(file, []byte("Cursor"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m = open(limits...); m.provider().Name != "Claude" {
+		t.Errorf("with a provider that is gone, %s is up", m.provider().Name)
+	}
+}
+
+// A provider that takes long to answer keeps no other from being asked.
+func TestEachProviderIsRefreshedByItself(t *testing.T) {
+	var asked []string
+	ask := func(name string) Provider {
+		return Provider{Name: name, Refresh: func() error { asked = append(asked, name); return nil }}
+	}
+	m := newModel(Options{Providers: []Provider{ask("Claude"), {Name: "Cursor"}, ask("Codex")}})
+	was := m
+	msgs, ok := m.refreshLimits()().(tea.BatchMsg)
+	if !ok || len(msgs) != 2 {
+		t.Fatalf("%d providers are asked, want 2", len(msgs))
+	}
+	if was.providers[0].refreshing {
+		t.Error("a refresh changes the board that it started from")
+	}
+	for i := range m.providers {
+		m.providers[i].asked = time.Now().Add(-refreshAfter)
+	}
+	// Codex answers, and Claude does not yet.
+	m = update(m, msgs[1]())
+	cmd := m.refreshLimits()
+	if cmd == nil {
+		t.Fatal("Codex is not asked again")
+	}
+	if cmd(); strings.Join(asked, " ") != "Codex Codex" {
+		t.Errorf("asked %q", asked)
+	}
+}

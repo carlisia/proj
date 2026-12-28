@@ -87,6 +87,7 @@ func boardCmd() *cobra.Command {
 				}
 				if cache, err := os.UserCacheDir(); err == nil {
 					opts.SeenFile = filepath.Join(cache, "proj", "seen.json")
+					opts.ProviderFile = filepath.Join(cache, "proj", "provider")
 				}
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
