@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -95,6 +97,33 @@ func sleeper(t *testing.T) *exec.Cmd {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
+	return cmd
+}
+
+// asProj is set for the process that TestProj runs proj in.
+const asProj = "PROJ_TEST_AS_PROJ"
+
+// TestProj is proj itself, with what follows "--" as its arguments, for the tests that need
+// it as a process of its own: "proj task run" puts its command in the place of proj, which
+// would end the tests.
+func TestProj(t *testing.T) {
+	if os.Getenv(asProj) == "" {
+		return
+	}
+	os.Args = append([]string{"proj"}, flag.Args()...)
+	main()
+	os.Exit(0)
+}
+
+// projCmd is proj as a process of its own, not yet started.
+func projCmd(t *testing.T, args ...string) *exec.Cmd {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, append([]string{"-test.run=^TestProj$", "--"}, args...)...)
+	cmd.Env = append(os.Environ(), asProj+"=1")
 	return cmd
 }
 
@@ -277,26 +306,32 @@ func TestTaskRefusesWhatItCannotRecord(t *testing.T) {
 	}
 }
 
-// running starts "proj task run" with a command that tells its environment and its process
-// ID and then waits to be let go. It returns that, and a function that waits for the end and
-// returns the exit code and what was printed.
-func running(t *testing.T, script string, flags ...string) (told []string, end func() (int, string)) {
+// running starts "proj task run" as a process with a group of its own. Its command tells its
+// process ID and its environment and then runs a script. What returns is that process, what
+// the command told, and a wait for how it ended.
+func running(t *testing.T, script string, flags ...string) (proj *os.Process, told []string, end func() (string, string)) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("TOLD", filepath.Join(dir, "told"))
 	t.Setenv("GO", filepath.Join(dir, "go"))
-	code := 0
-	was := exit
-	exit = func(c int) { code = c }
-	t.Cleanup(func() { exit = was })
-	var out string
-	var err error
+	cmd := projCmd(t, append(append([]string{"task", "run"}, flags...), "--", "sh", "-c",
+		`echo "$$ $`+task.IDEnv+` $`+task.ParentEnv+`" >"$TOLD.new" && mv "$TOLD.new" "$TOLD"; `+script)...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		out, err = projTask(append(append([]string{"run"}, flags...), "--", "sh", "-c",
-			`echo "$$ $`+task.IDEnv+` $`+task.ParentEnv+`" >"$TOLD.new" && mv "$TOLD.new" "$TOLD"; `+script)...)
+		_ = cmd.Wait()
 	}()
+	t.Cleanup(func() {
+		// The whole group, or a process that proj started would keep the output open.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+	})
 	for range 500 {
 		if data, readErr := os.ReadFile(filepath.Join(dir, "told")); readErr == nil {
 			told = strings.Fields(string(data))
@@ -304,17 +339,14 @@ func running(t *testing.T, script string, flags ...string) (told []string, end f
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return told, func() (int, string) {
+	return cmd.Process, told, func() (string, string) {
 		t.Helper()
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
 			t.Fatal("proj task run did not end")
 		}
-		if err != nil {
-			t.Fatalf("proj task run: %v\n%s", err, out)
-		}
-		return code, out
+		return cmd.ProcessState.String(), out.String()
 	}
 }
 
@@ -323,10 +355,14 @@ const waitFor = `while [ ! -e "$GO" ]; do sleep 0.02; done; exit 3`
 
 func TestTaskRun(t *testing.T) {
 	store := tasksOf(t, "s1")
-	told, end := running(t, waitFor, "--title", "api tests", "--id", "fm/api")
+	proj, told, end := running(t, waitFor, "--title", "api tests", "--id", "fm/api")
 	parent := "session:s1,block:b1,pid:" + strconv.Itoa(nobody)
 	if len(told) != 3 || told[1] != "fm/api" || told[2] != parent {
 		t.Fatalf("the command was told %q", told)
+	}
+	// The command is in the place of proj, so no process stands between it and a signal.
+	if told[0] != strconv.Itoa(proj.Pid) {
+		t.Errorf("the command is process %s, and what was started as proj is %d", told[0], proj.Pid)
 	}
 	// On record while it runs, under the command's own process.
 	var tasks []task.Task
@@ -343,30 +379,33 @@ func TestTaskRun(t *testing.T) {
 	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := end(); code != 3 || out != "" {
-		t.Errorf("ended with %d and %q, want the command's 3", code, out)
+	if ended, out := end(); ended != "exit status 3" || out != "" {
+		t.Errorf("ended with %q and %q, want the command's 3", ended, out)
 	}
+	// The end of its process is the end of the task, and the next report clears its file away.
 	if got := listed(t, store); got != "" {
 		t.Errorf("on record after it ended: %s", got)
 	}
-	// Its file is gone as well, and waits for no later report to clear it away.
-	if files := recorded(t); len(files) != 0 {
-		t.Errorf("files left after it ended: %q", files)
+	if out, err := projTask("start", "next"); err != nil {
+		t.Fatal(err, out)
+	}
+	if files := recorded(t); len(files) != 1 {
+		t.Errorf("%d files on record after the next report, want the one of the task that runs", len(files))
 	}
 
 	// What the command reports of itself and of what it starts needs no session named.
 	t.Setenv(task.ParentEnv, told[2])
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
-	told, end = running(t, "exit 0")
-	if code, out := end(); code != 0 || out != "" || len(told) != 3 || !strings.HasPrefix(told[1], "run-") || told[2] != parent {
-		t.Errorf("a run by the name of the command: told %q, ended with %d and %q", told, code, out)
+	_, told, end = running(t, "exit 0")
+	if ended, out := end(); ended != "exit status 0" || out != "" || len(told) != 3 || !strings.HasPrefix(told[1], "run-") || told[2] != parent {
+		t.Errorf("a run by the name of the command: told %q, ended with %q and %q", told, ended, out)
 	}
 }
 
 // A command with no session to report to runs all the same.
 func TestTaskRunWithoutASession(t *testing.T) {
 	store := tasksOf(t, "")
-	told, end := running(t, waitFor)
+	_, told, end := running(t, waitFor)
 	if len(told) != 2 || !strings.HasPrefix(told[1], "run-") {
 		t.Errorf("the command was told %q, want its process and an ID alone", told)
 	}
@@ -376,18 +415,57 @@ func TestTaskRunWithoutASession(t *testing.T) {
 	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := end(); code != 3 || !strings.Contains(out, "sh is not reported: no session to report to") {
-		t.Errorf("ended with %d and %q", code, out)
+	if ended, out := end(); ended != "exit status 3" || !strings.Contains(out, "sh is not reported: no session to report to") {
+		t.Errorf("ended with %q and %q", ended, out)
 	}
-	if out, err := projTask("run", "--", "/no/such/command"); err == nil {
-		t.Errorf("a command that is not there: %q", out)
+}
+
+// A command that cannot take the place of proj fails, and leaves nothing on record.
+func TestTaskRunOfNoProgram(t *testing.T) {
+	store := tasksOf(t, "s1")
+	text := filepath.Join(t.TempDir(), "notes")
+	if err := os.WriteFile(text, []byte("no program\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for command, want := range map[string]string{
+		"no-such-command":  `"no-such-command": executable file not found`,
+		"/no/such/command": "/no/such/command: no such file or directory",
+		text:               text + ": exec format error",
+	} {
+		if out, err := projTask("run", "--", command); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want an error with %q\n%s", command, err, want, out)
+		}
+	}
+	if got, files := listed(t, store), recorded(t); got != "" || len(files) != 0 {
+		t.Errorf("on record: %q, in %q", got, files)
+	}
+}
+
+// The command has each variable once, with the value of its run, whatever proj had.
+func TestTaskRunSetsEachVariableOnce(t *testing.T) {
+	tasksOf(t, "s1")
+	t.Setenv(task.IDEnv, "stale")
+	t.Setenv(task.ParentEnv, "session:stale")
+	out, err := projCmd(t, "task", "run", "--id", "fresh", "--parent", "session:s2", "--", "env").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for line := range strings.Lines(string(out)) {
+		if strings.HasPrefix(line, "PROJ_TASK_") {
+			got = append(got, strings.TrimSpace(line))
+		}
+	}
+	slices.Sort(got)
+	if want := []string{task.IDEnv + "=fresh", task.ParentEnv + "=session:s2"}; !slices.Equal(got, want) {
+		t.Errorf("the command has %q, want %q", got, want)
 	}
 }
 
 // Whoever ends proj ends the worker, and a worker that is killed ends its task.
 func TestTaskRunEndsWithItsCommand(t *testing.T) {
 	store := tasksOf(t, "s1")
-	told, end := running(t, "exec sleep 600")
+	_, told, end := running(t, "exec sleep 600")
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}
@@ -395,26 +473,68 @@ func TestTaskRunEndsWithItsCommand(t *testing.T) {
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := end(); code != 128+int(syscall.SIGKILL) {
-		t.Errorf("a killed command ends proj with %d", code)
+	if ended, _ := end(); ended != "signal: killed" {
+		t.Errorf("a killed command ends proj with %q", ended)
 	}
 	if got := listed(t, store); got != "" {
 		t.Errorf("on record after the command was killed: %s", got)
 	}
 
-	told, end = running(t, "exec sleep 600")
+	proj, told, end := running(t, "exec sleep 600")
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+	if err := proj.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := end(); code != 128+int(syscall.SIGTERM) {
-		t.Errorf("after proj was told to end, the command ended it with %d", code)
+	if ended, _ := end(); ended != "signal: terminated" {
+		t.Errorf("after proj was told to end, it ended with %q", ended)
 	}
 	pid, _ = strconv.Atoi(told[0])
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("the command still runs: %v", err)
+	}
+}
+
+// A terminal sends a Ctrl-C to every process of the group in front, the command among them.
+// The command gets that one and no other.
+func TestTaskRunGetsOneCtrlC(t *testing.T) {
+	tasksOf(t, "s1")
+	// The command waits without a process of its own in front of it: a shell that waits for one
+	// counts the interrupts that come in the meantime as one.
+	proj, told, end := running(t, `trap 'echo >>"$TOLD.int"' INT; : >"$TOLD.trapped"; while [ ! -e "$GO" ]; do :; done; exit 3`)
+	if len(told) != 3 {
+		t.Fatalf("the command was told %q", told)
+	}
+	got := func(name string) string {
+		data, _ := os.ReadFile(os.Getenv("TOLD") + name)
+		return string(data)
+	}
+	for range 500 {
+		if _, err := os.Stat(os.Getenv("TOLD") + ".trapped"); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(-proj.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	for range 500 {
+		if got(".int") != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// An interrupt that something passes on comes a moment after the first. It gets this long.
+	time.Sleep(300 * time.Millisecond)
+	if err := os.WriteFile(os.Getenv("GO"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ended, out := end(); ended != "exit status 3" {
+		t.Errorf("ended with %q and %q", ended, out)
+	}
+	if n := strings.Count(got(".int"), "\n"); n != 1 {
+		t.Errorf("the command got %d interrupts for one Ctrl-C", n)
 	}
 }
 
@@ -430,7 +550,7 @@ func TestTaskReportTakesOlderTasksAlong(t *testing.T) {
 		t.Fatal(err, out)
 	}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s2")
-	told, end := running(t, waitFor, "--title", "after")
+	_, told, end := running(t, waitFor, "--title", "after")
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}

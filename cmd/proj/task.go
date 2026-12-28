@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"strconv"
 	"syscall"
@@ -252,7 +251,8 @@ func taskRunCmd() *cobra.Command {
 		Long: "Run a worker, reported for as long as it runs.\n\n" +
 			"The command gets $" + task.ParentEnv + ", so that what it starts reports to the same\n" +
 			"session, and $" + task.IDEnv + ", so that it can say what it does, as in\n" +
-			"\"proj task set \"$" + task.IDEnv + "\" --state idle\". proj ends as the command does.\n\n" +
+			"\"proj task set \"$" + task.IDEnv + "\" --state idle\". It runs in the place of proj,\n" +
+			"as the same process, so it gets the signals and ends with its own exit code.\n\n" +
 			"A command that has no session to report to runs all the same, with a note.",
 		Example: "  proj task run --title 'api tests' -- ./run-worker.sh",
 		Args:    cobra.MinimumNArgs(1),
@@ -281,14 +281,7 @@ func taskRunCmd() *cobra.Command {
 			if t.Title == "" {
 				t.Title = filepath.Base(args[0])
 			}
-			code, err := runTask(store, t, args, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
-			if err != nil {
-				return err
-			}
-			if code != 0 {
-				exit(code)
-			}
-			return nil
+			return runTask(store, t, args, cmd.ErrOrStderr())
 		},
 	}
 	// What follows the command's name is the command's own.
@@ -299,57 +292,32 @@ func taskRunCmd() *cobra.Command {
 	return cmd
 }
 
-// exit ends proj with the exit code of the command that "proj task run" ran.
-var exit = os.Exit
-
-// passedOn are the signals that "proj task run" hands to its command, so that whoever ends
-// proj ends the worker.
-var passedOn = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
-
-// runTask runs a command as a task, and returns the exit code that the command ended with,
-// as a shell tells it. The task is on record from the command's start to its end, under the
-// command's own process, so that it also ends when proj is killed and the command later
-// ends. A nil store keeps no record.
-func runTask(store *task.Store, t task.Task, command []string, in io.Reader, out, errs io.Writer) (int, error) {
+// runTask puts a command in the place of proj, as a task, and returns only when the command
+// did not start. The task goes on record first, under the process that the command takes on,
+// and nothing takes it off: it is over once that process is gone, and the next report clears
+// its file. A nil store keeps no record.
+func runTask(store *task.Store, t task.Task, command []string, errs io.Writer) error {
 	worker := exec.Command(command[0], command[1:]...)
-	worker.Stdin, worker.Stdout, worker.Stderr = in, out, errs
+	if worker.Err != nil {
+		return worker.Err
+	}
 	worker.Env = append(os.Environ(), task.IDEnv+"="+t.ID)
 	if store != nil {
 		worker.Env = append(worker.Env, task.ParentEnv+"="+t.Parent.String())
-	}
-	signals := make(chan os.Signal, len(passedOn))
-	signal.Notify(signals, passedOn...)
-	defer func() {
-		signal.Stop(signals)
-		close(signals)
-	}()
-	if err := worker.Start(); err != nil {
-		return 0, err
-	}
-	go func() {
-		for s := range signals {
-			_ = worker.Process.Signal(s)
-		}
-	}()
-	if store != nil {
 		t.Since = time.Now()
-		// A command that has ended already has nothing to report, and one that cannot be
+		// The command takes on the process of proj, so that is its own. One that cannot be
 		// reported runs all the same.
-		if bound, err := t.Bound(worker.Process.Pid); err == nil {
+		if bound, err := t.Bound(os.Getpid()); err == nil {
 			if err := report(*store, bound); err != nil {
 				fmt.Fprintf(errs, "proj task: %s is not reported: %v\n", command[0], err)
 			}
 		}
 	}
-	err := worker.Wait()
+	// No proj stays to pass signals on: a terminal sends its Ctrl-C to the command as well,
+	// which would then get it twice. Environ has each variable once, with its last value.
+	err := syscall.Exec(worker.Path, worker.Args, worker.Environ())
 	if store != nil {
 		_ = store.Drop(t.ID)
 	}
-	if ended, ok := errors.AsType[*exec.ExitError](err); ok {
-		if status, ok := ended.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			return 128 + int(status.Signal()), nil
-		}
-		return ended.ExitCode(), nil
-	}
-	return 0, err
+	return fmt.Errorf("%s: %w", command[0], err)
 }
