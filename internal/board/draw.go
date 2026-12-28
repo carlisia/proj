@@ -59,8 +59,6 @@ var (
 	}
 )
 
-// ink returns a hue as it is on the terminal's background, which counts as dark while it is
-// unknown.
 // onPicked returns a hue as it is on the picked card, whose ground is the color of the
 // terminal's text: the one made for the other kind of terminal, which contrasts there.
 func (m model) onPicked(h hue) color.RGBA {
@@ -70,6 +68,8 @@ func (m model) onPicked(h hue) color.RGBA {
 	return h.dark
 }
 
+// ink returns a hue as it is on the terminal's background, which counts as dark while it is
+// unknown.
 func (m model) ink(h hue) color.RGBA {
 	if m.background != nil {
 		if r, g, b, _ := m.background.RGBA(); 299*r+587*g+114*b > 500*0xffff {
