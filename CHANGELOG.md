@@ -4,6 +4,26 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ## Unreleased
 
+### Changed
+
+- **Breaking: a folder in `01 Projects` that is not a project is a category:** if you keep any other folder there, move it elsewhere or start its name with a dot. Until then the board says `in no category` over your projects, and `proj new` asks which category a new project goes into. `x_inActive` is no category, and files never count. A vault with no such folder works as before.
+- **Breaking: open your boards again after the upgrade:** quit every board that is up, a floating one too, before you move projects into a category. One that was started before the upgrade does not know categories, and loses each project that you move into one.
+
+### Added
+
+- **Categories:** file projects under folders of your own in `01 Projects`, such as `personal` and `work`. Each has project numbers and an `x_inActive` of its own. The board shows the projects of one category at a time and names it in the header, `s` goes to the next one, and the board opens in the one that it showed last. The sessions list still has the sessions of every category. Projects that you have not filed yet stay on the board, `in no category`, and keep their numbers when you drag them into one.
+- **The categories in the header:** with two or more, the projects have a line with every category in the order of `s`, each with how many projects it has on the board, and the one that is up in bold and underlined. Where the line is too narrow, it keeps that one and counts the others on each side, as in `< 2 more   personal 12   2 more >`.
+- **`proj categories`** lists the categories, one on a line, with how many projects each has on the board, how many are inactive, and which one the board showed last.
+- **`proj new` asks for the category** with a numbered list that ends with a new one. `--category NAME`, or `-c`, names it instead, which a script or a session has to do.
+- **Move a project to another category** with `m` on the board, which asks first, or with `proj move PROJECT CATEGORY`. The project takes the next free number there.
+- **`work/26` names a project in a category,** for every command that takes a project. A number alone is looked for in the category that the board showed last, and among the projects in none.
+- **Make a project inactive** with `x` on the board, which asks first. It works in a vault with categories, and the project keeps its number.
+
+### Fixed
+
+- **A project that was moved or renamed:** its session opens again when it was started in the project's own folder. `proj open` stopped, because that folder was gone.
+- **Numbers:** `proj new` no longer gives out a number that is in use when a project leaves `x_inActive` at that very moment.
+
 ## v0.2.0 - 2026-12-27
 
 ### Changed
