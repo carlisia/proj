@@ -69,7 +69,7 @@ func TestProvidersThatAreInstalled(t *testing.T) {
 			if !strings.HasSuffix(strings.TrimSpace(string(asked)), "/"+strings.ToLower(p.Name)) {
 				t.Errorf("%s: asked %q", p.Name, asked)
 			}
-			if limits := p.Read(time.Hour); p.Name != "Claude" && limits.Unknown == "" {
+			if limits := p.Read(time.Hour); limits.Unknown == "" {
 				t.Errorf("%s: no reason in %+v", p.Name, limits)
 			}
 		}

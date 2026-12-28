@@ -3,7 +3,6 @@ package amp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,12 +22,11 @@ import (
 // today, and why there is no newer one says more.
 const keepFor = 24 * time.Hour
 
-// ReadLimits returns the balance that RefreshLimits kept last, or the reason why there is none
-// of the last day. Amp tells of no limit and of no reset.
+// ReadLimits returns the balance of the last day that RefreshLimits kept, and the reason when
+// Amp told of none since. Amp tells of no limit and of no reset.
 func ReadLimits(time.Duration) usage.Limits {
 	last := kept()
 	if last.Known() && time.Since(last.At) < keepFor {
-		last.Unknown = ""
 		return last
 	}
 	return usage.Limits{Unknown: last.Unknown, Looked: last.Looked}
@@ -103,18 +101,7 @@ func keep(limits usage.Limits) error {
 	if err != nil {
 		return err
 	}
-	text, err := json.Marshal(limits)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	// A board can read the file at any moment, so it is never there in part.
-	if err := os.WriteFile(file+".tmp", text, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(file+".tmp", file)
+	return usage.Keep(file, limits)
 }
 
 // ask has Amp tell of the balance. With an error, the result is the reason for the user.
@@ -129,7 +116,7 @@ func ask(ctx context.Context) (usage.Limits, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = usage.End(cmd)
 	cmd.WaitDelay = time.Second
-	var out, errs head
+	var out, errs usage.Head
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()
 	var failed *exec.ExitError
@@ -144,14 +131,6 @@ func ask(ctx context.Context) (usage.Limits, error) {
 		return unknown("no answer", err)
 	}
 	return parse(string(out))
-}
-
-// head keeps the first MiB of what is written to it.
-type head []byte
-
-func (h *head) Write(p []byte) (int, error) {
-	*h = append(*h, p[:min(len(p), 1<<20-len(*h))]...)
-	return len(p), nil
 }
 
 func unknown(reason string, err error) (usage.Limits, error) {

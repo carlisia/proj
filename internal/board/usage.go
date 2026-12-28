@@ -24,7 +24,7 @@ type Provider struct {
 	Read func(old time.Duration) usage.Limits
 
 	// Refresh makes Read return new ones. It can be nil. It is called when they are old. The
-	// board does not show its error: Read tells why there are none. Its context ends with the
+	// board does not show its error: Read gives the reason. Its context ends with the
 	// board. It then ends what it started and returns, and leaves what Read returns as it was.
 	Refresh func(context.Context) error
 }
@@ -141,8 +141,8 @@ func lastProvider(file string) string {
 }
 
 // refreshLimits looks for new limits of each provider whose last look at all of them is too
-// old. One that fails says nothing: old limits show their age, and the next try is
-// refreshAfter later.
+// old. One that fails says nothing here: old limits show their age, with the reason that Read
+// gives, and the next try is refreshAfter later.
 func (m *model) refreshLimits() tea.Cmd {
 	m.providers = slices.Clone(m.providers)
 	var cmds []tea.Cmd

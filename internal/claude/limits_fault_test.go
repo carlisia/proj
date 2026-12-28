@@ -2,9 +2,11 @@ package claude
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"syscall"
@@ -64,7 +66,6 @@ func used(limits Limits) string {
 // pass for new ones, and new ones are asked for.
 func TestLimitsOfAClockThatWasAhead(t *testing.T) {
 	keep, save, called := limitsWorld(t, "")
-	const week22 = `{"seven_day":{"utilization":22}}`
 	ahead, hourAgo := time.Now().Add(week), time.Now().Add(-time.Hour)
 	keep(ahead, week22)
 	if got := ReadLimits(10 * time.Minute); got.Known() || !got.Looked.IsZero() {
@@ -140,6 +141,201 @@ func TestRefreshLimitsEndsWhatAHungClaudeStarted(t *testing.T) {
 	for start := time.Now(); child == 0 || syscall.Kill(child, 0) == nil; time.Sleep(5 * time.Millisecond) {
 		if time.Since(start) > 3*time.Second {
 			t.Fatal("what it started is still there")
+		}
+	}
+}
+
+// failure is the file where a failed look is kept, in the cache folder of the test.
+func failure(t *testing.T) string {
+	t.Helper()
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(cache, "proj")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
+	return filepath.Join(folder, "claude.json")
+}
+
+// failedAt keeps a look that failed at a time, as another board does.
+func failedAt(t *testing.T, at time.Time, reason string) (text string) {
+	t.Helper()
+	text = fmt.Sprintf(`{"Unknown":%q,"Looked":%q}`, reason, at.Format(time.RFC3339Nano))
+	if err := os.WriteFile(failure(t), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+const (
+	week22   = `{"seven_day":{"utilization":22}}`
+	reset22  = `{"seven_day":{"utilization":22,"resets_at":"2026-01-01T00:00:00Z"}}`
+	noLimits = `{"five_hour":null,"seven_day":null,"limits":null}`
+
+	// lookWell is a script that keeps new limits as Claude Code does.
+	lookWell = `printf '{"cachedUsageUtilization":{"fetchedAtMs":%s000,"utilization":{"seven_day":{"utilization":44}}}}' $(date +%s) > "$CLAUDE_CONFIG_DIR/.claude.json"` + "\n"
+)
+
+// A look that fails leaves the limits of before with their age, and gives the reason beside them.
+// The next process does not ask again at once.
+func TestAFailedLookKeepsItsReason(t *testing.T) {
+	was := refreshLimit
+	t.Cleanup(func() { refreshLimit = was })
+	for _, tt := range []struct {
+		what, script, want string
+		fails              bool
+	}{
+		{"signed out", "echo 'Not logged in · Please run /login'; exit 1\n", "signed out", true},
+		{"signed out, and it ends well", "echo 'Not logged in · Please run /login'\n", "signed out", false},
+		{"a sign-in that ended", "echo 'Failed to authenticate: OAuth session expired and could not be refreshed'; exit 1\n", "signed out", true},
+		{"a sign-in that lasted its time", "echo 'Failed to authenticate: this login reached its time limit' >&2; exit 1\n", "signed out", true},
+		{"another error", "echo 'API Error: 503' >&2; exit 3\n", "Claude Code gave an error", true},
+		{"no new limits", "echo 'Total cost: $0.00'\n", "Claude Code gave no new limits", false},
+		{"a command that hangs", "sleep 30\n", "no answer", true},
+		{"no command", "", "not installed", true},
+	} {
+		t.Run(tt.what, func(t *testing.T) {
+			keep, _, called := limitsWorld(t, tt.script)
+			calls := 1
+			if tt.script == "" {
+				t.Setenv("PATH", t.TempDir())
+				calls = 0
+			}
+			refreshLimit = was
+			if strings.Contains(tt.script, "sleep") {
+				refreshLimit = 2 * time.Second
+			}
+			hourAgo := time.UnixMilli(time.Now().Add(-time.Hour).UnixMilli())
+			keep(hourAgo, week22)
+			if err := RefreshLimits(t.Context()); (err != nil) != tt.fails {
+				t.Errorf("the error is %v", err)
+			}
+			refreshLimit = was
+			if got := ReadLimits(10 * time.Minute); used(got) != "All models 22" || got.Unknown != tt.want || !got.At.Equal(hourAgo) || time.Since(got.Looked) > time.Minute {
+				t.Errorf("with limits of before: %+v", got)
+			}
+			for what, usage := range map[string]string{"reset since": reset22, "gone": noLimits} {
+				keep(hourAgo, usage)
+				if got := ReadLimits(10 * time.Minute); got.Unknown != tt.want || time.Since(got.Looked) > time.Minute {
+					t.Errorf("with limits of before that are %s: %+v, want the reason %q", what, got, tt.want)
+				}
+			}
+			if err := RefreshLimits(t.Context()); err != nil || called() != calls {
+				t.Errorf("Claude Code was asked %d times, want %d: %v", called(), calls, err)
+			}
+		})
+	}
+}
+
+// A look that succeeds clears the reason, whoever looks. A process that Claude Code leaves behind
+// does not make it a failure.
+func TestALookThatSucceedsClearsTheReason(t *testing.T) {
+	for what, script := range map[string]string{"looks well": lookWell, "leaves a process": lookWell + "sleep 5 &\n"} {
+		keep, _, called := limitsWorld(t, script)
+		hourAgo := time.Now().Add(-time.Hour)
+		failedAt(t, hourAgo, "signed out")
+		if got := ReadLimits(10 * time.Minute); got.Unknown != "signed out" || !got.Looked.Equal(hourAgo) {
+			t.Errorf("kept by another board: %+v", got)
+		}
+		keep(hourAgo.Add(time.Minute), noLimits)
+		if got := ReadLimits(10 * time.Minute); got.Unknown != "" {
+			t.Errorf("a session looked since: %+v", got)
+		}
+		if err := RefreshLimits(t.Context()); err != nil || called() != 1 {
+			t.Errorf("%s: Claude Code was asked %d times, want once: %v", what, called(), err)
+		}
+		if got := ReadLimits(10 * time.Minute); used(got) != "All models 44" || got.Unknown != "" {
+			t.Errorf("%s: %+v", what, got)
+		}
+		if text, err := os.ReadFile(failure(t)); err != nil || strings.Contains(string(text), "signed out") {
+			t.Errorf("%s: the file has %s, %v", what, text, err)
+		}
+	}
+}
+
+// A file that is damaged, or from before the clock was set back, is as none.
+func TestAFailureThatCannotBeRead(t *testing.T) {
+	for _, text := range []string{"", "\x00\x00", `{"Unknown":"signed ou`, `{"Unknown":"signed out","Looked":5}`, `{"Unknown":"signed out"}`, "ahead"} {
+		_, _, called := limitsWorld(t, "exit 1\n")
+		if text == "ahead" {
+			failedAt(t, time.Now().Add(week), "signed out")
+		} else if err := os.WriteFile(failure(t), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadLimits(10 * time.Minute); !reflect.DeepEqual(got, Limits{}) {
+			t.Errorf("from %q: %+v", text, got)
+		}
+		if err := RefreshLimits(t.Context()); err == nil || called() != 1 {
+			t.Errorf("from %q: Claude Code was asked %d times, want once: %v", text, called(), err)
+		}
+		if got := ReadLimits(10 * time.Minute); got.Unknown != "Claude Code gave an error" {
+			t.Errorf("from %q, and asked again: %+v", text, got)
+		}
+	}
+}
+
+// A reason that cannot be written is shown by the board that asked.
+func TestAFailureThatCannotBeKeptIsShown(t *testing.T) {
+	limitsWorld(t, "[ -e \"$BIN/well\" ] || exit 1\n"+lookWell)
+	t.Cleanup(func() { unkept.Store(nil) })
+	folder := filepath.Dir(failure(t))
+	if err := os.Chmod(folder, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	if RefreshLimits(t.Context()) == nil {
+		t.Error("a folder that cannot be written gives no error")
+	}
+	if got := ReadLimits(10 * time.Minute); got.Unknown != "Claude Code gave an error" || time.Since(got.Looked) > time.Minute {
+		t.Fatalf("limits are %+v", got)
+	}
+	// Once the folder can be written the file counts again.
+	if err := os.Chmod(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("BIN"), "well"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unkept.Load().Looked = time.Time{}
+	if err := RefreshLimits(t.Context()); err != nil || unkept.Load() != nil {
+		t.Errorf("once it can be written: %v, %+v", err, unkept.Load())
+	}
+	if got := ReadLimits(10 * time.Minute); used(got) != "All models 44" || got.Unknown != "" {
+		t.Errorf("once it can be written: %+v", got)
+	}
+}
+
+// A refresh that ends with its board keeps nothing, in the file or in memory.
+func TestACancelledRefreshKeepsNothing(t *testing.T) {
+	for _, mode := range []os.FileMode{0o755, 0o555} {
+		_, _, called := limitsWorld(t, "exec sleep 20\n")
+		before := failedAt(t, time.Now().Add(-time.Hour), "signed out")
+		if err := os.Chmod(filepath.Dir(failure(t)), mode); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := make(chan error, 1)
+		go func() { ended <- RefreshLimits(ctx) }()
+		for start := time.Now(); called() == 0 && time.Since(start) < 10*time.Second; {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		select {
+		case err := <-ended:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("the error is %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("it goes on")
+		}
+		if after, err := os.ReadFile(failure(t)); err != nil || string(after) != before {
+			t.Errorf("it kept %s, %v", after, err)
+		}
+		if unkept.Load() != nil {
+			t.Errorf("it holds %+v", unkept.Load())
+			unkept.Store(nil)
 		}
 	}
 }

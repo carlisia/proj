@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -34,8 +36,17 @@ type (
 
 // ReadLimits returns the limits of the plan, from what Claude Code keeps of its last look at
 // them. While that is missing or old, the limits that the user's status line command saved
-// are returned instead if they are newer. The result is zero when there are neither.
+// are returned instead if they are newer. When the last look failed, Unknown is why.
 func ReadLimits(old time.Duration) Limits {
+	limits := lastLimits(old)
+	if last := kept(); last.Looked.After(limits.Looked) {
+		limits.Looked, limits.Unknown = last.Looked, last.Unknown
+	}
+	return limits
+}
+
+// lastLimits returns those of Claude Code or of the status line command, or none.
+func lastLimits(old time.Duration) Limits {
 	kept := keptLimits()
 	if len(kept.Each) > 0 && time.Since(kept.At) < old {
 		return kept
@@ -153,14 +164,15 @@ func savedLimits() Limits {
 func percent(v float64) int { return int(min(100, max(0, v))) }
 
 // refreshLimit is how long Claude Code may take to look at the limits.
-const refreshLimit = 30 * time.Second
+var refreshLimit = 30 * time.Second
 
 // RefreshLimits makes Claude Code look at the limits of the plan and keep them. That starts
-// no conversation, so it uses none of the plan, and leaves no transcript.
+// no conversation, so it uses none of the plan, and leaves no transcript. When Claude Code
+// keeps no new ones, those of before stay, and the reason is kept.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
 // at once: what that one learns is for all of them. One whose context ends asks Claude Code to
-// end, so that a file that it is writing is not left in part.
+// end, so that a file that it is writing is not left in part, and keeps nothing.
 func RefreshLimits(ctx context.Context) error {
 	// A lock that cannot be had for another reason is no reason to go without new limits.
 	if turn, err := lock.Try("limits"); err == nil {
@@ -168,10 +180,68 @@ func RefreshLimits(ctx context.Context) error {
 			return nil
 		}
 		defer turn.Close()
-		if time.Since(keptLimits().Looked) < refreshLimit {
+		if time.Since(ReadLimits(0).Looked) < refreshLimit {
 			return nil
 		}
 	}
+	reason, err := look(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var last Limits
+	if reason != "" {
+		last = Limits{Unknown: reason, Looked: time.Now()}
+	}
+	failed := keep(last)
+	if failed != nil {
+		unkept.Store(&last)
+	} else {
+		unkept.Store(nil)
+	}
+	return errors.Join(err, failed)
+}
+
+// keptFile holds why the last look failed, and when that was. It holds no limits, since Claude
+// Code keeps those, and is zero after a look that succeeded.
+func keptFile() (string, error) {
+	cache, err := os.UserCacheDir()
+	return filepath.Join(cache, "proj", "claude.json"), err
+}
+
+// unkept has what could not be written, as on a full disk, for this process alone.
+var unkept atomic.Pointer[Limits]
+
+func kept() Limits {
+	if last := unkept.Load(); last != nil {
+		return *last
+	}
+	file, err := keptFile()
+	if err != nil {
+		return Limits{}
+	}
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return Limits{}
+	}
+	return usage.Kept(text)
+}
+
+func keep(last Limits) error {
+	file, err := keptFile()
+	if err != nil {
+		return err
+	}
+	return usage.Keep(file, last)
+}
+
+// signedOut finds what `claude -p` is documented to print when it has no sign-in, or one that
+// has ended.
+var signedOut = regexp.MustCompile(`Not logged in|OAuth session expired|login reached its time limit`)
+
+// look has Claude Code look at the limits. When it keeps no new ones, the result is the reason
+// for the user.
+func look(ctx context.Context) (reason string, err error) {
+	before := keptLimits().Looked
 	ctx, cancel := context.WithTimeout(ctx, refreshLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "-p", "/usage",
@@ -179,9 +249,13 @@ func RefreshLimits(ctx context.Context) error {
 	// Outside any project, no settings of one apply.
 	cmd.Dir = os.TempDir()
 	// What it started is in a process group with it, and ends with it. The session of its own has
-	// no terminal: in a group alone, it would be stopped at the first use of the board's.
+	// no terminal: in a group alone, it would be stopped at the first use of the board's. One that
+	// left the group can hold the output open for as long as WaitDelay.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = usage.End(cmd)
+	cmd.WaitDelay = time.Second
+	var out usage.Head
+	cmd.Stdout, cmd.Stderr = &out, &out
 	// Without these it does not take itself for the session of a pane, or for one inside
 	// another session.
 	for _, v := range os.Environ() {
@@ -189,8 +263,27 @@ func RefreshLimits(ctx context.Context) error {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("claude -p /usage: %w", err)
+	if err = cmd.Run(); errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // it ended well, and left a process
 	}
-	return nil
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		reason = "not installed"
+	case ctx.Err() != nil:
+		reason, err = "no answer", ctx.Err()
+	case err == nil && keptLimits().Looked.After(before):
+		return "", nil
+	case signedOut.Match(out):
+		reason = "signed out"
+	case err == nil:
+		return "Claude Code gave no new limits", nil
+	case errors.As(err, new(*exec.ExitError)):
+		reason = "Claude Code gave an error"
+	default:
+		reason = "no answer"
+	}
+	if err != nil {
+		err = fmt.Errorf("claude -p /usage: %s: %w", reason, err)
+	}
+	return reason, err
 }

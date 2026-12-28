@@ -4,7 +4,9 @@ package usage
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -18,8 +20,9 @@ type Limits struct {
 	// that tells of an amount and not of a share.
 	Balance string
 
-	// Unknown is why there is neither a limit nor a balance, in a few words for the user, such
-	// as "signed out". It is empty when there is one of them, or when the reason is not known.
+	// Unknown is why the provider told of nothing when it was last asked, in a few words for the
+	// user, such as "signed out". What it told of before can stand beside it. It is empty when
+	// the provider did tell, or when the reason is not known.
 	Unknown string
 
 	At time.Time // about when the provider told of them
@@ -48,6 +51,30 @@ func Kept(text []byte) Limits {
 		l.Each[i].Used = min(100, max(0, l.Each[i].Used))
 	}
 	return l
+}
+
+// Keep writes limits to a file as JSON, for Kept to read.
+func Keep(file string, limits Limits) error {
+	text, err := json.Marshal(limits)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	// A board can read the file at any moment, so it is never there in part.
+	if err := os.WriteFile(file+".tmp", text, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(file+".tmp", file)
+}
+
+// Head keeps the first MiB of what is written to it.
+type Head []byte
+
+func (h *Head) Write(p []byte) (int, error) {
+	*h = append(*h, p[:min(len(p), 1<<20-len(*h))]...)
+	return len(p), nil
 }
 
 // End returns what ends a command that leads a process group, and all that it started. It asks

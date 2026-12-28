@@ -27,12 +27,11 @@ import (
 // and why there are no newer ones says more.
 const keepFor = 24 * time.Hour
 
-// ReadLimits returns the limits that RefreshLimits kept last, or the reason why there are none
-// of the last day.
+// ReadLimits returns the limits of the last day that RefreshLimits kept, and the reason when
+// Codex told of none since.
 func ReadLimits(time.Duration) usage.Limits {
 	last := kept()
 	if last.Known() && time.Since(last.At) < keepFor {
-		last.Unknown = ""
 		return last
 	}
 	return usage.Limits{Unknown: last.Unknown, Looked: last.Looked}
@@ -107,18 +106,7 @@ func keep(limits usage.Limits) error {
 	if err != nil {
 		return err
 	}
-	text, err := json.Marshal(limits)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	// A board can read the file at any moment, so it is never there in part.
-	if err := os.WriteFile(file+".tmp", text, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(file+".tmp", file)
+	return usage.Keep(file, limits)
 }
 
 // message is a line that the app server of Codex writes: an answer, or something that it tells

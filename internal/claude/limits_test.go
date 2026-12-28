@@ -12,6 +12,8 @@ import (
 
 func TestReadLimits(t *testing.T) {
 	config := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	if got := ReadLimits(time.Hour); !reflect.DeepEqual(got, Limits{}) {
 		t.Errorf("without a file: %+v", got)
@@ -97,6 +99,8 @@ func TestRefreshLimits(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(bin, "called")); err != nil || string(got) != "-p /usage []\n" {
 		t.Errorf("called with %q, %v", got, err)
 	}
+	// In a home of its own, no look was a moment ago.
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("STATUS", "1")
 	if RefreshLimits(t.Context()) == nil {
 		t.Error("a command that fails gives no error")

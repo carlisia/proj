@@ -165,6 +165,14 @@ func (m model) header() string {
 	if names, _, at := m.categoryLine(); names != nil {
 		starts[at] = entrySpans(names)
 	}
+	// The reason comes last, into room that the rest of its line leaves, so it moves nothing.
+	at := slices.IndexFunc(ends, func(end []span) bool { return end != nil }) // the line of the age
+	if up := m.provider().limits; at >= 0 && up.Unknown != "" && m.howOld(up, time.Now()) != "" {
+		reason := up.Unknown + ", "
+		if spanWidth(starts[at])+spanWidth(ends[at])+lipgloss.Width(reason) <= m.width {
+			ends[at][1].text = reason + ends[at][1].text // the margin is before the age
+		}
+	}
 	var lines []string
 	for i := range starts {
 		lines = append(lines, row(m.width, nil, starts[i], ends[i]))
@@ -271,6 +279,16 @@ func (m model) limitLines(limits usage.Limits, now time.Time) [][]span {
 	return block[:min(len(block), most)]
 }
 
+// howOld is the age that limits show, or "" for those that are new enough to go without one or
+// that have nothing left to show.
+func (m model) howOld(limits usage.Limits, now time.Time) string {
+	old := now.Sub(limits.At)
+	if limits.At.IsZero() || old < oldLimits || len(m.limitLines(limits, now)) == 0 {
+		return ""
+	}
+	return age(old) + " ago"
+}
+
 // inWords is a line of a provider's own words, cut off where they would take more than half of
 // the header.
 func (m model) inWords(words string) []span {
@@ -291,13 +309,9 @@ func (m model) meters() [][]span {
 	}
 	now, several := time.Now(), len(providers) > 1
 	var block [][]span
-	var told time.Time // when the provider that is up told of what is shown
 	most := 0
 	for i, p := range providers {
 		lines := m.limitLines(p.limits, now)
-		if i == at && len(lines) > 0 {
-			told = p.limits.At
-		}
 		if len(lines) == 0 && several {
 			lines = m.notKnown(p.limits)
 		}
@@ -311,8 +325,8 @@ func (m model) meters() [][]span {
 	}
 
 	var old []span // how old the limits are, before the first line
-	if !told.IsZero() && now.Sub(told) >= oldLimits {
-		old = []span{{age(now.Sub(told)) + " ago   ", dim}}
+	if age := m.howOld(providers[at].limits, now); age != "" {
+		old = []span{{age + "   ", dim}}
 	}
 	first := (m.summaryHeight() - most) / 2
 	if several {

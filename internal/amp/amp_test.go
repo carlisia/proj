@@ -126,7 +126,7 @@ func TestLastBalanceIsKeptForADay(t *testing.T) {
 		t.Error("a refusal gives no error")
 	}
 	limits := ReadLimits(time.Hour)
-	if !limits.Known() || limits.Unknown != "" || !limits.At.Equal(told) || time.Since(limits.Looked) > time.Minute {
+	if !limits.Known() || limits.Unknown != "signed out" || !limits.At.Equal(told) || time.Since(limits.Looked) > time.Minute {
 		t.Errorf("an hour later: %+v", limits)
 	}
 	age(t, keepFor)

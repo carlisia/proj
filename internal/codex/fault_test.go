@@ -33,7 +33,7 @@ func TestAnAnswerWithoutLimitsKeepsTheLastOnes(t *testing.T) {
 		t.Error(err)
 	}
 	limits := ReadLimits(time.Hour)
-	if len(limits.Each) != 1 || time.Since(limits.At) < time.Hour || time.Since(limits.Looked) > time.Minute {
+	if len(limits.Each) != 1 || limits.Unknown != "Codex names no limit" || time.Since(limits.At) < time.Hour || time.Since(limits.Looked) > time.Minute {
 		t.Errorf("an hour later: %+v", limits)
 	}
 	age(t, keepFor)

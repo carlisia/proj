@@ -558,3 +558,106 @@ func TestEmptyFiltersGoFirst(t *testing.T) {
 		}
 	}
 }
+
+// A provider whose last look failed has the reason before the age of its limits, whole, where the
+// line has room for both. Nothing else in the header is other than with the age alone.
+func TestTheReasonIsBesideTheAge(t *testing.T) {
+	const age = "3h ago   "
+	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
+	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
+	fable.Name = "Fable"
+	old := func(l usage.Limits) usage.Limits {
+		l.At = time.Now().Add(-3*time.Hour - time.Minute)
+		return l
+	}
+	names := []string{"Claude", "Codex", "Amp"}
+	for what, tells := range map[string][]usage.Limits{
+		"one limit": {old(toldNow(week))}, "three limits": {old(toldNow(hours, week, fable))}, "a balance": {old(usage.Limits{Balance: "$5.00 of credit left"})},
+		"three providers": {old(toldNow(hours, week, fable)), old(toldNow(week)), old(usage.Limits{Balance: "$5.00 of credit left"})},
+	} {
+		plain := providersBoard(t, strings.Join(names[:len(tells)], " "), tells...)
+		for i := range 2 * len(tells) {
+			up, reason := i%len(tells), []string{"signed out, ", "signed in without a ChatGPT plan, "}[i/len(tells)]
+			failed := slices.Clone(tells)
+			for i := range failed {
+				failed[i].Unknown = strings.TrimSuffix(reason, ", ")
+			}
+			projects := onProjects(plain)
+			shown := false
+			for view, board := range map[string]model{"sessions": plain, "projects": projects,
+				"a category": inCategories(projects, "personal"), "categories": inCategories(projects, "personal", "work")} {
+				for width := minMetersWidth; width <= 170; width++ {
+					for _, height := range []int{minHeight, 30, minRoomyHeight} {
+						m := board
+						m.width, m.height = width, height
+						without := strings.Split(ansi.Strip(m.header()), "\n")
+						m.learn(failed)
+						with := strings.Split(ansi.Strip(m.header()), "\n")
+						at := slices.IndexFunc(without, func(line string) bool { return strings.Contains(line, age) })
+						if at < 0 || len(with) != len(without) {
+							t.Fatalf("%s, %s, %dx%d: no age, or another height:\n%s", what, view, width, height, strings.Join(with, "\n"))
+						}
+						before, after, _ := strings.Cut(without[at], age)
+						blank := len(before) - len(strings.TrimRight(before, " "))
+						whole := strings.TrimSuffix(before, strings.Repeat(" ", min(blank, len(reason)))) + reason + age + after
+						switch {
+						case with[at] == whole && blank >= len(reason)+len(metersMargin):
+							shown = true
+						// A filter ends with a blank of its own.
+						case with[at] == without[at] && blank <= len(reason)+len(metersMargin):
+						default:
+							t.Errorf("%s, %s, %dx%d:\n%q, and with the age alone\n%q", what, view, width, height, with[at], without[at])
+						}
+						with[at] = without[at]
+						if !slices.Equal(with, without) {
+							t.Errorf("%s, %s, %dx%d: another line changes:\n%s", what, view, width, height, strings.Join(with, "\n"))
+						}
+					}
+				}
+			}
+			if !shown {
+				t.Errorf("%s, %s: %q never shows", what, names[up], reason)
+			}
+			plain = press(plain, usageKey)
+		}
+	}
+}
+
+// Limits that are new enough to show no age show no reason, and none is made up. One that is too
+// long goes whole.
+func TestTheReasonNeedsAnAge(t *testing.T) {
+	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
+	for _, names := range []string{"Claude", "Claude Codex Amp"} {
+		for _, tt := range []struct {
+			what   string
+			age    time.Duration
+			reason string
+			want   string
+		}{
+			{"a look that failed just now", 4 * time.Minute, "signed out", ""},
+			{"old, and it failed", 26 * time.Minute, "signed out", "signed out, 26m ago   "},
+			{"old, for no known reason", 26 * time.Minute, "", "26m ago   "},
+			{"a reason without room", 26 * time.Minute, strings.Repeat("no answer ", 20), "26m ago   "},
+		} {
+			limits := usage.Limits{At: time.Now().Add(-tt.age), Looked: time.Now(), Unknown: tt.reason, Each: []usage.Limit{week}}
+			m := providersBoard(t, names, slices.Repeat([]usage.Limits{limits}, len(strings.Fields(names)))...)
+			for range strings.Fields(names) {
+				text := strings.Join(headerText(m), "\n")
+				_, got, _ := strings.Cut(text, "  "+tt.want)
+				if tt.want == "" && strings.Contains(text, "ago") || got == "" || strings.Contains(text, "signed out") != strings.Contains(tt.want, "signed out") || strings.Contains(text, "no answer") {
+					t.Errorf("%s: want %q in:\n%s", tt.what, tt.want, text)
+				}
+				for _, size := range [][2]int{{minMetersWidth - 1, 40}, {20, 30}, {160, minHeight - 1}, {160, 5}} {
+					small := update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+					if text := ansi.Strip(small.render()); strings.Contains(text, "26m ago") || strings.Contains(text, "signed out") {
+						t.Errorf("%s, %v: there is no room for the limits, and a part of them in:\n%s", tt.what, size, text)
+					}
+				}
+				if tt.want != "" && !strings.Contains(m.header(), dim.Render(tt.want)) {
+					t.Errorf("%s: %q is not dim, as an age is", tt.what, tt.want)
+				}
+				m = press(m, usageKey)
+			}
+		}
+	}
+}
