@@ -79,8 +79,9 @@ func boardCmd() *cobra.Command {
 				}
 				opts.Activity = new(claude.Reader).Activity
 				opts.Committed = new(commits).committed
-				opts.Limits = claude.ReadLimits
-				opts.RefreshLimits = claude.RefreshLimits
+				opts.Providers = []board.Provider{
+					{Name: "Claude", Read: claude.ReadLimits, Refresh: claude.RefreshLimits},
+				}
 				if notify != "" {
 					opts.Notify = oneNotifier(func(n board.Notice) error { return runNotify(notify, n) })
 				}

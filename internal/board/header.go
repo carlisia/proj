@@ -6,10 +6,9 @@ import (
 	"strings"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/usage"
 )
 
 const (
@@ -114,7 +113,7 @@ func (m model) short() bool { return m.height < minHeight && m.height >= minChip
 
 // roomy tells whether the header is spread out, for the limits of the plan to be easy to read.
 func (m model) roomy() bool {
-	return m.opts.Limits != nil && m.height >= minRoomyHeight && m.width >= minMetersWidth
+	return len(m.providers) > 0 && m.height >= minRoomyHeight && m.width >= minMetersWidth
 }
 
 // categoryRow is the line of the categories, in a header that listsCategories.
@@ -209,20 +208,6 @@ func (m model) title() []span {
 	return append(spans, category...)
 }
 
-// refreshLimits looks for new limits when the last look at all of them is too old. One that
-// fails says nothing: old limits show their age, and the next try is refreshAfter later.
-func (m *model) refreshLimits() tea.Cmd {
-	refresh := m.opts.RefreshLimits
-	if refresh == nil || m.refreshing || time.Since(m.limits.Looked) < refreshAfter || time.Since(m.asked) < refreshAfter {
-		return nil
-	}
-	m.refreshing, m.asked = true, time.Now()
-	return func() tea.Msg {
-		_ = refresh()
-		return refreshedMsg{}
-	}
-}
-
 // meters shows what is used of the user's plan, a line for each limit, up to maxMeters
 // lines. The limits of the week come under a title, which says when they reset,
 // and has a nil line after it when the header is roomy.
@@ -231,10 +216,10 @@ func (m model) meters() [][]span {
 	if m.width < minMetersWidth {
 		return nil
 	}
-	now := time.Now()
-	var each []claude.Limit
+	now, limits := time.Now(), m.provider().limits
+	var each []usage.Limit
 	nameWidth := 0
-	for _, l := range m.limits.Each {
+	for _, l := range limits.Each {
 		if l.Resets.After(now) {
 			each = append(each, l)
 			nameWidth = max(nameWidth, lipgloss.Width(l.Name))
@@ -286,7 +271,7 @@ func (m model) meters() [][]span {
 			at--
 		}
 		line = slices.Insert(line, at, room)
-		if old := time.Since(m.limits.At); i == 0 && old >= oldLimits {
+		if old := time.Since(limits.At); i == 0 && old >= oldLimits {
 			line = append([]span{{age(old) + " ago   ", dim}}, line...)
 		}
 		block[i] = line
@@ -297,7 +282,7 @@ func (m model) meters() [][]span {
 // meter shows a limit as a bar and a number. The bar has a stroke of its own for what is
 // used, for what will be when the limit resets, and for the rest, so that it reads without
 // colors too. The number looks like the part of the bar that it tells of.
-func (m model) meter(l claude.Limit, now time.Time) []span {
+func (m model) meter(l usage.Limit, now time.Time) []span {
 	color := m.ink(verdict(l, now))
 	used := cellsOf(l.Used)
 	later := max(used, cellsOf(min(100, forecast(l, now))))
@@ -311,7 +296,7 @@ func (m model) meter(l claude.Limit, now time.Time) []span {
 
 // forecastStyle is that of what a forecast says, in the bar and in words. It is muted while
 // the limit will last, so that what is used stands out, and in full color otherwise.
-func (m model) forecastStyle(l claude.Limit, now time.Time) lipgloss.Style {
+func (m model) forecastStyle(l usage.Limit, now time.Time) lipgloss.Style {
 	h := verdict(l, now)
 	if h != green {
 		return normal.Foreground(m.ink(h))
@@ -327,7 +312,7 @@ func cellsOf(percent int) int { return (percent*meterWidth + 99) / 100 }
 
 // forecast is the percentage that will be used when a limit resets, if use goes on as it has
 // since the window began. It is zero while too little of the window is over to tell.
-func forecast(l claude.Limit, now time.Time) int {
+func forecast(l usage.Limit, now time.Time) int {
 	passed := l.Window - l.Resets.Sub(now)
 	if l.Window <= 0 || passed < l.Window/10 {
 		return 0
@@ -337,7 +322,7 @@ func forecast(l claude.Limit, now time.Time) int {
 
 // verdict is the color of a limit: green while it will last, yellow when that will be close,
 // and red when it will run out before it resets, or nearly has.
-func verdict(l claude.Limit, now time.Time) hue {
+func verdict(l usage.Limit, now time.Time) hue {
 	later := forecast(l, now)
 	switch {
 	case l.Used >= veryHigh, later >= 100:
@@ -350,7 +335,7 @@ func verdict(l claude.Limit, now time.Time) hue {
 
 // outlook says what forecast finds, to follow how much is used. It is empty when there is
 // nothing to tell.
-func (m model) outlook(l claude.Limit, now time.Time) []span {
+func (m model) outlook(l usage.Limit, now time.Time) []span {
 	words := ""
 	later := forecast(l, now)
 	switch {

@@ -358,10 +358,10 @@ func TestLimits(t *testing.T) {
 		{Name: "Fable", Used: 35, Resets: resets, Window: 7 * day},
 	}}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Limits: func(time.Duration) claude.Limits { return limits },
+		Providers: []Provider{{Read: func(time.Duration) claude.Limits { return limits }}},
 	})
 	top := func() string {
-		m = update(m, sessionsMsg{limits: m.opts.Limits(oldLimits)})
+		m = update(m, sessionsMsg{limits: []claude.Limits{m.opts.Providers[0].Read(oldLimits)}})
 		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:maxMeters], "\n")
 	}
 	bar := func(used, later int) string {
@@ -490,26 +490,26 @@ func TestOutlook(t *testing.T) {
 
 func TestLimitsRefresh(t *testing.T) {
 	calls := 0
-	m := newModel(Options{RefreshLimits: func() error { calls++; return errors.New("signed out") }})
-	m.limits.Looked = time.Now()
+	m := newModel(Options{Providers: []Provider{{Refresh: func() error { calls++; return errors.New("signed out") }}}})
+	m.providers[0].limits.Looked = time.Now()
 	if m.refreshLimits() != nil {
 		t.Error("new limits are refreshed")
 	}
 	// The numbers of the status line are new, but lack the limits of single models.
-	m.limits.At, m.limits.Looked = time.Now(), time.Now().Add(-refreshAfter)
+	m.providers[0].limits.At, m.providers[0].limits.Looked = time.Now(), time.Now().Add(-refreshAfter)
 	cmd := m.refreshLimits()
 	if cmd == nil {
 		t.Fatal("old limits are not refreshed")
 	}
-	m.asked = time.Time{}
+	m.providers[0].asked = time.Time{}
 	if m.refreshLimits() != nil {
 		t.Error("two refreshes run at once")
 	}
-	m.asked = time.Now()
+	m.providers[0].asked = time.Now()
 	if m = update(m, cmd()); calls != 1 || m.message != "" || m.refreshLimits() != nil {
 		t.Errorf("after one that failed: %d calls, message %q, or another follows at once", calls, m.message)
 	}
-	if m.asked = time.Now().Add(-refreshAfter); m.refreshLimits() == nil {
+	if m.providers[0].asked = time.Now().Add(-refreshAfter); m.refreshLimits() == nil {
 		t.Error("no other try follows later")
 	}
 }
@@ -520,13 +520,13 @@ func TestLimitsRefresh(t *testing.T) {
 func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 	resets := time.Now().Add(80 * time.Hour)
 	opts := openIn("a", "b")
-	opts.Limits = func(time.Duration) claude.Limits {
+	opts.Providers = []Provider{{Read: func(time.Duration) claude.Limits {
 		return claude.Limits{At: time.Now(), Looked: time.Now(), Each: []claude.Limit{
 			{Name: "5h", Used: 35, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour},
 			{Name: "All models", Used: 40, Resets: resets, Window: 7 * 24 * time.Hour},
 			{Name: "Fable", Used: 20, Resets: resets, Window: 7 * 24 * time.Hour},
 		}}
-	}
+	}}}
 	one, _ := filedBoard(t, opts, "personal/P-001 a")
 	one = onProjects(update(one, tea.WindowSizeMsg{Width: 130, Height: minHeight}))
 	m, _ := filedBoard(t, opts, "personal/P-001 a", "work/P-001 b")

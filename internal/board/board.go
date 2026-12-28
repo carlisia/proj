@@ -14,6 +14,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/usage"
 )
 
 const (
@@ -43,13 +44,9 @@ type Options struct {
 	// nil. It is never called concurrently.
 	Activity func(session string) claude.Activity
 
-	// Limits returns what is used of the user's plan, which goes at the top of the board. It
-	// can be nil. It gets the age from which limits count as old.
-	Limits func(old time.Duration) claude.Limits
-
-	// RefreshLimits makes Limits return new ones. It can be nil. It is called when they are
-	// old, in the background, and never concurrently.
-	RefreshLimits func() error
+	// Providers are those whose limits go at the top of the board. There can be none. They are
+	// read along with the sessions, so a board without Sessions shows no limits.
+	Providers []Provider
 
 	// Committed reports whether a commit that Claude left for the user has been made. When
 	// it is nil, such a commit counts as ready until the session's next turn. It is never
@@ -103,7 +100,8 @@ type model struct {
 	filter filter
 	cards  [][]project.Project // those of the category that the filter lets through, one slice per column
 	older  int                 // how many more are done, and not among the cards, see maxDone
-	limits claude.Limits
+
+	providers []provider // as in Options.Providers
 
 	categories []string          // as in Options.Categories
 	category   string            // the one that the projects view shows
@@ -121,9 +119,6 @@ type model struct {
 	// are in the order of activity.
 	said    map[string]time.Time
 	reading *sync.Mutex // held while Options.Activity is called
-
-	asked      time.Time // when the limits were last refreshed
-	refreshing bool      // whether they are being refreshed
 
 	first  []int // topmost visible card of each column
 	column int
@@ -192,7 +187,7 @@ type (
 	sessionsMsg struct {
 		sessions map[string]rex.OpenSession // as in Options.Sessions
 		did      map[string]claude.Activity // by Claude Code session ID
-		limits   claude.Limits
+		limits   []usage.Limits             // in the order of Options.Providers
 		err      error
 	}
 	openedMsg struct {
@@ -202,12 +197,12 @@ type (
 	}
 	loadProjectsMsg struct{}
 	loadSessionsMsg struct{}
-	refreshedMsg    struct{}
+	refreshedMsg    struct{ provider int } // its place in Options.Providers
 	spinMsg         struct{}
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -256,7 +251,7 @@ func (m model) reader() func(session string) claude.Activity {
 }
 
 func (m model) loadSessions() tea.Cmd {
-	find, read, committed, left := m.opts.Sessions, m.reader(), m.opts.Committed, m.opts.Limits
+	find, read, committed, providers := m.opts.Sessions, m.reader(), m.opts.Committed, m.providers
 	if find == nil {
 		return nil
 	}
@@ -291,9 +286,9 @@ func (m model) loadSessions() tea.Cmd {
 				sessions[id] = open
 			}
 		}
-		var limits claude.Limits
-		if left != nil {
-			limits = left(oldLimits)
+		limits := make([]usage.Limits, len(providers))
+		for i, p := range providers {
+			limits[i] = p.Read(oldLimits)
 		}
 		return sessionsMsg{sessions, did, limits, err}
 	}
@@ -369,7 +364,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:
 		m.outcome(&m.sessionsError, msg.err)
-		m.limits = msg.limits
+		m.learn(msg.limits)
 		if msg.err == nil {
 			var was session
 			var wasOpen bool
@@ -394,7 +389,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m, spin()
 		}
 	case refreshedMsg:
-		m.refreshing = false
+		m.refreshed(msg)
 	case notifiedMsg:
 		m.notified(msg)
 		if msg.err != nil {

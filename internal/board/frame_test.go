@@ -1104,11 +1104,11 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m, _ := listBoard(t)
-			if tt.plan {
-				m.opts.Limits = func(time.Duration) claude.Limits { return claude.Limits{} }
-			}
 			look := listLook()
-			look.limits = claude.Limits{At: time.Now(), Each: tt.limits}
+			if tt.plan {
+				m.providers = make([]provider, 1)
+				look.limits = []claude.Limits{{At: time.Now(), Each: tt.limits}}
+			}
 			m = update(update(m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height}), look)
 			check := func(m model, first string) {
 				t.Helper()
