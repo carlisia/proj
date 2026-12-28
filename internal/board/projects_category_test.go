@@ -287,11 +287,115 @@ func TestTheCategoryIsNamedAtEveryHeight(t *testing.T) {
 	for height := 8; height <= 40; height++ {
 		m = update(m, tea.WindowSizeMsg{Width: 60, Height: height})
 		text := ansi.Strip(m.render())
-		if !strings.Contains(text, " in personal") {
+		if !strings.Contains(text, " in personal") && !strings.Contains(text, "personal 2   work 1") {
 			t.Errorf("at height %d the board does not name the category:\n%s", height, text)
 		}
 		if lines := strings.Count(text, "\n") + 1; lines != height {
 			t.Errorf("at height %d the board has %d lines", height, lines)
+		}
+	}
+}
+
+// categoryLine returns the line of the header with the categories as text.
+func categoryLine(m model) string {
+	return strings.TrimRight(ansi.Strip(strings.Split(m.render(), "\n")[m.summaryHeight()-1]), " ")
+}
+
+func TestTheHeaderListsTheCategories(t *testing.T) {
+	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "career/x_inActive/P-002 b", "empty", "side projects/P-001 c", "side projects/P-002 d", "P-009 e")
+	m = onProjects(update(m, m.loadSessions()()))
+	want := "in no category 1   career 1   empty 0   side projects 2"
+	for _, up := range []string{"in no category", "career", "empty", "side projects", "in no category"} {
+		if got := categoryLine(m); got != want {
+			t.Errorf("with %s up the header has %q, want %q", up, got, want)
+		}
+		// The one that is up looks as the name of the view that is up does.
+		if !strings.Contains(m.header(), bold.Underline(true).Render(up)) || strings.Count(m.header(), bold.Underline(true).Render("PROJECTS")) != 1 {
+			t.Errorf("%s is not marked in\n%q", up, m.header())
+		}
+		for _, other := range []string{"in no category", "career", "empty", "side projects"} {
+			if other != up && !strings.Contains(m.header(), dim.Render(other)) {
+				t.Errorf("with %s up, %s is not dim in\n%q", up, other, m.header())
+			}
+		}
+		m = press(m, categoryKey)
+	}
+	// The list of the sessions is of every category, and its header is without them.
+	if m = press(m, viewKey); strings.Contains(ansi.Strip(m.header()), "career 1") {
+		t.Errorf("over the list of sessions:\n%s", ansi.Strip(m.header()))
+	}
+}
+
+// Where the categories do not fit, the one that is up shows, and the others are counted on the
+// side that they are on.
+func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
+	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c", "research/P-001 d", "side projects/P-001 e")
+	m = onProjects(update(m, m.loadSessions()()))
+	for _, want := range []struct {
+		width int
+		up    string
+		line  string
+	}{
+		{65, "career", "career 1   learning 1   personal 1   research 1   side projects 1"},
+		{64, "career", "career 1   learning 1   personal 1   research 1   1 more >"},
+		{58, "research", "career 1   learning 1   personal 1   research 1   1 more >"},
+		{64, "side projects", "< 2 more   personal 1   research 1   side projects 1"},
+		{57, "career", "career 1   learning 1   personal 1   2 more >"},
+		{50, "research", "< 2 more   personal 1   research 1   1 more >"},
+		{32, "personal", "< 2 more   personal 1   2 more >"},
+		{31, "personal", "personal 1"},
+		{26, "side projects", "< 4 more   side projects 1"},
+		{10, "side projects", "side pr..."},
+	} {
+		for m.category != want.up {
+			m = press(m, categoryKey)
+		}
+		m = update(m, tea.WindowSizeMsg{Width: want.width, Height: 30})
+		if got := categoryLine(m); got != want.line {
+			t.Errorf("%d columns with %s up: %q, want %q", want.width, want.up, got, want.line)
+		}
+	}
+	// At every size and in every category the board keeps its size and shows which one is up.
+	for range m.categories {
+		for width := 20; width <= 140; width += 3 {
+			for _, height := range []int{12, 23, 24, 40} {
+				m = update(m, tea.WindowSizeMsg{Width: width, Height: height})
+				lines := strings.Split(ansi.Strip(m.render()), "\n")
+				if len(lines) != height || slices.ContainsFunc(lines, func(l string) bool { return ansi.StringWidth(l) > width }) {
+					t.Fatalf("%dx%d is drawn in another size:\n%s", width, height, strings.Join(lines, "\n"))
+				}
+				if height >= minHeight && !strings.Contains(categoryLine(m), m.category) {
+					t.Errorf("%dx%d does not show %s: %q", width, height, m.category, categoryLine(m))
+				}
+			}
+		}
+		m = press(m, categoryKey)
+	}
+}
+
+// A low terminal has the categories on the line of the filters, as far as those leave room.
+func TestALowTerminalListsTheCategories(t *testing.T) {
+	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c")
+	m = onProjects(update(m, m.loadSessions()()))
+	m = press(m, categoryKey)
+	for width, want := range map[int]string{
+		60: " All 1   Open 1           career 1   learning 1   personal 1",
+		50: " All 1   Open 1   career 1   learning 1   1 more >",
+		40: " All 1   Open 1              in learning",
+	} {
+		m = update(m, tea.WindowSizeMsg{Width: width, Height: 20})
+		if got, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); got != want {
+			t.Errorf("%d columns: %q, want %q", width, got, want)
+		}
+	}
+}
+
+// With one category, or none, the header has no list of them.
+func TestOneCategoryIsNoList(t *testing.T) {
+	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
+		m, _ := filedBoard(t, Options{}, folders...)
+		if got := categoryLine(m); got != "" {
+			t.Errorf("%q has %q", folders, got)
 		}
 	}
 }

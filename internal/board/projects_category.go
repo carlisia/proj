@@ -1,10 +1,13 @@
 package board
 
 import (
+	"cmp"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 
 	"charm.land/lipgloss/v2"
 
@@ -38,6 +41,54 @@ func (m model) named(style lipgloss.Style) []span {
 		return nil
 	}
 	return []span{{m.in(m.category), style}}
+}
+
+// categoryNames lists the categories in the order that categoryKey goes through them, each with
+// how many projects it has on the board. In a room that is too narrow for all of them it leaves
+// out the last ones, and as many of the first as it takes to show the one that is up, and counts
+// what it left out on each side. It is nil with fewer than two categories, and when there is no
+// room for the one that is up beside those counts.
+func (m model) categoryNames(room int) []span {
+	most, up := len(m.categories), slices.Index(m.categories, m.category)
+	if most < 2 {
+		return nil
+	}
+	names := make([][]span, most)
+	for i, category := range m.categories {
+		names[i] = m.categoryName(category)
+	}
+	for from := range up + 1 {
+		for to := most; to > up; to-- {
+			var spans []span
+			if from > 0 {
+				spans = append(spans, span{fmt.Sprintf("%s%d more%s", moreLeft, from, viewGap), dim})
+			}
+			for i, name := range names[from:to] {
+				if i > 0 {
+					spans = append(spans, span{viewGap, normal})
+				}
+				spans = append(spans, name...)
+			}
+			if to < most {
+				spans = append(spans, span{fmt.Sprintf("%s%d more%s", viewGap, most-to, moreRight), dim})
+			}
+			if spanWidth(spans) <= room {
+				return spans
+			}
+		}
+	}
+	return nil
+}
+
+// categoryName is a category in the header, with how many projects it has on the board.
+func (m model) categoryName(category string) []span {
+	count := 0
+	for _, p := range m.all {
+		if p.Category == category {
+			count++
+		}
+	}
+	return tally(cmp.Or(category, "in "+noCategory), strconv.Itoa(count), category == m.category)
 }
 
 // showCategory has the projects view show a category, with the card that was selected there

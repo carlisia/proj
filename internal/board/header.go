@@ -119,7 +119,11 @@ func (m model) header() string {
 		if m.view == sessionsView {
 			return row(m.width, nil, m.counts(), nil)
 		}
-		return row(m.width, nil, m.filters(), m.named(bold))
+		filters := m.filters()
+		if names := m.categoryNames(m.width - spanWidth(filters)); names != nil {
+			return row(m.width, nil, filters, names)
+		}
+		return row(m.width, nil, filters, m.named(bold))
 	}
 	// A roomy header has an empty line on top, and its filters are next to the last limit.
 	count, name := m.summaryHeight(), m.viewRow()
@@ -127,6 +131,11 @@ func (m model) header() string {
 	starts[name], starts[name+1] = m.title(), m.counts()
 	if m.view == projectsView {
 		starts[m.chipRow()] = m.filters()
+		// No limit of the plan is ever on the last line, so the categories have its whole width.
+		starts[count-1] = m.categoryNames(m.width)
+		if starts[count-1] == nil && len(m.categories) > 1 {
+			starts[count-1] = m.categoryName(m.category)
+		}
 	}
 	meters := m.meters()
 	for i, meter := range meters {
@@ -157,17 +166,22 @@ func (m model) title() []span {
 			spans = append(spans, span{viewGap, normal})
 		}
 		name, count, _ := strings.Cut(v.text, " ")
-		style := dim
-		if v.view == m.view {
-			style = bold.Underline(true)
-		}
-		spans = append(spans, span{name, style}, span{" " + count, dim})
+		spans = append(spans, tally(name, count, v.view == m.view)...)
 	}
 	// The projects come last, and with them the category that is up.
 	if m.view == projectsView {
 		return append(spans, m.named(bold)...)
 	}
 	return append(spans, m.named(dim)...)
+}
+
+// tally is a name in the header with how many it has. The one that is up is in bold, over a line.
+func tally(name, count string, up bool) []span {
+	style := dim
+	if up {
+		style = bold.Underline(true)
+	}
+	return []span{{name, style}, {" " + count, dim}}
 }
 
 // refreshLimits looks for new limits when the last look at all of them is too old. One that
