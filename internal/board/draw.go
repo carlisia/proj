@@ -37,9 +37,12 @@ var (
 	gray   = hue{rgb(0x8a93a6), rgb(0x5f6775)}
 	cyan   = hue{rgb(0x45c1e8), rgb(0x0e7fa8)}
 	yellow = hue{rgb(0xf2c037), rgb(0x9a6700)}
-	purple = hue{rgb(0xc58af9), rgb(0x8b3fc7)}
 	green  = hue{rgb(0x5bd08a), rgb(0x1c8048)}
 	red    = hue{rgb(0xf2616b), rgb(0xc92a3a)}
+
+	// sage is for a commit to make. It is softer than the green of an unread session, and has
+	// more yellow to it, so that a terminal with 16 colors tells the two apart as well.
+	sage = hue{rgb(0xcfe8a9), rgb(0x5e6f1e)}
 
 	// brick is for the name of a session's model, wherever the board has it. It is a red with
 	// less to it than the one of a session that failed, which stays the loudest of a row.

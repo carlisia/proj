@@ -69,7 +69,7 @@ type traits struct {
 // states has every state that the board knows. A state is told apart in no other table.
 var states = map[state]traits{
 	stateAsks:    {"!", "asks", yellow, 1, groupNeedsYou, answerButton, "Asks"},
-	stateCommit:  {"$", "commit ready", purple, 1, groupNeedsYou, commitButton, "Commit"},
+	stateCommit:  {"$", "commit ready", sage, 1, groupNeedsYou, commitButton, "Commit"},
 	stateFailed:  {"x", "failed", red, 1, groupNeedsYou, failedButton, "Failed"},
 	stateUnread:  {"+", "unread", green, 0.42, groupUnread, "", ""},
 	stateWorking: {"*", "working", cyan, 0.42, groupWorking, "", ""},

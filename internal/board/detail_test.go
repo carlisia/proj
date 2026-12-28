@@ -120,7 +120,7 @@ func TestDetailAsksInADimmerHue(t *testing.T) {
 	}{
 		"B1":          {m, yellow, "! asks", "Paint it green?"},
 		"C1":          {m, red, "x failed", "API Error: 529"},
-		"D1":          {m, purple, "$ commit ready", "feat: Add the index"},
+		"D1":          {m, sage, "$ commit ready", "feat: Add the index"},
 		"B1, cleared": {cleared, green, "+ unread", "Paint it green?"},
 	} {
 		at, _, _ := strings.Cut(tab, ",")
