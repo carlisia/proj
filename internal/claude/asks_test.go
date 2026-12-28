@@ -15,6 +15,9 @@ func TestGistAsks(t *testing.T) {
 		"a question before a closing line": {"The page is up.\n\nDo you want the blue one?\n\nI left the old one in place.", "Do you want the blue one?"},
 		"a question with a quip after it":  {"Do you want the blue one? _(Say yes.)_", "Do you want the blue one? (Say yes.)"},
 		"a question in a quoted line":      {"> Which name do you want?", "Which name do you want?"},
+		"a question after an aside":        {"The bed is dug. *(Mud. Everywhere.)* Shall I plant the roses?", "The bed is dug. (Mud. Everywhere.) Shall I plant the roses?"},
+		"a request after an aside":         {"The bed is dug. _(Mud. Everywhere.)_ Tell me which roses you want.", "The bed is dug. (Mud. Everywhere.) Tell me which roses you want."},
+		"bold text after an aside":         {"*(Mud. Everywhere.)* **If you agree**, I'll plant the roses.", "(Mud. Everywhere.) If you agree, I'll plant the roses."},
 		"a question that ends in a quote":  {"Shall I call it \"final\"?", "Shall I call it \"final\"?"},
 		"tell me which":                    {"Both builds pass.\n\nTell me which colour you want.", "Tell me which colour you want."},
 		"tell me when":                     {"Run the installer and tell me when it's done.", "Run the installer and tell me when it's done."},
@@ -112,6 +115,36 @@ func TestClosing(t *testing.T) {
 	}
 	if got, n := Closing(nil, "Shall I open a PR?"); got != "" || n != 0 {
 		t.Errorf("of no lines: %q in %d lines", got, n)
+	}
+}
+
+// An aside in brackets leaves nothing behind when it goes, whatever marks set it off: an
+// offer after one still starts with its "If".
+func TestGistOfferAfterAnAside(t *testing.T) {
+	fence := "```"
+	for name, aside := range map[string]string{
+		"asterisks":                     "*(Mud. Everywhere.)*",
+		"underscores":                   "_(Mud. Everywhere.)_",
+		"bold":                          "**(Mud. Everywhere.)**",
+		"bold and slanted":              "***(Mud. Everywhere.)***",
+		"slanted in bold":               "**_(Mud. Everywhere.)_**",
+		"bold in slanted":               "_**(Mud. Everywhere.)**_",
+		"bold with underscores":         "__(Mud. Everywhere.)__",
+		"struck through":                "~~(Mud. Everywhere.)~~",
+		"brackets within its brackets":  "*(Mud (wet). Everywhere.)*",
+		"slanted text in brackets":      "(*Mud. Everywhere.*)",
+		"slanted code":                  "_`mud`_",
+		"two of them":                   "*(Mud.)* _(Everywhere.)_",
+		"an aside within slanted words": "_Mud _(wet)_ everywhere._",
+	} {
+		t.Run(name, func(t *testing.T) {
+			message := "The bed is dug.\n\nI left the roses out: they are yours to pick. " + aside +
+				" If you want some in there, tell me the ones you like and I'll plant them.\n\n" +
+				"The commit command is copied:\n\n" + fence + "\ngit add bed.md && git commit -m 'feat: Dig the bed'\n" + fence + "\n\nSkipped: the fence."
+			if line, asks := gist(message); asks {
+				t.Errorf("an offer asks, with the line %q", line)
+			}
+		})
 	}
 }
 

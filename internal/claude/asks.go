@@ -18,6 +18,7 @@ var (
 	codeSpan    = regexp.MustCompile("`[^`]*`")
 	bracketed   = regexp.MustCompile(`\([^()]*\)`)
 	slanted     = regexp.MustCompile(`(^|[\s(])(?:_[^_]+_|\*[^*]+\*)($|[\s).,;:!?])`)
+	emptied     = regexp.MustCompile(`(^|\s)[*_~]{2,}($|\s)`) // marks whose text is gone
 	sentenceEnd = regexp.MustCompile(`[.!?]["')]*\s+`)
 	questioned  = regexp.MustCompile(`\?["')]*$`)
 	waiting     = regexp.MustCompile(`^(.*?)waiting ([a-z]+) your?(?:[^a-z]|$)`)
@@ -35,6 +36,7 @@ func heard(line string) string {
 	text = strings.ReplaceAll(text, "**", "")
 	for {
 		without := slanted.ReplaceAllString(bracketed.ReplaceAllString(text, ""), "$1$2")
+		without = emptied.ReplaceAllString(without, "$1$2")
 		if without == text {
 			break
 		}
