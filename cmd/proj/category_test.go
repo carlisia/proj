@@ -188,6 +188,63 @@ func TestMoveCommand(t *testing.T) {
 	}
 }
 
+// firstWrite calls then before the first write to it, and keeps what is written.
+type firstWrite struct {
+	strings.Builder
+	then func()
+}
+
+func (f *firstWrite) Write(text []byte) (int, error) {
+	if f.Len() == 0 {
+		f.then()
+	}
+	return f.Builder.Write(text)
+}
+
+func TestMoveSaysFirstThatTheSessionIsOpen(t *testing.T) {
+	const warning = "Its session is open: close it first.\n"
+	for name, test := range map[string]struct {
+		pane, fail, block string
+		want              string
+	}{
+		"open":        {pane: old, block: "here", want: warning},
+		"not open":    {pane: "another", block: "here"},
+		"no answer":   {pane: old, fail: "do --json", block: "here", want: "note: cannot tell whether its session is open: "},
+		"outside Rex": {pane: old},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			root := w.filed("personal", "work")
+			was := filepath.Join(root, "personal", "P-032 shed")
+			w.write(filepath.Join(was, "README.md"), "---\nclaude_session: "+old+"\n---\n")
+			w.write(filepath.Join(w.fake, "panes", test.pane), "")
+			if test.fail != "" {
+				w.write(filepath.Join(w.fake, "fail"), test.fail)
+			}
+			t.Setenv("REX_BLOCK", test.block)
+			notes := &firstWrite{then: func() {
+				if !isFolder(was) {
+					t.Error("the project had moved before the first word of it")
+				}
+			}}
+			var out strings.Builder
+			cmd := moveCmd()
+			cmd.SetOut(&out)
+			cmd.SetErr(notes)
+			cmd.SetArgs([]string{"32", "work"})
+			if err := cmd.Execute(); err != nil || !isFolder(filepath.Join(root, "work", "P-001 shed")) {
+				t.Errorf("it did not move: %v", err)
+			}
+			if got := notes.String(); !strings.HasPrefix(got, test.want) || (got == "") != (test.want == "") {
+				t.Errorf("notes = %q, want %q", got, test.want)
+			}
+			if !strings.HasPrefix(out.String(), "personal/P-032 shed is now work/P-001 shed") {
+				t.Errorf("out = %q", out.String())
+			}
+		})
+	}
+}
+
 func TestMoveNeedsCategories(t *testing.T) {
 	newWorld(t)
 	if out, _, err := ran(moveCmd(), "1", "work"); err == nil || out != "" || !strings.Contains(err.Error(), "no categories") {

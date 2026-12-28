@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 func moveCmd() *cobra.Command {
@@ -19,7 +21,8 @@ func moveCmd() *cobra.Command {
 			"takes.\n\n" +
 			"Obsidian does not see this move as its own, so a link that spells out the old\n" +
 			"folder breaks. An open session of the project still has the old folder: tell\n" +
-			"it the new one.",
+			"it the new one. In Rex the command first says when the session is open, and\n" +
+			"then moves the project all the same.",
 		Example: "  proj move 32 work\n" +
 			"  proj move work/7 personal",
 		Args:              cobra.MinimumNArgs(2),
@@ -49,6 +52,7 @@ func moveCmd() *cobra.Command {
 			if p, err = project.Containing(p); err != nil {
 				return err
 			}
+			warnOpen(cmd.ErrOrStderr(), p)
 			now, err := p.MoveTo(to)
 			if err != nil {
 				return err
@@ -56,6 +60,20 @@ func moveCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s is now %s, in %s\n", p.FullName(), now.FullName(), now.Dir)
 			return nil
 		},
+	}
+}
+
+// warnOpen says when a project's session is open, because one that writes to the old folder
+// after a move makes that folder again. Outside Rex nothing tells which sessions are open.
+func warnOpen(out io.Writer, p project.Project) {
+	if p.Session == "" || !rex.Available() {
+		return
+	}
+	sessions, err := rex.OpenSessions()
+	if err != nil {
+		fmt.Fprintf(out, "note: cannot tell whether its session is open: %v\n", err)
+	} else if _, open := sessions[p.Session]; open {
+		fmt.Fprintln(out, "Its session is open: close it first.")
 	}
 }
 
