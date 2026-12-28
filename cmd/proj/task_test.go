@@ -142,7 +142,7 @@ func TestTaskIsReportedStepByStep(t *testing.T) {
 	if out := must("list"); out != "" {
 		t.Errorf("an empty list prints %q", out)
 	}
-	must("start", "fm/api", "--title", "api tests", "--pid", strconv.Itoa(worker.Process.Pid))
+	must("start", "fm/api", "--title", "api tests", "--model", "Opus 5.6", "--pid", strconv.Itoa(worker.Process.Pid))
 	must("start", "fm/docs", "--state", "idle", "--note", "between turns")
 	if got := listed(t, store); got != "fm/api working, fm/docs idle between turns" {
 		t.Fatalf("on record: %s", got)
@@ -167,6 +167,9 @@ func TestTaskIsReportedStepByStep(t *testing.T) {
 		t.Errorf("after it was set to work: %s", got)
 	}
 	must("set", "fm/api", "--note", "")
+	if tasks, _ := store.List(); tasks[0].Model != "Opus 5.6" || tasks[1].Model != "" {
+		t.Errorf("a worker that names its model has %q on record, and one that does not %q", tasks[0].Model, tasks[1].Model)
+	}
 	out := must("list")
 	for _, want := range []string{"ID", "fm/api", "working", "the api tests", "with process " + strconv.Itoa(worker.Process.Pid), "session:s1,block:b1,pid:" + strconv.Itoa(nobody), "fm/docs", "when done"} {
 		if !strings.Contains(out, want) {
@@ -184,6 +187,20 @@ func TestTaskIsReportedStepByStep(t *testing.T) {
 	must("done", "fm/docs")
 	if got := listed(t, store); got != "" {
 		t.Errorf("after they were done: %s", got)
+	}
+}
+
+// The board gets the model that a worker is reported with, on the pane of its session.
+func TestTaskModelReachesTheBoard(t *testing.T) {
+	store := tasksOf(t, "s1")
+	for _, args := range [][]string{{"start", "a", "--model", "Opus 5.6"}, {"start", "b"}} {
+		if out, err := projTask(args...); err != nil {
+			t.Fatal(err, out)
+		}
+	}
+	panes := withTasks(store, map[string]rex.Pane{"s1": {ID: "block:b1", PID: nobody}})
+	if got := panes["s1"].Tasks; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
+		t.Errorf("the pane of the session has %+v", got)
 	}
 }
 
@@ -355,7 +372,7 @@ const waitFor = `while [ ! -e "$GO" ]; do sleep 0.02; done; exit 3`
 
 func TestTaskRun(t *testing.T) {
 	store := tasksOf(t, "s1")
-	proj, told, end := running(t, waitFor, "--title", "api tests", "--id", "fm/api")
+	proj, told, end := running(t, waitFor, "--title", "api tests", "--model", "Opus 5.6", "--id", "fm/api")
 	parent := "session:s1,block:b1,pid:" + strconv.Itoa(nobody)
 	if len(told) != 3 || told[1] != "fm/api" || told[2] != parent {
 		t.Fatalf("the command was told %q", told)
@@ -372,7 +389,7 @@ func TestTaskRun(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(tasks) != 1 || tasks[0].ID != "fm/api" || tasks[0].Title != "api tests" || tasks[0].State != task.Working ||
+	if len(tasks) != 1 || tasks[0].ID != "fm/api" || tasks[0].Title != "api tests" || tasks[0].Model != "Opus 5.6" || tasks[0].State != task.Working ||
 		strconv.Itoa(tasks[0].PID) != told[0] || tasks[0].Parent.String() != parent {
 		t.Fatalf("on record while it runs: %+v", tasks)
 	}

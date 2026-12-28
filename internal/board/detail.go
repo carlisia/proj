@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"image/color"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,14 +28,14 @@ const (
 	// maxDetailText is how wide the text of the detail runs on a wide board.
 	maxDetailText = 100
 
-	maxDetailTasks = 6 // of what it runs in the background
-	maxTaskRows    = 2 // rows that one of those takes at most, with its note
-	minDetailSaid  = 3 // lines that the latest message takes at least, or it is left out
+	// The rows of the detail that are to spare go to what it runs in the background until all
+	// of that shows, and then to its latest message. minDetailTasks is how many the first of
+	// them has, with its count, before the message has any, and minDetailSaid is how many the
+	// message has under its heading, or it is left out. One that needs fewer has those.
+	minDetailTasks, minDetailSaid = 4, 3
 
-	// saidShare is how much of the detail its latest message takes at most, under its
-	// heading and with it: one row in saidShare of those that the detail has. The rows that
-	// it leaves stay empty.
-	saidShare = 3
+	maxTaskRows  = 2  // rows that a task takes at most, with its note
+	maxTaskModel = 20 // columns that the name of a task's model takes at most
 
 	maxDoingRows = 4 // rows that the step it is at takes at most
 
@@ -238,68 +239,7 @@ func lastLines(lines [][]span, earlier, height int) (rows [][]span, before int) 
 		return lines, 0
 	}
 	from := max(0, len(lines)-height+1)
-	// An empty line under the count would only take the place of a line of text.
-	for from < len(lines) && len(lines[from]) == 0 {
-		from++
-	}
 	return lines[from:], earlier + from
-}
-
-// starts are the lines of a message that the end of it may start at in the detail. breaks
-// are those where a part of the message starts: a heading, and a line after an empty one,
-// which is the first of a paragraph, a list, a table or a block of code. The first line of
-// all is one when the message is whole. A list is one part with all of its items and what
-// is indented under them, and so is a fenced block, whatever empty lines they have.
-//
-// lines are those that are not indented, for a part too long to start at its first line.
-func starts(said []string, whole bool) (breaks, lines []int) {
-	fenced, listed := false, false
-	for i, text := range said {
-		trimmed := strings.TrimSpace(text)
-		fence := strings.HasPrefix(trimmed, "```")
-		if fenced || trimmed == "" {
-			fenced = fenced != fence
-			continue
-		}
-		indented := text != strings.TrimLeft(text, " \t")
-		item := itemMark.MatchString(text)
-		// An item under another, or under what is indented beneath one, goes on with its list.
-		inside := indented || item && listed
-		if i == 0 && whole || strings.HasPrefix(trimmed, "#") || i > 0 && strings.TrimSpace(said[i-1]) == "" && !inside {
-			breaks = append(breaks, i)
-		}
-		if !indented {
-			lines = append(lines, i)
-		}
-		fenced, listed = fence, item || indented && listed
-	}
-	return breaks, lines
-}
-
-// saidEnd lays the end of a message out in a width, for the detail: in no more rows than
-// a height, of which one is for the line that says how many come earlier, where any do.
-// It starts where a part of the message does, as starts has it, and has all that follows,
-// so it may take fewer rows than it could. A last part too long for that starts at a line
-// of its own, and a line too long for it has its last rows.
-func (m model) saidEnd(said []string, earlier, width, height int) (rows [][]span, before int) {
-	all := m.saidLines(said, width)
-	if len(all) <= height && earlier == 0 {
-		return all, 0
-	}
-	breaks, lines := starts(said, earlier == 0)
-	for _, from := range [][]int{breaks, lines} {
-		for _, at := range slices.Backward(from) {
-			end := m.saidLines(said[at:], width)
-			if len(end) >= height {
-				break
-			}
-			rows = end
-		}
-		if len(rows) > 0 {
-			return rows, earlier + len(all) - len(rows)
-		}
-	}
-	return lastLines(all, earlier, height)
 }
 
 // counted is the line of the detail that says how many lines of a message come earlier
@@ -395,9 +335,12 @@ func taskRank(task rex.Task) int {
 //
 // Before its name a task has how long ago it began, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
-// task tells has no such column.
-func (m model) taskDetail(s session, width int) [][]span {
-	if len(s.tasks) == 0 {
+// task tells has no such column. The model that a task runs on has a column like it, next.
+//
+// It takes no more rows than most. Each task has one before any has a second for its note,
+// and where not every task has one, the last row says how many are left out.
+func (m model) taskDetail(s session, width, most int) [][]span {
+	if len(s.tasks) == 0 || most <= 0 {
 		return nil
 	}
 	var count []span
@@ -430,27 +373,39 @@ func (m model) taskDetail(s session, width int) [][]span {
 	slices.SortStableFunc(tasks, func(a, b rex.Task) int { return taskRank(a) - taskRank(b) })
 	lines := [][]span{count}
 	now, times, column := time.Now(), make([]string, len(tasks)), 0
+	models, named := make([]string, len(tasks)), 0
 	for i, task := range tasks {
 		if !task.Since.IsZero() {
 			times[i] = age(now.Sub(task.Since))
 			column = max(column, lipgloss.Width(times[i]))
 		}
+		models[i] = ansi.Truncate(modelText(task.Model), maxTaskModel, "...")
+		named = max(named, lipgloss.Width(models[i]))
 	}
-	// timed puts a time before the first of a task's rows, and its width before the others.
-	timed := func(at string, rows [][]span) [][]span {
+	// led puts a time and a model before the first of a task's rows, and their widths before
+	// the others.
+	led := func(at, model string, rows [][]span) [][]span {
 		for i, row := range rows {
-			rows[i] = append([]span{{fmt.Sprintf("%*s  ", column, at), dim}}, row...)
-			at = ""
+			var lead []span
+			if column > 0 {
+				lead = append(lead, span{fmt.Sprintf("%*s  ", column, at), dim})
+			}
+			if named > 0 {
+				rest := strings.Repeat(" ", apart(named)-lipgloss.Width(model))
+				lead = append(lead, span{model, m.modelInk()}, span{rest, normal})
+			}
+			rows[i] = append(lead, row...)
+			at, model = "", ""
 		}
 		return rows
 	}
-	if column == 0 {
-		timed = func(_ string, rows [][]span) [][]span { return rows }
-	}
-	width -= apart(column)
+	width -= apart(column) + apart(named)
 	for i, task := range tasks {
-		if rest := len(tasks) - i; i == maxDetailTasks-1 && rest > 1 {
-			lines = append(lines, timed("", [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
+		rest, left := len(tasks)-i, most-len(lines)
+		if rest > left && left <= 1 {
+			if left == 1 {
+				lines = append(lines, led("", "", [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
+			}
 			break
 		}
 		spans, ink := []span{{task.Name, dim}}, dim
@@ -464,7 +419,9 @@ func (m model) taskDetail(s session, width int) [][]span {
 		if task.Note != "" {
 			spans = append(spans, span{": " + task.Note, ink})
 		}
-		lines = append(lines, timed(times[i], capped(wrapSpans(spans, width), maxTaskRows, width))...)
+		// The tasks under this one have a row each before it has a second.
+		rows := min(maxTaskRows, max(1, left-rest+1))
+		lines = append(lines, led(times[i], models[i], capped(wrapSpans(spans, width), rows, width))...)
 	}
 	return lines
 }
@@ -473,6 +430,9 @@ func (m model) taskDetail(s session, width int) [][]span {
 // From the top it has the session's name and state, where it is, what there is to tell of
 // it and what it asks, each under a label, and the end of its latest message, in the rows
 // that the rest leaves to it. On the last line of all it has the keys that act on the session.
+//
+// It has empty rows above the keys only once there is no more to tell: every task that the
+// session started is named, and its message is whole.
 func (m model) renderDetail(width, height int) []string {
 	s, isUp := m.chosenRow()
 	if !isUp || height <= 0 {
@@ -527,6 +487,7 @@ func (m model) renderDetail(width, height int) []string {
 		step, wait = claude.SplitNext(did.StaleNext)
 		stepNote, waitNote = staleStep, staleWait
 	}
+	taskRows := math.MaxInt // that what it runs may take
 	sections := []section{
 		{goalLabel, told("", goal(did.About), normal, 0)},
 		{stepLabel, told(stepNote, step, normal, 0)},
@@ -536,11 +497,10 @@ func (m model) renderDetail(width, height int) []string {
 		sections = append(sections, section{doingLabel, told("", doing(did), normal, maxDoingRows)})
 	}
 	if len(s.tasks) > 0 {
-		sections = append(sections, section{tasksLabel, func(width int) [][]span { return m.taskDetail(s, width) }})
+		sections = append(sections, section{tasksLabel, func(width int) [][]span { return m.taskDetail(s, width, taskRows) }})
 	}
 
 	// What it asks comes under that, and the keys are on the last line of all.
-	var asked []string
 	asks := ""
 	if s.state.waits() || s.cleared {
 		asks = s.asks()
@@ -572,67 +532,102 @@ func (m model) renderDetail(width, height int) []string {
 	}
 	// The labels share a column, and an empty line parts two of them. What the session
 	// asks is the last of them, and is set apart: it stays when the others have to go.
-	var work []string
-	blocks := labelled(sections, text)
-	for i, block := range blocks {
-		lines := &work
-		if asks != "" && i == len(blocks)-1 {
-			lines = &asked
-		} else if len(work) > 0 {
-			work = append(work, "")
+	var texts, tasks, asked [][]span
+	layOut := func() {
+		blocks := labelled(sections, text)
+		texts, tasks, asked = nil, nil, nil
+		if last := len(blocks) - 1; asks != "" {
+			blocks, asked = blocks[:last], blocks[last]
 		}
-		for _, spans := range block {
-			*lines = append(*lines, line(spans, nil))
+		if last := len(blocks) - 1; len(s.tasks) > 0 {
+			blocks, tasks = blocks[:last], blocks[last]
 		}
-	}
-	keys := line(m.detailKeys(s), nil)
-	// A label says nothing without its text, so what the session asks is there whole,
-	// under a line of the top at least, or not at all.
-	if len(asked) > max(0, height-2) {
-		asked, message = nil, did.Said
-	}
-	room := height - len(top) - len(asked) - 1
-	// A detail too low for all of it gives up its latest message first, then what the
-	// work is, and then the lines from the top that are left over.
-	if len(work) > 0 {
-		work = work[:min(len(work), max(0, room-1))]
-		for len(work) > 0 && work[len(work)-1] == "" {
-			work = work[:len(work)-1]
+		for i, block := range blocks {
+			if i > 0 {
+				texts = append(texts, nil)
+			}
+			texts = append(texts, block...)
 		}
-		work = append(work, "")
-		if len(work) == 1 {
-			work = nil
+		// A label says nothing without its text, so what the session asks is there whole,
+		// under a line of the top at least, or not at all.
+		if len(asked) > max(0, height-2) {
+			asked, message = nil, did.Said
 		}
 	}
-	room -= len(work)
-	// An empty line parts the message from what the session asks.
-	if len(asked) > 0 {
-		room--
+	layOut()
+
+	// What it runs and its message share the rows that the rest leaves. Each part of the
+	// detail but the last has an empty line after it, which free counts with the part.
+	free := height - len(top) - 1
+	for _, part := range [][][]span{texts, asked} {
+		free -= parted(part)
+	}
+	all := m.saidLines(message, text-lipgloss.Width(quoteMark))
+	least := len(all)
+	if did.Earlier > 0 {
+		least++
+	}
+	least = 1 + min(least, minDetailSaid) // with its heading
+	// One that is the question alone is said once.
+	isSaid := len(message) > 0 && free >= least+parted(tasks[:min(len(tasks), minDetailTasks)])
+	if len(tasks) > 0 {
+		room := free
+		if isSaid {
+			room -= least + 1
+		}
+		// The count of what it runs stays, also where the texts above it are cut for it.
+		if room = max(1, room); len(tasks) > room {
+			taskRows = room
+			layOut()
+		}
+		free -= parted(tasks)
+	}
+	// A detail too low for all of it gives up its latest message first, then the names of
+	// what it runs, then what the work is, and then the lines from the top that are left over.
+	if over := -1 - free; over > 0 {
+		texts = texts[:max(0, len(texts)-over)]
+		for len(texts) > 0 && len(texts[len(texts)-1]) == 0 {
+			texts = texts[:len(texts)-1]
+		}
 	}
 
-	// The latest message has the room that the rest leaves. One that is the question alone
-	// is said once.
-	var said []string
-	// It has no more of the detail than its share, and that with its heading.
-	most := min(room, max(height/saidShare, minDetailSaid+1)) - 1
-	if most >= minDetailSaid && len(message) > 0 {
-		if len(asked) > 0 {
-			said = append(said, "")
+	lines := top
+	for _, part := range [][][]span{texts, tasks} {
+		for _, spans := range part {
+			lines = append(lines, line(spans, nil))
 		}
-		said = append(said, line(heading(saidHeading, did.SaidAt, text), nil))
-		rows, before := m.saidEnd(message, did.Earlier, text-lipgloss.Width(quoteMark), most)
+		if len(part) > 0 {
+			lines = append(lines, "")
+		}
+	}
+	lines = lines[:min(len(lines), max(0, height-len(asked)-1))]
+	for _, spans := range asked {
+		lines = append(lines, line(spans, nil))
+	}
+	if isSaid {
+		if len(asked) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, line(heading(saidHeading, did.SaidAt, text), nil))
+		rows, before := lastLines(all, did.Earlier, free-1)
 		if before > 0 {
-			said = append(said, line(counted(before), nil))
+			lines = append(lines, line(counted(before), nil))
 		}
 		for _, spans := range rows {
-			said = append(said, line(m.quoted(spans), nil))
+			lines = append(lines, line(m.quoted(spans), nil))
 		}
 	}
-
-	lines := append(top, work...)
-	lines = append(append(lines[:min(len(lines), max(0, height-len(asked)-1))], asked...), said...)
 	for len(lines)+1 < height {
 		lines = append(lines, "")
 	}
-	return append(lines, keys)[:height]
+	return append(lines, line(m.detailKeys(s), nil))[:height]
+}
+
+// parted is how many rows a part of the detail takes with the empty line that parts it from
+// the next one. A part that is not there takes none.
+func parted(part [][]span) int {
+	if len(part) == 0 {
+		return 0
+	}
+	return len(part) + 1
 }

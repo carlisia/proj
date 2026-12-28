@@ -51,10 +51,11 @@ const (
 	titleFlag  = "what the board calls the worker"
 	stateFlag  = task.States
 	noteFlag   = "one line on what it does or waits for"
+	modelFlag  = "the model that the worker runs on, by the name to show, such as 'Opus 5.6'"
 )
 
 func taskStartCmd() *cobra.Command {
-	var parent, title, state, note string
+	var parent, title, state, note, model string
 	var pid int
 	var ttl time.Duration
 	cmd := &cobra.Command{
@@ -77,7 +78,7 @@ func taskStartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			t := task.Task{ID: args[0], Title: title, State: state, Note: note, Parent: p, Since: time.Now()}
+			t := task.Task{ID: args[0], Title: title, State: state, Note: note, Model: model, Parent: p, Since: time.Now()}
 			if ttl > 0 {
 				t.Until = t.Since.Add(ttl)
 			}
@@ -97,6 +98,7 @@ func taskStartCmd() *cobra.Command {
 	cmd.Flags().StringVar(&title, "title", "", titleFlag+" (default the ID)")
 	cmd.Flags().StringVar(&state, "state", task.Working, stateFlag)
 	cmd.Flags().StringVar(&note, "note", "", noteFlag)
+	cmd.Flags().StringVar(&model, "model", "", modelFlag)
 	cmd.Flags().IntVar(&pid, "pid", 0, "the process whose end ends the task")
 	cmd.Flags().DurationVar(&ttl, "ttl", 0, "how long the task lasts unless it is reported again, such as 10m")
 	cmd.MarkFlagsMutuallyExclusive("pid", "ttl")
@@ -244,7 +246,7 @@ func completeTask(_ *cobra.Command, args []string, _ string) ([]string, cobra.Sh
 }
 
 func taskRunCmd() *cobra.Command {
-	var parent, id, title string
+	var parent, id, title, model string
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND...",
 		Short: "Run a worker, reported for as long as it runs",
@@ -277,7 +279,7 @@ func taskRunCmd() *cobra.Command {
 			} else {
 				store = &opened
 			}
-			t := task.Task{ID: id, Title: title, State: task.Working, Parent: p}
+			t := task.Task{ID: id, Title: title, State: task.Working, Model: model, Parent: p}
 			if t.Title == "" {
 				t.Title = filepath.Base(args[0])
 			}
@@ -289,6 +291,7 @@ func taskRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&parent, "parent", "", parentFlag)
 	cmd.Flags().StringVar(&id, "id", "", "the task's ID (default one of its own)")
 	cmd.Flags().StringVar(&title, "title", "", titleFlag+" (default the command's name)")
+	cmd.Flags().StringVar(&model, "model", "", modelFlag)
 	return cmd
 }
 

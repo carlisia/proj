@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // worker starts a process that runs until the test ends it.
@@ -312,11 +313,33 @@ func TestChangesTakeTurns(t *testing.T) {
 // that is no task of the store is passed over.
 func TestReadMakesTextSafe(t *testing.T) {
 	s := newStore(t)
-	must(t, s.Put(Task{ID: "x", Title: "red \x1b[31malert\x1b[0m\nnow", Note: "a\tb  c\x07", State: Working}))
+	must(t, s.Put(Task{ID: "x", Title: "red \x1b[31malert\x1b[0m\nnow", Note: "a\tb  c\x07", Model: "\x1b[2JOpus\n5.6", State: Working}))
 	tasks, err := s.List()
 	must(t, err)
-	if got := tasks[0]; got.Title != "red alert now" || got.Note != "a b c" {
-		t.Errorf("read the title %q and the note %q", got.Title, got.Note)
+	if got := tasks[0]; got.Title != "red alert now" || got.Note != "a b c" || got.Model != "Opus 5.6" {
+		t.Errorf("read the title %q, the note %q and the model %q", got.Title, got.Note, got.Model)
+	}
+	// No control character gets through, the one-character form of "escape [" among them,
+	// neither from a report nor from a change to one.
+	var every strings.Builder
+	for r := range rune(0xa0) {
+		every.WriteString("x" + string(r))
+	}
+	must(t, s.Put(Task{ID: "x", Title: every.String(), Note: every.String(), Model: every.String(), State: Working}))
+	for range 2 {
+		tasks, err := s.List()
+		must(t, err)
+		got := tasks[0]
+		for _, text := range []string{got.Title, got.Name(), got.Note, got.Model} {
+			if text == "" || strings.ContainsFunc(text, unicode.IsControl) {
+				t.Errorf("read %q, want its text without the control characters", text)
+			}
+		}
+		got, err = s.Change("x", func(task *Task) { task.Title, task.Note = "a\u009b31mred", "b\bc" })
+		must(t, err)
+	}
+	if got, err := s.List(); err != nil || strings.ContainsFunc(got[0].Name()+got[0].Note, unicode.IsControl) {
+		t.Errorf("after a change it reads %+v, %v", got, err)
 	}
 	for name, text := range map[string]string{
 		"junk.json":                "{",
@@ -330,6 +353,25 @@ func TestReadMakesTextSafe(t *testing.T) {
 	}
 	if got := ids(t, s); got != "x" {
 		t.Errorf("listed %q, want x alone", got)
+	}
+}
+
+// A record written before tasks had a model reads as one that names none, and is written
+// back without one.
+func TestModelIsOptional(t *testing.T) {
+	s := newStore(t)
+	must(t, s.Put(Task{ID: "new", Model: "Opus 5.6", State: Working}))
+	old := `{"id":"old","title":"api tests","state":"working","parent":{"session":"s1"},"since":"2026-01-02T03:04:05Z"}`
+	must(t, os.WriteFile(s.path("old"), []byte(old), 0o600))
+	for id, want := range map[string]string{"old": "", "new": "Opus 5.6"} {
+		if got, err := s.Change(id, func(task *Task) { task.Note = "seen" }); err != nil || got.Model != want || got.Note != "seen" {
+			t.Errorf("the task %s is %+v, %v, want the model %q", id, got, err, want)
+		}
+		data, err := os.ReadFile(s.path(id))
+		must(t, err)
+		if has := strings.Contains(string(data), `"model"`); has != (want != "") {
+			t.Errorf("the record of %s reads %s", id, data)
+		}
 	}
 }
 

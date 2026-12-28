@@ -168,6 +168,10 @@ type Task struct {
 	Note   string `json:"note,omitempty"` // what it does, or what it waits for
 	Parent Parent `json:"parent"`
 
+	// Model is the model that it runs on, by the name to show, such as "Opus 5.6". It is
+	// empty when whoever reported the task named none.
+	Model string `json:"model,omitempty"`
+
 	// PID is the process whose life is the task's, and Born is when it started, as process
 	// tells it. Without a PID no process ends the task.
 	PID  int    `json:"pid,omitempty"`
@@ -315,7 +319,7 @@ func (s Store) read(file string) (Task, bool) {
 	if err != nil || json.Unmarshal(data, &t) != nil || CheckID(t.ID) != nil || s.path(t.ID) != file {
 		return Task{}, false
 	}
-	t.Title, t.Note, t.State = clean(t.Title), clean(t.Note), clean(t.State)
+	t.Title, t.Note, t.State, t.Model = clean(t.Title), clean(t.Note), clean(t.State), clean(t.Model)
 	return t, true
 }
 

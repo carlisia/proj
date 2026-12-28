@@ -58,8 +58,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	for tab, want := range map[string][]string{
 		"C1":  {" fence quote  ", "x failed", "tab C1", " Failed  API Error: 529", failedButton + "  enter"},
 		"D1":  {" recipe book  ", "$ commit ready", " Commit  feat: Add the index", commitButton + "  enter"},
-		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open   f fresh"},
-		"A2":  {" P-002 Bread  ", "* working", " Doing  Read recipe.md", saidHeading, "Kneading now.", " enter open   f fresh"},
+		"A10": {" P-004 Kiln  ", "+ unread", "tab A10", saidHeading, "The kiln is booked for Friday.", " enter open   " + freshKey + " fresh"},
+		"A2":  {" P-002 Bread  ", "* working", " Doing  Read recipe.md", saidHeading, "Kneading now.", " enter open   " + freshKey + " fresh"},
 		"AA1": {
 			" seed list  ", "* working", "tab AA1   seeds/ @ main", " Workers  2 running, 1 waits, 1 rests",
 			"          count the seeds  waits: approve Bash: ls", "          watch the tray", "          npm run dev",
@@ -269,10 +269,13 @@ func TestDetailNamesTheTasksOfASession(t *testing.T) {
 	}
 	// Past the lines there are for them, the last one counts the rest.
 	var many []rex.Task
-	for i := range maxDetailTasks + 2 {
+	for i := range detailHigh {
 		many = append(many, rex.Task{Name: "task " + string(rune('a'+i)), State: "working"})
 	}
-	if got := under(show(many...), tasksLabel); len(got) != maxDetailTasks+1 || got[1] != "task a" || got[maxDetailTasks-1] != "task e" || got[maxDetailTasks] != "3 more" {
+	if detail := show(many...); detail[len(detail)-2] != "          8 more" {
+		t.Errorf("above the keys the detail of many tasks has %q", detail[len(detail)-2])
+	}
+	if got := under(show(many...)[:detailHigh-1], tasksLabel); len(got) != 17 || got[1] != "task a" || got[15] != "task o" || got[16] != "8 more" {
 		t.Errorf("under %s the detail of many tasks has %q", tasksLabel, got)
 	}
 }
@@ -338,7 +341,7 @@ func TestDetailTimesTheTasksOfASession(t *testing.T) {
 		pane.Tasks = tasks
 		look.panes["s5"] = pane
 		on := detailOn(t, update(m, look), "A1")
-		return on, under(detailLines(on, detailWide, detailHigh), tasksLabel)
+		return on, under(detailLines(on, detailWide, detailHigh)[:detailHigh-1], tasksLabel)
 	}
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
 	on, got := show(
@@ -381,10 +384,10 @@ func TestDetailTimesTheTasksOfASession(t *testing.T) {
 	}
 	// The line that counts the tasks past those that are named is under the names.
 	var many []rex.Task
-	for i := range maxDetailTasks + 2 {
-		many = append(many, rex.Task{Name: "task " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Minute)})
+	for i := range detailHigh {
+		many = append(many, rex.Task{Name: "task " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Second)})
 	}
-	if _, got := show(many...); len(got) != maxDetailTasks+1 || got[1] != "1m  task a" || got[maxDetailTasks-1] != "5m  task e" || got[maxDetailTasks] != "    3 more" {
+	if _, got := show(many...); len(got) != 17 || got[1] != " 1s  task a" || got[15] != "15s  task o" || got[16] != "     8 more" {
 		t.Errorf("under %s the detail of many tasks has %q", tasksLabel, got)
 	}
 }
@@ -429,191 +432,201 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailLines(update(m, look), detailWide, detailHigh)
-	if lacks := inOrder(detail, "Asks", saidHeading, "... 35 earlier lines", "Line 36 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 35 of it.") {
+	if lacks := inOrder(detail, "Asks", saidHeading, "... 27 earlier lines", "Line 28 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 27 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, saidHeading, "... 235 earlier lines", "Line 36 of it.") != "" {
+	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, saidHeading, "... 227 earlier lines", "Line 28 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 }
 
-// The latest message has a third of the detail's rows at most, with its heading, however
-// many the labels leave to it. The rows under it are empty, down to the keys.
-func TestSaidHasACeiling(t *testing.T) {
-	m := detailBoard(t)
+// spareLook is a look in which the session in tab B1 runs as many tasks as named, each at
+// work, and its latest message has a number of lines, of which some more come earlier.
+func spareLook(tasks, lines, earlier int) panesMsg {
 	look := detailLook()
-	long := look.did["s1"]
-	long.Said = nil
-	for i := range 40 {
-		long.Said = append(long.Said, fmt.Sprintf("Line %d of it.", i+1))
+	pane, did := look.panes["s1"], look.did["s1"]
+	did.Said, did.Earlier = nil, earlier
+	for i := range lines {
+		did.Said = append(did.Said, fmt.Sprintf("Line %d of it.", i+1))
 	}
-	for _, earlier := range []int{0, 200} {
-		long.Earlier = earlier
-		look.did["s1"] = long
-		for _, height := range []int{13, 17, 23, 33, 39, 53, 83} {
-			detail := detailLines(update(m, look), detailWide, height)
-			text := strings.Join(detail, "\n")
-			at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
-			said := quotedText(t, detail)
-			most := max(len(detail)/saidShare, minDetailSaid+1)
-			if at < 0 || len(said)+1 != most {
-				t.Fatalf("at %d rows the message has %d of the detail's %d, with its heading, want %d:\n%s", height, len(said)+1, len(detail), most, text)
-			}
-			// It says how many lines come earlier: those not shown, and those not read.
-			first := 40 - (len(said) - 1) + 1
-			if said[0] != fmt.Sprintf(" ... %d earlier lines", earlier+first-1) || said[1] != fmt.Sprintf("Line %d of it.", first) || said[len(said)-1] != "Line 40 of it." {
-				t.Errorf("at %d rows the message is %q", height, said)
-			}
-			for _, line := range detail[at+1+len(said) : len(detail)-1] {
-				if line != "" {
-					t.Errorf("at %d rows the detail has %q under its message:\n%s", height, line, text)
-				}
-			}
-			if !strings.Contains(detail[len(detail)-1], answerButton) || inOrder(detail, " Goal", " Asks", saidHeading) != "" {
-				t.Errorf("at %d rows the detail reads:\n%s", height, text)
-			}
-		}
-	}
-
-	// The labels have their rows first: a message has no more than they leave.
-	steps := long
-	steps.Said, steps.Earlier = long.Said[:12], 0
-	look.did["s1"] = steps
-	pane := look.panes["s1"]
-	for i := range 6 {
+	for i := range tasks {
 		pane.Tasks = append(pane.Tasks, rex.Task{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
 	}
-	look.panes["s1"] = pane
-	detail := detailLines(update(m, look), detailWide, 20)
-	if said := quotedText(t, detail); len(detail) != 20 || len(said) != 3 || said[0] != " ... 10 earlier lines" || inOrder(detail, " Workers", "crewmate: lane 6", " Asks", saidHeading) != "" {
-		t.Errorf("a detail with many labels has a message of %q:\n%s", said, strings.Join(detail, "\n"))
-	}
+	look.panes["s1"], look.did["s1"] = pane, did
+	return look
 }
 
-// The end of a message may start at a line that starts a part of it.
-func TestStarts(t *testing.T) {
-	paragraphs := []string{"One.", "", "Two.", "Still two.", "", "Three."}
-	for name, tt := range map[string]struct {
-		said          []string
-		whole         bool
-		breaks, lines []int
-	}{
-		"paragraphs":                  {paragraphs, true, []int{0, 2, 5}, []int{0, 2, 3, 5}},
-		"a message that is not whole": {paragraphs, false, []int{2, 5}, []int{0, 2, 3, 5}},
-		"a heading, after any line":   {[]string{"One.", "## Two", "Text.", "", "# Three"}, false, []int{1, 4}, []int{0, 1, 2, 4}},
-		"a list is one part": {
-			[]string{"These:", "", "- one", "- two", "", "- three", "  more of three", "", "  and more", "", "After."},
-			true, []int{0, 2, 10}, []int{0, 2, 3, 5, 10},
-		},
-		"a list right under a line": {[]string{"These:", "1. one", "2) two", "", "After."}, true, []int{0, 4}, []int{0, 1, 2, 4}},
-		"a loose list of numbers":   {[]string{"Do:", "", "1. one", "", "2) two", "", "After."}, true, []int{0, 2, 6}, []int{0, 2, 4, 6}},
-		"two lists":                 {[]string{"- one", "", "Then:", "", "* two", "", "+ three"}, true, []int{0, 2, 4}, []int{0, 2, 4, 6}},
-		"a fenced block is one part": {
-			[]string{"Run:", "", "```sh", "make", "", "make test", "```", "", "Then say so."},
-			true, []int{0, 2, 8}, []int{0, 2, 8},
-		},
-		"a fenced block under an item": {
-			[]string{"- one", "", "  ```", "  x", "", "  y", "  ```", "", "- two", "", "Done."},
-			true, []int{0, 10}, []int{0, 8, 10},
-		},
-		"a table":           {[]string{"So:", "", "| a | b |", "| 1 | 2 |"}, true, []int{0, 2}, []int{0, 2, 3}},
-		"strong text":       {[]string{"One.", "", "**Two** is not an item.", "", "---"}, true, []int{0, 2, 4}, []int{0, 2, 4}},
-		"an indented start": {[]string{"  one", "", "  two"}, true, []int{0}, nil},
-		"nothing":           {nil, true, nil, nil},
-	} {
-		if breaks, lines := starts(tt.said, tt.whole); !slices.Equal(breaks, tt.breaks) || !slices.Equal(lines, tt.lines) {
-			t.Errorf("%s: parts start at %v and lines at %v, want %v and %v", name, breaks, lines, tt.breaks, tt.lines)
-		}
-	}
-}
-
-// The end of a message starts where a part of it does, and takes fewer rows than it may
-// rather than start within one.
-func TestSaidEnd(t *testing.T) {
-	said := []string{
-		"## The shed",
-		"",
-		"The kit has two paints, and both of them are on the shelf by the door of the shed.",
-		"",
-		"- green, two coats",
-		"- red, one coat",
-		"",
-		"- blue, three coats",
-		"",
-		"```",
-		"paint --color green",
-		"",
-		"paint --coats 2",
-		"```",
-		"",
-		"Which one?",
-	}
-	m := model{}
-	text := func(rows [][]span) []string {
-		var text []string
-		for _, row := range rows {
-			line := ""
-			for _, s := range row {
-				line += s.text
+// The rows that the detail has to spare go to its tasks until each is named, and then to its
+// latest message until that is whole. Neither is cut short while a row is empty, and the keys
+// are on the last row whatever the two take.
+func TestDetailSpareRows(t *testing.T) {
+	m := detailBoard(t)
+	for _, tasks := range []int{0, 1, 3, 7, 12} {
+		for _, lines := range []int{0, 1, 3, 40} {
+			for _, earlier := range []int{0, 200} {
+				if lines == 0 && earlier > 0 {
+					continue
+				}
+				on := update(m, spareLook(tasks, lines, earlier))
+				wasNamed, wasSaid := 0, 0
+				for height := 9; height <= 70; height++ {
+					detail := detailLines(on, detailWide, height)
+					at := fmt.Sprintf("%d tasks and %d lines after %d, in %d rows", tasks, lines, earlier, height)
+					fail := func(what string) {
+						t.Helper()
+						t.Errorf("%s: %s:\n%s", at, what, strings.Join(detail, "\n"))
+					}
+					if len(detail) != height || !strings.Contains(detail[height-1], answerButton) {
+						fail("the keys are not on the last row")
+					}
+					// What of the tasks is there: the count, and each by name or as one of the rest.
+					named, more := 0, 0
+					rows := under(detail, tasksLabel)
+					if tasks > 0 && (len(rows) == 0 || rows[0] != fmt.Sprintf("%s %d running", pulse[0], tasks)) {
+						fail("the count of the tasks is not there")
+					}
+					for _, row := range rows {
+						if strings.HasPrefix(row, "crewmate: lane ") {
+							named++
+						}
+						_, _ = fmt.Sscanf(row, "%d more", &more)
+					}
+					if len(rows) > 1 && named+more != tasks {
+						fail(fmt.Sprintf("%d tasks are named and %d counted", named, more))
+					}
+					// What of the message is there.
+					quoted := quotedText(t, detail)
+					said := 0
+					for _, row := range quoted {
+						if strings.HasPrefix(row, "Line ") {
+							said++
+						}
+					}
+					if len(quoted) > 0 && said < lines+earlier && quoted[0] != fmt.Sprintf(" ... %d earlier lines", lines+earlier-said) && lines+earlier-said > 1 {
+						fail("the message does not say how many lines come earlier")
+					}
+					// A taller detail has no less of either, but for the names that go when the
+					// message gets its least.
+					if named < wasNamed && (len(quoted) == 0) == (wasSaid == 0) {
+						fail(fmt.Sprintf("%d tasks are named, and %d were in a row less", named, wasNamed))
+					}
+					if said < wasSaid {
+						fail(fmt.Sprintf("%d lines of the message are there, and %d were in a row less", said, wasSaid))
+					}
+					wasNamed, wasSaid = named, said
+					// The message has no more than its least while a task is left out.
+					if named < tasks && len(quoted) > minDetailSaid {
+						fail("the message has rows that a task could have")
+					}
+					// No row above the keys is empty while a task or a line that was read is left out.
+					if cut := named < tasks || len(quoted) > 0 && said < lines; cut && detail[height-2] == "" {
+						fail("a row is empty, and something is left out")
+					}
+				}
+				if wasNamed != tasks || wasSaid != lines {
+					t.Errorf("in 70 rows %d of %d tasks are named, and %d of %d lines are there", wasNamed, tasks, wasSaid, lines)
+				}
 			}
-			text = append(text, strings.TrimRight(line, " "))
-		}
-		return text
-	}
-	all := text(m.saidLines(said, 40))
-	if len(all) != 16 {
-		t.Fatalf("the message takes %d rows: %q", len(all), all)
-	}
-	// What is laid out from the start of a part is the end of the message as it is laid out.
-	breaks, _ := starts(said, true)
-	if !slices.Equal(breaks, []int{0, 2, 4, 9, 15}) {
-		t.Fatalf("its parts start at %v", breaks)
-	}
-	for _, at := range breaks {
-		if end := text(m.saidLines(said[at:], 40)); !slices.Equal(end, all[len(all)-len(end):]) {
-			t.Errorf("from line %d the message is laid out as %q, which is not the end of %q", at, end, all)
-		}
-	}
-	for name, tt := range map[string]struct {
-		earlier, height int
-		first           string
-		rows, before    int
-	}{
-		"all of it fits":                       {0, 16, "The shed", 16, 0},
-		"a row short":                          {0, 15, "The kit has two paints, and both of them", 14, 2},
-		"the paragraph and the count just fit": {0, 15, "The kit has two paints, and both of them", 14, 2},
-		"not the paragraph":                    {0, 14, "- green, two coats", 10, 6},
-		"the list just fits":                   {0, 11, "- green, two coats", 10, 6},
-		"not the middle of the list":           {0, 10, codeIndent + "paint --color green", 5, 11},
-		"the block just fits":                  {0, 6, codeIndent + "paint --color green", 5, 11},
-		"not the middle of the block":          {0, 5, "Which one?", 1, 15},
-		"its last line":                        {0, 2, "Which one?", 1, 15},
-		"room for the count alone":             {0, 1, "", 0, 16},
-		"a message that is not read whole":     {5, 17, "The shed", 16, 5},
-		"which just does not fit":              {5, 16, "The kit has two paints, and both of them", 14, 7},
-	} {
-		rows, before := m.saidEnd(said, tt.earlier, 40, tt.height)
-		got := text(rows)
-		if len(got) != tt.rows || before != tt.before || len(got) > 0 && got[0] != tt.first {
-			t.Errorf("%s: in %d rows the end is %q after %d earlier lines, want %d rows from %q after %d", name, tt.height, got, before, tt.rows, tt.first, tt.before)
 		}
 	}
 
-	// A last part longer than the room starts at a line of its own, which in a list is an item.
-	list := []string{"Do these:", "", "- one", "  and a half", "- two", "- three", "- four", "- five"}
-	if rows, before := m.saidEnd(list, 0, 40, 4); !slices.Equal(text(rows), []string{"- three", "- four", "- five"}) || before != 5 {
-		t.Errorf("the end of a long list is %q after %d earlier lines", text(rows), before)
+	// Seven tasks show with room for them, over the least of a long message.
+	seven := update(m, spareLook(7, 40, 0))
+	detail := detailLines(seven, detailWide, 21)
+	if got := under(detail, tasksLabel); len(got) != 8 || got[7] != "crewmate: lane 7" {
+		t.Errorf("under %s the detail has %q", tasksLabel, got)
 	}
-	if rows, before := m.saidEnd(list, 0, 40, 6); !slices.Equal(text(rows), []string{"- two", "- three", "- four", "- five"}) || before != 4 {
-		t.Errorf("the end of a list does not start under an item: %q after %d earlier lines", text(rows), before)
+	if got := quotedText(t, detail); !slices.Equal(got, []string{" ... 38 earlier lines", "Line 39 of it.", "Line 40 of it."}) {
+		t.Errorf("under seven tasks the message is %q", got)
 	}
-	// A line longer than the room has its last rows.
-	long := []string{strings.TrimSpace(strings.Repeat("word ", 60))}
-	if rows, before := m.saidEnd(long, 0, 40, 4); len(rows) != 3 || before != len(m.saidLines(long, 40))-3 || before < 4 {
-		t.Errorf("the end of a long line is %q after %d earlier lines", text(rows), before)
+	// A row less takes the names of two, for the line that counts them.
+	if got := under(detailLines(seven, detailWide, 20), tasksLabel); len(got) != 7 || got[5] != "crewmate: lane 5" || got[6] != "2 more" {
+		t.Errorf("a row short, under %s the detail has %q", tasksLabel, got)
+	}
+	// Rows past the tasks are the message's, down to the keys.
+	if got := quotedText(t, detailLines(seven, detailWide, 31)); len(got) != 13 || got[0] != " ... 28 earlier lines" || got[12] != "Line 40 of it." {
+		t.Errorf("with ten rows more the message is %q", got)
+	}
+
+	// Each task has a row before one has a second for its note.
+	look := spareLook(4, 0, 0)
+	pane := look.panes["s1"]
+	for i := range pane.Tasks {
+		pane.Tasks[i].Note = strings.Repeat("mixing the paint ", 5)
+	}
+	look.panes["s1"] = pane
+	noted := update(m, look)
+	for height, want := range map[int]int{12: 4, 13: 5, 15: 7, 17: 9, 18: 9} {
+		got := under(detailLines(noted, detailWide, height), tasksLabel)
+		names := 0
+		for _, row := range got {
+			if strings.HasPrefix(row, "crewmate: lane ") {
+				names++
+			}
+		}
+		if len(got) != want || height > 12 && names != 4 || height == 12 && got[3] != "2 more" {
+			t.Errorf("in %d rows the tasks with notes have %q, want %d rows", height, got, want)
+		}
+	}
+
+	// Texts too long for the detail are cut for the count of the tasks, not the count for them.
+	look = spareLook(3, 40, 0)
+	did := look.did["s1"]
+	did.About = strings.Repeat("We're building the shed from the kit. ", 20)
+	look.did["s1"] = did
+	if detail := detailLines(update(m, look), detailWide, 14); inOrder(detail, " Goal", " "+tasksLabel+"  "+pulse[0]+" 3 running", " Asks", answerButton) != "" {
+		t.Errorf("under a long goal the detail has:\n%s", strings.Join(detail, "\n"))
+	}
+}
+
+// A task has the model that it runs on between its time and its name: as the session's own
+// model is drawn, in a column that the names line up after. A task whose record names none
+// leaves its place empty, and a list in which none does has no column.
+func TestDetailNamesTheModelsOfTheTasks(t *testing.T) {
+	m := detailBoard(t)
+	show := func(m model, tasks ...rex.Task) (model, []string) {
+		t.Helper()
+		look := detailLook()
+		pane, did := look.panes["s5"], look.did["s5"]
+		pane.Tasks, did.Model = tasks, "Fable 5.2"
+		look.panes["s5"], look.did["s5"] = pane, did
+		on := detailOn(t, update(m, look), "A1")
+		return on, under(detailLines(on, detailWide, detailHigh), tasksLabel)
+	}
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
+	reader := rex.Task{Name: "reader fixes", State: "working", Model: "Opus 5.6", Since: ago(15 * time.Minute)}
+	waits := rex.Task{Name: "sort", State: "blocked", Note: "approve Bash: " + strings.Repeat("mv ", 12) + "now", Model: "Sonnet 5.6", Since: ago(6 * time.Minute)}
+	bare := rex.Task{Name: "npm run dev", State: "working", Since: ago(3 * time.Hour)}
+	on, got := show(m, reader, waits, bare)
+	if want := []string{
+		pulse[0] + " 2 running, 1 waits",
+		" 6m  sonnet 5.6  sort  waits: approve Bash: mv mv",
+		"                 mv mv mv mv mv mv mv mv mv mv now",
+		"15m  opus 5.6    reader fixes",
+		" 3h              npm run dev",
+	}; !slices.Equal(got, want) {
+		t.Errorf("under %s the detail has\n%s\nwant\n%s", tasksLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The ink is that of the session's own model, on a known background too.
+	for name, on := range map[string]model{"unknown": on, "black": update(on, tea.BackgroundColorMsg{Color: color.Black})} {
+		drawn := detailDrawn(on, detailWide, detailHigh)
+		for _, model := range []string{"fable 5.2", "opus 5.6", "sonnet 5.6"} {
+			if !strings.Contains(drawn, on.modelInk().Render(model)) {
+				t.Errorf("on a background that is %s the detail lacks %q in the ink of a model:\n%q", name, model, drawn)
+			}
+		}
+	}
+	// Without a model a list is as it is without the column.
+	if _, got := show(m, bare); !slices.Equal(got[1:], []string{"3h  npm run dev"}) {
+		t.Errorf("a task without a model has %q", got)
+	}
+	// A task that tells no time has its model first, and one of any length leaves room for names.
+	long := rex.Task{Name: "scan", State: "working", Model: strings.Repeat("a long name ", 9)}
+	if _, got := show(m, long); len(got) != 2 || got[1] != "a long name a lon...  scan" {
+		t.Errorf("a task with a long model has %q", got)
 	}
 }
 
@@ -640,7 +653,7 @@ func TestLastLines(t *testing.T) {
 		"all of it fits":             {lines("a", "b", "c"), 0, 3, 0, []string{"a", "b", "c"}},
 		"one line too many":          {lines("a", "b", "c", "d"), 0, 3, 2, []string{"c", "d"}},
 		"far too many":               {lines("a", "b", "c", "d", "e", "f"), 0, 3, 4, []string{"e", "f"}},
-		"an empty line at the cut":   {lines("a", "b", "", "d", "e"), 0, 4, 3, []string{"d", "e"}},
+		"an empty line at the cut":   {lines("a", "b", "", "d", "e"), 0, 4, 2, []string{"", "d", "e"}},
 		"lines that are not read":    {lines("a", "b", "c"), 7, 3, 8, []string{"b", "c"}},
 		"one line that is not read":  {lines("a", "b"), 1, 3, 1, []string{"a", "b"}},
 		"room for the count alone":   {lines("a", "b"), 0, 1, 2, nil},

@@ -43,9 +43,6 @@ const (
 // of a list item where it is one, be it a bullet or a number.
 var lineLead = regexp.MustCompile(`^\s*(?:(?:[-*+]|\d+[.)])\s+)?`)
 
-// itemMark matches a line of a message that starts an item of a list.
-var itemMark = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s`)
-
 // saidLines lays a message out in a width. A heading is in bold. The lines of a fenced block
 // and of a table stay whole, cut off where they are too long, and other text is wrapped.
 // Outside a fenced block, what a line sets off as strong is in bold and what it emphasises

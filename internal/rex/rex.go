@@ -73,6 +73,10 @@ type Task struct {
 	// tells.
 	Note string
 
+	// Model is the model that the task runs on, such as "Opus 5.6". It is empty when no
+	// record tells.
+	Model string
+
 	// Since is when the task began, as its record tells. A task that Claude Code reports to
 	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
 	// zero when no record tells.
