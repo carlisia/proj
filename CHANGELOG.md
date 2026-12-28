@@ -43,6 +43,19 @@ What changes for someone who uses `proj`. The section of a version is the text o
 - **An offer after an aside:** a session no longer reads `! asks` when its message only makes an offer ("If you want more, tell me and I'll add it") right after an aside in slanted brackets, such as `*(Sorry.)*`. A request that starts with "If you agree" is no longer missed there.
 - **Counts and filters on a narrow terminal:** the counts of the sessions no longer run into the limits, and no filter is cut off. One that has no room is left out whole, and what needs you is the last to go.
 - **A limit whose reset time is not known** is shown, without a forecast. It was left out.
+- **Text added to a project's `README.md`:** lines that another program adds at the very moment that `proj` writes the project's properties are far less likely to be lost.
+- **A card that you cleared stays cleared** when Rex misses its session for a moment, when a board of another Rex server is open, and when the clearing cannot be saved, as on a full disk. A board that cannot read the saved clearings no longer writes over them.
+- **Workers that vanished:** a worker reported with `proj worker` stays on record when its record cannot be read for a while, when Rex cannot name its session for a while, and when a `proj worker run` under the same `--id` fails to start its command. Each of these could lose a worker that still ran.
+- **Workers after a clear:** a worker that was started before `/clear` and starts others after it no longer moves the session's workers back to the conversation from before.
+- **Workers that cannot be read:** `proj worker list` says when it cannot read a record or its folder, and exits 1, and the board says so in its footer. Both left the workers out without a word.
+- **A `proj worker run` with an ID in use** says when the worker that had the ID still runs, since that one is not on record any more.
+- **Waiting for a stuck `proj`:** `proj worker run` starts its command after about 10 seconds at most, where it could take 30 and more, and the board goes on showing what is new.
+- **Times in `proj worker list`** are in your own time zone, also for a worker that was reported in another one.
+- **Usage limits after the clock was ahead:** limits that were read while the computer's clock was ahead are read again at once. They stayed, and looked new, until the clock caught up.
+- **A usage limit in a form that `proj` does not know** no longer hides the other limits of Claude.
+- **A `claude` that hangs** while the board asks for the limits leaves no processes behind, also when you quit the board or close its pane before it answers.
+- **Numbers while a disk is away:** `proj new` stops with an error when `x_inActive` is a link that leads nowhere. It gave out numbers that the projects in there have.
+- **Accents in a title that is taken:** on a Mac, `proj new` also tells you when the two titles store their accents differently.
 
 ## v0.2.0 - 2026-12-27
 
