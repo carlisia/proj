@@ -106,6 +106,41 @@ func TestLimitsAreNamedByTheirWindow(t *testing.T) {
 	}
 }
 
+// A limit without a known reset has its bar, and says nothing about one. One that has been
+// reset is left out all the same.
+func TestLimitWithoutAKnownReset(t *testing.T) {
+	month := usage.Limit{Name: "All models", Used: 40, Window: 30 * aDay}
+	hours := usage.Limit{Name: "5h", Used: 95, Window: 5 * time.Hour}
+	ended := ofWindow("Ended", 7, 30*aDay, -time.Hour)
+	bar := func(used int) string {
+		return strings.Repeat("\u2501", used) + strings.Repeat("\u2500", meterWidth-used)
+	}
+	for _, width := range []int{160, 100} {
+		m := update(providersBoard(t, "Codex", toldNow(hours, ended, month)), tea.WindowSizeMsg{Width: width, Height: 30})
+		text := strings.Join(headerText(m), "\n")
+		for _, want := range []string{"5h          " + bar(19) + "   95%  ", "30-day limit   ", "All models  " + bar(8) + "   40%  "} {
+			if !strings.Contains(text, want) {
+				t.Errorf("at %d, no %q in:\n%s", width, want, text)
+			}
+		}
+		for _, not := range []string{"reset", "left", "Ended", "limit,"} {
+			if strings.Contains(text, not) {
+				t.Errorf("at %d, there is %q in:\n%s", width, not, text)
+			}
+		}
+	}
+	// One that has a reset tells of it under a title that has none.
+	known := ofWindow("Large", 40, 30*aDay, 15*aDay)
+	text := strings.Join(headerText(providersBoard(t, "Codex", toldNow(month, known))), "\n")
+	if want := "40%  (~80% at reset)  resets " + known.Resets.Format("Jan 2"); !strings.Contains(text, want) {
+		t.Errorf("no %q in:\n%s", want, text)
+	}
+	text = strings.Join(headerText(providersBoard(t, "Codex", toldNow(known, month))), "\n")
+	if strings.Count(text, "resets ") != 1 {
+		t.Errorf("not one reset, that of the title, in:\n%s", text)
+	}
+}
+
 // With one provider the header has its limits and nothing that tells it from another: these are
 // all the cells of it.
 func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {

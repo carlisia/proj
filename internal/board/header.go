@@ -220,7 +220,7 @@ func (m model) meters() [][]span {
 	now, limits := time.Now(), m.provider().limits
 	var each []usage.Limit
 	for _, l := range limits.Each {
-		if l.Resets.After(now) {
+		if l.Resets.IsZero() || l.Resets.After(now) {
 			each = append(each, l)
 		}
 	}
@@ -233,15 +233,16 @@ func (m model) meters() [][]span {
 		nameWidth = max(nameWidth, lipgloss.Width(limitName(l, title)))
 	}
 	var block [][]span
+	over := false        // whether there is a title over the limits to come
 	var titled time.Time // when the limits under the title reset
 	for _, l := range each {
-		if hasTitle(l) && titled.IsZero() {
-			titled = l.Resets
-			block = append(block, []span{
-				{title + titleEnd, normal},
-				{", resets " + clock(titled, now), dim},
-				{"  " + left(titled.Sub(now)) + " left", dim},
-			})
+		if hasTitle(l) && !over {
+			over, titled = true, l.Resets
+			line := []span{{title + titleEnd, normal}}
+			if !titled.IsZero() {
+				line = append(line, span{", resets " + clock(titled, now), dim}, span{"  " + left(titled.Sub(now)) + " left", dim})
+			}
+			block = append(block, line)
 			if m.roomy() {
 				block = append(block, nil)
 			}
@@ -249,7 +250,7 @@ func (m model) meters() [][]span {
 		line := append([]span{{fmt.Sprintf("%-*s  ", nameWidth, limitName(l, title)), dim}}, m.meter(l, now)...)
 		if m.width >= minWordsWidth {
 			line = append(line, m.outlook(l, now)...)
-			if !l.Resets.Equal(titled) {
+			if !l.Resets.IsZero() && !l.Resets.Equal(titled) {
 				line = append(line, span{"  resets " + clock(l.Resets, now), dim})
 			}
 		}
@@ -274,7 +275,7 @@ func (m model) meters() [][]span {
 		}
 		// The last part of the title goes to the right edge, and other lines start at the left.
 		at, room := len(line), span{strings.Repeat(" ", widest-widths[i]), normal}
-		if strings.HasSuffix(line[0].text, titleEnd) {
+		if strings.HasSuffix(line[0].text, titleEnd) && len(line) > 1 {
 			at--
 		}
 		line = slices.Insert(line, at, room)
@@ -352,10 +353,10 @@ func (m model) forecastStyle(l usage.Limit, now time.Time) lipgloss.Style {
 func cellsOf(percent int) int { return (percent*meterWidth + 99) / 100 }
 
 // forecast is the percentage that will be used when a limit resets, if use goes on as it has
-// since the window began. It is zero while too little of the window is over to tell.
+// since the window began. It is zero when that is not known, or too short ago to tell.
 func forecast(l usage.Limit, now time.Time) int {
 	passed := l.Window - l.Resets.Sub(now)
-	if l.Window <= 0 || passed < l.Window/10 {
+	if l.Window <= 0 || l.Resets.IsZero() || passed < l.Window/10 {
 		return 0
 	}
 	return int(float64(l.Used) * float64(l.Window) / float64(passed))
