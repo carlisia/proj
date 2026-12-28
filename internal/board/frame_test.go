@@ -584,7 +584,7 @@ func TestHelpFits(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	for _, width := range []int{130, 92, 60, 30} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
-		if help := m.help(); lipgloss.Width(help) > width || !strings.Contains(help, "enter open") || !strings.HasSuffix(help, "q quit") {
+		if help := m.help(); lipgloss.Width(help) > width || !strings.Contains(help, "enter open") || !strings.HasSuffix(help, "q quit   ? keys") {
 			t.Errorf("width %d: %q", width, help)
 		}
 	}
@@ -605,6 +605,14 @@ func helpBoards(t *testing.T) map[string]model {
 	return map[string]model{"sessions": list, "projects": projects}
 }
 
+// lastKeys is how the help line ends in a width.
+func lastKeys(width int) string {
+	if all := "q quit   ? keys"; width >= len(all) {
+		return all
+	}
+	return "q quit"
+}
+
 // helpLine returns the help line as it is on screen.
 func helpLine(m model) string {
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
@@ -612,7 +620,8 @@ func helpLine(m model) string {
 }
 
 // The keys of the view end at the board's right edge, and those of the selection start at
-// its left. Where there is no room for all of them, some go, and quit is the last to.
+// its left. Where there is no room for all of them, some go, and quit is the last to, after
+// the key of the listing.
 func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 	boards := helpBoards(t)
 	for _, tt := range []struct {
@@ -620,23 +629,26 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 		width       int
 		left, right string
 	}{
-		{"sessions", 150, "jk gG select     enter open   R reset   / search   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 109, "jk gG select     enter open   R reset   / search   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 108, "jk gG select     enter open   / search   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 80, "enter open   / search   n needs you   c clear", "tab group   p projects   q quit"},
-		{"sessions", 70, "enter open   / search   n needs you   c clear", "p projects   q quit"},
-		{"sessions", 50, "enter open   n needs you   c clear", "q quit"},
-		{"sessions", 30, "enter open", "q quit"},
-		{"sessions", 18, "", "q quit"},
-		{"projects", 190, "hjkl gG select   enter open   R reset   / search   n needs you   c clear   f filter   HL move   m move to   x inactive", "tab category   p sessions   q quit"},
-		{"projects", 120, "hjkl gG select   enter open   R reset   / search   n needs you   c clear   f filter", "tab category   p sessions   q quit"},
-		{"projects", 109, "hjkl gG select   enter open   R reset   / search   n needs you   c clear", "tab category   p sessions   q quit"},
-		{"projects", 108, "hjkl gG select   enter open   / search   n needs you   c clear", "tab category   p sessions   q quit"},
-		{"projects", 82, "enter open   / search   n needs you   c clear", "tab category   p sessions   q quit"},
-		{"projects", 80, "enter open   / search   n needs you   c clear", "p sessions   q quit"},
-		{"projects", 50, "enter open   n needs you   c clear", "q quit"},
-		{"projects", 30, "enter open", "q quit"},
-		{"projects", 18, "", "q quit"},
+		{"sessions", 150, "jk gG select     enter open   R reset   / search   n needs you   c clear", "tab group   p projects   q quit   ? keys"},
+		{"sessions", 118, "jk gG select     enter open   R reset   / search   n needs you   c clear", "tab group   p projects   q quit   ? keys"},
+		{"sessions", 117, "jk gG select     enter open   / search   n needs you   c clear", "tab group   p projects   q quit   ? keys"},
+		{"sessions", 88, "enter open   / search   n needs you   c clear", "tab group   p projects   q quit   ? keys"},
+		{"sessions", 80, "enter open   / search   n needs you   c clear", "p projects   q quit   ? keys"},
+		{"sessions", 70, "enter open   / search   n needs you   c clear", "q quit   ? keys"},
+		{"sessions", 52, "enter open   n needs you   c clear", "q quit   ? keys"},
+		{"sessions", 30, "enter open", "q quit   ? keys"},
+		{"sessions", 27, "", "q quit   ? keys"},
+		{"sessions", 14, "", "q quit"},
+		{"projects", 190, "hjkl gG select   enter open   R reset   / search   n needs you   c clear   f filter   HL move   m move to   x inactive", "tab category   p sessions   q quit   ? keys"},
+		{"projects", 129, "hjkl gG select   enter open   R reset   / search   n needs you   c clear   f filter", "tab category   p sessions   q quit   ? keys"},
+		{"projects", 118, "hjkl gG select   enter open   R reset   / search   n needs you   c clear", "tab category   p sessions   q quit   ? keys"},
+		{"projects", 117, "hjkl gG select   enter open   / search   n needs you   c clear", "tab category   p sessions   q quit   ? keys"},
+		{"projects", 91, "enter open   / search   n needs you   c clear", "tab category   p sessions   q quit   ? keys"},
+		{"projects", 80, "enter open   / search   n needs you   c clear", "p sessions   q quit   ? keys"},
+		{"projects", 52, "enter open   n needs you   c clear", "q quit   ? keys"},
+		{"projects", 30, "enter open", "q quit   ? keys"},
+		{"projects", 27, "", "q quit   ? keys"},
+		{"projects", 14, "", "q quit"},
 	} {
 		m := update(boards[tt.view], tea.WindowSizeMsg{Width: tt.width, Height: 30})
 		want := tt.left + strings.Repeat(" ", tt.width-len(tt.left)-len(tt.right)) + tt.right
@@ -678,7 +690,7 @@ func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
 			if got := places(m); got != want {
 				t.Fatalf("%d columns: the %s have %s, and the sessions %s", width, name, got, want)
 			}
-			if line := helpLine(m); len(line) != width || !strings.HasSuffix(line, "q quit") {
+			if line := helpLine(m); len(line) != width || !strings.HasSuffix(line, lastKeys(width)) {
 				t.Fatalf("%d columns: the keys of the %s do not end at the right edge: %q", width, name, line)
 			}
 		}
@@ -694,13 +706,13 @@ func TestHelpLineTakesClicksWhereItsKeysAre(t *testing.T) {
 	keys := map[string]string{
 		"enter open": openKey, "R reset": freshKey, "/ search": findKey, "n needs you": needsYouKey, "c clear": clearKey,
 		"f filter": filterKey, "m move to": moveToKey, "x inactive": inactiveKey,
-		"tab group": tabKey, "tab category": tabKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey,
+		"tab group": tabKey, "tab category": tabKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey, "? keys": helpKey,
 	}
 	for view, board := range helpBoards(t) {
 		for width := len("q quit"); width <= 200; width += 7 {
 			m := update(board, tea.WindowSizeMsg{Width: width, Height: 30})
 			line := helpLine(m)
-			if len(line) != width || !strings.HasSuffix(line, "q quit") {
+			if len(line) != width || !strings.HasSuffix(line, lastKeys(width)) {
 				t.Fatalf("the keys of the %s in %d columns do not end at the right edge: %q", view, width, line)
 			}
 			// drawn has the key that is drawn at each column, if a click can press it.

@@ -158,6 +158,11 @@ type model struct {
 	finding bool
 	query   string
 
+	// helping tells that the listing of the keys is over the board, which then takes no key
+	// itself. helpTop is the topmost line of the listing that shows.
+	helping bool
+	helpTop int
+
 	// started tells that the view to start with is settled, by the first look at the
 	// sessions or by the user. It is the list of the sessions when any of them is open, or
 	// else the projects.
@@ -414,6 +419,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		m.started = true
+		if m.helping {
+			m.helpPress(msg.String())
+			return m, nil
+		}
 		if m.finding {
 			return m.find(msg)
 		}
@@ -424,10 +433,17 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			// A click on a key of the help line presses that key.
 			if key, tapped := m.tapped(msg.X, msg.Y); tapped {
 				m.held.key = ""
+				if m.helping {
+					m.helpPress(key.String())
+					return m, nil
+				}
 				if m.finding {
 					return m.find(key)
 				}
 				return m.press(key.String())
+			}
+			if m.helping {
+				return m, nil
 			}
 			return m.click(msg.X, msg.Y)
 		}
@@ -437,11 +453,15 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		return m.release(msg.X, msg.Y)
 	case tea.MouseWheelMsg:
 		m.started = true
+		wheel := m.wheel
+		if m.helping {
+			wheel = func(_, _, by int) { m.scrollHelp(by) }
+		}
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.wheel(msg.X, msg.Y, -1)
+			wheel(msg.X, msg.Y, -1)
 		case tea.MouseWheelDown:
-			m.wheel(msg.X, msg.Y, 1)
+			wheel(msg.X, msg.Y, 1)
 		}
 	}
 	return m, nil

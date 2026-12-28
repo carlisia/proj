@@ -1,14 +1,18 @@
 package board
 
 import (
+	"cmp"
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
-// The keys of the board. A key has one name, on a line of its own, and an entry in leadKeys
-// or in the help line of each view that names it. What it does is in the file of the area
-// that owns the view that is up: listKey for the list of sessions, projectsKey for the
-// projects, and press for a key that means the same in both.
+// The keys of the board. A key has one name, on a line of its own, an entry in leadKeys or in
+// the help line of each view that names it, and a line in explained, which the listing of the
+// keys is drawn from. What it does is in the file of the area that owns the view that is up:
+// listKey for the list of sessions, projectsKey for the projects, and press for a key that
+// means the same in both.
 const (
 	// The keys that select: a card and a column of the projects, a row of the list.
 	leftKey  = "h"
@@ -39,6 +43,7 @@ const (
 	viewKey     = "p"         // goes from one view to the other
 	usageKey    = "u"         // shows the limits of the next provider
 	quitKey     = "q"         // quits the board
+	helpKey     = "?"         // puts the listing of the keys over the board, and takes it away
 	escKey      = "esc"       // quits the board too, and ends a search
 	stopKey     = "ctrl+c"    // quits the board, in a search as well
 	eraseKey    = "backspace" // takes the last letter off a search
@@ -72,6 +77,7 @@ var keyNames = map[string]string{
 	shift + upKey:      moveUpKey,
 	shift + rightKey:   moveRightKey,
 	shift + "r":        freshKey,
+	shift + findKey:    helpKey,
 	shift + leftArrow:  moveLeftKey,
 	shift + downArrow:  moveDownKey,
 	shift + upArrow:    moveUpKey,
@@ -121,12 +127,14 @@ var leadKeys = []shortcut{
 }
 
 // besideKeys are the keys that leadKeys leave room for, whether they show or not, each with the
-// longest name that it has in the two views. leadKeys of the rank here and above do so.
+// longest name that it has in the two views. leadKeys of the rank here and above do so. So
+// openKey goes before helpKey, whose listing has the keys that there is no room for.
 var besideKeys = []shortcut{
 	{clearKey, "clear", 1},
 	{tabKey, "category", 4},
 	{viewKey, "sessions", 4},
 	{quitKey, "quit", lastRank},
+	{helpKey, "keys", 0},
 }
 
 // projectsKeys is the projects' help line after leadKeys. The highest rank goes first where
@@ -140,6 +148,7 @@ var projectsKeys = []shortcut{
 	{tabKey, "category", 3},
 	{viewKey, "sessions", 2},
 	{quitKey, "quit", lastRank},
+	{helpKey, "keys", 0},
 }
 
 // listKeys is the help line of the list of sessions after leadKeys.
@@ -148,11 +157,12 @@ var listKeys = []shortcut{
 	{tabKey, "group", 3},
 	{viewKey, "projects", 2},
 	{quitKey, "quit", lastRank},
+	{helpKey, "keys", 0},
 }
 
 // rightKeys are the keys of the view itself, which the help line sets apart from those of
 // the selection: at the right edge of the board. They come last in the line of each view.
-var rightKeys = []string{usageKey, tabKey, viewKey, quitKey}
+var rightKeys = []string{usageKey, tabKey, viewKey, quitKey, helpKey}
 
 // findKeys is the help line while the user names a project.
 var findKeys = []shortcut{
@@ -174,6 +184,88 @@ var inactiveKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
+// helpKeys is the help line while the listing of the keys is up. scrollKeys is in it only where
+// the listing is longer than its room.
+var helpKeys = []shortcut{
+	{escKey, "close", 0},
+	{scrollKeys, "scroll", 0},
+}
+
+const scrollKeys = downKey + upKey
+
+// explainer is a line of the listing of the keys: what some keys do. A key that does something
+// else in each view has sessions and projects in place of does. One that has only one of the
+// two does nothing in the other view.
+type explainer struct {
+	keys  []string // by their names
+	shown string   // how the listing writes them, when that is not the names with spaces between
+	does  string
+
+	sessions, projects string
+}
+
+// text returns what the listing says of the keys in a view, or "" when they do nothing there.
+func (e explainer) text(v view) string {
+	if v == sessionsView {
+		return cmp.Or(e.sessions, e.does)
+	}
+	return cmp.Or(e.projects, e.does)
+}
+
+// press returns the keys as the listing writes them.
+func (e explainer) press() string { return cmp.Or(e.shown, strings.Join(e.keys, " ")) }
+
+// explained has every key that the board takes, and what it takes of the mouse, in the groups
+// and the order of the listing.
+var explained = []struct {
+	title string
+	lines []explainer
+}{
+	{"Select", []explainer{
+		{keys: []string{downKey, upKey, downArrow, upArrow}, sessions: "the next session, or the one before", projects: "the card below, or the one above"},
+		{keys: []string{leftKey, rightKey, leftArrow, rightArrow}, projects: "the column to the left or right"},
+		{keys: []string{firstKey, lastKey, homeKey, endKey}, sessions: "the first session, or the last", projects: "the first card of the column, or the last"},
+		{shown: "tap or click", sessions: "a session, to select it; again, to open it", projects: "a card, to select it; again, to open it"},
+		{shown: "wheel", sessions: "scroll the list", projects: "scroll a column"},
+	}},
+	{"Open", []explainer{
+		{keys: []string{openKey}, sessions: "open the session, or go to its tab", projects: "open the project's session, or go to its tab"},
+		{keys: []string{freshKey}, does: "a new session, from the project's checkpoint"},
+	}},
+	{"Needs you", []explainer{
+		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
+		{keys: []string{clearKey}, does: "clear what it asks; again, to take that back"},
+	}},
+	{"Move", []explainer{
+		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
+		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", projects: "down or up, in Unsorted and Backlog"},
+		{shown: "drag", projects: "a card to another column or place"},
+		{keys: []string{moveToKey}, projects: "to another category, once you say yes"},
+		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
+	}},
+	{"Go to", []explainer{
+		{keys: []string{tabKey}, sessions: "the next group of sessions", projects: "the next category, where there are several"},
+		{keys: []string{backTabKey}, sessions: "the group before", projects: "the category before"},
+		{keys: []string{filterKey}, projects: "the next filter, such as needs you"},
+	}},
+	{"View", []explainer{
+		{keys: []string{viewKey}, sessions: "the projects", projects: "the sessions"},
+		{keys: []string{usageKey}, does: "next provider's limits, if there are several"},
+	}},
+	{"Search", []explainer{
+		{keys: []string{findKey}, sessions: "find sessions by tab, number or words", projects: "find cards by number or words"},
+		{keys: []string{upArrow, downArrow, leftArrow, rightArrow}, shown: "arrows", does: "select another one that was found"},
+		{keys: []string{eraseKey}, does: "take the last letter off"},
+		{keys: []string{escKey}, does: "leave the search, and keep what is selected"},
+	}},
+	{"Quit", []explainer{
+		{keys: []string{quitKey, escKey}, does: "quit the board"},
+		{keys: []string{stopKey}, does: "quit the board, from a search as well"},
+		{keys: []string{helpKey}, does: "these keys; ?, q or esc closes them"},
+		{shown: "tap or click", does: "a key of the bottom line, to press it"},
+	}},
+}
+
 // moveKeys are the keys that move a card to a column beside its own. They are all that the
 // help line names for a column whose cards the board keeps in order.
 const moveKeys = moveLeftKey + moveRightKey
@@ -188,6 +280,7 @@ var taps = map[string]tea.KeyPressMsg{
 	findKey:     {Code: rune(findKey[0]), Text: findKey},
 	needsYouKey: {Code: rune(needsYouKey[0]), Text: needsYouKey},
 	quitKey:     {Code: rune(quitKey[0]), Text: quitKey},
+	helpKey:     {Code: rune(helpKey[0]), Text: helpKey},
 	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
 	usageKey:    {Code: rune(usageKey[0]), Text: usageKey},
@@ -208,6 +301,9 @@ func (m model) press(key string) (model, tea.Cmd) {
 	switch key {
 	case quitKey, escKey, stopKey:
 		return m, tea.Quit
+	case helpKey:
+		// A card that the pointer holds is let go, for the listing takes the release.
+		m.helping, m.helpTop, m.held.key = true, 0, ""
 	case findKey:
 		m.finding, m.query = true, ""
 	case needsYouKey:

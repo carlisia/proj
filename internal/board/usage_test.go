@@ -92,11 +92,11 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 		one := update(providersBoard(t, "Claude", tt.limits[0]), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
 		line, without := helpLine(m), helpLine(one)
 		if tt.hinted {
-			if !strings.Contains(line, "   u usage   tab group   p projects   q quit") {
+			if !strings.Contains(line, "   u usage   tab group   p projects   q quit   ? keys") {
 				t.Errorf("%s: the help line is %q", tt.what, line)
 			}
 			line = strings.Replace(line, "u usage", "       ", 1)
-			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   u usage   p sessions   q quit") {
+			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   u usage   p sessions   q quit   ? keys") {
 				t.Errorf("%s: the help line of the projects is %q", tt.what, projects)
 			}
 		}

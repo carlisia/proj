@@ -41,7 +41,7 @@ func (m model) render() string {
 		return ""
 	}
 	if !m.loaded {
-		return m.clip(m.footer("loading..."))
+		return m.withHelp(m.clip(m.footer("loading...")))
 	}
 
 	header := ""
@@ -63,7 +63,7 @@ func (m model) render() string {
 	} else if m.count(everything) == 0 && m.view == projectsView {
 		name = "no projects" + m.in(m.category) + " yet; \"proj new TITLE\" makes one"
 	}
-	return header + body + "\n" + m.clip(m.footer(name))
+	return m.withHelp(header + body + "\n" + m.clip(m.footer(name)))
 }
 
 // floorLine closes the columns off from the footer, across the whole width.
@@ -197,7 +197,12 @@ type hint struct {
 // hints lays out the help line, which is the last line of the board.
 func (m model) hints() []hint {
 	keys, gap := m.shownKeys(), keyGap
-	if m.finding {
+	if m.helping {
+		keys = helpKeys
+		if _, most := m.helpRoom(); most == 0 {
+			keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == scrollKeys })
+		}
+	} else if m.finding {
 		keys, gap = findKeys, findKeyGap
 	} else if m.aimed.key != "" {
 		keys = aimKeys
