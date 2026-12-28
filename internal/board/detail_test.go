@@ -86,9 +86,16 @@ func quotedText(t *testing.T, detail []string) []string {
 	return rows
 }
 
+// tall returns a board with rows enough for the detail to have the message of its first
+// session whole.
+func tall(m model) model {
+	return update(m, tea.WindowSizeMsg{Width: m.width, Height: m.height + 8})
+}
+
 // The detail tells of the selected session what a row has no room for.
 func TestDetailOfTheSelectedSession(t *testing.T) {
 	m, _ := listBoard(t)
+	m = tall(m)
 	detail := detailText(m)
 	if len(detail) != m.bodyHeight() || m.listWidth()+m.detailWidth() != m.width {
 		t.Fatalf("the detail has %d lines beside a body of %d, in %d and %d of %d columns",
@@ -369,18 +376,195 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailText(update(m, look))
-	if lacks := inOrder(detail, "Asks", saidHeading, "... 27 earlier lines", "Line 28 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 27 of it.") {
+	if lacks := inOrder(detail, "Asks", saidHeading, "... 35 earlier lines", "Line 36 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 35 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 227 earlier lines", "Line 28 of it.") != "" {
+	if detail := detailText(update(m, look)); inOrder(detail, saidHeading, "... 235 earlier lines", "Line 36 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 	// With no session in the list there is nothing to tell.
 	if empty := update(m, panesMsg{}); empty.detailWidth() != 0 || strings.Contains(ansi.Strip(empty.render()), rule) {
 		t.Errorf("an empty list has a detail:\n%s", ansi.Strip(empty.render()))
+	}
+}
+
+// The latest message has a third of the detail's rows at most, with its heading, however
+// many the labels leave to it. The rows under it are empty, down to the keys.
+func TestSaidHasACeiling(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	long := look.did["s1"]
+	long.Said = nil
+	for i := range 40 {
+		long.Said = append(long.Said, fmt.Sprintf("Line %d of it.", i+1))
+	}
+	for _, earlier := range []int{0, 200} {
+		long.Earlier = earlier
+		look.did["s1"] = long
+		for _, height := range []int{18, 24, 30, 40, 46, 60, 90} {
+			detail := detailText(update(update(m, look), tea.WindowSizeMsg{Width: 130, Height: height}))
+			text := strings.Join(detail, "\n")
+			at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
+			said := quotedText(t, detail)
+			most := max(len(detail)/saidShare, minDetailSaid+1)
+			if at < 0 || len(said)+1 != most {
+				t.Fatalf("at %d rows the message has %d of the detail's %d, with its heading, want %d:\n%s", height, len(said)+1, len(detail), most, text)
+			}
+			// It says how many lines come earlier: those not shown, and those not read.
+			first := 40 - (len(said) - 1) + 1
+			if said[0] != fmt.Sprintf(" ... %d earlier lines", earlier+first-1) || said[1] != fmt.Sprintf("Line %d of it.", first) || said[len(said)-1] != "Line 40 of it." {
+				t.Errorf("at %d rows the message is %q", height, said)
+			}
+			for _, line := range detail[at+1+len(said) : len(detail)-1] {
+				if line != "" {
+					t.Errorf("at %d rows the detail has %q under its message:\n%s", height, line, text)
+				}
+			}
+			if !strings.Contains(detail[len(detail)-1], answerButton) || inOrder(detail, " Goal", " Asks", saidHeading) != "" {
+				t.Errorf("at %d rows the detail reads:\n%s", height, text)
+			}
+		}
+	}
+
+	// The labels have their rows first: a message has no more than they leave.
+	steps := long
+	steps.Said, steps.Earlier = long.Said[:12], 0
+	look.did["s1"] = steps
+	pane := look.panes["s1"]
+	for i := range 6 {
+		pane.Tasks = append(pane.Tasks, rex.Task{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
+	}
+	look.panes["s1"] = pane
+	detail := detailText(update(update(m, look), tea.WindowSizeMsg{Width: 130, Height: 27}))
+	if said := quotedText(t, detail); len(detail) != 20 || len(said) != 3 || said[0] != " ... 10 earlier lines" || inOrder(detail, " Workers", "crewmate: lane 6", " Asks", saidHeading) != "" {
+		t.Errorf("a detail with many labels has a message of %q:\n%s", said, strings.Join(detail, "\n"))
+	}
+}
+
+// The end of a message may start at a line that starts a part of it.
+func TestStarts(t *testing.T) {
+	paragraphs := []string{"One.", "", "Two.", "Still two.", "", "Three."}
+	for name, tt := range map[string]struct {
+		said          []string
+		whole         bool
+		breaks, lines []int
+	}{
+		"paragraphs":                  {paragraphs, true, []int{0, 2, 5}, []int{0, 2, 3, 5}},
+		"a message that is not whole": {paragraphs, false, []int{2, 5}, []int{0, 2, 3, 5}},
+		"a heading, after any line":   {[]string{"One.", "## Two", "Text.", "", "# Three"}, false, []int{1, 4}, []int{0, 1, 2, 4}},
+		"a list is one part": {
+			[]string{"These:", "", "- one", "- two", "", "- three", "  more of three", "", "  and more", "", "After."},
+			true, []int{0, 2, 10}, []int{0, 2, 3, 5, 10},
+		},
+		"a list right under a line": {[]string{"These:", "1. one", "2) two", "", "After."}, true, []int{0, 4}, []int{0, 1, 2, 4}},
+		"a loose list of numbers":   {[]string{"Do:", "", "1. one", "", "2) two", "", "After."}, true, []int{0, 2, 6}, []int{0, 2, 4, 6}},
+		"two lists":                 {[]string{"- one", "", "Then:", "", "* two", "", "+ three"}, true, []int{0, 2, 4}, []int{0, 2, 4, 6}},
+		"a fenced block is one part": {
+			[]string{"Run:", "", "```sh", "make", "", "make test", "```", "", "Then say so."},
+			true, []int{0, 2, 8}, []int{0, 2, 8},
+		},
+		"a fenced block under an item": {
+			[]string{"- one", "", "  ```", "  x", "", "  y", "  ```", "", "- two", "", "Done."},
+			true, []int{0, 10}, []int{0, 8, 10},
+		},
+		"a table":           {[]string{"So:", "", "| a | b |", "| 1 | 2 |"}, true, []int{0, 2}, []int{0, 2, 3}},
+		"strong text":       {[]string{"One.", "", "**Two** is not an item.", "", "---"}, true, []int{0, 2, 4}, []int{0, 2, 4}},
+		"an indented start": {[]string{"  one", "", "  two"}, true, []int{0}, nil},
+		"nothing":           {nil, true, nil, nil},
+	} {
+		if breaks, lines := starts(tt.said, tt.whole); !slices.Equal(breaks, tt.breaks) || !slices.Equal(lines, tt.lines) {
+			t.Errorf("%s: parts start at %v and lines at %v, want %v and %v", name, breaks, lines, tt.breaks, tt.lines)
+		}
+	}
+}
+
+// The end of a message starts where a part of it does, and takes fewer rows than it may
+// rather than start within one.
+func TestSaidEnd(t *testing.T) {
+	said := []string{
+		"## The shed",
+		"",
+		"The kit has two paints, and both of them are on the shelf by the door of the shed.",
+		"",
+		"- green, two coats",
+		"- red, one coat",
+		"",
+		"- blue, three coats",
+		"",
+		"```",
+		"paint --color green",
+		"",
+		"paint --coats 2",
+		"```",
+		"",
+		"Which one?",
+	}
+	m := model{}
+	text := func(rows [][]span) []string {
+		var text []string
+		for _, row := range rows {
+			line := ""
+			for _, s := range row {
+				line += s.text
+			}
+			text = append(text, strings.TrimRight(line, " "))
+		}
+		return text
+	}
+	all := text(m.saidLines(said, 40))
+	if len(all) != 16 {
+		t.Fatalf("the message takes %d rows: %q", len(all), all)
+	}
+	// What is laid out from the start of a part is the end of the message as it is laid out.
+	breaks, _ := starts(said, true)
+	if !slices.Equal(breaks, []int{0, 2, 4, 9, 15}) {
+		t.Fatalf("its parts start at %v", breaks)
+	}
+	for _, at := range breaks {
+		if end := text(m.saidLines(said[at:], 40)); !slices.Equal(end, all[len(all)-len(end):]) {
+			t.Errorf("from line %d the message is laid out as %q, which is not the end of %q", at, end, all)
+		}
+	}
+	for name, tt := range map[string]struct {
+		earlier, height int
+		first           string
+		rows, before    int
+	}{
+		"all of it fits":                       {0, 16, "The shed", 16, 0},
+		"a row short":                          {0, 15, "The kit has two paints, and both of them", 14, 2},
+		"the paragraph and the count just fit": {0, 15, "The kit has two paints, and both of them", 14, 2},
+		"not the paragraph":                    {0, 14, "- green, two coats", 10, 6},
+		"the list just fits":                   {0, 11, "- green, two coats", 10, 6},
+		"not the middle of the list":           {0, 10, codeIndent + "paint --color green", 5, 11},
+		"the block just fits":                  {0, 6, codeIndent + "paint --color green", 5, 11},
+		"not the middle of the block":          {0, 5, "Which one?", 1, 15},
+		"its last line":                        {0, 2, "Which one?", 1, 15},
+		"room for the count alone":             {0, 1, "", 0, 16},
+		"a message that is not read whole":     {5, 17, "The shed", 16, 5},
+		"which just does not fit":              {5, 16, "The kit has two paints, and both of them", 14, 7},
+	} {
+		rows, before := m.saidEnd(said, tt.earlier, 40, tt.height)
+		got := text(rows)
+		if len(got) != tt.rows || before != tt.before || len(got) > 0 && got[0] != tt.first {
+			t.Errorf("%s: in %d rows the end is %q after %d earlier lines, want %d rows from %q after %d", name, tt.height, got, before, tt.rows, tt.first, tt.before)
+		}
+	}
+
+	// A last part longer than the room starts at a line of its own, which in a list is an item.
+	list := []string{"Do these:", "", "- one", "  and a half", "- two", "- three", "- four", "- five"}
+	if rows, before := m.saidEnd(list, 0, 40, 4); !slices.Equal(text(rows), []string{"- three", "- four", "- five"}) || before != 5 {
+		t.Errorf("the end of a long list is %q after %d earlier lines", text(rows), before)
+	}
+	if rows, before := m.saidEnd(list, 0, 40, 6); !slices.Equal(text(rows), []string{"- two", "- three", "- four", "- five"}) || before != 4 {
+		t.Errorf("the end of a list does not start under an item: %q after %d earlier lines", text(rows), before)
+	}
+	// A line longer than the room has its last rows.
+	long := []string{strings.TrimSpace(strings.Repeat("word ", 60))}
+	if rows, before := m.saidEnd(long, 0, 40, 4); len(rows) != 3 || before != len(m.saidLines(long, 40))-3 || before < 4 {
+		t.Errorf("the end of a long line is %q after %d earlier lines", text(rows), before)
 	}
 }
 
@@ -541,6 +725,7 @@ func TestSaidIsQuoted(t *testing.T) {
 
 	// The board asks the terminal for the color of its text, and draws the message in the ink.
 	m, _ := listBoard(t)
+	m = tall(m)
 	asks := false
 	for _, cmd := range m.Init()().(tea.BatchMsg) {
 		asks = asks || fmt.Sprintf("%T", cmd()) == fmt.Sprintf("%T", tea.RequestForegroundColor())

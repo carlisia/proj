@@ -34,7 +34,13 @@ const (
 	maxDetailTasks = 6 // of what it runs in the background
 	maxTaskRows    = 2 // rows that one of those takes at most, with its note
 	minDetailSaid  = 3 // lines that the latest message takes at least, or it is left out
-	maxDoingRows   = 4 // rows that the step it is at takes at most
+
+	// saidShare is how much of the detail its latest message takes at most, under its
+	// heading and with it: one row in saidShare of those that the detail has. The rows that
+	// it leaves stay empty.
+	saidShare = 3
+
+	maxDoingRows = 4 // rows that the step it is at takes at most
 
 	saidHeading = "Last message"
 	restsNote   = " rests" // goes after the name of a background task that rests
@@ -226,6 +232,63 @@ func lastLines(lines [][]span, earlier, height int) (rows [][]span, before int) 
 		from++
 	}
 	return lines[from:], earlier + from
+}
+
+// starts are the lines of a message that the end of it may start at in the detail. breaks
+// are those where a part of the message starts: a heading, and a line after an empty one,
+// which is the first of a paragraph, a list, a table or a block of code. The first line of
+// all is one when the message is whole. A list is one part with all of its items and what
+// is indented under them, and so is a fenced block, whatever empty lines they have.
+//
+// lines are those that are not indented, for a part too long to start at its first line.
+func starts(said []string, whole bool) (breaks, lines []int) {
+	fenced, listed := false, false
+	for i, text := range said {
+		trimmed := strings.TrimSpace(text)
+		fence := strings.HasPrefix(trimmed, "```")
+		if fenced || trimmed == "" {
+			fenced = fenced != fence
+			continue
+		}
+		indented := text != strings.TrimLeft(text, " \t")
+		item := itemMark.MatchString(text)
+		// An item under another, or under what is indented beneath one, goes on with its list.
+		inside := indented || item && listed
+		if i == 0 && whole || strings.HasPrefix(trimmed, "#") || i > 0 && strings.TrimSpace(said[i-1]) == "" && !inside {
+			breaks = append(breaks, i)
+		}
+		if !indented {
+			lines = append(lines, i)
+		}
+		fenced, listed = fence, item || indented && listed
+	}
+	return breaks, lines
+}
+
+// saidEnd lays the end of a message out in a width, for the detail: in no more rows than
+// a height, of which one is for the line that says how many come earlier, where any do.
+// It starts where a part of the message does, as starts has it, and has all that follows,
+// so it may take fewer rows than it could. A last part too long for that starts at a line
+// of its own, and a line too long for it has its last rows.
+func (m model) saidEnd(said []string, earlier, width, height int) (rows [][]span, before int) {
+	all := m.saidLines(said, width)
+	if len(all) <= height && earlier == 0 {
+		return all, 0
+	}
+	breaks, lines := starts(said, earlier == 0)
+	for _, from := range [][]int{breaks, lines} {
+		for _, at := range slices.Backward(from) {
+			end := m.saidLines(said[at:], width)
+			if len(end) >= height {
+				break
+			}
+			rows = end
+		}
+		if len(rows) > 0 {
+			return rows, earlier + len(all) - len(rows)
+		}
+	}
+	return lastLines(all, earlier, height)
 }
 
 // counted is the line of the detail that says how many lines of a message come earlier
@@ -507,12 +570,14 @@ func (m model) renderDetail(width, height int) []string {
 	// The latest message has the room that the rest leaves. One that is the question alone
 	// is said once.
 	var said []string
-	if lines := m.saidLines(message, text-lipgloss.Width(quoteMark)); room-1 >= minDetailSaid && len(lines) > 0 {
+	// It has no more of the detail than its share, and that with its heading.
+	most := min(room, max(height/saidShare, minDetailSaid+1)) - 1
+	if most >= minDetailSaid && len(message) > 0 {
 		if len(asked) > 0 {
 			said = append(said, "")
 		}
 		said = append(said, line(heading(saidHeading, did.SaidAt, text), nil))
-		rows, before := lastLines(lines, did.Earlier, room-1)
+		rows, before := m.saidEnd(message, did.Earlier, text-lipgloss.Width(quoteMark), most)
 		if before > 0 {
 			said = append(said, line(counted(before), nil))
 		}
