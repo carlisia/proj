@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -196,20 +198,23 @@ type reading struct {
 	found    searched
 }
 
-// Activity returns what Claude did last in a session. It is empty when nothing can be read.
+// Activity returns what Claude did last in a session. It is empty when the session has no
+// transcript, and what it was before when the transcript is there and cannot be read.
 func (r *Reader) Activity(session string) Activity {
 	last, known := r.seen[session]
-	if !known {
-		path, err := transcript(session)
-		if err != nil {
-			return Activity{}
-		}
-		last.path = path
-	}
 	info, err := os.Stat(last.path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		// Claude Code moves the transcript of a session that goes on in another directory.
+		if last.path, err = transcript(session); err == nil {
+			info, err = os.Stat(last.path)
+		}
+	}
+	if errors.Is(err, ErrNoTranscript) || errors.Is(err, fs.ErrNotExist) {
 		delete(r.seen, session)
 		return Activity{}
+	}
+	if err != nil {
+		return last.activity
 	}
 	if known && info.Size() == last.size && info.ModTime().Equal(last.modified) {
 		return last.activity
@@ -218,13 +223,12 @@ func (r *Reader) Activity(session string) Activity {
 		// A transcript only grows. A shorter one is another, with lines of its own.
 		last.found, last.activity.Title = searched{}, ""
 	}
-	title := last.activity.Title
-	read := false
-	if last.activity, last.found, read = readActivity(last.path, info.Size(), last.found); !read {
-		delete(r.seen, session)
-		return Activity{}
+	activity, found, read := readActivity(last.path, info.Size(), last.found)
+	if !read {
+		return r.seen[session].activity
 	}
-	last.activity.Title = cmp.Or(last.activity.Title, title)
+	activity.Title = cmp.Or(activity.Title, last.activity.Title)
+	last.activity, last.found = activity, found
 	last.size, last.modified = info.Size(), info.ModTime()
 	if r.seen == nil {
 		r.seen = map[string]reading{}
@@ -376,17 +380,18 @@ type entry struct {
 }
 
 // readEntry reads a line of a transcript as an entry. ok is false for a line that is none:
-// one of another type, one of a subagent, and one that is damaged.
+// one of another type, one of a subagent, and one that is damaged. A field of a type that is
+// not the expected one is passed over, as the input of a tool can have any.
 func readEntry(line []byte) (_ entry, ok bool) {
 	if !bytes.Contains(line, []byte(`"type":"assistant"`)) {
 		return entry{}, false
 	}
 	// Declared after the lines of another type are gone: it is on the heap, for the decoder.
 	var e entry
-	if json.Unmarshal(line, &e) != nil || e.Type != "assistant" || e.Sidechain {
+	if err := json.Unmarshal(line, &e); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
 		return entry{}, false
 	}
-	return e, true
+	return e, e.Type == "assistant" && !e.Sidechain
 }
 
 type content struct {
@@ -486,20 +491,20 @@ var (
 )
 
 // gist picks one line out of a message: the one that asks of the user, or else its first line.
+// A line of a fenced block counts only in a message that has no other.
 func gist(message string) (line string, asks bool) {
 	var lines, read []string
-	fenced := false
-	for line := range strings.Lines(message) {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
-			continue
-		}
-		if text := Plain(line); text != "" && !fenced {
-			lines, read = append(lines, text), append(read, heard(line))
+	block := ""
+	whole := slices.Collect(strings.Lines(message))
+	for i, at := range Fences(whole) {
+		if at == Inside {
+			block = cmp.Or(block, printable(whole[i]))
+		} else if text := Plain(whole[i]); at == Outside && text != "" {
+			lines, read = append(lines, text), append(read, heard(whole[i]))
 		}
 	}
 	if len(lines) == 0 {
-		return "", false
+		return block, false
 	}
 	at, leads := request(read)
 	switch {
@@ -558,13 +563,11 @@ func commitTitle(message string) string {
 //
 // Of a message longer than maxSaid lines it returns the last ones, and how many come earlier.
 func said(message string) (lines []string, earlier int) {
-	fenced := false
-	for line := range strings.Lines(message) {
+	whole := slices.Collect(strings.Lines(message))
+	for i, at := range Fences(whole) {
+		line := whole[i]
 		text := printable(line)
-		switch {
-		case strings.HasPrefix(text, "```"):
-			fenced = !fenced
-		case !fenced:
+		if at == Outside {
 			// Where a link leads goes. In a fenced block it is the block's own text.
 			text = link.ReplaceAllString(text, "$1")
 		}
@@ -587,16 +590,16 @@ func said(message string) (lines []string, earlier int) {
 	if lines[earlier] == "" {
 		earlier++
 	}
-	fenced = false
-	for _, line := range lines[:earlier] {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fenced = !fenced
+	last := lines[earlier:]
+	if at := Fences(lines); at[earlier] == Inside || at[earlier] == Closes {
+		start := earlier
+		for at[start] != Opens {
+			start--
 		}
+		block := readFence(lines[start])
+		last = slices.Insert(last, 0, strings.Repeat(" ", block.indent)+block.marks)
 	}
-	if lines = lines[earlier:]; fenced {
-		lines = slices.Insert(lines, 0, "```")
-	}
-	return lines, earlier
+	return last, earlier
 }
 
 // Plain is text on one line without its Markdown and without anything a terminal would act

@@ -162,6 +162,18 @@ func TestSaidCode(t *testing.T) {
 	}
 }
 
+// A fenced block goes on to its own end, whatever fences it shows, and the text after it is text.
+func TestSaidBlockThatShowsFences(t *testing.T) {
+	said := []string{"````md", "```sh", "fire the *kiln*", "````", "", "Is it *hot*?"}
+	var got []string
+	for _, line := range (model{}).saidLines(said, 40) {
+		got = append(got, marked(line))
+	}
+	if want := []string{"  ```sh", "  fire the *kiln*", "", "Is it /hot/?"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // A line of a message that takes more than one row goes on under its text: past the mark
 // of a list item, and past its indent.
 func TestSaidHangingIndent(t *testing.T) {

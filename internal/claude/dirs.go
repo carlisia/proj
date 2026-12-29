@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -174,23 +175,31 @@ func valueOf(word string, values map[string]string) (value string, known bool) {
 // a block, and the last one of all is a block that does not end where it is one.
 func sections(message string) []string {
 	var parts []string
-	from, at := 0, 0
-	for line := range strings.Lines(message) {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			parts = append(parts, message[from:at])
-			from = at + len(line)
+	lines, from := slices.Collect(strings.Lines(message)), 0
+	for i, at := range Fences(lines) {
+		if at == Opens || at == Closes {
+			parts = append(parts, strings.Join(lines[from:i], ""))
+			from = i + 1
 		}
-		at += len(line)
 	}
-	return append(parts, message[from:])
+	return append(parts, strings.Join(lines[from:], ""))
 }
 
 // blocks returns the fenced blocks of a message.
+//
+// A block that shows others, as a document does, is without them: a command in one of those is
+// part of the document.
 func blocks(message string) []string {
 	var found []string
 	parts := sections(message)
 	for i := 1; i < len(parts)-1; i += 2 {
-		found = append(found, parts[i])
+		own := ""
+		for j, part := range sections(parts[i]) {
+			if j%2 == 0 {
+				own += part
+			}
+		}
+		found = append(found, own)
 	}
 	return found
 }

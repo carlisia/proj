@@ -35,6 +35,7 @@ func TestActivityCommit(t *testing.T) {
 		"outside a block":              {[]string{say("Run `git commit -m \"x\"` when ready.")}, ""},
 		"another command":              {[]string{say(block("git commit-graph write && git status"))}, ""},
 		"a block that does not end":    {[]string{say("Run:\n" + fence + "\ngit commit -m 'one'\n")}, ""},
+		"nothing but the block":        {[]string{hello, say(fence + "sh\ngit commit -m 'one'\n" + fence)}, "one"},
 		"at work after the command":    {[]string{ready, run}, ""},
 		"an older message":             {[]string{ready, hello}, ""},
 
@@ -47,9 +48,9 @@ func TestActivityCommit(t *testing.T) {
 		"an apostrophe, as sh writes it":  {[]string{say(block(`git commit -m 'Don'"'"'t crash on an empty file'`))}, Untitled},
 		"an apostrophe, sh's other way":   {[]string{say(block(`git commit -m 'Don'\''t crash on an empty file'`))}, Untitled},
 		"a message from a heredoc":        {[]string{say(block("git commit -m \"$(cat <<'EOF'\nFix the parser\n\nBody.\nEOF\n)\""))}, Untitled},
-		"a title after -am":               {[]string{say(block(`git commit -am "Fix the parser"`))}, Untitled},
 		"a title from a variable":         {[]string{say(block(`git commit -m "fix: $what"`))}, Untitled},
 		"a dollar sign":                   {[]string{say(block(`git commit -m "fix: Cost \$5"`))}, "fix: Cost $5"},
+		"a title after -am":               {[]string{say(block(`git commit -am "Fix the parser"`))}, Untitled},
 		"a command right after the title": {[]string{say(block(`git commit -m "fix: It"; git push`))}, "fix: It"},
 		// The title is what git log has for it, or the commit would seem to wait for ever.
 		"a backslash in double quotes": {[]string{say(block(`git commit -m "fix: Match \d+, \"x\" and \\"`))}, `fix: Match \d+, "x" and \`},

@@ -47,19 +47,18 @@ var lineLead = regexp.MustCompile(`^\s*(?:(?:[-*+]|\d+[.)])\s+)?`)
 func (m model) saidLines(said []string, width int) [][]span {
 	band := m.mix(m.ink(gray), codeShare)
 	var lines [][]span
-	fenced := false
-	for _, text := range said {
+	fences := claude.Fences(said)
+	for i, text := range said {
 		trimmed := strings.TrimSpace(text)
-		switch {
-		case strings.HasPrefix(trimmed, "```"):
-			fenced = !fenced
-		case fenced && band != nil:
+		switch at := fences[i]; {
+		case at == claude.Opens || at == claude.Closes:
+		case at == claude.Inside && band != nil:
 			code := codeIndent + ansi.Truncate(text, max(0, width-len(codeIndent)-codeMargin), "...")
 			code += strings.Repeat(" ", max(0, width-lipgloss.Width(code)))
 			lines = append(lines, []span{{code, normal.Background(band)}})
 		case text == "":
 			lines = append(lines, nil)
-		case fenced:
+		case at == claude.Inside:
 			lines = append(lines, []span{{codeIndent + ansi.Truncate(text, max(0, width-len(codeIndent)), "..."), normal}})
 		case strings.HasPrefix(trimmed, "|"):
 			lines = append(lines, clip(dressed(text, normal, band), width))

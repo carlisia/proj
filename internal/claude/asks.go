@@ -78,12 +78,13 @@ func request(lines []string) (at int, leads bool) {
 // such end: Closing then returns "" and 0.
 func Closing(said []string, text string) (markdown string, lines int) {
 	told := ""
+	at := Fences(said)
 	for i, found := len(said)-1, 0; i >= 0 && found < 2 && text != ""; i-- {
 		line := strings.TrimSpace(said[i])
 		switch {
 		case line == "":
 			continue
-		case strings.HasPrefix(line, "```"):
+		case at[i] != Outside:
 			return "", 0
 		}
 		words := Plain(line)
@@ -103,7 +104,7 @@ func sentences(line string) []string {
 	var found []string
 	from := 0
 	for _, end := range sentenceEnd.FindAllStringIndex(line, -1) {
-		before := strings.ToLower(line[:end[0]+1])
+		before := strings.ToLower(line[max(0, end[0]-len(" vs")) : end[0]+1])
 		if strings.HasSuffix(before, "e.g.") || strings.HasSuffix(before, "i.e.") || strings.HasSuffix(before, " vs.") {
 			continue
 		}
