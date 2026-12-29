@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/carlisia/rex-proj/internal/lock"
 )
@@ -153,6 +154,10 @@ func only(fields ...field) func([]string, string) []field {
 // maxTries is how often writeFields starts over because something else wrote the file.
 const maxTries = 10
 
+// flushTries is how many tries with a flush come before those. A flush gives another program time
+// to write, and it is worse to refuse a save than to risk it in a power cut.
+const flushTries = 3
+
 // writeFields sets properties in a Markdown file, creating the file when it is missing.
 // change picks them, from the frontmatter lines and the body as they are at that moment. The
 // body and all other properties keep their exact text. Runs of proj take turns, and a change
@@ -174,16 +179,17 @@ func writeFieldsUnder(take func(dir string) (*os.File, error), path string, chan
 		return err
 	}
 	defer held.Close()
-	for range maxTries {
-		if done, err := tryWriteFields(path, change); done || err != nil {
+	for try := range flushTries + maxTries {
+		if done, err := tryWriteFields(path, change, try < flushTries); done || err != nil {
 			return err
 		}
 	}
 	return fmt.Errorf("%s keeps changing; try again", path)
 }
 
-// tryWriteFields reports false when the file changed before it could be replaced.
-func tryWriteFields(path string, change func(lines []string, body string) []field) (done bool, err error) {
+// tryWriteFields reports false when the file changed before it could be replaced. flush is as in
+// replaceFile.
+func tryWriteFields(path string, change func(lines []string, body string) []field, flush bool) (done bool, err error) {
 	mode := fs.FileMode(0o644)
 	var data []byte
 	was, err := os.Open(path)
@@ -221,7 +227,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	// name is fixed, so that the next write replaces what an interrupted one left behind.
 	tmp := filepath.Join(filepath.Dir(path), ".proj-tmp")
 	defer os.Remove(tmp)
-	if err := replaceFile(tmp, []byte(text), mode); err != nil {
+	if err := replaceFile(tmp, []byte(text), mode, flush); err != nil {
 		return false, err
 	}
 	now, err := os.ReadFile(path)
@@ -245,7 +251,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if added, only := bytes.CutPrefix(late, data); only && appendTo(path, added) == nil {
 		return true, nil
 	}
-	if err := replaceFile(tmp, late, mode); err != nil {
+	if err := replaceFile(tmp, late, mode, flush); err != nil {
 		return false, err
 	}
 	keepSigns(path, tmp)
@@ -265,13 +271,35 @@ func appendTo(path string, text []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// replaceFile writes a file anew with this mode, also over one that may not be written.
-func replaceFile(path string, data []byte, mode fs.FileMode) error {
+// replaceFile writes a file anew with this mode, also over one that may not be written. With flush
+// its text is on the disk after that, so that it can take the place of a note.
+func replaceFile(path string, data []byte, mode fs.FileMode, flush bool) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.WriteFile(path, data, mode); err != nil {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
 		return err
 	}
-	return os.Chmod(path, mode)
+	_, err = f.Write(data)
+	err = errors.Join(err, f.Chmod(mode))
+	if flush {
+		err = errors.Join(err, Flush(f))
+	}
+	return errors.Join(err, f.Close())
+}
+
+// syncFile is what Flush asks of the disk, for a test to watch it or to make it fail.
+var syncFile = (*os.File).Sync
+
+// Flush puts the text of a file on the disk. A file needs that before it takes the place of
+// another: a power cut can otherwise keep the new name and lose the text, and the old file is
+// gone. It fails when the disk could not take the text. Any other error is of a disk that offers
+// no flush, as a network folder may not, and that is no reason to refuse a save.
+func Flush(f *os.File) error {
+	err := syncFile(f)
+	if errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return err
+	}
+	return nil
 }

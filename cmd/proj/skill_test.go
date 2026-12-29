@@ -1,11 +1,15 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/carlisia/rex-proj/internal/project"
 )
 
 // skill runs "proj skill" with these arguments and returns what it printed.
@@ -386,6 +390,44 @@ func TestSkillRemoveClearsWhatAStoppedRunLeft(t *testing.T) {
 			} else if _, err := os.Lstat(dir); !os.IsNotExist(err) {
 				t.Errorf("%s: the folder is still there: %v", name, err)
 			}
+		}
+	}
+}
+
+// A power cut can keep the name of a file and lose its text, so the skill is on the disk before
+// it takes its place. When the disk fails to take it, what was there stays.
+func TestSkillIsOnTheDiskBeforeItTakesItsPlace(t *testing.T) {
+	t.Cleanup(func() { flush, beforeSkillMove = project.Flush, func() {} })
+	for name, before := range map[string]string{"setup": "", "update": skillCopy() + "older\n"} {
+		dir, file := skillPlace(t)
+		if before != "" {
+			put(t, file, before)
+		}
+		flush = func(*os.File) error { return syscall.EIO }
+		if out, err := skill("setup"); !errors.Is(err, syscall.EIO) {
+			t.Errorf("%s, with a disk that fails: %q, %v", name, out, err)
+		}
+		if text, err := os.ReadFile(file); string(text) != before || (err == nil) != (before != "") {
+			t.Errorf("%s, with a disk that fails: SKILL.md is %q, %v", name, text, err)
+		}
+
+		flushed, moves := "", 0
+		flush = func(f *os.File) error {
+			text, err := os.ReadFile(f.Name())
+			flushed = string(text)
+			return errors.Join(err, project.Flush(f))
+		}
+		beforeSkillMove = func() {
+			if moves++; flushed != skillCopy() {
+				t.Errorf("%s, move %d: on the disk is %q", name, moves, flushed)
+			}
+		}
+		if out, err := skill("setup"); err != nil || moves == 0 {
+			t.Errorf("%s: %q, %v, after %d moves", name, out, err, moves)
+		}
+		beforeSkillMove = func() {}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+			t.Errorf("%s: the folder has %v, %v; want SKILL.md alone", name, entries, err)
 		}
 	}
 }

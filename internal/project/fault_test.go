@@ -1,10 +1,12 @@
 package project
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -500,5 +502,76 @@ func TestWriteKeepsWhatIsAddedToANoteThatMayNotBeWritten(t *testing.T) {
 	err = writeFields(path, only(field{keyStatus, Done}))
 	if got := read(t, path); err != nil || got != "---\nstatus: done\n---\nold\nlate\n" {
 		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+// A power cut can keep a rename and lose the text of the file, so all of it is on the disk before
+// it takes the place of the note. That holds for what an editor wrote at the last moment too.
+func TestWriteIsOnTheDiskBeforeItTakesThePlaceOfTheNote(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "README.md")
+	write(t, path, "---\nstatus: active\n---\nold\n")
+	flushed, renames := "", 0
+	syncFile = func(f *os.File) error {
+		flushed = read(t, f.Name())
+		return f.Sync()
+	}
+	beforeRename = func() {
+		renames++
+		if there := read(t, filepath.Join(filepath.Dir(path), ".proj-tmp")); there != flushed {
+			t.Errorf("rename %d: the file has %q, and on the disk is %q", renames, there, flushed)
+		}
+		if renames == 1 {
+			write(t, path, "---\nstatus: active\n---\nedited\n")
+		}
+	}
+	t.Cleanup(func() { syncFile, beforeRename = (*os.File).Sync, func() {} })
+	err := writeFields(path, only(field{keyStatus, Done}))
+	if got := read(t, path); err != nil || got != "---\nstatus: done\n---\nedited\n" || got != flushed {
+		t.Errorf("got %q, %v; on the disk is %q", got, err, flushed)
+	}
+}
+
+// A disk that fails to take the text leaves the note as it was. One that offers no flush does not
+// stand in the way of a save.
+func TestWriteWhenTheDiskDoesNotFlush(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "README.md")
+	t.Cleanup(func() { syncFile = (*os.File).Sync })
+	for errno, refused := range map[syscall.Errno]bool{
+		syscall.EIO: true, syscall.ENOSPC: true, syscall.EDQUOT: true,
+		syscall.ENOTSUP: false, syscall.ENOTTY: false, syscall.EINVAL: false, syscall.ENODEV: false,
+	} {
+		write(t, path, "---\nstatus: active\n---\nold\n")
+		syncFile = func(f *os.File) error { return &os.PathError{Op: "sync", Path: f.Name(), Err: errno} }
+		want := "---\nstatus: done\n---\nold\n"
+		if refused {
+			want = "---\nstatus: active\n---\nold\n"
+		}
+		err := writeFields(path, only(field{keyStatus, Done}))
+		if errors.Is(err, errno) != refused || !refused && err != nil {
+			t.Errorf("%v: the save gave %v", errno, err)
+		}
+		if got := read(t, path); got != want {
+			t.Errorf("%v: the note is %q, want %q", errno, got, want)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+			t.Errorf("%v: %d files are in the folder, want the note alone", errno, len(entries))
+		}
+	}
+}
+
+// A program that writes the note during every flush does not keep proj from saving.
+func TestWriteOfANoteThatChangesDuringEveryFlush(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "README.md")
+	write(t, path, "---\nstatus: active\n---\n")
+	added := ""
+	syncFile = func(*os.File) error {
+		added += "more\n"
+		return appendTo(path, []byte("more\n"))
+	}
+	t.Cleanup(func() { syncFile = (*os.File).Sync })
+	err := writeFields(path, only(field{keyStatus, Done}))
+	if got := read(t, path); err != nil || added == "" || got != "---\nstatus: done\n---\n"+added {
+		t.Errorf("got %q, %v; added was %q", got, err, added)
 	}
 }

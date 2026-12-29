@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/skills"
 )
 
@@ -266,6 +267,9 @@ const asideName = ".setup-"
 // test to put another one there at that moment.
 var beforeSkillMove = func() {}
 
+// flush is project.Flush, for a test to watch it or to make it fail.
+var flush = project.Flush
+
 // write puts the skill in its place, whole or not at all. A file that someone else puts there in
 // the meantime stays, and write fails. The old copy goes first, so an update that is stopped right
 // then leaves no skill, and the next setup installs it.
@@ -279,7 +283,7 @@ func (s installedSkill) write() error {
 	}
 	defer os.Remove(tmp.Name())
 	_, err = tmp.WriteString(skillCopy())
-	if err := errors.Join(err, tmp.Chmod(0o644), tmp.Close()); err != nil {
+	if err := errors.Join(err, tmp.Chmod(0o644), flush(tmp), tmp.Close()); err != nil {
 		return err
 	}
 	old := ""
