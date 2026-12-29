@@ -400,7 +400,8 @@ func (s *selection) taken(said bool, rows int, do func(row, from, to int)) {
 
 // text returns what is selected in a drawing of the detail, and whether a line of it lacks its middle,
 // see claude.IsCut. It is the text and not its layout: rows that a line was wrapped into are one line,
-// code is as Claude wrote it, and between the parts of a row over the message is one space.
+// code is as Claude wrote it, and between the parts of a row over the message is one space. A table
+// has a tab between two cells.
 func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 	var lines, asides []string
 	_, _, left := s.ends()
@@ -417,25 +418,33 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 	}
 	s.taken(false, len(d.over), func(row, from, to int) { add(readRow(d.over[row]), from, to, false) })
 
-	var shown []string // the lines of the message that have rows
-	for i, at := range claude.Fences(d.message) {
-		if at != claude.Opens && at != claude.Closes {
-			shown = append(shown, d.message[i])
-		}
-	}
-	line, next := -1, 0 // that the rows before next go up to
+	tables := s.pickedOf(d)
+	var begun *table // whose cell the last line has some of
 	s.taken(true, len(d.all), func(row, from, to int) {
-		var r textRow
-		for ; next <= row; next++ {
-			if r = readRow(d.all[next]); !r.goesOn {
-				line++
+		of := d.rows[row]
+		isCut = isCut || claude.IsCut(d.message[of.line])
+		switch p, isLeft := tables[of.in]; {
+		case of.in == nil:
+			add(readRow(d.all[row]).of(d.message[of.line]), from, to, true)
+		case isLeft && !p.inCell():
+			lines = append(lines, p.text(of.in)...)
+			asides = append(asides, make([]string, len(lines)-len(asides))...)
+			delete(tables, of.in)
+		case isLeft:
+			for _, c := range of.cells {
+				if c.col != p.from {
+					continue
+				}
+				starts, ends := of.bounds(p, from, to)
+				part, _, _ := between(c.text, starts-c.at, ends-c.at)
+				if begun == of.in {
+					lines[len(lines)-1] += c.after + part
+					continue
+				}
+				begun = of.in
+				lines, asides = append(lines, part), append(asides, "")
 			}
 		}
-		if line < len(shown) {
-			r = r.of(shown[line])
-			isCut = isCut || claude.IsCut(shown[line])
-		}
-		add(r, from, to, true)
 	})
 	for i, aside := range asides {
 		if aside != "" {
@@ -451,18 +460,28 @@ func (m model) showSelected(d detailDrawing) {
 		return
 	}
 	_, _, left := m.copying.ends()
-	mark := func(r textRow, y, from, to int, said bool) {
-		from, to = r.bounds(from, to, left, said)
+	mark := func(y, from, to int) {
 		line := d.lines[y]
 		text, starts, ends := between(ansi.Strip(line), from+detailEdge, min(to, math.MaxInt-detailEdge)+detailEdge)
 		if to > from && text != "" {
 			d.lines[y] = ansi.Truncate(line, starts, "") + lipgloss.NewStyle().Reverse(true).Render(text) + ansi.TruncateLeft(line, ends, "")
 		}
 	}
-	m.copying.taken(false, len(d.over), func(row, from, to int) { mark(readRow(d.over[row]), row, from, to, false) })
+	m.copying.taken(false, len(d.over), func(row, from, to int) {
+		from, to = readRow(d.over[row]).bounds(from, to, left, false)
+		mark(row, from, to)
+	})
+	tables := m.copying.pickedOf(d)
 	m.copying.taken(true, len(d.all), func(row, from, to int) {
-		if y := d.said + row - d.top; y >= d.said && y < len(d.lines) {
-			mark(readRow(d.all[row]), y, from, to, true)
+		y := d.said + row - d.top
+		if y < d.said || y >= len(d.lines) {
+			return
 		}
+		if of := d.rows[row]; of.in != nil {
+			from, to = of.bounds(tables[of.in], from, to)
+		} else {
+			from, to = readRow(d.all[row]).bounds(from, to, left, true)
+		}
+		mark(y, from, to)
 	})
 }

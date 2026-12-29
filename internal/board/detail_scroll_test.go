@@ -425,11 +425,11 @@ func TestTheLinesOfAMessageAreKept(t *testing.T) {
 		said  []string
 		width int
 	}{{m, said, 60}, {m, said, 30}, {lit, said, 30}, {lit, other, 30}, {m, other, 30}, {m, other[:4], 30}, {m, said, 60}} {
-		got := on.m.laidOut(on.said, on.width)
-		if want := on.m.saidLines(on.said, on.width); !slices.EqualFunc(got, want, func(a, b []span) bool { return row(on.width, nil, a, nil) == row(on.width, nil, b, nil) }) {
+		got := on.m.laidOut(on.said, on.width).lines
+		if want := on.m.saidLines(on.said, on.width).lines; !slices.EqualFunc(got, want, func(a, b []span) bool { return row(on.width, nil, a, nil) == row(on.width, nil, b, nil) }) {
 			t.Errorf("step %d: the lines are those of another draw: %d, want %d", i, len(got), len(want))
 		}
-		if again := on.m.laidOut(slices.Clone(on.said), on.width); &again[0] != &got[0] {
+		if again := on.m.laidOut(slices.Clone(on.said), on.width).lines; &again[0] != &got[0] {
 			t.Errorf("step %d: the same message is laid out again", i)
 		}
 	}

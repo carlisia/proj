@@ -557,8 +557,9 @@ type detailDrawing struct {
 	bar  bar
 
 	// over are the rows before the message, one for each of their lines, and all are those of the
-	// message, whichever show. They are of the lines in message.
+	// message, whichever show. They are of the lines in message, as rows says of each.
 	over, all [][]span
+	rows      []saidRow
 	message   []string
 }
 
@@ -670,7 +671,8 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	// What it runs and its message share the rows that the rest leaves. The workers have that
 	// of their count and no more before the message has as many as saidRows.
 	free := height - len(lines) - parted(texts)
-	all := m.laidOut(message, text)
+	told := m.laidOut(message, text)
+	all := told.lines
 	least := free - saidHeadRows - parted(workers[:min(len(workers), 1)]) // that the message has
 	isSaid := len(message) > 0 && least >= min(len(all), minDetailSaid)
 	if len(workers) > 0 {
@@ -711,7 +713,7 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		add(m.saidHead(did.Earlier+top, end-top, did.SaidAt, text)...)
 		add()
 		drawn.top, drawn.end, drawn.bar = top, end, barOf(room, len(all), room, top)
-		drawn.over, drawn.all, drawn.message = lines, all, message
+		drawn.over, drawn.all, drawn.rows, drawn.message = lines, all, told.rows, message
 		lines = append(slices.Clip(lines), all[top:top+room]...)
 	} else {
 		drawn.over = lines[:min(len(lines), height)]

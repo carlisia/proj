@@ -37,7 +37,7 @@ func TestSaidEmphasis(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
-			for _, line := range (model{}).saidLines(tt.said, 60) {
+			for _, line := range (model{}).saidLines(tt.said, 60).lines {
 				got = append(got, marked(line))
 			}
 			if !slices.Equal(got, tt.want) {
@@ -50,7 +50,7 @@ func TestSaidEmphasis(t *testing.T) {
 	// text does.
 	long := "The plan holds. *(One thing to know: the second step waits on the first, and the third on both.)* That is all."
 	var got, text []string
-	for _, line := range (model{}).saidLines([]string{long}, 40) {
+	for _, line := range (model{}).saidLines([]string{long}, 40).lines {
 		got, text = append(got, marked(line)), append(text, strings.ReplaceAll(marked(line), "/", ""))
 	}
 	want := []string{
@@ -118,7 +118,7 @@ func TestSaidCode(t *testing.T) {
 	}
 	on := model{background: color.Black}
 	var got []string
-	for _, line := range on.saidLines(said, 40) {
+	for _, line := range on.saidLines(said, 40).lines {
 		got = append(got, marked(line))
 	}
 	want := []string{
@@ -132,7 +132,7 @@ func TestSaidCode(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("on a known background:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	for _, line := range on.saidLines(said, 40) {
+	for _, line := range on.saidLines(said, 40).lines {
 		for _, s := range line {
 			if s.style.GetFaint() {
 				t.Errorf("%q is dim", s.text)
@@ -140,13 +140,13 @@ func TestSaidCode(t *testing.T) {
 		}
 	}
 	// The band is the gray of the board on the terminal's background, and fills its line.
-	block := on.saidLines(said[1:6], 40)
+	block := on.saidLines(said[1:6], 40).lines
 	if ground := block[0][0].style.GetBackground(); ground != on.mix(on.ink(gray), codeShare) || spanWidth(block[0]) != 40 {
 		t.Errorf("the band is %v, %d wide", ground, spanWidth(block[0]))
 	}
 
 	got = nil
-	for _, line := range (model{}).saidLines(said, 40) {
+	for _, line := range (model{}).saidLines(said, 40).lines {
 		got = append(got, marked(line))
 	}
 	want = []string{
@@ -166,7 +166,7 @@ func TestSaidCode(t *testing.T) {
 func TestSaidBlockThatShowsFences(t *testing.T) {
 	said := []string{"````md", "```sh", "fire the *kiln*", "````", "", "Is it *hot*?"}
 	var got []string
-	for _, line := range (model{}).saidLines(said, 40) {
+	for _, line := range (model{}).saidLines(said, 40).lines {
 		got = append(got, marked(line))
 	}
 	if want := []string{"  ```sh", "  fire the *kiln*", "", "Is it /hot/?"}; !slices.Equal(got, want) {
@@ -189,7 +189,7 @@ func TestSaidHangingIndent(t *testing.T) {
 		"-not a list item, since nothing parts the dash from the text of it.",
 	}
 	var got []string
-	for _, line := range (model{}).saidLines(said, 40) {
+	for _, line := range (model{}).saidLines(said, 40).lines {
 		got = append(got, marked(line))
 	}
 	want := []string{
@@ -223,7 +223,7 @@ func TestSaidHangingIndent(t *testing.T) {
 	// A line with too little room beside its indent wraps from the edge.
 	deep := strings.Repeat(" ", 26) + "- far in, with a text that is long"
 	got = nil
-	for _, line := range (model{}).saidLines([]string{deep}, 40) {
+	for _, line := range (model{}).saidLines([]string{deep}, 40).lines {
 		got = append(got, marked(line))
 	}
 	if want := strings.Split(ansi.Wrap(deep, 40, ""), "\n"); !slices.Equal(got, want) || len(got) < 2 {
@@ -237,7 +237,7 @@ func TestSaidDashAtTheEndOfARow(t *testing.T) {
 	const said = "The kiln is hot, the door is shut and the glaze is dry - shall I fire it - or wait?"
 	for width := 16; width <= len(said); width++ {
 		var got []string
-		for _, line := range (model{}).saidLines([]string{said}, width) {
+		for _, line := range (model{}).saidLines([]string{said}, width).lines {
 			if spanWidth(line) > width {
 				t.Errorf("a row of %d is %d wide: %q", width, spanWidth(line), marked(line))
 			}

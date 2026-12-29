@@ -73,22 +73,31 @@ type laid struct {
 	width int
 	band  color.Color
 	lines [][]span
+	rows  []saidRow // one for each of the lines
 }
 
-// laidOut returns the lines of saidLines, which it keeps for the next draw.
-func (m model) laidOut(said []string, width int) [][]span {
+// saidRow is what a line that a message is laid out in shows: a line of the message, and what it has
+// of a table.
+type saidRow struct {
+	line int
+	tableRow
+}
+
+// laidOut returns what saidLines does, and keeps it for the next draw.
+func (m model) laidOut(said []string, width int) laid {
 	if m.drawn == nil {
 		return m.saidLines(said, width)
 	}
 	band := m.mix(m.ink(gray), codeShare)
 	if was := m.drawn.laid; was.width != width || was.band != band || !slices.Equal(was.said, said) {
-		m.drawn.laid = laid{said, width, band, m.saidLines(said, width)}
+		m.drawn.laid = m.saidLines(said, width)
 	}
-	return m.drawn.laid.lines
+	return m.drawn.laid
 }
 
 // saidLines lays a message out in a width. A heading is in bold. The lines of a fenced block
-// and of a table stay whole, cut off where they are too long, and other text is wrapped.
+// stay whole, cut off where they are too long, as does a line that starts with a bar and is
+// in no table. A table is as layTable has it, and other text is wrapped.
 // Outside a fenced block, what a line sets off as strong is in bold and what it emphasises
 // is slanted, without the marks that say so.
 //
@@ -98,11 +107,33 @@ func (m model) laidOut(said []string, width int) [][]span {
 //
 // A line that takes more than one row goes on under its own text: past its indent, and
 // past the mark of a list item.
-func (m model) saidLines(said []string, width int) [][]span {
+func (m model) saidLines(said []string, width int) laid {
 	band := m.mix(m.ink(gray), codeShare)
 	var lines [][]span
+	var rows []saidRow
 	fences := claude.Fences(said)
-	for i, text := range said {
+	for i := 0; ; i++ {
+		// What the line before was laid out in has no rows yet, unless that was a table.
+		for len(rows) < len(lines) {
+			rows = append(rows, saidRow{line: i - 1})
+		}
+		if i == len(said) {
+			return laid{said, width, band, lines, rows}
+		}
+		text := said[i]
+		if t := claude.TableAt(said, fences, i); t.Lines > 0 {
+			edge := len(text) - len(strings.TrimLeft(text, " "))
+			if width-edge < minHangingText {
+				edge = 0
+			}
+			drawn, shows := layTable(t, edge, width, band)
+			lines = append(lines, drawn...)
+			for _, row := range shows {
+				rows = append(rows, saidRow{i + min(row.row, 1) + row.row, row})
+			}
+			i += t.Lines - 1
+			continue
+		}
 		trimmed := strings.TrimSpace(text)
 		switch at := fences[i]; {
 		case at == claude.Opens || at == claude.Closes:
@@ -129,7 +160,6 @@ func (m model) saidLines(said []string, width int) [][]span {
 			}
 		}
 	}
-	return lines
 }
 
 // codeRow is a line of code as a row of a width, on a band where the board has one, and cut off
