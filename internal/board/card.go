@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -21,7 +22,7 @@ const (
 	commitButton  = " Commit "
 	openButton    = " Open " // of a session that failed, and in the detail of one that waits for nothing
 	workerMark    = "& "     // goes before what a session runs in the background
-	cardEdge      = 2        // columns left of a card's text: the stripe of its state, and a space
+	cardEdge      = 2        // columns on each side of the text of a card or a line: its outline, and a space
 	folderMark    = "/"      // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ "     // goes before the name of a branch on a card
 	nextLead      = "Next: "
@@ -34,79 +35,125 @@ var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 
 var spinner = []string{"|", "/", "-", "\\"}
 
-// renderCard draws a card, and an empty line below it. One whose session is open has a ground of
-// its own, and a stripe at its left when it needs the user or is unread. The picked one has
-// another ground, and under its text the button of a session that needs the user.
+// renderCard draws a project in its column: a card for one whose session is open, and a line for
+// any other. The picked one is on the ground of what is selected, which takes the place of the
+// outline of a card. That has the button of a session that needs the user under its text.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
 	s, isOpen := m.session(p)
-	title, name, right := p.Name, normal, []span(nil)
-	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil && parts[2] != "" {
-		title = parts[2]
+	if !isOpen {
+		return m.renderClosed(p, width, picked)
 	}
-	var ground color.Color
-	stripe, muted := normal, m.muted()
-	if isOpen {
-		name = bold
-		if m.background != nil {
-			ground = m.ink(body)
-		}
-		if s.state.needsYou() || s.state == stateUnread {
-			stripe = normal.Background(m.strong(s.state.traits().hue))
-		}
-		if !s.since.IsZero() {
-			right = []span{{" " + age(time.Since(s.since)), muted}}
-		}
+	title, muted := titleOf(p), m.muted()
+	var right []span
+	if !s.since.IsZero() {
+		right = []span{{" " + age(time.Since(s.since)), muted}}
 	}
+	edge, ground := m.lineStyle(), color.Color(nil)
+	top, left, end, bottom := "\u256d\u2500\u256e", "\u2502", "\u2502", "\u2570\u2500\u256f"
 	if picked {
 		ground = m.deepGround()
+		edge = normal.Foreground(ground)
+		top, left, end, bottom = "\u2597\u2584\u2596", "\u2590", "\u258c", "\u259d\u2580\u2598"
 	}
-	var lines []string
-	line := func(right []span, left ...span) {
-		edge := []span{{" ", stripe}, {strings.Repeat(" ", cardEdge-1), normal}}
-		lines = append(lines, row(width, ground, append(edge, left...), append(right, span{" ", normal})))
+	across := func(line string) string {
+		ends := []rune(line)
+		return edge.Render(string(ends[0]) + strings.Repeat(string(ends[1]), max(0, width-2)) + string(ends[2]))
+	}
+	lines := []string{across(top)}
+	line := func(right []span, text ...span) {
+		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
+		lines = append(lines, edge.Render(left)+row(max(0, width-2), ground, text, right)+edge.Render(end))
 	}
 
-	inner := max(1, width-cardEdge-1)
+	inner := max(1, width-2*cardEdge)
 	for i, text := range wrap(title, max(1, inner-spanWidth(right)), maxTitleLines) {
 		if i > 0 {
 			right = nil
 		}
-		line(right, span{text, name})
+		line(right, span{text, bold})
+	}
+	badge := s.state.traits()
+	status := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
+	if s.cleared {
+		status = append(status, span{"  " + clearedNote, muted})
+	}
+	line(nil, status...)
+	for _, spans := range m.sessionLines(s, inner) {
+		line(nil, spans...)
 	}
 	place := locationOf(p, s.did, title)
-	if isOpen {
-		badge := s.state.traits()
-		status := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
-		if s.cleared {
-			status = append(status, span{"  " + clearedNote, muted})
-		}
-		line(nil, status...)
-		for _, spans := range m.sessionLines(s, inner) {
-			line(nil, spans...)
-		}
-		if s.tab != "" {
-			place = strings.TrimSpace(s.tab + "  " + place)
-		}
-	} else {
-		note := noSession
-		if p.Session != "" {
-			note = "session saved"
-		} else if p.Checkpoint != "" {
-			note = "checkpoint only"
-		}
-		if p.Status != "" && columnOf(p.Status) == unsorted {
-			note = p.Status + ", " + note
-		}
-		line(nil, span{note, muted})
+	if s.tab != "" {
+		place = strings.TrimSpace(s.tab + "  " + place)
 	}
 	if place != "" {
 		line(nil, span{place, muted})
 	}
-	if label := s.button(); picked && isOpen && label != "" {
+	if label := s.button(); picked && label != "" {
 		line(nil)
 		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
 	}
-	return strings.Join(lines, "\n") + "\n"
+	return strings.Join(append(lines, across(bottom)), "\n")
+}
+
+// renderClosed draws a project whose session is not open: its title, and at the right what there
+// is of a session, or in its place a status that no column has. The title goes first in a narrow
+// column. The footer has what is left out, see closedNote.
+func (m model) renderClosed(p project.Project, width int, picked bool) string {
+	var ground color.Color
+	if picked {
+		ground = m.deepGround()
+	}
+	note := ""
+	switch {
+	case hasOddStatus(p):
+		note = p.Status
+	case p.Session != "":
+		note = "saved"
+	case p.Checkpoint != "":
+		note = "checkpoint"
+	}
+	edge, inner := strings.Repeat(" ", cardEdge), max(1, width-2*cardEdge)
+	title := ansi.Truncate(titleOf(p), inner, cutMark)
+	if lipgloss.Width(title)+2+lipgloss.Width(note) > inner {
+		note = ""
+	}
+	return row(width, ground, []span{{edge + title, normal}}, []span{{note, m.muted()}, {edge, normal}})
+}
+
+// closedNote is what the footer tells of a selected project whose session is not open: what there
+// is of a session, a status that no column has, and the folder. It is empty for any other.
+func (m model) closedNote() string {
+	p := m.selected()
+	if p == nil || m.view != projectsView {
+		return ""
+	}
+	if _, isOpen := m.session(*p); isOpen {
+		return ""
+	}
+	told := []string{"", noSession}
+	if p.Session != "" {
+		told[1] = "session saved"
+	} else if p.Checkpoint != "" {
+		told[1] = "checkpoint only"
+	}
+	if hasOddStatus(*p) {
+		told = append(told, p.Status)
+	}
+	if place := locationOf(*p, claude.Activity{}, titleOf(*p)); place != "" {
+		told = append(told, place)
+	}
+	return strings.Join(told, keyGap)
+}
+
+// hasOddStatus reports whether a project has a status that is not that of a column.
+func hasOddStatus(p project.Project) bool { return p.Status != "" && columnOf(p.Status) == unsorted }
+
+// titleOf is the name of a project without its number, or the number where it has nothing else.
+func titleOf(p project.Project) string {
+	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil && parts[2] != "" {
+		return parts[2]
+	}
+	return p.Name
 }
 
 // folderOf names the directory that a card's session works in: the one it was started in, or

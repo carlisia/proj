@@ -78,6 +78,8 @@ func (m model) footer(name string) string {
 			found = findPrompts[m.view]
 		} else if m.selected() == nil {
 			found = "no match"
+		} else {
+			found += dim.Render(m.closedNote())
 		}
 		var help []string
 		for _, h := range m.hints() {
@@ -91,7 +93,7 @@ func (m model) footer(name string) string {
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   only %s (%s)", strings.TrimSpace(m.chips(0, true)[m.filter].text), filterKey)
 		}
-		lines = []string{name + dim.Render(m.selectedIn()+note)}
+		lines = []string{name + dim.Render(m.selectedIn()+m.closedNote()+note)}
 	}
 	help, end := "", 0
 	for _, k := range m.hints() {

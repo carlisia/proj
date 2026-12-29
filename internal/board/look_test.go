@@ -207,3 +207,193 @@ func oneDistance(t *testing.T) {
 		}
 	}
 }
+
+// Under each heading is a line as wide as its column, for an empty column too. All that a column
+// has starts two columns in, as the names in the header do.
+func TestAColumnHasOneLeftEdge(t *testing.T) {
+	t.Parallel()
+	m := bothKinds(t)
+	for width := 40; width <= 200; width += 3 {
+		for _, category := range m.stops() {
+			m.goToCategory(category)
+			m = update(m, tea.WindowSizeMsg{Width: width, Height: 40})
+			lines := screenCells(m.render())[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
+			for _, l := range m.lanes() {
+				end := l.x + l.width - columnGap
+				for x := l.x; x < min(l.x+l.width, width); x++ {
+					want := cell{text: " "}
+					if x < end {
+						want = cell{text: floor, ink: inkOf(outline.dark)}
+					}
+					if len(lines[1]) <= x && x >= end {
+						continue
+					}
+					if lines[1][x] != want {
+						t.Fatalf("%d columns: under the heading is %+v in column %d, want %+v", width, lines[1][x], x, want)
+					}
+				}
+				for y, line := range lines {
+					if y == 1 || len(line) <= l.x+2 {
+						continue
+					}
+					first := line[l.x].text + line[l.x+1].text
+					switch line[l.x].text {
+					case " ", "\u2502", "\u2590", "<":
+						if line[l.x+1].text != " " {
+							t.Errorf("%d columns: line %d of column %d starts with %q", width, y, l.column, first)
+						}
+					case "\u256d", "\u2570", "\u2597", "\u259d":
+					default:
+						t.Errorf("%d columns: line %d of column %d starts with %q", width, y, l.column, first)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A project without an open session is one line: its title, and at the right what there is to go
+// on with. The title goes first where there is no room for both.
+func TestAClosedProjectIsALine(t *testing.T) {
+	m := model{background: color.Black}
+	for _, tt := range []struct {
+		name, status, session, checkpoint string
+		width                             int
+		want                              string
+	}{
+		{"P-001 Tides", "active", "s", "c", 30, "  Tides                saved  "},
+		{"P-001 Tides", "active", "", "c", 30, "  Tides           checkpoint  "},
+		{"P-001 Tides", "active", "", "", 30, "  Tides                       "},
+		{"P-001 Tides", "paused", "s", "c", 30, "  Tides               paused  "},
+		{"P-001 Tides", "paused", "", "", 30, "  Tides               paused  "},
+		{"P-001 Tides", "", "s", "", 16, "  Tides  saved  "},
+		{"P-001 Tides", "", "s", "", 15, "  Tides        "},
+		{"P-001 Tide tables", "", "s", "", 15, "  Tide tables  "},
+		{"P-001 Tide tables", "", "s", "", 14, "  Tide ta...  "},
+		{"P-001", "", "s", "", 30, "  P-001                saved  "},
+	} {
+		p := project.Project{Name: tt.name, Status: tt.status, Session: tt.session, Checkpoint: tt.checkpoint}
+		for _, picked := range []bool{false, true} {
+			line := m.renderCard(p, tt.width, picked)
+			if got := ansi.Strip(line); got != tt.want {
+				t.Errorf("%+v in %d columns is %q, want %q", p, tt.width, got, tt.want)
+			}
+			for x, c := range screenCells(line)[0] {
+				if ground := map[bool]string{true: groundOf(deep.dark)}[picked]; c.ground != ground {
+					t.Errorf("%s, selected %v: column %d is on %q, want %q", tt.name, picked, x, c.ground, ground)
+				}
+			}
+		}
+	}
+}
+
+// The footer has what the line of a selected project leaves out, during a search too, and nothing
+// more for one with an open session.
+func TestTheFooterTellsWhatALineLeavesOut(t *testing.T) {
+	for _, tt := range []struct {
+		status, session, checkpoint, cwd, want string
+	}{
+		{"active", "gone", "c", "", "P-001 Tides   session saved"},
+		{"active", "", "c", "", "P-001 Tides   checkpoint only"},
+		{"active", "", "", "", "P-001 Tides   no session"},
+		{"paused", "gone", "", "/code/harbor", "P-001 Tides   session saved   paused   harbor/"},
+		{"active", "s1", "", "/code/harbor", "P-001 Tides"},
+	} {
+		m, _ := newBoard(t, map[string]string{"P-001 Tides": tt.status}, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
+		m.all[0].Session, m.all[0].Checkpoint, m.all[0].Cwd = tt.session, tt.checkpoint, tt.cwd
+		m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {Label: "A1 - x", State: "idle"}}}))
+		at := m.headerHeight() + m.bodyHeight() + 1
+		if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[at], " "); got != tt.want {
+			t.Errorf("%+v: the footer has %q", tt, got)
+		}
+		if got := strings.Split(ansi.Strip(typed(m, "/tides").render()), "\n")[at]; !strings.HasSuffix(strings.TrimRight(got, " "), "   "+tt.want) {
+			t.Errorf("%+v: a search has %q", tt, got)
+		}
+	}
+}
+
+// The outlines and the lines have a gray of their own, and that of the lesser text on a terminal
+// that has 16 colors or does not tell its background.
+func TestTheLinesAreGray(t *testing.T) {
+	if got := (model{}).lineStyle(); got.Render("x") != dim.Render("x") {
+		t.Errorf("without a background a line is %q", got.Render("x"))
+	}
+	for background, want := range map[color.Color]color.RGBA{color.Black: rgb(0x3a4152), color.White: rgb(0xc4c9d3)} {
+		m := model{background: background}
+		if got := m.lineStyle().Render("x"); got != normal.Foreground(want).Render("x") {
+			t.Errorf("on %v a line is %q", background, got)
+		}
+	}
+	was := lipgloss.Writer.Profile
+	t.Cleanup(func() { lipgloss.Writer.Profile = was })
+	lipgloss.Writer.Profile = 3 // that of 16 colors
+	m := model{background: color.Black}
+	if got := m.lineStyle().Render("x"); got != m.muted().Render("x") {
+		t.Errorf("with 16 colors a line is %q", got)
+	}
+}
+
+// What is selected is on screen, in a low terminal as in a high one, and whichever way the selection
+// went. The counts of what is hidden add up, each on a line of its own, and there is none where nothing
+// is hidden. A click goes to what the screen has under the pointer.
+func TestWhatIsSelectedShows(t *testing.T) {
+	for _, width := range []int{60, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			t.Parallel()
+			board := bothKinds(t)
+			for _, height := range []int{12, 16, 23, 24, 31, 40} {
+				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+				for _, category := range m.stops() {
+					m.goToCategory(category)
+					for _, key := range strings.Fields("h h h g j j j j j j k k k l j j j j j j j k l g j j j j j j k k k") {
+						m = press(m, key)
+						checkColumns(t, m)
+					}
+				}
+			}
+		})
+	}
+}
+
+func checkColumns(t *testing.T, m model) {
+	t.Helper()
+	lines := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
+	for _, l := range m.lanes() {
+		cards, from, to := m.visible(l)
+		cut := func(y int) string { return strings.TrimRight(ansi.Cut(lines[y], l.x, l.x+l.width-columnGap), " ") }
+		var above, below string
+		shown := 0
+		for y := range lines {
+			text := cut(y)
+			if strings.HasSuffix(text, " above") {
+				above = text
+			} else if strings.HasSuffix(text, " more below") {
+				below = text
+			}
+			at := strings.Index(text, " no0")
+			if at < 0 {
+				continue
+			}
+			shown++
+			clicked := update(m, tea.MouseClickMsg{X: l.x + 3, Y: m.headerHeight() + y, Button: tea.MouseLeft})
+			if name := clicked.selected().Name; !strings.Contains(text, " "+name[len("P-000 "):]) {
+				t.Fatalf("%dx%d: a click on %q selects %s", m.width, m.height, text, name)
+			}
+		}
+		if (above != "") != (from > 0) || from > 0 && !strings.Contains(above, fmt.Sprintf(" %d ", from)) {
+			t.Fatalf("%dx%d, column %d from %d: the line above is %q", m.width, m.height, l.column, from, above)
+		}
+		if fits := lipgloss.Height(strings.Join(append(cards[from:to:to], ""), "\n")) - 1 + m.overCards(l.column, from); from < to && fits < m.bodyHeight() &&
+			((below != "") != (to < len(cards)) || to < len(cards) && below != fmt.Sprintf("  %d more below", len(cards)-to)) {
+			t.Fatalf("%dx%d, column %d to %d of %d: the line below is %q", m.width, m.height, l.column, to, len(cards), below)
+		}
+		if shown != to-from {
+			t.Fatalf("%dx%d, column %d: %d cards show, want %d to %d:\n%s", m.width, m.height, l.column, shown, from, to, strings.Join(lines, "\n"))
+		}
+		if l.column == m.column && m.selected() != nil && !slices.ContainsFunc(lines, func(line string) bool {
+			return strings.Contains(ansi.Cut(line, l.x, l.x+l.width), " "+m.selected().Name[len("P-000 "):])
+		}) {
+			t.Fatalf("%dx%d: %s is selected, and not on screen:\n%s", m.width, m.height, m.selected().Name, strings.Join(lines, "\n"))
+		}
+	}
+}

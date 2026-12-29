@@ -313,7 +313,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if got := strings.TrimRight(lines[0], " "); got != " All 3  Open 3  ! 1  + 0  * 2  o 0" {
 		t.Errorf("the first line reads %q", got)
 	}
-	if !strings.HasPrefix(lines[1], "BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || strings.Contains(lines[19], "only") {
+	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || strings.Contains(lines[19], "only") {
 		t.Errorf("under the filters come the headings, and the footer names no filter:\n%s", strings.Join(lines, "\n"))
 	}
 	tap := func(m model, text string) model {
@@ -332,8 +332,8 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	}
 	// A card is where it is drawn, under the filters.
 	m = press(tap(m, "All"), "g")
-	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "  b") })
-	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "  b")
+	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "\u2502 b") })
+	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "\u2502 b")
 	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
 		t.Errorf("a click on P-002 selects %s", m.selected().Name)
 	}
@@ -478,7 +478,7 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
 			at := categoryRow
-			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.Contains(closer(lines[1]), "  Open 1  ") || !strings.HasPrefix(lines[6], "BACKLOG ") || m.headerHeight() != 6 {
+			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.Contains(closer(lines[1]), "  Open 1  ") || !strings.HasPrefix(lines[6], "  BACKLOG ") || m.headerHeight() != 6 {
 				t.Errorf("%dx%d has the categories on line %d:\n%s", width, height, at, strings.Join(lines[:m.headerHeight()], "\n"))
 			}
 			if on := onChip(m, idle); on.filter != idle {

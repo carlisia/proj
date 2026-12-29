@@ -300,7 +300,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	}
 	// The columns are those of the statuses, right under the pills of the header.
 	lines := strings.Split(out, "\n")
-	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "BACKLOG 1") || m.headerHeight() != viewRow+2 {
+	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "  BACKLOG 1") || m.headerHeight() != viewRow+2 {
 		t.Errorf("under the header come %q and %q", lines[m.headerHeight()-1], heads)
 	}
 	if w, h := lipgloss.Size(out); w > m.width || h != m.height {
@@ -502,7 +502,7 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 92) {
 		t.Errorf("the line above the footer is %q, want a line across", floorLine)
 	}
-	if strings.TrimRight(lines[27], " ") != "P-001 a" {
+	if strings.TrimRight(lines[27], " ") != "P-001 a   no session" {
 		t.Errorf("the selection reads %q", lines[27])
 	}
 	if lines[28] != "" {

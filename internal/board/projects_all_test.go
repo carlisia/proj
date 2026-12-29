@@ -231,7 +231,7 @@ func TestDraggingStaysInTheCategory(t *testing.T) {
 				if column == tt.column && group == category {
 					ink = m.ink(orange)
 				}
-				if got, want := m.groupHeading(column, group), bold.Foreground(ink).Render(" "+group); got != want {
+				if got, want := m.groupHeading(column, group), bold.Foreground(ink).Render(edgeGap+group); got != want {
 					t.Errorf("%s over %s: the heading of %s in column %d is %q, want %q", tt.from, tt.over, group, column, got, want)
 				}
 			}
@@ -381,7 +381,7 @@ func TestAllFitsEverySize(t *testing.T) {
 	}
 	m, _ := allBoard(t, openIn("n", "t"), statuses)
 	for _, width := range []int{24, 60, 100, 240} {
-		for _, height := range []int{8, 10, 20, 24, 40} {
+		for _, height := range []int{9, 10, 20, 24, 40} {
 			m = press(update(m, tea.WindowSizeMsg{Width: width, Height: height}), firstKey)
 			for range m.cards[m.column] {
 				lines := strings.Split(ansi.Strip(m.render()), "\n")
@@ -431,7 +431,7 @@ func TestTheHeadingsAreBlue(t *testing.T) {
 	m, _ := allBoard(t, Options{}, three)
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 50})
 	column := laneOf(t, m, backlog)
-	blueName := func(name string) string { return bold.Foreground(m.chipInk()).Render(" " + name) }
+	blueName := func(name string) string { return bold.Foreground(m.chipInk()).Render(edgeGap + name) }
 	for _, ground := range []color.Color{color.Black, color.White} {
 		m = update(m, tea.BackgroundColorMsg{Color: ground})
 		text := m.renderLane(column)
@@ -444,7 +444,7 @@ func TestTheHeadingsAreBlue(t *testing.T) {
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 14})
 	m.first[backlog] = 1
 	_, from, _ := m.visible(column)
-	line := strings.Split(m.renderLane(column), "\n")[1]
+	line := strings.Split(m.renderLane(column), "\n")[2]
 	if from == 0 || !strings.HasPrefix(line, blueName("career")) || !strings.Contains(line, m.muted().Render(fmt.Sprintf(" %d above", from))) {
 		t.Errorf("with %d cards above the line is %q", from, line)
 	}
@@ -453,7 +453,7 @@ func TestTheHeadingsAreBlue(t *testing.T) {
 // The heading of a category stays on screen while its cards scroll under it.
 func TestAGroupKeepsItsHeadingWhileItScrolls(t *testing.T) {
 	statuses := map[string]string{"research/P-001 a": "backlog"}
-	for i := range 20 {
+	for i := range 40 {
 		statuses[fmt.Sprintf("career/P-%03d c", 20+i)] = "backlog"
 	}
 	m, _ := allBoard(t, Options{}, statuses)
@@ -465,13 +465,13 @@ func TestAGroupKeepsItsHeadingWhileItScrolls(t *testing.T) {
 	for range 30 {
 		m = update(m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
 		_, from, _ := m.visible(column())
-		line := strings.Split(ansi.Strip(m.renderLane(column())), "\n")[1]
-		if !strings.HasPrefix(line, " career ") || !strings.HasSuffix(strings.TrimSpace(line), fmt.Sprintf(" %d above", from)) {
+		line := strings.Split(ansi.Strip(m.renderLane(column())), "\n")[2]
+		if !strings.HasPrefix(line, "  career ") || !strings.HasSuffix(strings.TrimSpace(line), fmt.Sprintf(" %d above", from)) {
 			t.Errorf("with %d cards above: %q", from, line)
 		}
 		last = max(last, from)
 	}
-	if last < 10 || !strings.Contains(ansi.Strip(m.renderLane(column())), "\n research") {
+	if last < 10 || !strings.Contains(ansi.Strip(m.renderLane(column())), "\n  research") {
 		t.Errorf("the wheel ends at %d:\n%s", last, ansi.Strip(m.renderLane(column())))
 	}
 }

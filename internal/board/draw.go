@@ -44,7 +44,7 @@ var (
 	// the same as cyan, so chipInk has another one there.
 	blue = hue{rgb(0x4f97f7), rgb(0x1f4fb0)}
 
-	// coral is for the words of a failure: red as it reads on body and on deep.
+	// coral is for the words of a failure: red as it reads on deep.
 	coral = hue{rgb(0xff8a8f), rgb(0xc92a3a)}
 
 	// solid is for text on a ground that a hue fills.
@@ -58,14 +58,12 @@ var (
 	// on it reads there, in paper or in the ink of its state.
 	deep = hue{rgb(0x2b3f63), rgb(0xc8dbfb)}
 
-	// body is the ground of a card whose session is open.
-	body = hue{rgb(0x262b3b), rgb(0xeceef2)}
-
-	// slate is for an idle session and for the muted text of both views. It reads on deep
-	// and on body, where faint text does not.
+	// slate is for an idle session and for the muted text of both views. It reads on deep,
+	// where faint text does not.
 	slate = hue{rgb(0xa8adbd), rgb(0x5f6775)}
 
-	// outline is for the line between the views and the filters.
+	// outline is for the outline of a card and for the lines under the headings of the columns and
+	// between the views and the filters.
 	outline = hue{rgb(0x3a4152), rgb(0xc4c9d3)}
 
 	// rail is for the part of a limit's bar that is not used.
@@ -110,7 +108,7 @@ func (m model) muted() lipgloss.Style {
 	return normal.Foreground(m.strong(slate))
 }
 
-// lineStyle is the style of a line of the board's own. A terminal that has 16 colors, or does not tell
+// lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not tell
 // its background, gets it as the lesser text.
 func (m model) lineStyle() lipgloss.Style {
 	if m.background == nil || fewColors() {

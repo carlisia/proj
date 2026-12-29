@@ -287,8 +287,12 @@ func TestCardNamesItsFolder(t *testing.T) {
 	m = onProjects(m)
 	out := ansi.Strip(m.render())
 	lines := strings.Split(out, "\n")
-	// The folder has the last line of the card, and starts under the name.
-	for name, folder := range map[string]string{" open ": " repo/ ", " closed ": " tool/ "} {
+	// The folder has the last line of the card, and starts under the name. The line of a project
+	// without an open session has none.
+	if strings.Contains(out, "tool/") {
+		t.Errorf("a closed project tells its folder:\n%s", out)
+	}
+	for name, folder := range map[string]string{" open ": " repo/ "} {
 		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) && !strings.Contains(l, "Open") })
 		if at < 0 {
 			t.Errorf("the board lacks %q:\n%s", name, out)
@@ -327,15 +331,15 @@ func TestCardNamesItsFolder(t *testing.T) {
 
 func TestProjectCardNamesItsPosition(t *testing.T) {
 	for _, c := range []struct{ name, label, want string }{
-		{"P-001 a plan", "K1 - Something else", "  K1  repo/ "},
-		{"P-001 a plan", "Something else", "  repo/ "},
+		{"P-001 a plan", "K1 - Something else", "\u2502 K1  repo/ "},
+		{"P-001 a plan", "Something else", "\u2502 repo/ "},
 	} {
 		m, _ := newBoard(t, map[string]string{c.name: "active"}, Options{})
 		m.all[0].Session, m.all[0].Cwd = "s1", "/work/repo"
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Label: c.label}}})
 		lines := strings.Split(ansi.Strip(m.renderCard(*m.selected(), 40, false)), "\n")
-		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[0], "  a plan ") || !strings.HasPrefix(last, c.want) {
-			t.Errorf("under the label %q the card goes from %q to %q, want %q", c.label, lines[0], last, c.want)
+		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[1], "\u2502 a plan ") || !strings.HasPrefix(last, c.want) {
+			t.Errorf("under the label %q the card goes from %q to %q, want %q", c.label, lines[1], last, c.want)
 		}
 	}
 }
@@ -375,8 +379,9 @@ func TestEdgesLeadToHiddenColumns(t *testing.T) {
 	if !strings.HasPrefix(heading(), "< ") || strings.Contains(heading(), ">") {
 		t.Fatalf("at the right end: %q", heading())
 	}
-	m = update(m, tea.MouseClickMsg{X: 0, Y: m.headerHeight(), Button: tea.MouseLeft})
-	m = update(m, tea.MouseClickMsg{X: 0, Y: m.headerHeight(), Button: tea.MouseLeft})
+	for range 3 {
+		m = update(m, tea.MouseClickMsg{X: 0, Y: m.headerHeight(), Button: tea.MouseLeft})
+	}
 	if m.column != unsorted || strings.HasPrefix(heading(), "< ") {
 		t.Fatalf("the left edge leads to column %d: %q", m.column, heading())
 	}
@@ -421,7 +426,7 @@ func TestColumnsKeepTheirPlace(t *testing.T) {
 
 func TestWheelScrollsUnderThePointer(t *testing.T) {
 	statuses := map[string]string{"P-100 z": "active"}
-	for i := range 20 {
+	for i := range 40 {
 		statuses[fmt.Sprintf("P-%03d no%03d", i+1, i+1)] = "backlog"
 	}
 	m, _ := newBoard(t, statuses, Options{})
@@ -434,7 +439,7 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 		t.Fatalf("no %q on screen", text)
 		return 0, 0
 	}
-	x, y := at("no019")
+	x, y := at("no039")
 	wheel := func(b tea.MouseButton) { m = update(m, tea.MouseWheelMsg{X: x, Y: y, Button: b}) }
 	wheel(tea.MouseWheelDown)
 	wheel(tea.MouseWheelDown)
@@ -445,9 +450,9 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 		x, y := at(text)
 		m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}
-	click("no018")
+	click("no038")
 	wheel(tea.MouseWheelDown)
-	if m.selected().Name != "P-017 no017" {
+	if m.selected().Name != "P-037 no037" {
 		t.Errorf("the selection left the screen: %s", m.selected().Name)
 	}
 	before := m.first[backlog]

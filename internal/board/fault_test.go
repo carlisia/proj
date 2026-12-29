@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
@@ -181,28 +180,6 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	}
 	if n := strings.Count(out, "o idle"); n != 2 {
 		t.Errorf("idle is on the board %d times, want the card of the one that is and its count", n)
-	}
-}
-
-// What a session without a report does is not known, so its card has no stripe, as that of a
-// session that rests has none.
-func TestNoReportHasNoStripe(t *testing.T) {
-	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
-	m.all[0].Session = "s1"
-	m = update(m, tea.BackgroundColorMsg{Color: lipgloss.Color("#121620")})
-	title := func(sessions map[string]rex.OpenSession) string {
-		m = update(m, sessionsMsg{sessions: sessions})
-		first, _, _ := strings.Cut(m.renderCard(*m.selected(), 40, false), "\n")
-		return first
-	}
-	rests := title(map[string]rex.OpenSession{"s1": {State: "idle"}})
-	for _, state := range []string{"", "paused"} {
-		if got := title(map[string]rex.OpenSession{"s1": {State: state}}); got != rests {
-			t.Errorf("a card of a session that reports %q has a stripe:\n%q\n%q", state, got, rests)
-		}
-	}
-	if title(map[string]rex.OpenSession{"s1": {State: "done"}}) == rests {
-		t.Error("an unread session has no stripe")
 	}
 }
 

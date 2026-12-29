@@ -162,8 +162,9 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 	}
 }
 
-// A card that is selected has every character in the ink that it had, on another ground. The
-// stripe stays as it is. It is so on a terminal that does not tell its background too.
+// What is selected has every character of its text in the ink that it had, on another ground, and
+// covers the same cells: the ground takes the place of the outline of a card. It is so on a terminal
+// that does not tell its background too.
 func TestSelectionChangesTheGroundAlone(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
@@ -171,7 +172,7 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 		grounds := map[string]bool{}
 		for _, p := range m.all {
 			plain, picked := screenCells(m.renderCard(p, 40, false)), screenCells(m.renderCard(p, 40, true))
-			s, _ := m.session(p)
+			s, isOpen := m.session(p)
 			more := 0
 			if s.state.needsYou() {
 				more = 2 // an empty line, and the button
@@ -179,32 +180,38 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 			if len(picked) != len(plain)+more {
 				t.Fatalf("on %v, %s has %d lines, and %d when it is selected", background, p.Name, len(plain), len(picked))
 			}
-			for y, line := range plain[:len(plain)-1] { // the last one is the gap under the card
+			for y, line := range plain {
+				at := picked[y]
+				if y == len(plain)-1 {
+					at = picked[len(picked)-1]
+				}
 				for x, was := range line {
-					now := picked[y][x]
-					stripe := x == 0 && (s.state.needsYou() || s.state == stateUnread)
-					if same := now.ground == was.ground; same != stripe {
+					now := at[x]
+					if isOpen && (y == 0 || y == len(plain)-1 || x == 0 || x == len(line)-1) {
+						if was.ground != "" || now.ground != "" || was == now {
+							t.Fatalf("on %v, the edge of %s at %d,%d is %+v, and %+v when it is selected", background, p.Name, x, y, was, now)
+						}
+						continue
+					}
+					if was.ground != "" || now.ground == "" {
 						t.Fatalf("on %v, %s at %d,%d is on %q, and on %q when it is selected", background, p.Name, x, y, was.ground, now.ground)
 					}
-					if !stripe {
-						grounds[now.ground] = true
-					}
-					if now.ground = was.ground; now != was {
+					grounds[now.ground] = true
+					if now.ground = ""; now != was {
 						t.Fatalf("on %v, %s at %d,%d is %+v, and %+v when it is selected", background, p.Name, x, y, was, now)
 					}
 				}
 			}
 		}
 		if len(grounds) != 1 {
-			t.Errorf("on %v, the selected cards have the grounds %v, want one", background, grounds)
+			t.Errorf("on %v, what is selected has the grounds %v, want one", background, grounds)
 		}
 	}
 }
 
 // Yellow tells of what needs the user and of a limit that is close, and of nothing else: it is on
-// the stripe and the state of such a card, on the mark of their filter, and on the line of the
-// limit. A limit that will last has none, and neither has a failure, which is as red as it is in
-// the list.
+// the state of such a card, on the mark of their filter, and on the line of the limit. A limit
+// that will last has none, and neither has a failure. No card has a ground in the color of a state.
 func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProjects, widestHours...) }
 
 func yellowOnTheProjects(t *testing.T) {
@@ -219,19 +226,12 @@ func yellowOnTheProjects(t *testing.T) {
 			for _, name := range []string{"ask", "commit"} {
 				m = pick(t, m, name)
 				var words []string
-				stripes, failed := 0, 0
 				lines := screenCells(m.render())
 				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
 					word := ""
-					for x, c := range line {
-						if c.ground == groundOf(alarm) {
-							failed++
-						}
-						if c.ground == groundOf(amber) {
-							stripes++
-							if c.text != " " || x+1 < len(line) && line[x+1].ground == c.ground {
-								t.Errorf("on %v, %q has a yellow ground", background, c.text)
-							}
+					for _, c := range line {
+						if c.ground == groundOf(alarm) || c.ground == groundOf(amber) {
+							t.Errorf("on %v, %q is on the color of a state", background, c.text)
 						}
 						if c.ink == inkOf(amber) {
 							word += c.text
@@ -247,19 +247,14 @@ func yellowOnTheProjects(t *testing.T) {
 				if want := []string{"!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
 					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
 				}
-				// Each card has a line for its title, its state, what it asks for and its tab,
-				// one names a worker, and the selected one has two more for its button.
-				if stripes != 3*4+1+2 || failed != 4 {
-					t.Errorf("on %v, with %s selected: %d cells of the yellow stripes and %d of the red one, want %d and 4", background, name, stripes, failed, 3*4+1+2)
-				}
 			}
 		}
 	}
 }
 
-// The words of a failure are lighter than its stripe on a dark terminal, on the selected card as on
-// any other, and no other state has two colors.
-func TestAFailureHasALighterWordThanStripe(t *testing.T) {
+// The word of a failure is lighter on a dark terminal than its stripe in the list, on the selected
+// card as on any other, and no other state has two colors.
+func TestAFailureHasALighterWord(t *testing.T) {
 	m, _ := everyState(t)
 	m.background = color.Black
 	for _, p := range m.all {
@@ -273,19 +268,16 @@ func TestAFailureHasALighterWordThanStripe(t *testing.T) {
 				t.Errorf("the state of %s is in %s, want %s", p.Name, word, want)
 			}
 			cells := screenCells(m.renderCard(p, 40, picked))
-			if at := cells[1][cardEdge]; at.text != s.state.traits().mark || at.ink != word {
+			if at := cells[2][cardEdge]; at.text != s.state.traits().mark || at.ink != word {
 				t.Errorf("%s, selected %v, has %+v for its mark, want it in %s", p.Name, picked, at, word)
-			}
-			if at := cells[1][0]; s.state == stateFailed && at.ground != groundOf(red.dark) {
-				t.Errorf("the stripe of %s, selected %v, is %+v, want it red", p.Name, picked, at)
 			}
 		}
 	}
 }
 
-// Every line of a card ends in one empty column on the ground of the card, whatever its texts are,
-// and a long one uses every other.
-func TestACardEndsInAnEmptyColumn(t *testing.T) {
+// The text of a card starts and ends two columns from its edges, whatever it is, and a long one
+// uses every column between. A line of the list does the same.
+func TestTextKeepsOffTheEdges(t *testing.T) {
 	m, _ := everyState(t)
 	m.background = color.Black
 	long := strings.Repeat("abcdefghi", 30)
@@ -297,19 +289,27 @@ func TestACardEndsInAnEmptyColumn(t *testing.T) {
 		}
 	}
 	for _, p := range m.all {
+		_, isOpen := m.session(p)
 		for width := 16; width <= 60; width++ {
 			full := false
 			for _, picked := range []bool{false, true} {
 				cells := screenCells(m.renderCard(p, width, picked))
-				for y, line := range cells[:len(cells)-1] {
-					if last := line[width-1]; len(line) != width || last.text != " " || last.ground != line[1].ground {
-						t.Fatalf("%s in %d columns, selected %v: line %d ends in %+v on a card of %q", p.Name[:5], width, picked, y, last, line[1].ground)
+				if isOpen {
+					cells = cells[1 : len(cells)-1]
+				}
+				for y, line := range cells {
+					edges := []cell{line[1], line[width-2]}
+					if !isOpen {
+						edges = append(edges, line[0], line[width-1])
 					}
-					full = full || line[width-2].text != " "
+					if len(line) != width || slices.ContainsFunc(edges, func(c cell) bool { return c.text != " " || c.ground != cells[0][2].ground }) {
+						t.Fatalf("%s in %d columns, selected %v: line %d has the edges %+v", p.Name[:5], width, picked, y, edges)
+					}
+					full = full || line[width-3].text != " "
 				}
 			}
 			if !full {
-				t.Errorf("%s in %d columns: no line reaches the empty column", p.Name[:5], width)
+				t.Errorf("%s in %d columns: no line is full", p.Name[:5], width)
 			}
 		}
 	}
@@ -526,10 +526,11 @@ func TestTheColorsReadOnTheirGrounds(t *testing.T) {
 		background color.RGBA
 	}{{"dark", rgb(0x1a1a1d)}, {"navy", rgb(0x12161f)}, {"light", rgb(0xffffff)}, {"cream", rgb(0xfbf7ee)}} {
 		m := model{background: tt.background}
-		grounds := map[string]color.RGBA{"the background": tt.background, "a card": m.ink(body), "the selected card": m.ink(deep)}
+		grounds := map[string]color.RGBA{"the background": tt.background, "the selected card": m.ink(deep)}
 		inks := map[string]color.RGBA{
 			"needs you": m.strong(yellow), "unread": m.strong(green), "working": m.strong(cyan), "failed": m.strong(stateFailed.wordHue()),
 			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper),
+			"a title, in the ink of a usual terminal": m.ink(hue{rgb(0xe4e4e7), rgb(0x1c1c20)}),
 		}
 		for on, ground := range grounds {
 			for name, ink := range inks {

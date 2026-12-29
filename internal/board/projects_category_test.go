@@ -726,7 +726,7 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 func TestOneCategoryIsNoList(t *testing.T) {
 	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
 		m, _ := filedBoard(t, Options{}, folders...)
-		if under := strings.Split(ansi.Strip(m.render()), "\n")[3]; !strings.HasPrefix(under, "BACKLOG ") || m.headerHeight() != 3 {
+		if under := strings.Split(ansi.Strip(m.render()), "\n")[3]; !strings.HasPrefix(under, "  BACKLOG ") || m.headerHeight() != 3 {
 			t.Errorf("%q has %q under the filters and a header of %d", folders, under, m.headerHeight())
 		}
 	}

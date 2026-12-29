@@ -41,7 +41,11 @@ const (
 
 	noSession = "no session"
 
-	// These mark that there are cards in columns beyond the edge of the screen.
+	// edgeGap goes before the text of every line in a column, as wide as cardEdge.
+	edgeGap = "  "
+
+	// These mark that there are cards in columns beyond the edge of the screen. The first takes the
+	// place of the edgeGap.
 	moreLeft, moreRight = "< ", " >"
 )
 
@@ -463,7 +467,7 @@ func (m model) lanes() []lane {
 	}
 	least := func(c int) int {
 		if len(m.cards[c]) == 0 {
-			return lipgloss.Width(m.heading(c)) + columnGap
+			return len(edgeGap) + lipgloss.Width(m.heading(c)) + columnGap
 		}
 		return minColumnWidth
 	}
@@ -523,14 +527,39 @@ func (m model) heading(c int) string {
 	return style.Render(title) + m.muted().Render(fmt.Sprintf(" %d", len(m.cards[c])))
 }
 
-// leads returns how many lines a card has over it for the heading of its category: one for the
-// first card of each, and else none. With one category shown that is the topmost card alone.
+// leads returns how many lines a card has over it for the heading of its category: an empty one
+// and the heading for the first card of each category but the first, and else none.
 func (m model) leads(column, card int) int {
 	cards := m.cards[column]
-	if card == 0 || cards[card-1].Category != cards[card].Category {
-		return 1
+	if card > 0 && cards[card-1].Category != cards[card].Category {
+		return 2
 	}
 	return 0
+}
+
+// overCards returns how many lines a column has over its cards, of which from is the topmost: its
+// heading and the line under that, and one for what is above the cards where there is any, see
+// aboveCards.
+func (m model) overCards(column, from int) int {
+	if from > 0 || m.showsAll() && len(m.cards[column]) > 0 {
+		return 3
+	}
+	return 2
+}
+
+// aboveCards is the line over the topmost card of a lane. It counts the cards that are hidden
+// above, and has the heading of the category of that card while all of them are shown.
+func (m model) aboveCards(l lane, from int) string {
+	width := l.width - columnGap
+	if !m.showsAll() {
+		return m.muted().Render(ansi.Truncate(fmt.Sprintf("%s%d more above", edgeGap, from), width, ""))
+	}
+	count := []span{{edgeGap, normal}}
+	if from > 0 {
+		count = []span{{fmt.Sprintf(" %d above", from), m.muted()}, {edgeGap, normal}}
+	}
+	name := ansi.Truncate(m.groupHeading(l.column, m.cards[l.column][from].Category), max(0, width-spanWidth(count)), cutMark)
+	return row(width, nil, []span{{name, normal}}, count)
 }
 
 // groupHeading names a category over its cards in a column. While the user drags a card over
@@ -541,7 +570,7 @@ func (m model) groupHeading(column int, category string) string {
 		(column != m.column || sorted[column] == "") {
 		style = style.Foreground(m.ink(orange))
 	}
-	return style.Render(" " + categoryLabel(category))
+	return style.Render(edgeGap + categoryLabel(category))
 }
 
 // visible renders the cards of a lane, and returns the range of them to show, which has the
@@ -555,25 +584,37 @@ func (m model) visible(l lane) (cards []string, from, to int) {
 
 // visibleWith is visible with another card in the range, or with any if it is -1. A card that
 // is the first of its category has the heading over it, but for the topmost one: its heading is
-// on the line under that of the column, where it stays while the cards under it scroll.
+// in aboveCards, where it stays while the cards under it scroll.
 func (m model) visibleWith(l lane, picked int) (cards []string, from, to int) {
 	width := l.width - columnGap
 	leads := make([]int, len(m.cards[l.column]))
 	for i, p := range m.cards[l.column] {
 		card := m.renderCard(p, width, l.column == m.column && key(p) == m.picked)
 		if leads[i] = m.leads(l.column, i); leads[i] > 0 {
-			card = ansi.Truncate(m.groupHeading(l.column, p.Category), width, cutMark) + "\n" + card
+			card = "\n" + ansi.Truncate(m.groupHeading(l.column, p.Category), width, cutMark) + "\n" + card
 		}
 		cards = append(cards, card)
 	}
-	// The heading, and a line above and below the cards for the counts of hidden ones.
-	height := m.bodyHeight() - 3
+	height := m.bodyHeight()
 	if m.earlier(l) != "" {
 		height--
 	}
-	from, to = window(cards, leads, m.first[l.column], picked, height)
-	if from < to && leads[from] > 0 {
-		_, cards[from], _ = strings.Cut(cards[from], "\n")
+	// The cards have the lines of the counts of hidden ones for themselves when there are none.
+	for folds := 0; ; {
+		from, to = window(cards, leads, m.first[l.column], picked, height-m.overCards(l.column, 0)-folds)
+		hidden := m.overCards(l.column, from) - m.overCards(l.column, 0)
+		if to < len(cards) {
+			hidden++
+		}
+		if hidden <= folds {
+			break
+		}
+		folds = hidden
+	}
+	if from < to {
+		for range leads[from] {
+			_, cards[from], _ = strings.Cut(cards[from], "\n")
+		}
 	}
 	return cards, from, to
 }
@@ -584,41 +625,31 @@ func (m model) earlier(l lane) string {
 	if l.column != done || m.older == 0 {
 		return ""
 	}
-	return m.muted().Render(fmt.Sprintf("  %d done earlier", m.older))
+	return m.muted().Render(fmt.Sprintf("%s%d done earlier", edgeGap, m.older))
 }
 
 func (m model) renderLane(l lane) string {
 	cards, from, to := m.visible(l)
-	above, below := "", ""
-	if from > 0 {
-		above = m.muted().Render(fmt.Sprintf("  %d more above", from))
-	}
-	if m.showsAll() && from < to {
-		count := ""
-		if from > 0 {
-			count = fmt.Sprintf(" %d above", from)
-		}
-		room := l.width - columnGap - len(count)
-		name := ansi.Truncate(m.groupHeading(l.column, m.cards[l.column][from].Category), room, cutMark)
-		above = name + strings.Repeat(" ", max(0, room-lipgloss.Width(name))) + m.muted().Render(count)
-	}
-	if to < len(cards) {
-		below = m.muted().Render(fmt.Sprintf("  %d more below", len(cards)-to))
-	}
-	heading := m.heading(l.column)
+	inset, heading := edgeGap, m.heading(l.column)
 	lanes := m.lanes()
 	before, after := m.beyond()
 	if before >= 0 && l == lanes[0] {
-		heading = bold.Render(moreLeft) + heading
+		inset = bold.Render(moreLeft)
 	}
 	if after >= 0 && l == lanes[len(lanes)-1] {
 		heading += bold.Render(moreRight)
 	}
 	width := min(l.width, m.width-l.x)
-	lines := append([]string{ansi.Truncate(heading, width, ""), above}, cards[from:to]...)
-	// The count of the earlier ones is the last line, right under the cards when they all show.
-	if below != "" || m.earlier(l) == "" {
-		lines = append(lines, below)
+	lines := []string{
+		ansi.Truncate(inset+heading, width, ""),
+		m.lineStyle().Render(strings.Repeat(floor, min(l.width-columnGap, width))),
+	}
+	if m.overCards(l.column, from) > len(lines) {
+		lines = append(lines, m.aboveCards(l, from))
+	}
+	lines = append(lines, cards[from:to]...)
+	if to < len(cards) {
+		lines = append(lines, m.muted().Render(fmt.Sprintf("%s%d more below", edgeGap, len(cards)-to)))
 	}
 	if earlier := m.earlier(l); earlier != "" {
 		lines = append(lines, earlier)
@@ -637,7 +668,7 @@ func (m model) at(x, y int) (column, card int) {
 			continue
 		}
 		cards, from, to := m.visible(l)
-		bottom := 2 // below the heading and the line under it
+		bottom := m.overCards(l.column, from)
 		for i := from; i < to && y >= bottom; i++ {
 			top := bottom
 			if i > from {
@@ -648,7 +679,6 @@ func (m model) at(x, y int) (column, card int) {
 				break // on the heading of a category
 			}
 			if y < bottom {
-				// The last line of a card is the gap to the next one.
 				return l.column, i
 			}
 		}
@@ -666,12 +696,12 @@ func (m model) hidden(x, y int) int {
 			continue
 		}
 		cards, from, to := m.visible(l)
-		bottom := 2
+		bottom := m.overCards(l.column, from)
 		for _, card := range cards[from:to] {
 			bottom += lipgloss.Height(card)
 		}
 		switch {
-		case y == 1 && from > 0:
+		case y == 2 && from > 0:
 			return -min(from, max(1, to-from-1))
 		case y == bottom && to < len(cards):
 			return max(1, to-from-1)
