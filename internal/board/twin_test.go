@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -153,11 +154,17 @@ func TestKeysOnASecondTab(t *testing.T) {
 // The board reads what Claude did in a session once a look, in however many tabs it is open.
 func TestActivityIsReadOncePerSession(t *testing.T) {
 	read := map[string]int{}
+	var reading sync.Mutex
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
 		Sessions: func() (map[string]rex.OpenSession, error) {
 			return map[string]rex.OpenSession{"s1": {Claude: "s1"}, "b2": {Claude: "s1"}, "b3": {}}, nil
 		},
-		Activity: func(session string) claude.Activity { read[session]++; return claude.Activity{} },
+		Activity: func(session string) claude.Activity {
+			reading.Lock()
+			defer reading.Unlock()
+			read[session]++
+			return claude.Activity{}
+		},
 	})
 	if m.loadSessions()(); len(read) != 2 || read["s1"] != 1 || read["b3"] != 1 {
 		t.Errorf("one look reads %v, want s1 and b3 once each", read)

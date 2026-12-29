@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"time"
@@ -16,7 +15,7 @@ var sentMark = []byte(`"origin":{"kind":"human"`)
 // sentBefore returns when the user sent the newest of the messages whose mark is in the bytes
 // of a transcript from start to end. It is zero when there is none.
 func sentBefore(f io.ReaderAt, start, end int64) (at time.Time) {
-	last := func(text []byte) int { return bytes.LastIndex(text, sentMark) }
+	last := func(text []byte) int { return lastIndex(text, sentMark) }
 	searchBack(f, start, end, len(sentMark), last, func(line []byte) bool {
 		at = readSent(line)
 		return !at.IsZero()

@@ -28,7 +28,7 @@ var markStart = []byte(`"subtype":"`)
 
 // lastMark is where the last mark of a recap starts in a text, and -1 when it has none.
 func lastMark(text []byte) int {
-	for at := bytes.LastIndex(text, markStart); at >= 0; at = bytes.LastIndex(text[:at], markStart) {
+	for at := lastIndex(text, markStart); at >= 0; at = lastIndex(text[:at], markStart) {
 		if rest := text[at:]; bytes.HasPrefix(rest, recapMark) || bytes.HasPrefix(rest, typedMark) {
 			return at
 		}
@@ -134,6 +134,32 @@ func lineAt(f io.ReaderAt, at int64) []byte {
 			return line
 		}
 	}
+}
+
+// lastPart is how much of a text lastIndex searches at a time.
+const lastPart = 1 << 12
+
+// lastIndex returns what bytes.LastIndex does, for a mark of up to 32 bytes. That function
+// compares a byte at a time, and bytes.Index as many as the processor can. So this one goes
+// back through a text in parts, and forward through each.
+func lastIndex(text, mark []byte) int {
+	for end := len(text); end >= len(mark); {
+		start := max(0, end-lastPart)
+		last := -1
+		for from := start; ; from = last + 1 {
+			at := bytes.Index(text[from:end], mark)
+			if at < 0 {
+				break
+			}
+			last = from + at
+		}
+		if last >= 0 || start == 0 {
+			return last
+		}
+		// A mark that the edge of a part cuts in two is whole in the next part.
+		end = start + len(mark) - 1
+	}
+	return -1
 }
 
 // lastRecap reads the newest recap in the lines of a transcript, as readRecap does. Both

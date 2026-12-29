@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -196,6 +198,47 @@ func TestALookGoesOnWithoutAnAnswer(t *testing.T) {
 	}
 	brokenGit(t, "sleep 8; true") // the child has git's output, and outlives it
 	within("git", &commits{}, offered(repo, "fix: Not yet"))
+}
+
+// Ten offers are asked about side by side, and two sessions with the same one, as a copy of a
+// session has it, share one question. A disk that is away keeps no other offer from its answer.
+func TestOffersAreAskedAboutSideBySide(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	away := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(away, ".git"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const offers = 10
+	var asked atomic.Int32
+	all := make(chan struct{})
+	k := &commits{ask: func(string, claude.Commit) bool {
+		if asked.Add(1) == offers {
+			close(all)
+		}
+		select {
+		case <-all:
+			return true
+		case <-time.After(gitLimit / 2):
+			return false
+		}
+	}}
+	go k.committed(offered(away, theOne))
+	var looks sync.WaitGroup
+	at := time.Now().Add(-time.Minute)
+	for n := range 2 * offers {
+		looks.Go(func() {
+			if !k.committed(claude.Commit{Title: fmt.Sprint("fix: ", n%offers), Dir: repo, At: at}) {
+				t.Errorf("no answer about offer %d", n%offers)
+			}
+		})
+	}
+	looks.Wait()
+	if got := asked.Load(); got != offers {
+		t.Errorf("git was asked %d times about %d offers", got, offers)
+	}
 }
 
 // The answers for many sessions, each of which worked in many repositories, are all kept.

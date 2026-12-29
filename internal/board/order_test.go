@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ func noted(t *testing.T, root, name string) string {
 func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 	said := map[string]time.Time{"s-c": created.Add(2 * time.Hour), "s-d": created.Add(time.Minute), "s-e": created.Add(2 * time.Hour)}
 	asked := map[string]int{}
+	var asking sync.Mutex
 	sessions := map[string]rex.OpenSession{}
 	m, root := newBoard(t, map[string]string{
 		"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active",
@@ -51,6 +53,8 @@ func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 	}, Options{
 		Sessions: func() (map[string]rex.OpenSession, error) { return sessions, nil },
 		Activity: func(session string) claude.Activity {
+			asking.Lock()
+			defer asking.Unlock()
 			asked[session]++
 			return claude.Activity{SaidAt: said[session]}
 		},

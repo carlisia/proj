@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -185,55 +186,71 @@ type Step struct {
 }
 
 // Reader reads what Claude did in sessions, and reads a transcript again only after it
-// changed. It is not safe for concurrent use.
+// changed. It is safe for concurrent use, and reads the transcripts of several sessions at once.
 type Reader struct {
-	seen map[string]reading
+	mu   sync.Mutex // held for seen alone, and not while a transcript is read
+	seen map[string]*reading
 }
 
 type reading struct {
-	path     string
+	mu       sync.Mutex // held while the session's transcript is read
+	path     string     // empty when the session had no transcript
 	size     int64
 	modified time.Time
 	activity Activity
 	found    searched
 }
 
+// of returns the reading of a session, which is a new one at first.
+func (r *Reader) of(session string) *reading {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.seen == nil {
+		r.seen = map[string]*reading{}
+	}
+	if r.seen[session] == nil {
+		r.seen[session] = new(reading)
+	}
+	return r.seen[session]
+}
+
 // Activity returns what Claude did last in a session. It is empty when the session has no
 // transcript, and what it was before when the transcript is there and cannot be read.
 func (r *Reader) Activity(session string) Activity {
-	last, known := r.seen[session]
-	info, err := os.Stat(last.path)
+	last := r.of(session)
+	last.mu.Lock()
+	defer last.mu.Unlock()
+	path := last.path
+	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		// Claude Code moves the transcript of a session that goes on in another directory.
-		if last.path, err = transcript(session); err == nil {
-			info, err = os.Stat(last.path)
+		if path, err = transcript(session); err == nil {
+			info, err = os.Stat(path)
 		}
 	}
 	if errors.Is(err, ErrNoTranscript) || errors.Is(err, fs.ErrNotExist) {
-		delete(r.seen, session)
+		last.path, last.size, last.modified = "", 0, time.Time{}
+		last.activity, last.found = Activity{}, searched{}
 		return Activity{}
 	}
 	if err != nil {
 		return last.activity
 	}
-	if known && info.Size() == last.size && info.ModTime().Equal(last.modified) {
+	if last.path != "" && info.Size() == last.size && info.ModTime().Equal(last.modified) {
 		return last.activity
 	}
+	title, before := last.activity.Title, last.found
 	if info.Size() < last.size {
 		// A transcript only grows. A shorter one is another, with lines of its own.
-		last.found, last.activity.Title = searched{}, ""
+		title, before = "", searched{}
 	}
-	activity, found, read := readActivity(last.path, info.Size(), last.found)
+	activity, found, read := readActivity(path, info.Size(), before)
 	if !read {
-		return r.seen[session].activity
+		return last.activity
 	}
-	activity.Title = cmp.Or(activity.Title, last.activity.Title)
+	activity.Title = cmp.Or(activity.Title, title)
+	last.path, last.size, last.modified = path, info.Size(), info.ModTime()
 	last.activity, last.found = activity, found
-	last.size, last.modified = info.Size(), info.ModTime()
-	if r.seen == nil {
-		r.seen = map[string]reading{}
-	}
-	r.seen[session] = last
 	return last.activity
 }
 
@@ -348,7 +365,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 func lastTitle(lines []byte) string {
 	for _, kind := range []string{"custom-title", "ai-title"} {
 		mark := []byte(`"type":"` + kind + `"`)
-		for end := bytes.LastIndex(lines, mark); end >= 0; end = bytes.LastIndex(lines[:end], mark) {
+		for end := lastIndex(lines, mark); end >= 0; end = lastIndex(lines[:end], mark) {
 			line, _, _ := bytes.Cut(lines[bytes.LastIndexByte(lines[:end], '\n')+1:], []byte("\n"))
 			var entry struct {
 				Type   string `json:"type"`

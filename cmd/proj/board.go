@@ -361,10 +361,18 @@ func isMainFolder(repo string) bool {
 // repository when the history of what is checked out there has changed since its last answer,
 // and when that answer is older than keepAnswer, for what changes a branch from elsewhere.
 type commits struct {
-	asking sync.Mutex // held while a question is out, for known
-	known  map[offer]answer
-	made   sync.Map                                // the offers that were taken, each under the folder of its session
-	ask    func(repo string, c claude.Commit) bool // committedIn when nil
+	mu    sync.Mutex // for known and out
+	known map[offer]answer
+	out   map[offer]*question                     // each under the folder of its session, as in made
+	made  sync.Map                                // the offers that were taken
+	ask   func(repo string, c claude.Commit) bool // committedIn when nil
+}
+
+// question is one about an offer that waits for its answer.
+type question struct {
+	began    time.Time
+	made     bool          // the answer, once answered is closed
+	answered chan struct{} // closed with the answer
 }
 
 type offer struct {
@@ -388,51 +396,68 @@ const gitLimit = 2 * time.Second
 // committed is committedBy for the board. An offer that was taken stays so, whatever becomes
 // of the commit's branch, of its folder or of git. When a disk or git does not answer within
 // gitLimit, the question stays out and the look goes on. Until it is answered, committed is
-// false for every offer that is not known to be taken.
+// false for that offer. It can be called for several offers at once.
 func (k *commits) committed(c claude.Commit) bool {
 	taken := offer{c.Dir, c.Title, c.At}
 	if _, known := k.made.Load(taken); known {
 		return true
 	}
-	if !k.asking.TryLock() {
+	q := k.question(taken, c)
+	select {
+	case <-q.answered:
+		return q.made
+	case <-time.After(gitLimit - time.Since(q.began)):
 		return false
 	}
-	answered := make(chan bool, 1)
+}
+
+// question returns the question that is out about an offer, and asks it when none is.
+func (k *commits) question(taken offer, c claude.Commit) *question {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if q := k.out[taken]; q != nil {
+		return q
+	}
+	q := &question{began: time.Now(), answered: make(chan struct{})}
+	if k.out == nil {
+		k.out = map[offer]*question{}
+	}
+	k.out[taken] = q
 	go func() {
-		made := committedBy(k.committedIn, c)
-		if made {
+		if q.made = committedBy(k.committedIn, c); q.made {
 			k.made.Store(taken, true)
 		}
-		k.asking.Unlock()
-		answered <- made
+		k.mu.Lock()
+		delete(k.out, taken)
+		k.mu.Unlock()
+		close(q.answered)
 	}()
-	select {
-	case made := <-answered:
-		return made
-	case <-time.After(gitLimit):
-		return false
-	}
+	return q
 }
 
 func (k *commits) committedIn(repo string, c claude.Commit) bool {
 	asked := offer{repo, c.Title, c.At}
 	moved := headLog(repo)
+	k.mu.Lock()
 	last, known := k.known[asked]
+	k.mu.Unlock()
 	if known && moved != nil && last.moved != nil && time.Since(last.when) < keepAnswer &&
 		moved.Size() == last.moved.Size() && moved.ModTime().Equal(last.moved.ModTime()) {
 		return last.made
-	}
-	if k.known == nil {
-		k.known = map[offer]answer{}
-	}
-	if len(k.known) >= 256 {
-		maps.DeleteFunc(k.known, func(_ offer, old answer) bool { return time.Since(old.when) >= keepAnswer })
 	}
 	ask := k.ask
 	if ask == nil {
 		ask = committedIn
 	}
 	made := ask(repo, c)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.known == nil {
+		k.known = map[offer]answer{}
+	}
+	if len(k.known) >= 256 {
+		maps.DeleteFunc(k.known, func(_ offer, old answer) bool { return time.Since(old.when) >= keepAnswer })
+	}
 	k.known[asked] = answer{made, time.Now(), moved}
 	return made
 }

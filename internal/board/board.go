@@ -50,7 +50,7 @@ type Options struct {
 	Used func() time.Time
 
 	// Activity returns what Claude did last in a session. Cards do not show it when it is
-	// nil. It is never called concurrently.
+	// nil. It is called for several sessions at once.
 	Activity func(session string) claude.Activity
 
 	// Providers are those whose limits go at the top of the board. There can be none. They are
@@ -67,8 +67,8 @@ type Options struct {
 	Rounded bool
 
 	// Committed reports whether a commit that Claude left for the user has been made. When
-	// it is nil, such a commit counts as ready until the session's next turn. It is never
-	// called concurrently.
+	// it is nil, such a commit counts as ready until the session's next turn. It is called for
+	// several commits at once.
 	Committed func(claude.Commit) bool
 
 	// Open opens a project while the board stays up, and returns lines to show. When it is
@@ -155,7 +155,7 @@ type model struct {
 	// zero time for a session that does not say. It has the sessions of the cards that
 	// are in the order of activity.
 	said    map[string]time.Time
-	reading *sync.Mutex // held while Options.Activity is called
+	reading chan struct{} // has one for each call of Options.Activity that goes on
 
 	first  []int // topmost visible card of each column
 	column int
@@ -266,7 +266,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -284,7 +284,7 @@ func (m model) loadProjects() tea.Cmd {
 				categories = now
 			}
 		}
-		said := map[string]time.Time{}
+		ask := map[string]bool{}
 		// The sessions on record show when their projects were last worked on, for the order
 		// of the cards, whether they are open or not.
 		for _, p := range projects {
@@ -294,23 +294,45 @@ func (m model) loadProjects() tea.Cmd {
 			if _, isOpen := open[p.Session]; read == nil || p.Session == "" || !byActivity(p) || asked && at.IsZero() && !isOpen {
 				continue
 			}
-			said[p.Session] = read(p.Session).SaidAt
+			ask[p.Session] = true
+		}
+		said := map[string]time.Time{}
+		if read != nil {
+			for session, did := range read(ask) {
+				said[session] = did.SaidAt
+			}
 		}
 		return projectsMsg{projects, categories, err, edits, said}
 	}
 }
 
-// reader returns Options.Activity for one call at a time, whichever command makes it. It is
-// nil when the board has none.
-func (m model) reader() func(session string) claude.Activity {
-	read, one := m.opts.Activity, m.reading
+// readers is how many calls of Options.Activity go on at a time: a transcript takes a processor
+// while it is read, and up to tens of megabytes of memory.
+const readers = 8
+
+// reader returns what asks Options.Activity about sessions, side by side and readers at a time,
+// whichever commands do so. It is nil when the board has none.
+func (m model) reader() func(sessions map[string]bool) map[string]claude.Activity {
+	read, reading := m.opts.Activity, m.reading
 	if read == nil {
 		return nil
 	}
-	return func(session string) claude.Activity {
-		one.Lock()
-		defer one.Unlock()
-		return read(session)
+	return func(sessions map[string]bool) map[string]claude.Activity {
+		did := make(map[string]claude.Activity, len(sessions))
+		var all sync.WaitGroup
+		var one sync.Mutex // held while did is written
+		for session := range sessions {
+			reading <- struct{}{}
+			all.Go(func() {
+				defer func() { <-reading }()
+				activity := read(session)
+				one.Lock()
+				defer one.Unlock()
+				did[session] = activity
+			})
+		}
+		all.Wait()
+		return did
 	}
 }
 
@@ -326,18 +348,21 @@ func (m model) loadSessions() tea.Cmd {
 		at := time.Now()
 		did := map[string]claude.Activity{}
 		if read != nil {
+			ask := map[string]bool{}
+			for id, open := range sessions {
+				ask[claudeSession(id, open)] = true
+			}
+			did = read(ask)
+			ready := readyCommits(sessions, did, committed)
 			for id, open := range sessions {
 				session := claudeSession(id, open)
-				if _, known := did[session]; !known {
-					did[session] = read(session)
-				}
 				// A question or a command in plain text ends the turn, so Rex only knows
 				// that the turn is over. The commit goes first: it is known only until the
 				// next turn, which an answer starts, and the question outlasts the commit.
 				commit := did[session].Commit
 				switch {
 				case !state(open.State).isOver():
-				case commit.Title != "" && (committed == nil || !committed(commit)):
+				case ready[id]:
 					open.State, open.Message = string(stateCommit), commit.Title
 					if commit.Title == claude.Untitled {
 						open.Message = did[session].Text
@@ -369,6 +394,29 @@ func (m model) loadSessions() tea.Cmd {
 		}
 		return sessionsMsg{sessions, did, limits, began, at, used, err}
 	}
+}
+
+// readyCommits returns the sessions whose turn ended with a commit that the user has yet to make.
+// committed is Options.Committed, and answers about all of them side by side.
+func readyCommits(sessions map[string]rex.OpenSession, did map[string]claude.Activity, committed func(claude.Commit) bool) map[string]bool {
+	ready := map[string]bool{}
+	var all sync.WaitGroup
+	var one sync.Mutex // held while ready is written
+	for id, open := range sessions {
+		commit := did[claudeSession(id, open)].Commit
+		if commit.Title == "" || !state(open.State).isOver() {
+			continue
+		}
+		all.Go(func() {
+			if committed == nil || !committed(commit) {
+				one.Lock()
+				defer one.Unlock()
+				ready[id] = true
+			}
+		})
+	}
+	all.Wait()
+	return ready
 }
 
 func spin() tea.Cmd {
