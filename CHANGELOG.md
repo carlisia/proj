@@ -54,6 +54,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 ### Fixed
 
 - **A message read in its own tab:** a session whose turn ends in the tab you are working in turns `o idle` once you use a key or the mouse there, 3 seconds or more after the end. It stayed `+ unread` until you went to another tab and came back. This works on a Mac, with Rex as the app in front.
+- **`$ commit ready` goes away after a commit without a title:** when the command gives no title, as `git commit -F` does, a commit in the main folder of any repository that the session worked in clears it too. It went only by the folder where the session was, and stayed until the next turn when the commit went elsewhere. A commit in a linked worktree of such a repository does not clear it, since workers commit there. The row, the card, the detail and the alert show a line of the message for such a commit, and showed `git commit`.
 - **What `c` does not clear:** on a session that has a commit ready or that failed, the board says `only a session that asks can be cleared`. It said that one that needs you can be, and those need you too.
 - **A project that was moved or renamed:** its session opens again when it was started in the project's own folder. `proj open` stopped, because that folder was gone.
 - **Numbers:** `proj new` no longer gives out a number that is in use when a project leaves `x_inActive` at that very moment.

@@ -150,7 +150,8 @@ func TestCommitted(t *testing.T) {
 	git("init", "-q")
 	git("commit", "-q", "--allow-empty", "-m", "fix: The  old one", "--date=2020-01-01T00:00:00Z")
 	offered := time.Now().Add(-time.Minute)
-	elsewhere := t.TempDir()
+	elsewhere, tree := t.TempDir(), filepath.Join(t.TempDir(), "tree")
+	git("worktree", "add", "-q", tree)
 	for name, tt := range map[string]struct {
 		commit claude.Commit
 		want   bool
@@ -164,7 +165,12 @@ func TestCommitted(t *testing.T) {
 		"another repository": {claude.Commit{Title: "fix: The old one", Dir: elsewhere,
 			Worked: []string{elsewhere, filepath.Join(repo, "a", "b")}, At: offered}, true},
 		"no title, another repository": {claude.Commit{Title: claude.Untitled, Dir: elsewhere,
-			Worked: []string{repo}, At: offered}, false},
+			Worked: []string{repo}, At: offered}, true},
+		"no title, only in a worktree": {claude.Commit{Title: claude.Untitled, Dir: elsewhere,
+			Worked: []string{filepath.Join(tree, "a")}, At: offered}, false},
+		"no title, in the worktree of the session": {claude.Commit{Title: claude.Untitled, Dir: tree, At: offered}, true},
+		"a title, in a worktree": {claude.Commit{Title: "fix: The old one", Dir: elsewhere,
+			Worked: []string{tree}, At: offered}, true},
 		"a directory that is gone": {claude.Commit{Title: "fix: The old one",
 			Dir: filepath.Join(repo, "worktrees", "gone"), At: offered}, true},
 		"no time": {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
@@ -280,6 +286,80 @@ func TestCommittedInByTheTitleOffered(t *testing.T) {
 	git("commit", "-q", "--allow-empty", "-m", title)
 	if !committedBy(committedIn, offered) {
 		t.Errorf("the commit %q is not seen to take the offer %q", title, offered.Title)
+	}
+}
+
+// An offer that gives no title, made with one command for several repositories, is taken by a
+// commit in the main folder of one that the session worked in, and not by one that a worker
+// makes in a worktree of it.
+func TestAnOfferWithoutATitleIsTakenElsewhere(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git command")
+	}
+	work, repo, tree := t.TempDir(), filepath.Join(t.TempDir(), "claudefiles"), filepath.Join(t.TempDir(), "lane")
+	commit := func(dir, message, date string) {
+		t.Helper()
+		cmd := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+			"commit", "-q", "--allow-empty", "-F", "-")
+		cmd.Stdin = strings.NewReader(message)
+		if cmd.Env = os.Environ(); date != "" {
+			cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+date)
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("commit in %s: %v\n%s", dir, err, out)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q", repo}, {"init", "-q", work}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		commit(args[2], "the first", "2020-01-01T00:00:00Z")
+	}
+	if out, err := exec.Command("git", "-C", repo, "worktree", "add", "-q", tree).CombinedOutput(); err != nil {
+		t.Fatalf("worktree: %v\n%s", err, out)
+	}
+
+	fence := "```"
+	said := "Both parts are ready to commit.\n\n" + fence + "fish\nset p /tmp/messages; set r " + repo +
+		"\nfor i in 1 2; git -C $r commit -F $p/$i.txt; end\n" + fence + "\n"
+	at := time.Now().Add(-time.Minute).Format(time.RFC3339Nano)
+	var lines []byte
+	for _, content := range []map[string]any{
+		{"type": "tool_use", "name": "Edit", "input": map[string]string{"file_path": filepath.Join(repo, "a.md")}},
+		{"type": "tool_use", "name": "Bash", "input": map[string]string{"command": "git -C " + tree + " status"}},
+		{"type": "text", "text": said},
+	} {
+		line, err := json.Marshal(map[string]any{
+			"type": "assistant", "cwd": work, "timestamp": at, "message": map[string]any{"content": []any{content}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(append(lines, line...), '\n')
+	}
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	transcript := filepath.Join(config, "projects", "-work", "s1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, lines, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	did := new(claude.Reader).Activity("s1")
+	if did.Commit.Title != claude.Untitled || did.Text != "Both parts are ready to commit." ||
+		!slices.Contains(did.Commit.Worked, repo) || !slices.Contains(did.Commit.Worked, tree) {
+		t.Fatalf("the offer is read as %+v, of %q", did.Commit, did.Text)
+	}
+	k := &commits{}
+	if k.committed(did.Commit) {
+		t.Fatal("committed before the commit")
+	}
+	if commit(tree, "fix: What a worker did", ""); k.committed(did.Commit) {
+		t.Error("a commit in a worktree takes the offer")
+	}
+	if commit(repo, "fix: What the user was asked for", ""); !k.committed(did.Commit) {
+		t.Error("a commit in the main folder does not take the offer")
 	}
 }
 

@@ -246,6 +246,48 @@ func TestCommitGoesBeforeTheQuestion(t *testing.T) {
 	}
 }
 
+// A commit whose command gives no title is shown by a line of the message, on the row, on the card,
+// in the detail and in the notice. What tells whether it is made still gets a commit without a title.
+func TestCommitWithoutATitle(t *testing.T) {
+	const said = "Both parts are ready to commit."
+	state, notice, titles := "working", Notice{}, []string{}
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Sessions: func() (map[string]rex.OpenSession, error) {
+			return map[string]rex.OpenSession{"s1": {State: state, Label: "B1 - P-001 a"}}, nil
+		},
+		Activity: func(string) claude.Activity {
+			return claude.Activity{Text: said, Commit: claude.Commit{Title: claude.Untitled}, Said: []string{said, "", "```", "git commit", "```"}}
+		},
+		Committed: func(c claude.Commit) bool { titles = append(titles, c.Title); return false },
+		Notify:    func(n Notice) error { notice = n; return nil },
+	})
+	m.all[0].Session = "s1"
+	m.place(m.all)
+	m = update(m, m.loadSessions()())
+	state = "done"
+	found := m.loadSessions()().(sessionsMsg)
+	m.meet(found.sessions, found.did)
+	if cmd := m.notify(); cmd != nil {
+		cmd()
+	}
+	m = update(m, found)
+	if want := (Notice{Name: "P-001 a", State: "commit ready", Text: said, Count: 1}); notice != want {
+		t.Errorf("the notice is %+v, want %+v", notice, want)
+	}
+	if row := listText(m); !strings.Contains(row, "$ commit ready  "+said) {
+		t.Errorf("the row lacks %q:\n%s", said, row)
+	}
+	if lacks := inOrder(detailText(m), "$ commit ready", said, commitButton); lacks != "" {
+		t.Errorf("the detail lacks %q:\n%s", lacks, strings.Join(detailText(m), "\n"))
+	}
+	if card := ansi.Strip(onProjects(m).render()); !strings.Contains(card, said) || strings.Contains(card, claude.Untitled) {
+		t.Errorf("the card:\n%s", card)
+	}
+	if len(titles) == 0 || slices.ContainsFunc(titles, func(title string) bool { return title != claude.Untitled }) {
+		t.Errorf("the titles to look for are %q", titles)
+	}
+}
+
 // The projects have a card for each project and nothing else. A session that belongs to no
 // project is in the list of the sessions alone, until a project takes it.
 func TestProjectsHaveOnlyProjects(t *testing.T) {

@@ -258,20 +258,20 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 
 // committedBy reports whether a repository that Claude worked in has had a commit of the
 // offered title since, with in to ask about one repository. An offer with no title is made by
-// any commit where the session was. It is false when in cannot tell.
+// any commit where the session was, or in the main folder of another repository that it worked
+// in: workers commit in linked worktrees of their own, which is not what the user was asked
+// for. It is false when in cannot tell.
 func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bool {
 	if c.At.IsZero() {
 		return false
 	}
-	dirs := []string{c.Dir}
-	if c.Title != claude.Untitled {
-		dirs = append(dirs, c.Worked...)
-	}
 	var repos []string
-	for _, dir := range dirs {
-		if repo := repository(dir); repo != "" && !slices.Contains(repos, repo) {
-			repos = append(repos, repo)
+	for i, dir := range append([]string{c.Dir}, c.Worked...) {
+		repo := repository(dir)
+		if repo == "" || slices.Contains(repos, repo) || i > 0 && c.Title == claude.Untitled && !isMainFolder(repo) {
+			continue
 		}
+		repos = append(repos, repo)
 	}
 	return slices.ContainsFunc(repos, func(repo string) bool { return in(repo, c) })
 }
@@ -290,6 +290,12 @@ func repository(dir string) string {
 		dir = up
 	}
 	return ""
+}
+
+// isMainFolder reports whether a repository is a main folder. In a linked worktree .git is a file.
+func isMainFolder(repo string) bool {
+	info, err := os.Stat(filepath.Join(repo, ".git"))
+	return err == nil && info.IsDir()
 }
 
 // commits answers committedBy for the same offers again and again. It asks git about a

@@ -330,6 +330,9 @@ func (m model) loadSessions() tea.Cmd {
 				case !state(open.State).isOver():
 				case commit.Title != "" && (committed == nil || !committed(commit)):
 					open.State, open.Message = string(stateCommit), commit.Title
+					if commit.Title == claude.Untitled {
+						open.Message = did[session].Text
+					}
 				case did[session].Asks:
 					open.State, open.Kind, open.Message = string(stateAsks), "question", did[session].Text
 				}
