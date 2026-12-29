@@ -811,6 +811,38 @@ func TestWorkerReportFromBeforeAClearMovesNoOther(t *testing.T) {
 	}
 }
 
+// A worker whose session was resumed and then cleared starts one of its own. That one is on the
+// session too, and so is one that goes to tmux with what "proj worker parent" says.
+func TestWorkerOfAWorkerAfterAResumeAndAClear(t *testing.T) {
+	store := workersOf(t, "s1")
+	startWorker(t, "orchestrator")
+	inherited, err := projWorker("parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude := sleeper(t).Process.Pid
+	look := func(session string) string {
+		return workersOn(store, map[string]rex.OpenSession{session: {Pane: "block:b2", PID: claude, Claude: session}})
+	}
+	look("s1")
+	look("s2")
+	t.Setenv(worker.ParentEnv, strings.TrimSpace(inherited))
+	t.Setenv(worker.IDEnv, "orchestrator")
+	startWorker(t, "nested")
+	named, err := projWorker("parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(worker.ParentEnv, "")
+	t.Setenv(worker.IDEnv, "")
+	if out, err := projWorker("start", "tmux", "--parent", strings.TrimSpace(named)); err != nil {
+		t.Fatal(err, out)
+	}
+	if got := look("s2"); got != "s2: nested working, s2: orchestrator working, s2: tmux working" {
+		t.Errorf("on the board: %s", got)
+	}
+}
+
 // The list is one line for each worker, whatever the session that it was reported for is
 // called, and has its times in the time zone of whoever reads it.
 func TestWorkerListIsSafeToPrintAndLocal(t *testing.T) {

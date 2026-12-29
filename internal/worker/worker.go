@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,7 +151,7 @@ func ParentHere(named string) (Parent, error) {
 		if err != nil {
 			return p, fmt.Errorf("%s: %w", ParentEnv, err)
 		}
-		return p, nil
+		return p.followed(), nil
 	}
 	p := Parent{Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), Block: strings.TrimPrefix(os.Getenv("REX_BLOCK"), blockPrefix)}
 	p.PID, _ = strconv.Atoi(os.Getenv("CLAUDE_PID"))
@@ -158,6 +159,26 @@ func ParentHere(named string) (Parent, error) {
 		return p, nil
 	}
 	return Parent{}, errors.New("no session to report to: pass --parent, set " + ParentEnv + ", or run this from Claude Code")
+}
+
+// followed returns the parent that ParentEnv names as the worker around this process, which
+// IDEnv names, has it on record. The environment keeps the parent from when that worker was
+// started, and the record follows the session through a clear and a resume. A parent of
+// another Claude Code that runs is one that somebody else named, and stays as it is.
+func (p Parent) followed() Parent {
+	store, err := Open()
+	if err != nil || p.PID <= 0 {
+		return p
+	}
+	around, err := store.read(store.path(os.Getenv(IDEnv)))
+	if err != nil || !around.Alive(time.Now()) {
+		return p
+	}
+	same := around.Parent.Block == p.Block && around.Parent.PID == p.PID
+	if _, runs := process(p.PID); runs && !same {
+		return p
+	}
+	return around.Parent
 }
 
 // Worker is one piece of handed-off work.
@@ -184,6 +205,11 @@ type Worker struct {
 
 	// Changed is when it came to its state. The zero time is not known.
 	Changed time.Time `json:"changed,omitzero"`
+
+	// unknown has the fields of its record that this version of proj does not know, as a JSON
+	// object, or is empty. A board can be older than the proj that reports, and what it writes
+	// back has them still. It is a text so that two workers can be compared.
+	unknown string
 }
 
 // Name is what the worker is called where it is shown.
@@ -347,10 +373,35 @@ func (s Store) Undo(w, before Worker) error {
 	return s.write(before)
 }
 
+// unknownIn returns the fields in the record of a worker that the worker has no place for, as
+// Worker.unknown keeps them.
+func unknownIn(record []byte, w Worker) string {
+	var fields, known map[string]json.RawMessage
+	data, err := json.Marshal(w)
+	if err != nil || json.Unmarshal(data, &known) != nil || json.Unmarshal(record, &fields) != nil {
+		return ""
+	}
+	maps.DeleteFunc(fields, func(name string, _ json.RawMessage) bool { return known[name] != nil })
+	if len(fields) == 0 {
+		return ""
+	}
+	data, _ = json.Marshal(fields)
+	return string(data)
+}
+
 func (s Store) write(w Worker) error {
 	data, err := json.Marshal(w)
 	if err != nil {
 		return err
+	}
+	if w.unknown != "" {
+		var fields map[string]json.RawMessage
+		if err := errors.Join(json.Unmarshal([]byte(w.unknown), &fields), json.Unmarshal(data, &fields)); err != nil {
+			return err
+		}
+		if data, err = json.Marshal(fields); err != nil {
+			return err
+		}
 	}
 	// A reader sees the old worker or the new one, and never half of one.
 	tmp, err := os.CreateTemp(s.dir, ".put-*")
@@ -359,6 +410,13 @@ func (s Store) write(w Worker) error {
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	// A computer that loses its power can keep the new name and not the data, unless the data
+	// is on the disk first. An empty record is no worker, and a worker without a process here,
+	// such as one on another host, is still at work then.
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -382,6 +440,7 @@ func (s Store) read(file string) (Worker, error) {
 	case json.Unmarshal(data, &w) != nil || CheckID(w.ID) != nil || s.path(w.ID) != file:
 		return Worker{}, ErrNone
 	}
+	w.unknown = unknownIn(data, w)
 	w.Title, w.Note, w.State, w.Model = clean(w.Title), clean(w.Note), clean(w.State), clean(w.Model)
 	w.Parent.Session, w.Parent.Block = clean(w.Parent.Session), clean(w.Parent.Block)
 	return w, nil

@@ -119,6 +119,42 @@ func TestParentHere(t *testing.T) {
 	}
 }
 
+// What a worker starts reports to the session that the worker itself is with by now: the
+// environment has the one from when it was started. Another session that is named there stays.
+func TestParentHereFollowsTheWorkerAround(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	s, err := Open()
+	must(t, err)
+	me, other := os.Getpid(), sleeper(t).Process.Pid
+	cleared := Parent{Session: "s2", Block: "b1", PID: me, Born: bornOf(me)}
+	resumed := Parent{Session: "s2", Block: "b2", PID: me, Born: bornOf(me)}
+	must(t, s.Put(Worker{ID: "cleared", State: Working, Parent: cleared}))
+	must(t, s.Put(Worker{ID: "resumed", State: Working, Parent: resumed}))
+	must(t, s.Put(Worker{ID: "over", State: Working, Parent: resumed, PID: nobody}))
+	before := Parent{Session: "s1", Block: "b1", PID: nobody}
+	elsewhere := Parent{Session: "s9", Block: "b9", PID: other, Born: bornOf(other)}
+	for name, tt := range map[string]struct {
+		around    string
+		env, want Parent
+	}{
+		"the session was cleared":          {"cleared", Parent{Session: "s1", Block: "b1", PID: me}, cleared},
+		"it was resumed and cleared":       {"resumed", before, resumed},
+		"a session by its ID alone":        {"resumed", Parent{Session: "s9"}, Parent{Session: "s9"}},
+		"a session of another Claude Code": {"resumed", elsewhere, elsewhere},
+		"the worker is over":               {"over", before, before},
+		"the worker is not on record":      {"none", before, before},
+		"the environment names no worker":  {"", before, before},
+	} {
+		t.Setenv(IDEnv, tt.around)
+		t.Setenv(ParentEnv, tt.env.String())
+		if got, err := ParentHere(""); err != nil || got != tt.want {
+			t.Errorf("%s: %+v, %v, want %+v", name, got, err, tt.want)
+		}
+	}
+}
+
 // bornOf is when a process started, or "" for one that does not run.
 func bornOf(pid int) string {
 	born, _ := process(pid)
@@ -408,6 +444,36 @@ func TestChangedIsOptional(t *testing.T) {
 			t.Errorf("the record of %s reads %s", id, data)
 		}
 	}
+}
+
+// A change keeps the fields of a record that this version does not know, and so does an undo.
+// A field that it knows and that the change empties is gone, and a new report starts afresh.
+func TestUnknownFieldsAreKept(t *testing.T) {
+	s := newStore(t)
+	must(t, os.Mkdir(s.dir, 0o700))
+	const later = `{"id":"x","state":"idle","note":"n","parent":{"session":"s1","block":"b1","pid":99999999},"since":"2026-01-02T03:04:05Z","color":"red","pages":{"at":[1,2.50]}}`
+	has := func(want bool, not string) {
+		t.Helper()
+		data, err := os.ReadFile(s.path("x"))
+		must(t, err)
+		text := string(data)
+		if got := strings.Contains(text, `"color":"red"`) && strings.Contains(text, `"pages":{"at":[1,2.50]}`); got != want || strings.Contains(text, not) {
+			t.Errorf("the record is %s, want the unknown fields: %v, and no %s", text, want, not)
+		}
+	}
+	must(t, os.WriteFile(s.path("x"), []byte(later), 0o600))
+	_, err := s.Change("x", func(w *Worker) { w.State, w.Note = Working, "" })
+	must(t, err)
+	has(true, `"note"`)
+	must(t, s.follow(Parent{Session: "s2", Block: "b1", PID: nobody}))
+	has(true, `"s1"`)
+
+	report := Worker{ID: "x", State: Blocked}
+	before, err := s.Report(report, false)
+	must(t, err)
+	has(false, `"s2"`)
+	must(t, s.Undo(report, before))
+	has(true, Blocked)
 }
 
 // Open takes over the records in the folder "tasks", and leaves them where they are when the
