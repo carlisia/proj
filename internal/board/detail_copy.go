@@ -485,6 +485,15 @@ func (s *selection) taken(said bool, rows int, do func(row, from, to int)) {
 	}
 }
 
+// leavesOut reports whether a row over the message is that of the buttons, or the empty one before it,
+// and the selection only goes past them. One that begins on the buttons has their text.
+func (s *selection) leavesOut(d detailDrawing, row int) bool {
+	if s.card != nil || !s.from.said && s.from.row == d.buttons {
+		return false
+	}
+	return row == d.buttons || row == d.buttons-1 && len(d.over[row]) == 0
+}
+
 // text returns what is selected in a drawing of the detail, and whether a line of it lacks its middle,
 // see claude.IsCut. It is the text and not its layout: rows that a line was wrapped into are one line,
 // code is as Claude wrote it, and between the parts of a row over the message is one space. A table
@@ -506,7 +515,16 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 		}
 		lines, asides = append(lines, part), append(asides, aside)
 	}
-	s.taken(false, len(d.over), func(row, from, to int) { add(readRow(d.over[row]), from, to, false) })
+	s.taken(false, len(d.over), func(row, from, to int) {
+		if s.leavesOut(d, row) {
+			return
+		}
+		r := readRow(d.over[row])
+		if s.card == nil && ansi.StringWidth(r.text) > d.room {
+			r.source, r.dots = r.text, max(1, d.room-len("..."))
+		}
+		add(r, from, to, false)
+	})
 
 	tables := s.pickedOf(d)
 	var begun *table // whose cell the last line has some of
@@ -559,6 +577,9 @@ func (m model) showSelected(d detailDrawing, edge int) {
 		}
 	}
 	m.copying.taken(false, len(d.over), func(row, from, to int) {
+		if m.copying.leavesOut(d, row) {
+			return
+		}
 		from, to = readRow(d.over[row]).bounds(from, to, left, false)
 		mark(row, from, to)
 	})

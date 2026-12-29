@@ -95,19 +95,6 @@ func lasting(d time.Duration) string {
 	return count(int(d.Hours()/24), "day")
 }
 
-// flow puts items on lines of a width, as many on each as there is room for.
-func flow(items []string, width int) []string {
-	var lines []string
-	for _, item := range items {
-		if n := len(lines); n > 0 && lipgloss.Width(lines[n-1]+keyGap+item) <= width {
-			lines[n-1] += keyGap + item
-			continue
-		}
-		lines = append(lines, item)
-	}
-	return lines
-}
-
 // goal is the goal that a recap names, without the label that it may have there, which the
 // detail and a card have their own for.
 func goal(said string) string {
@@ -291,6 +278,46 @@ func (on actions) line() []span {
 		spans = append(spans, a.spans...)
 	}
 	return spans
+}
+
+// headLines are the lines of the detail over its buttons: the name of the session, its state, where it
+// is, and an empty one.
+const headLines = 4
+
+// buttonsAt is the line of the detail that has its buttons, in a height. It goes by the size of the
+// terminal alone, so it is the same for every session, and while the footer says something: the last of
+// the lines over it go where what a session asks, with as many rows as that can have, would else have no
+// room below. The name stays longest.
+func (m model) buttonsAt(height int) int {
+	quiet := height + m.footerHeight() - quietFooter
+	return min(headLines, max(quiet-1-maxAskLines, 1), height-1)
+}
+
+// whereabouts is where a session is, in one line of a width: the number of its project with the
+// category, its tab, its folder and its model. Where it is too long the model is cut first, and then
+// the folder and the category, before the tab and the number.
+func (m model) whereabouts(s session, width int) string {
+	const dots = "..."
+	join := func(parts ...string) string {
+		return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), keyGap)
+	}
+	number, category := "", ""
+	if !isNoProject(s.project) {
+		if parts := namePattern.FindStringSubmatch(s.project.Name); parts != nil {
+			number = parts[1]
+		}
+		category = m.in(s.project.Category)
+	}
+	project, rest := strings.TrimSpace(number+category), join(s.location(""), modelText(s.did.Model))
+	whole := join(project, s.tab, rest)
+	if s.tab != "" && lipgloss.Width(whole) > width {
+		room := width - lipgloss.Width(keyGap+s.tab)
+		if rest != "" {
+			room -= len(dots) // which end the line in place of the rest
+		}
+		whole = join(ansi.Truncate(project, max(0, room), dots), s.tab, rest)
+	}
+	return ansi.Truncate(whole, width, dots)
 }
 
 // detailButtons are the keys that act on the session of the detail, in a line of a width under its
@@ -588,7 +615,7 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 
 // renderDetail draws the detail of the selected session in a width, as lines of a height, and
 // says which of them has its buttons. From the top it has the session's name, its state, where it
-// is, what it asks, and the keys that act on it. Under those comes what there is to say about it,
+// is, the keys that act on it, and what it asks. Under those comes what there is to say about it,
 // each part under a label, and its latest message, in the rows that the rest leaves: the end of
 // it, or the part that the user scrolled to.
 //
@@ -605,6 +632,9 @@ type detailDrawing struct {
 
 	// These are the lines with the buttons and with the count of the workers, or -1.
 	buttons, count int
+
+	// room is how wide the text is. A row of over that is wider is cut there as it is drawn.
+	room int
 
 	// top is the line of the message that shows first, and end the one that does at its end. Both
 	// are 0 where all of the message shows, or none.
@@ -629,51 +659,35 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		return detailDrawing{buttons: -1, count: -1}
 	}
 	var lines [][]span
-	drawn := detailDrawing{count: -1}
 	did, badge, muted := s.did, s.state.traits(), m.muted()
 	text := detailRoom(width)
+	drawn := detailDrawing{buttons: m.buttonsAt(height), count: -1, room: text}
 	add := func(spans ...span) { lines = append(lines, spans) }
 
-	lines = append(lines, capped(wrapSpans([]span{{s.called(), bold}}, text), maxTitleLines, text)...)
+	add(span{s.called(), bold})
 	state := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
 	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})
 	}
 	add(state...)
-	var where []string
-	if !isNoProject(s.project) {
-		number := ""
-		if parts := namePattern.FindStringSubmatch(s.project.Name); parts != nil {
-			number = parts[1]
-		}
-		where = append(where, strings.TrimSpace(number+m.in(s.project.Category)))
-	}
-	where = slices.DeleteFunc(append(where, s.tab, s.location(""), modelText(did.Model)), func(part string) bool { return part == "" })
-	for _, items := range flow(where, text) {
-		add(span{items, muted})
-	}
+	add(span{m.whereabouts(s, text), muted})
+	add()
+	lines = lines[:drawn.buttons]
+	add(m.detailButtons(s, text).line()...)
 
-	var asked [][]span
 	message := did.Said
 	if s.state.needsYou() {
-		// What the session asks is there whole, under its name at least, or not at all.
-		if asked, message = m.question(s, "", text); len(asked) > max(0, height-2) {
-			asked, message = nil, did.Said
+		// What the session asks is there whole, or not at all, and apart from the buttons where
+		// there is room for that.
+		room := height - len(lines)
+		asked, rest := m.question(s, "", text)
+		if len(asked) > 0 && len(asked) < room {
+			add()
+		}
+		if len(asked) <= room {
+			lines, message = append(lines, asked...), rest
 		}
 	}
-	// An empty line parts what is under the name, where there is room for all of that.
-	gap := 1
-	if len(lines)+gap+len(asked)+gap+1 > height {
-		gap = 0
-		lines = lines[:min(len(lines), max(0, height-len(asked)-1))]
-	}
-	if len(asked) > 0 {
-		lines = append(lines, make([][]span, gap)...)
-		lines = append(lines, asked...)
-	}
-	lines = append(lines, make([][]span, gap)...)
-	drawn.buttons = len(lines)
-	add(m.detailButtons(s, text).line()...)
 
 	// What its work is, what it did last, and what it runs beside that.
 	next, wait := claude.SplitNext(cmp.Or(did.Next, did.StaleNext))

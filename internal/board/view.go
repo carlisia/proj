@@ -366,12 +366,15 @@ func (m model) clip(text string) string {
 
 func (m model) bodyHeight() int { return m.height - m.footerHeight() - m.headerHeight() }
 
+// quietFooter is how many lines the footer has beside the detail while it has nothing else to say.
+const quietFooter = 2
+
 // footerHeight is how many lines the footer has: the floor and the keys, and an empty line and
 // those over it, but for a footer beside the detail that has nothing else to say.
 func (m model) footerHeight() int {
 	lines := len(m.footerLines())
 	if lines == 0 && !m.finding && m.view == sessionsView && m.detailWidth() > 0 {
-		return 2
+		return quietFooter
 	}
 	return 3 + max(1, lines)
 }

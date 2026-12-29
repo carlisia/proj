@@ -282,7 +282,7 @@ func TestCommitWithoutATitle(t *testing.T) {
 	if row := listText(m); !strings.Contains(row, "$ commit ready  "+said) {
 		t.Errorf("the row lacks %q:\n%s", said, row)
 	}
-	if lacks := inOrder(detailText(m), "$ commit ready", said, commitButton); lacks != "" {
+	if lacks := inOrder(detailText(m), "$ commit ready", commitButton, said, saidHeading); lacks != "" {
 		t.Errorf("the detail lacks %q:\n%s", lacks, strings.Join(detailText(m), "\n"))
 	}
 	if card := ansi.Strip(onProjects(m).render()); !strings.Contains(card, said) || strings.Contains(card, claude.Untitled) {
