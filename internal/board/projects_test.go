@@ -150,6 +150,7 @@ func TestEmptyColumnsFold(t *testing.T) {
 // Three columns are empty between a card and the next column, at every width, and the last column
 // goes to the edge of the board. Where a column has no room, its mark has.
 func TestColumnsStandApart(t *testing.T) {
+	t.Parallel()
 	every, _ := everyState(t)
 	every.background = color.Black
 	folded := every

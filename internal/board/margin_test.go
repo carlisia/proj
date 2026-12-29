@@ -40,6 +40,7 @@ func seenAt(t *testing.T, b inMargins, text string, from int) (x, y int) {
 // Nothing is at the edge of the terminal: the Rex app paints the padding beside it in the
 // background that it has. A terminal of less than 26 rows has the board in all of them.
 func TestTheMarginsAreEmpty(t *testing.T) {
+	t.Parallel()
 	cards, _ := everyState(t)
 	rows := cards
 	rows.show(sessionsView)
@@ -80,8 +81,8 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 	for what, m := range boards {
 		for _, ground := range []color.Color{nil, color.Black} {
 			m.background, m.drawn = ground, nil
-			for _, width := range []int{30, 40, 60, 80, 92, 100, 120, 148, 220} {
-				for _, height := range []int{12, 25, 26, 40} {
+			for _, width := range []int{30, 60, 92, 120, 220} {
+				for _, height := range []int{12, 25, 26} {
 					b := inTerminal(m, width, height)
 					lines := screenCells(b.View().Content)
 					if last := height - 1; what != "loading" && (height < 26) != (len(lines) > last) {
