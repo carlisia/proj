@@ -290,7 +290,10 @@ func (s *seen) change(with func(all map[string]lastTurn) bool) {
 	if err == nil && json.Unmarshal(data, &saved) == nil && saved != nil {
 		s.all = saved
 	}
-	if !apply() {
+	// A file that is gone, as from a cache folder that was emptied, is written again with what
+	// this board knows, before another board starts one without it.
+	gone := err != nil && len(s.all) > 0
+	if !apply() && !gone {
 		s.owed = nil
 		return
 	}

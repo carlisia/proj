@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -229,5 +231,39 @@ func TestRefreshesEndWithTheBoard(t *testing.T) {
 		if took := time.Since(start); what == "one that ends" && (!ended || took >= refreshesEnd) || took > 3*refreshesEnd {
 			t.Errorf("%s: waited %s, and it ended: %v", what, took, ended)
 		}
+	}
+}
+
+// A reader finds the name of one provider in the file while several boards write it, and
+// their writing leaves nothing beside it.
+func TestBoardsAtOnceWriteAProviderWhole(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "provider")
+	names := []string{"Claude", "Codex", "Amp"}
+	var boards sync.WaitGroup
+	for range 3 {
+		m := providersBoard(t, strings.Join(names, " "), weekOf("a", 1), weekOf("b", 2), weekOf("c", 3))
+		m.opts.ProviderFile = file
+		boards.Go(func() {
+			for range 500 {
+				m.nextProvider()
+			}
+		})
+	}
+	over := make(chan struct{})
+	go func() { boards.Wait(); close(over) }()
+	for reading := true; reading; {
+		select {
+		case <-over:
+			reading = false
+		default:
+		}
+		if got, err := os.ReadFile(file); err == nil && !slices.Contains(names, string(got)) {
+			t.Errorf("the file has %q", got)
+			break
+		}
+	}
+	<-over
+	if left, err := os.ReadDir(filepath.Dir(file)); err != nil || len(left) != 1 {
+		t.Errorf("the folder has %v, %v; want the file alone", left, err)
 	}
 }

@@ -2,6 +2,7 @@ package board
 
 import (
 	"encoding/base64"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -214,6 +215,28 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	m = look(m, rex.OpenSession{State: "working", Since: at})
 	if m = look(m, asks); m.count(needsYou) != 2 {
 		t.Errorf("after a turn, %d need you", m.count(needsYou))
+	}
+}
+
+// A clearing outlasts the file, as when the cache folder is emptied while a board is up: the
+// board that knows of it puts it on file again, for the others.
+func TestClearingOutlastsItsFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "proj", "seen.json")
+	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
+	asks := rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: time.Now().Add(-time.Hour)}
+	look := func(m model) model {
+		return update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": asks}})
+	}
+	m, pick := clearBoard(t, opts)
+	m = press(pick(onProjects(look(m)), "P-001 a"), clearKey)
+	if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+		t.Fatal(err)
+	}
+	m = look(m)
+	second, _ := clearBoard(t, opts)
+	second = look(second)
+	if m = look(m); m.count(needsYou) != 0 || second.count(needsYou) != 0 {
+		t.Errorf("%d need you on the board that cleared, and %d on a later one", m.count(needsYou), second.count(needsYou))
 	}
 }
 
