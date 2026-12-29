@@ -331,14 +331,14 @@ func TestCardNamesItsFolder(t *testing.T) {
 
 func TestProjectCardNamesItsPosition(t *testing.T) {
 	for _, c := range []struct{ name, label, want string }{
-		{"P-001 a plan", "K1 - Something else", "\u2502 K1  repo/ "},
-		{"P-001 a plan", "Something else", "\u2502 repo/ "},
+		{"P-001 a plan", "K1 - Something else", "  K1  repo/ "},
+		{"P-001 a plan", "Something else", "  repo/ "},
 	} {
 		m, _ := newBoard(t, map[string]string{c.name: "active"}, Options{})
 		m.all[0].Session, m.all[0].Cwd = "s1", "/work/repo"
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Label: c.label}}})
 		lines := strings.Split(ansi.Strip(m.renderCard(*m.selected(), 40, false)), "\n")
-		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[1], "\u2502 a plan ") || !strings.HasPrefix(last, c.want) {
+		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[1], "  a plan ") || !strings.HasPrefix(last, c.want) {
 			t.Errorf("under the label %q the card goes from %q to %q, want %q", c.label, lines[1], last, c.want)
 		}
 	}

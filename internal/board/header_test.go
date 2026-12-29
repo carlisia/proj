@@ -332,8 +332,8 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	}
 	// A card is where it is drawn, under the filters.
 	m = press(tap(m, "All"), "g")
-	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "\u2502 b") })
-	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "\u2502 b")
+	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "  b ") })
+	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "  b ")
 	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
 		t.Errorf("a click on P-002 selects %s", m.selected().Name)
 	}

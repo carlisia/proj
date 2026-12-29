@@ -163,8 +163,8 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 }
 
 // What is selected has every character of its text in the ink that it had, on another ground, and
-// covers the same cells: the ground takes the place of the outline of a card. It is so on a terminal
-// that does not tell its background too.
+// covers the same cells: the ground takes the place of the outline of a card, and leaves its stripe
+// as it is. It is so on a terminal that does not tell its background too.
 func TestSelectionChangesTheGroundAlone(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
@@ -187,6 +187,12 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 				}
 				for x, was := range line {
 					now := at[x]
+					if x == 0 && striped(s) {
+						if now != was {
+							t.Fatalf("on %v, the stripe of %s is %+v in line %d, and %+v when it is selected", background, p.Name, was, y, now)
+						}
+						continue
+					}
 					if isOpen && (y == 0 || y == len(plain)-1 || x == 0 || x == len(line)-1) {
 						if was.ground != "" || now.ground != "" || was == now {
 							t.Fatalf("on %v, the edge of %s at %d,%d is %+v, and %+v when it is selected", background, p.Name, x, y, was, now)
@@ -209,9 +215,59 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 	}
 }
 
+// striped reports whether the card of a session has a stripe.
+func striped(s session) bool { return s.state.needsYou() || s.state == stateUnread }
+
+// A card has a stripe in the color of its state when it needs the user or is unread, cleared or not.
+// It is the first column of the card and one line without a gap: from the middle of the top row,
+// where the outline and the ground of a selected card start, to the middle of the last one. So the
+// stripes of two cards never meet. Any other card has its outline there, and a line of the list has
+// nothing. The stripe takes no room: the text is where it is without one.
+func TestACardHasTheStripeOfItsState(t *testing.T) {
+	m, _ := everyState(t)
+	for _, background := range []color.Color{nil, color.Black, color.White} {
+		m.background = background
+		seen := map[state]bool{}
+		for _, cleared := range []bool{false, true} {
+			for i := range m.sessions {
+				if s := &m.sessions[i]; cleared && s.state == stateAsks {
+					s.state, s.cleared = stateUnread, true
+				}
+			}
+			for _, p := range m.all {
+				s, isOpen := m.session(p)
+				for _, picked := range []bool{false, true} {
+					cells := screenCells(m.renderCard(p, 40, picked))
+					hue := m.strong(s.state.traits().hue)
+					for y, line := range cells {
+						want := cell{text: " ", ground: groundOf(hue)}
+						switch y {
+						case 0:
+							want = cell{text: "\u2584", ink: inkOf(hue)}
+						case len(cells) - 1:
+							want = cell{text: "\u2580", ink: inkOf(hue)}
+						}
+						if got := line[0]; isOpen && striped(s) != (got == want) || !isOpen && got.text != " " {
+							t.Errorf("on %v, %s in state %q, selected %v: line %d starts with %+v, a stripe is %+v", background, p.Name, s.state, picked, y, got, want)
+						}
+						if len(line) != 40 || isOpen && y > 0 && y < len(cells)-1 && line[1].text != " " {
+							t.Errorf("on %v, %s, selected %v: line %d has %d columns, and %+v after its edge", background, p.Name, picked, y, len(line), line[1])
+						}
+					}
+					seen[s.state] = true
+				}
+			}
+		}
+		m, _ = everyState(t)
+		if len(seen) < 7 {
+			t.Fatalf("the cards have the states %v alone", seen)
+		}
+	}
+}
+
 // Yellow tells of what needs the user and of a limit that is close, and of nothing else: it is on
-// the state of such a card, on the mark of their filter, and on the line of the limit. A limit
-// that will last has none, and neither has a failure. No card has a ground in the color of a state.
+// the stripe and the state of such a card, on the mark of their filter, and on the line of the
+// limit. A limit that will last has none, and neither has a failure, whose stripe is red.
 func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProjects, widestHours...) }
 
 func yellowOnTheProjects(t *testing.T) {
@@ -226,12 +282,18 @@ func yellowOnTheProjects(t *testing.T) {
 			for _, name := range []string{"ask", "commit"} {
 				m = pick(t, m, name)
 				var words []string
+				stripes, failed := 0, 0
 				lines := screenCells(m.render())
 				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
 					word := ""
 					for _, c := range line {
-						if c.ground == groundOf(alarm) || c.ground == groundOf(amber) {
-							t.Errorf("on %v, %q is on the color of a state", background, c.text)
+						isEnd := c.text == "\u2584" || c.text == "\u2580"
+						if c.ground == groundOf(amber) || isEnd && c.ink == inkOf(amber) {
+							stripes++
+							continue
+						}
+						if c.ground == groundOf(alarm) || isEnd && c.ink == inkOf(alarm) {
+							failed++
 						}
 						if c.ink == inkOf(amber) {
 							word += c.text
@@ -246,6 +308,12 @@ func yellowOnTheProjects(t *testing.T) {
 				slices.Sort(words)
 				if want := []string{"!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
 					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
+				}
+				// Each card has a line for its title, its state, what it asks for and its tab, and
+				// one above and below them. One names a worker, and the selected one has two more
+				// for its button.
+				if stripes != 3*6+1+2 || failed != 6 {
+					t.Errorf("on %v, with %s selected: %d cells of the yellow stripes and %d of the red one, want %d and 6", background, name, stripes, failed, 3*6+1+2)
 				}
 			}
 		}
