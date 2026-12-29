@@ -224,8 +224,8 @@ func TestTwoTabsNeedYouOnce(t *testing.T) {
 			}
 			m = update(m, look)
 			said := base64.StdEncoding.EncodeToString(fmt.Appendf(nil, "%d need you", tt.needs))
-			if header := ansi.Strip(m.render()); !strings.Contains(header, fmt.Sprintf("! needs you %d", tt.needs)) || !strings.Contains(m.statusReport(), said) {
-				t.Errorf("the board does not count %d:\n%s\n%q", tt.needs, header, m.statusReport())
+			if header := viewsText(m); !strings.Contains(header, fmt.Sprintf("SESSIONS 2  ! %d  ", tt.needs)) || !strings.Contains(m.statusReport(), said) {
+				t.Errorf("the board does not count %d: %q, %q", tt.needs, header, m.statusReport())
 			}
 		})
 	}

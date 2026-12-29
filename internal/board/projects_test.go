@@ -62,7 +62,7 @@ func TestBadge(t *testing.T) {
 	m.all[0].Session = "s1"
 	m.place(m.all)
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked"}}})
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "! needs you") {
+	if out := aboveFloor(m); !strings.Contains(out, "! asks") {
 		t.Errorf("no badge in:\n%s", out)
 	}
 }

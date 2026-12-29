@@ -525,26 +525,52 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	return m, nil
 }
 
+// clickViews takes a click on the row of the views, and reports whether something is there. A name
+// puts its view up, and that of the projects takes the filter off when they are up already. A count
+// puts up its view, with its group or its filter. The counts of the projects are of every category,
+// so one that is clicked from the sessions puts them all up.
+func (m *model) clickViews(x int) bool {
+	row := m.headRow()
+	for _, name := range row.names {
+		if x < name.x || x >= name.x+lipgloss.Width(name.text) {
+			continue
+		}
+		if name.view == m.view && m.view == projectsView {
+			m.setFilter(everything)
+		}
+		m.show(name.view)
+		return true
+	}
+	for _, c := range row.chips {
+		if x < c.x || x >= c.end() {
+			continue
+		}
+		from := m.view
+		if m.show(c.view); c.view == sessionsView {
+			m.goToGroup(c.group)
+			return true
+		}
+		if from == sessionsView && len(m.stops()) > 1 && !m.showsAll() {
+			picked := m.picked
+			m.showCategory(project.All)
+			m.picked = picked
+		}
+		m.setFilter(c.filter)
+		return true
+	}
+	return false
+}
+
 // click selects what is under the pointer. A card selected before opens on the release.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.hush()
 	m.held.key, m.held.unsorted, m.aimed = "", false, aim{}
-	if m.onNames(y, viewRow) && !m.short() {
-		for _, name := range m.headRow().names {
-			if x >= name.x && x < name.x+lipgloss.Width(name.text) {
-				m.show(name.view)
-				return m, nil
-			}
-		}
+	onViews := m.onNames(y, viewRow)
+	if onViews && m.clickViews(x) {
+		return m, nil
 	}
-	onChips := m.onNames(y, viewRow)
 	if m.view == sessionsView {
-		if onChips {
-			for _, c := range m.headRow().chips {
-				if x >= c.x && x < c.end() {
-					m.goToGroup(c.group)
-				}
-			}
+		if onViews {
 			return m, nil
 		}
 		return m.clickList(x, y)
@@ -553,13 +579,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 		m.goToCategory(category)
 		return m, nil
 	}
-	if onChips {
-		for _, c := range m.headRow().chips {
-			if x >= c.x && x < c.end() {
-				m.setFilter(c.filter)
-				break
-			}
-		}
+	if onViews {
 		return m, nil
 	}
 	if y == m.headerHeight() {
@@ -723,7 +743,7 @@ func (m *model) clear() {
 	// The view stays with the other cards of the filter while there are any, for the user to
 	// go on with them. A filter that the key emptied would give way to all cards: the view
 	// goes with the card instead.
-	if m.view == projectsView && m.count(m.filter) == 0 {
+	if m.view == projectsView && m.countHere(m.filter) == 0 {
 		m.goWith(*p)
 	}
 	m.place(m.all)

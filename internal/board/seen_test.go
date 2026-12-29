@@ -152,8 +152,8 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	m = press(m, clearKey)
 	rests := func(what string, m model) {
 		t.Helper()
-		out := ansi.Strip(m.render())
-		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, " ! needs you 1 ", " + unread 1 "} {
+		out := viewsText(m) + "\n" + aboveFloor(m)
+		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, "  Open 2  ! 1  + 1  * 0  o 0\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: the board lacks %q:\n%s", what, want, out)
 			}
@@ -287,7 +287,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 	m = press(m, clearKey)
 	m = update(m, m.loadSessions()())
-	if out := ansi.Strip(m.render()); m.count(needsYou) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
+	if out := aboveFloor(m); m.count(needsYou) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
 		t.Errorf("cleared, %d need you:\n%s", m.count(needsYou), out)
 	}
 	next, cmd := m.press("enter")

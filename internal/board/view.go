@@ -59,16 +59,25 @@ func (m model) render() string {
 	name := ""
 	if p := m.selected(); p != nil {
 		name = m.name(*p)
-	} else if m.count(everything) == 0 && m.view == projectsView && m.showsAll() {
+	} else if m.countHere(everything) == 0 && m.view == projectsView && m.showsAll() {
 		name = "no projects yet; \"proj new TITLE\" makes one"
-	} else if m.count(everything) == 0 && m.view == projectsView {
+	} else if m.countHere(everything) == 0 && m.view == projectsView {
 		name = "no projects" + m.in(m.category) + " yet; \"proj new TITLE\" makes one"
 	}
 	return m.withHelp(header + body + "\n" + m.clip(m.footer(name)))
 }
 
-// floorLine closes the columns off from the footer, across the whole width.
-func (m model) floorLine() string { return dim.Render(strings.Repeat(floor, m.width)) }
+// floorLine closes the columns off from the footer, across the whole width. At its right it says
+// what the marks of the header mean, where the board is wide enough for that.
+func (m model) floorLine() string {
+	const after = 2
+	words := " " + strings.Join(marksInWords(), "  ") + " "
+	before := m.width - lipgloss.Width(words) - after
+	if before < after {
+		return dim.Render(strings.Repeat(floor, m.width))
+	}
+	return dim.Render(strings.Repeat(floor, before) + words + strings.Repeat(floor, after))
+}
 
 // footer is a line that closes the columns off, a line for the selection, or the footerLines
 // in its place, and, after an empty line, a line of keys. Beside the detail, which starts with
@@ -93,10 +102,12 @@ func (m model) footer(name string) string {
 	lines := m.footerLines()
 	if len(lines) == 0 {
 		note := ""
-		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   only %s (%s)", strings.TrimSpace(m.layChips(m.chips(), 0, true)[m.filter].text), filterKey)
+		if m.filter != everything && m.view == projectsView {
+			note = fmt.Sprintf("   %s (%s)", m.filterInWords(), filterKey)
 		}
-		lines = []string{m.withClosedNote(name+dim.Render(m.selectedIn()), m.width) + dim.Render(note)}
+		room := max(0, m.width-lipgloss.Width(note))
+		name = ansi.Truncate(m.withClosedNote(name+dim.Render(m.selectedIn()), room), room, cutMark)
+		lines = []string{name + dim.Render(note)}
 	}
 	help, end := "", 0
 	for _, k := range m.hints() {
@@ -123,6 +134,9 @@ func (m model) selectedIn() string {
 	if m.view == projectsView && m.headerHeight() == 0 {
 		if m.showsAll() {
 			return "   all categories"
+		}
+		if m.filter != everything {
+			return "" // the words for the filter have it
 		}
 		return m.in(m.category)
 	}

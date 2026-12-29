@@ -140,8 +140,8 @@ func (m *model) place(projects []project.Project) {
 			m.choose(0)
 		}
 	}
-	// A filter that lets nothing through gives way to the nearest one before it that does,
-	// in the order of the chips. All cards come first, so the way ends there.
+	// A filter that lets nothing through in any category gives way to the nearest one before it
+	// that does, in the order of the chips. All cards come first, so the way ends there.
 	for m.filter > everything && m.count(m.filter) == 0 {
 		m.filter--
 	}

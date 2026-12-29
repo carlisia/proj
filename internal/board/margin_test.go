@@ -130,7 +130,7 @@ func TestThePointerIsOnWhatItShows(t *testing.T) {
 	// The first and the last column of a view's name, and those beside them.
 	b := inTerminal(cards, width, height)
 	x, y := seenAt(t, b, "  SESSIONS ", 0)
-	end := x + ansi.StringWidth(b.viewNames()[0].text)
+	end := x + ansi.StringWidth(b.headRow().names[0].text)
 	for at, want := range map[int]view{x - 1: sessionsView, x: sessionsView, end - 1: sessionsView, end: projectsView} {
 		if got := click(b, at, y).view; got != want {
 			t.Errorf("a click in column %d, with the name from %d to %d, puts view %d up, want %d", at, x, end, got, want)

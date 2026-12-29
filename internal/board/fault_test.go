@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
@@ -173,14 +172,14 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
-	out := ansi.Strip(m.render())
+	out := aboveFloor(m)
 	for _, want := range []string{"? no report", "? paused for a ...", " Open 3 "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is not on the board", want)
 		}
 	}
-	if n := strings.Count(out, "o idle"); n != 2 {
-		t.Errorf("idle is on the board %d times, want the card of the one that is and its count", n)
+	if n := strings.Count(out, "o idle"); n != 1 {
+		t.Errorf("idle is on the board %d times, want the card of the one that is", n)
 	}
 }
 

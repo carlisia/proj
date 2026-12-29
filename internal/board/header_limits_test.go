@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
@@ -137,14 +138,14 @@ func TestProviderWithoutLimits(t *testing.T) {
 		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "  limits not known  Codex  \n", false},
 		{"a long reason", usage.Limits{Unknown: strings.Repeat("no answer ", 20)}, "limits not known: no answ", false},
 	} {
-		for _, width := range []int{160, 110, 107} {
+		for _, width := range []int{160, 130} {
 			m := press(providersBoard(t, "Claude Codex", claude, codex), usageKey)
 			m = tell(update(m, tea.WindowSizeMsg{Width: width, Height: 40}), claude, tt.limits)
 			text := strings.Join(headerText(m), "\n")
 			if !strings.Contains(text, tt.want) || strings.Contains(text, "%") != tt.bar || strings.Contains(text, "ago") != (tt.what == "an old balance") {
 				t.Errorf("%s, at %d: no %q, or more than it, in:\n%s", tt.what, width, tt.want, text)
 			}
-			if !strings.Contains(closer(text), "SESSIONS 8  PROJECTS 4  \u2502") {
+			if !strings.Contains(closer(text), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0") {
 				t.Errorf("%s, at %d: the views are cut off:\n%s", tt.what, width, text)
 			}
 		}
@@ -191,7 +192,7 @@ func providersTakeTurns(t *testing.T) {
 				under := func(m model) string {
 					return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight():], "\n")
 				}
-				below, filters := under(m), chipsText(m)
+				below, filters := under(m), viewsText(m)
 				for i, name := range names {
 					lines := headerText(m)
 					place := fmt.Sprintf("%d/%d", i+1, len(names))
@@ -207,7 +208,7 @@ func providersTakeTurns(t *testing.T) {
 					if size[0] >= 150 && !strings.Contains(lines[top+1], place) {
 						t.Errorf("%s, %v, view %d: gave way to one limit:\n%s", tt.what, size, view, strings.Join(lines, "\n"))
 					}
-					if m.headerHeight() != height || under(m) != below || view == projectsView && chipsText(m) != filters {
+					if m.headerHeight() != height || under(m) != below || view == projectsView && viewsText(m) != filters {
 						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is beside or under it", tt.what, size, view, name, m.headerHeight(), height)
 					}
 					for _, line := range lines {
@@ -439,35 +440,31 @@ func oneProviderHeader(t *testing.T) {
 	fable, hours := week, ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second)
 	fable.Name, fable.Used = "Fable", 22
 	now := time.Now()
-	const views = "SESSIONS 8  PROJECTS 4  \u2502  "
-	// The pills are those of SESSIONS 8 and of the first group, with PROJECTS 4 and the line between.
-	edge := func(left, line, right string, pad, group int) string {
+	// The pills are those of SESSIONS 8 and of the first group, with the room of a second digit and an
+	// empty column between.
+	edge := func(left, line, right string, pad int) string {
 		pill := func(width int) string { return left + strings.Repeat(line, width+2*pad-2) + right }
-		return strings.Repeat(" ", pillPad-pad) + pill(10) + strings.Repeat(" ", 10+1+4*pad) + pill(group)
+		return strings.Repeat(" ", pillPad-pad) + pill(10) + "  " + pill(3)
 	}
 	for _, tt := range []struct {
 		width, height int
 		limits        []usage.Limit
-		groups        string
-		pad, pill     int
+		names         string
+		pad           int
 		right         []string
 	}{
-		{160, 40, []usage.Limit{week, fable}, "! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1", pillPad, 13, []string{
+		{160, 40, []usage.Limit{week, fable}, "  SESSIONS 8      ! 3    + 1    * 2    o 1       \u2502   PROJECTS 4      Open 3    ! 1    + 1    * 1    o 0  ", pillPad, []string{
 			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
 			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
-		{101, 24, []usage.Limit{hours, week, fable}, "! 3  + 1  * 2  o 1  ? 1", tightPad, 3, []string{
+		{130, 24, []usage.Limit{hours, week, fable}, "  SESSIONS 8    ! 3  + 1  * 2  o 1      \u2502  PROJECTS 4    Open 3  ! 1  + 1  * 1  o 0 ", tightPad, []string{
 			"5h     " + usageBar(3) + " 38%  ~94% by " + clock(hours.Resets, now),
 			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
 			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
 	} {
 		m := update(providersBoard(t, "Claude", toldNow(tt.limits...)), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
-		names := "  " + views + tt.groups + " "
-		if tt.pad == pillPad {
-			names = roomy(names)
-		}
-		left := []string{edge("\u2597", "\u2584", "\u2596", tt.pad, tt.pill), names, edge("\u259d", "\u2580", "\u2598", tt.pad, tt.pill)}
+		left := []string{edge("\u2597", "\u2584", "\u2596", tt.pad), tt.names, edge("\u259d", "\u2580", "\u2598", tt.pad)}
 		widest := 0
 		for _, right := range tt.right {
 			widest = max(widest, ansi.StringWidth(right))
@@ -552,85 +549,310 @@ func inCategories(m model, categories ...string) model {
 	return m
 }
 
-// usageApart checks that the usage table, where the header has room for one, is apart from the names
-// beside it, and that no wider board is without one. It returns whether there is one.
-func usageApart(t *testing.T, m model, narrower bool) bool {
-	t.Helper()
-	chips := m.headRow().chips
-	lines := headerText(m)
-	beside := func(line int) string { return ansi.Cut(lines[line], chips[len(chips)-1].end(), m.width) }
-	rest := beside(viewRow)
-	told := strings.TrimSpace(beside(0)+rest) != ""
-	if told != narrower && (narrower || m.width >= 140) || told && !strings.HasPrefix(rest, "  ") {
-		t.Errorf("%d columns: there are limits: %v, and in a narrower board: %v:\n%s", m.width, told, narrower, strings.Join(lines, "\n"))
+// withMore returns a board with 80 more projects, each with a session, so that no count in the header
+// has a single digit.
+func withMore(m model) model {
+	look := listLook()
+	for _, p := range m.providers {
+		look.limits = append(look.limits, p.limits)
 	}
-	return told
+	m.all = slices.Clone(m.all)
+	for i := range 80 {
+		id := fmt.Sprint("more", i)
+		look.sessions[id] = rex.OpenSession{Label: id, State: string([]state{stateAsks, stateUnread, stateWorking, stateIdle}[i%4])}
+		m.all = append(m.all, project.Project{Name: fmt.Sprintf("P-%d more", 100+i), Dir: id, Status: "active", Session: id})
+	}
+	return update(m, look)
 }
 
-// The row over the sessions has every group at every width, whole or as its mark and its count, and
-// two spaces before the usage table. A click on either end of a group selects its first session,
-// and the group of the selected session is the lit one.
-func TestTheGroupsStayAtEveryWidth(t *testing.T) {
-	const names, marks = "! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1", "! 3  + 1  * 2  o 1  ? 1"
+// Every provider has its name and its place in the header from minMetersWidth on, whatever it can
+// say, whatever is lit, and however many digits the counts have.
+func TestNoProviderIsLeftOut(t *testing.T) {
 	t.Parallel()
-	for _, f := range headerFrames() {
-		if f.view == projectsView {
-			continue
-		}
-		t.Run(f.name, func(t *testing.T) {
+	full := toldNow(ofWindow("5h", 42, 5*time.Hour, 2*time.Hour), ofWindow("All models", 59, 7*aDay, 38*time.Hour))
+	old, credit := full, usage.Limits{Balance: "$17.46 of credit left"}
+	old.At, old.Unknown = time.Now().Add(-26*time.Minute), "signed out"
+	oldCredit := credit
+	oldCredit.At, oldCredit.Unknown = old.At, old.Unknown
+	for what, limits := range map[string][]usage.Limits{
+		"a balance": {full, full, credit}, "signed out": {full, full, {Unknown: "signed out"}},
+		"nothing known": {full, {}, {}}, "old": {old, old, oldCredit},
+	} {
+		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			list := f.board(t)
-			named, told := false, false
-			for width := ansi.StringWidth(marks) + 2*pillPad; width <= 200; width++ {
-				if width == minMetersWidth {
-					named = false // the usage comes in, which takes the room of the names
-				}
-				for _, height := range []int{12, 40} {
-					m := list
-					m.width, m.height = width, height
-					line, chips := ansi.Strip(strings.Split(m.header(), "\n")[namesRow(m)]), m.headRow().chips
-					got := closer(ansi.Cut(line, chips[0].x, chips[len(chips)-1].end()))
-					if got != names && got != marks || ansi.StringWidth(line) != width {
-						t.Fatalf("%s, %dx%d: the groups are %q in %q", f.name, width, height, got, line)
-					}
-					if height == 40 {
-						if named && got != names {
-							t.Errorf("%s: the names of the groups go again at %d columns", f.name, width)
+			board := onItsOwn(headerFrame{limits: limits}.board(t))
+			for _, board := range []model{board, withMore(board)} {
+				for width := minMetersWidth; width <= 140; width += 3 {
+					for lit := range 2 * filters {
+						m := board
+						m.width, m.height, m.view = width, 40, sessionsView
+						if m.goToGroup(group(lit)); lit >= filters {
+							m.view, m.filter = projectsView, lit-filters
 						}
-						named = got == names
-					}
-					if !m.short() {
-						told = usageApart(t, m, told)
-					}
-					for i, c := range chips {
-						for _, x := range []int{c.x, c.end() - 1} {
-							on, _ := m.click(x, namesRow(m))
-							lit := slices.IndexFunc(on.headRow().chips, func(c chip) bool { return c.lit })
-							if want := []string{"B1", "A10", "A2", "A1", "E1"}[i]; chosenTab(on) != want || lit != i || len(on.rows) != 8 {
-								t.Errorf("%s, %dx%d: a click on %q selects %s, with chip %d lit", f.name, width, height, c.text, chosenTab(on), lit)
+						for i, name := range []string{"Claude", "Codex", "Amp"} {
+							m.shown = name
+							if lines := headerText(m); !strings.Contains(strings.Join(lines, "\n"), name) || i > 0 && what != "old" && !strings.Contains(strings.Join(lines, "\n"), fmt.Sprintf("%d/3", i+1)) {
+								t.Fatalf("%d columns, view %d, count %d: %s is not in the header:\n%s", width, m.view, lit, name, strings.Join(lines, "\n"))
 							}
 						}
 					}
 				}
 			}
-			if !named {
-				t.Errorf("%s: the widest terminal lacks the names of the groups", f.name)
-			}
 		})
 	}
 }
 
+// usageApart checks that the header has a usage table wherever one can be, apart from the names beside
+// it.
+func usageApart(t *testing.T, m model) {
+	t.Helper()
+	lines, end := headerText(m), m.headRow().end
+	beside := func(line int) string { return ansi.Cut(lines[line], end, m.width) }
+	rest := beside(viewRow)
+	told := strings.TrimSpace(beside(0)+rest) != ""
+	if told != (m.width >= minMetersWidth) || told && !strings.HasPrefix(rest, "  ") {
+		t.Errorf("%d columns: there are limits: %v:\n%s", m.width, told, strings.Join(lines, "\n"))
+	}
+}
+
+// What the header leaves out for want of room is never what is lit, nor the name of the view that is up
+// for the limits or the categories alone, nor these while it has the other view.
+func TestWhatTheHeaderKeeps(t *testing.T) {
+	t.Parallel()
+	full := headerFrames()[9]
+	board := onItsOwn(full.board(t))
+	for i := range 95 {
+		s := board.sessions[0]
+		s.id = fmt.Sprintf("another-%d", i)
+		board.sessions = append(board.sessions, s)
+	}
+	board.show(projectsView)
+	board.setFilter(open)
+	several := inCategories(board, "personal", "work")
+	for width := 24; width <= 200; width++ {
+		for _, height := range []int{12, 40} {
+			for _, m := range []model{board, several} {
+				m.width, m.height = width, height
+				row := m.headRow()
+				if !slices.ContainsFunc(row.chips, func(c chip) bool { return c.filter == open && c.lit }) {
+					t.Errorf("%dx%d: Open is on, and is not in the header: %+v", width, height, row.chips)
+				}
+				if names, _, _ := m.categoryLine(); len(row.names) == 2 && m.listsCategories() && names == nil {
+					t.Errorf("%dx%d: the header has the other view and no categories", width, height)
+				}
+				if m.spaced().layRow(cutOther).end <= width && len(row.names) == 0 {
+					t.Errorf("%dx%d: the header has room for the name of the view that is up, and has %+v", width, height, row)
+				}
+				if m.show(sessionsView); slices.ContainsFunc(m.headRow().chips, func(c chip) bool { return c.lit && c.view == projectsView }) {
+					t.Errorf("%dx%d: a filter is lit while the sessions are up", width, height)
+				}
+			}
+		}
+	}
+}
+
+// The footer has the words for the marks, and for the filter that is on, as the header has marks alone.
+func TestTheFooterHasTheWordsForTheMarks(t *testing.T) {
+	const marks = " ! needs you  + unread  * working  o idle "
+	m := onProjects(providersBoard(t, "Claude", usage.Limits{}))
+	m.setFilter(needsYou)
+	for width := 40; width <= 60; width++ {
+		m.width = width
+		lines := strings.Split(ansi.Strip(m.footer(strings.Repeat("name ", 20))), "\n")
+		if has := strings.Contains(lines[0], marks); has != (width >= ansi.StringWidth(marks)+4) || ansi.StringWidth(lines[0]) != width {
+			t.Errorf("%d columns: the line over the footer is %q", width, lines[0])
+		}
+		if !strings.HasPrefix(lines[1], "name ") || !strings.HasSuffix(lines[1], "...   only ! needs you 1 (f)") || ansi.StringWidth(lines[1]) > width {
+			t.Errorf("%d columns: the footer says %q", width, lines[1])
+		}
+	}
+}
+
+// The row of the views has the counts of the one that is up at every width, and two spaces before
+// the usage table. What goes, goes in one order: open, the counts of the other view, that view, and
+// the name of the one that is up. A click on either end of a count puts its view up with its group
+// or its filter, and one on a name puts that view up with every project.
+func TestTheCountsStayAtEveryWidth(t *testing.T) {
+	t.Parallel()
+	const sessions, projects = "SESSIONS 8  ! 3  + 1  * 2  o 1", "PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"
+	forms := map[view][]string{}
+	for _, v := range []view{sessionsView, projectsView} {
+		short := strings.Replace(projects, "Open 3  ", "", 1)
+		forms[v] = []string{sessions + "  \u2502  " + projects, sessions + "  \u2502  " + short}
+		if v == sessionsView {
+			forms[v] = append(forms[v], sessions+"  \u2502  PROJECTS 4", sessions, strings.TrimPrefix(sessions, "SESSIONS 8  "))
+		} else {
+			forms[v] = append(forms[v], "SESSIONS 8  \u2502  "+short, short, strings.TrimPrefix(short, "PROJECTS 4  "))
+		}
+	}
+	for _, f := range headerFrames() {
+		for what, categories := range map[string][]string{"no category": nil, "a category": {"personal"}, "more of them": {"personal", "work"}} {
+			if f.view == sessionsView && categories != nil {
+				continue
+			}
+			t.Run(f.name+", "+what, func(t *testing.T) {
+				t.Parallel()
+				board := f.board(t)
+				if categories != nil {
+					board = inCategories(board, categories...)
+				}
+				board = onItsOwn(board)
+				was := map[int]int{12: 4, 40: 4}
+				for width := ansi.StringWidth("! 3  + 1  * 2  o 1") + 2*pillPad; width <= 200; width++ {
+					if width == minMetersWidth {
+						was[40] = 4 // the usage comes in, which takes the room of others
+					}
+					for _, height := range []int{12, 40} {
+						m := board
+						m.width, m.height = width, height
+						line := strings.Split(ansi.Strip(m.header()), "\n")[namesRow(m)]
+						row := m.headRow()
+						got, hasCategory := strings.CutSuffix(closer(ansi.Cut(line, 0, row.end)), "  in personal")
+						form := slices.Index(forms[f.view], got)
+						if form < 0 || form > was[height] || ansi.StringWidth(line) != width || hasCategory && (what != "a category" || form > 0) {
+							t.Fatalf("%dx%d: the row is %q after form %d, in %q", width, height, got, was[height], line)
+						}
+						another := form != was[height]
+						was[height] = form
+						if !m.short() {
+							usageApart(t, m)
+						}
+						if !another && width%10 != 0 {
+							continue // the clicks land as on the last board
+						}
+						for _, c := range row.chips {
+							for _, x := range []int{c.x, c.end() - 1} {
+								on, _ := m.click(x, namesRow(m))
+								if on.view != c.view || c.view == sessionsView && (on.groupAt(on.row()) != c.group || len(on.rows) != 8) || c.view == projectsView && c.count > 0 && on.filter != c.filter {
+									t.Errorf("%dx%d: a click on %q puts view %d up with filter %d", width, height, c.text, on.view, on.filter)
+								}
+							}
+						}
+						for _, name := range row.names {
+							for _, x := range []int{name.x, name.x + ansi.StringWidth(name.text) - 1} {
+								from := m
+								from.setFilter(working)
+								if on, _ := from.click(x, namesRow(m)); on.view != name.view || (on.filter == everything) != (m.view == projectsView && name.view == projectsView) {
+									t.Errorf("%dx%d: a click on %q puts view %d up with filter %d", width, height, name.text, on.view, on.filter)
+								}
+							}
+						}
+					}
+				}
+				if was[12] != 0 || was[40] != 0 {
+					t.Errorf("the widest terminal lacks some of the row: %v", was)
+				}
+			})
+		}
+	}
+}
+
+// The pill of the view that is up and that of a lit count have an empty column between them and
+// around them, on each of their lines, at both paddings, on a rounded short header and at every
+// width. What is lit moves nothing. From 120 columns on, neither does the view, the provider nor a
+// count under 100.
+func TestTwoPillsNeverTouch(t *testing.T) {
+	t.Parallel()
+	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, time.Hour), ofWindow("All models", 41, 7*aDay, 2*aDay))
+	plain := onItsOwn(providersBoard(t, "Claude Codex", limits, toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))))
+	many := withMore(plain)
+	if got, want := viewsText(many), "SESSIONS 88  ! 23  + 21  * 22  o 21  \u2502  PROJECTS 84  Open 83  ! 21  + 21  * 21  o 20"; got != want {
+		t.Fatalf("the row is %q, want %q", got, want)
+	}
+	everyCategory := inCategories(plain, "personal", "work")
+	everyCategory.category = project.All
+	for what, boards := range map[string][]model{"no category": {plain, many}, "a category": {inCategories(plain, "personal")},
+		"categories": {inCategories(plain, "personal", "work")}, "all of them": {everyCategory}} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			for i, board := range boards {
+				boards[i] = onItsOwn(board)
+			}
+			pillsApart(t, boards)
+		})
+	}
+}
+
+// pillsApart checks boards that differ in their counts alone.
+func pillsApart(t *testing.T, boards []model) {
+	places := func(row headRow) (at []int) {
+		for _, name := range row.names {
+			at = append(at, name.x)
+		}
+		return at
+	}
+	paddings := map[int]bool{}
+	for width := 24; width <= 200; width += 4 {
+		for _, height := range []int{12, 40} {
+			same := places(update(boards[0], tea.WindowSizeMsg{Width: width, Height: height}).headRow())
+			for n, board := range boards {
+				for turn := range 4 {
+					m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+					v := []view{sessionsView, projectsView}[turn%2]
+					m.show(v)
+					m.shown, m.opts.Rounded = []string{"Claude", "Codex"}[turn/2], turn/2 == 1
+					var was []int
+					for lit := range 4 {
+						if v == sessionsView {
+							m.goToGroup(group(lit))
+						} else {
+							m.filter = needsYou + filter(lit)
+						}
+						paddings[m.spaced().padding] = true
+						row := m.headRow()
+						at := places(row)
+						if width >= 120 && !slices.Equal(at, same) {
+							t.Fatalf("%dx%d, board %d, view %d, provider %d: the names are at %v, want %v", width, height, n, v, turn/2, at, same)
+						}
+						var pills [][2]int
+						for _, name := range row.names {
+							if name.view == v {
+								pills = append(pills, [2]int{name.x, name.x + ansi.StringWidth(name.text)})
+							}
+						}
+						for _, c := range row.chips {
+							if at = append(at, c.x); c.lit {
+								pills = append(pills, [2]int{c.x, c.end()})
+							}
+						}
+						if was != nil && !slices.Equal(at, was) {
+							t.Fatalf("%dx%d, view %d: with count %d lit the parts are at %v, and were at %v", width, height, v, lit, at, was)
+						}
+						if was = at; len(pills) != min(1, len(row.names))+1 {
+							t.Fatalf("%dx%d, view %d: %d pills", width, height, v, len(pills))
+						}
+						drawn := strings.Split(m.header(), "\n")
+						lines := screenCells(strings.Join(drawn[:min(len(drawn), viewRow+2)], "\n"))
+						for y := range lines {
+							for _, pill := range pills {
+								for _, x := range []int{pill[0] - 1, pill[1]} {
+									if x >= 0 && x < len(lines[y]) && (lines[y][x].text != " " || lines[y][x].ground != "") {
+										t.Fatalf("%dx%d, view %d, count %d: %+v is against a pill in column %d of line %d:\n%s", width, height, v, lit, lines[y][x], x, y, ansi.Strip(m.header()))
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(paddings) != 2 {
+		t.Errorf("the boards had the paddings %v alone", paddings)
+	}
+}
+
 // The group that is lit in the header is that of the selected session: it moves with the selection,
-// with tab, and with the session to its next state, and leaves the rows of the list as they are.
+// with tab, and with the session to its next state, and leaves the rows of the list as they are. A
+// session without a known state has no count there.
 func TestTheLitGroupIsThatOfTheSelection(t *testing.T) {
 	m, _ := listBoard(t)
 	m = update(m, tea.BackgroundColorMsg{Color: color.Black})
 	lit := func(m model) string {
 		t.Helper()
-		_, chips, _ := strings.Cut(strings.Split(m.header(), "\n")[viewRow], "\u2502")
 		var on []string
 		text, ground := "", ""
-		for _, c := range screenCells(chips)[0] {
+		for _, c := range screenCells(m.header())[viewRow] {
 			if c.ground != ground {
 				if ground != "" {
 					on = append(on, strings.TrimSpace(text))
@@ -643,7 +865,7 @@ func TestTheLitGroupIsThatOfTheSelection(t *testing.T) {
 	}
 	rows := tabs(m)
 	for _, tt := range []struct{ keys, want string }{
-		{"g", "! needs you 3"}, {"j j", "! needs you 3"}, {"j", "+ unread 1"}, {"tab", "* working 2"}, {"tab", "o idle 1"}, {"G", "? unknown 1"}, {"tab", "! needs you 3"}, {"shift+tab k", "o idle 1"},
+		{"g", "SESSIONS 8, ! 3"}, {"j j", "SESSIONS 8, ! 3"}, {"j", "SESSIONS 8, + 1"}, {"tab", "SESSIONS 8, * 2"}, {"tab", "SESSIONS 8, o 1"}, {"G", "SESSIONS 8"}, {"tab", "SESSIONS 8, ! 3"}, {"shift+tab k", "SESSIONS 8, o 1"},
 	} {
 		if m = press(m, strings.Fields(tt.keys)...); lit(m) != tt.want || tabs(m) != rows {
 			t.Errorf("after %s the header has %q lit, want %q, over %s", tt.keys, lit(m), tt.want, tabs(m))
@@ -651,63 +873,8 @@ func TestTheLitGroupIsThatOfTheSelection(t *testing.T) {
 	}
 	look := listLook()
 	look.sessions["s5"] = rex.OpenSession{Label: "A1 - tax forms", State: "working"}
-	if m = update(m, look); lit(m) != "* working 3" {
+	if m = update(m, look); lit(m) != "SESSIONS 8, * 3" {
 		t.Errorf("after its session went to work the header has %q lit", lit(m))
-	}
-}
-
-// The row over the projects is never cut at the marks and the counts of its filters, and never
-// has the usage table against them. A click on either end of each filter sets it.
-func TestTheFiltersStayAtEveryWidth(t *testing.T) {
-	t.Parallel()
-	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, time.Hour), ofWindow("All models", 41, 7*aDay, 2*aDay), ofWindow("Fable", 22, 7*aDay, 2*aDay))
-	names := "All 4  Open 3  ! needs you 1  + unread 1  * working 1  o idle 0"
-	marks := "All 4  Open 3  ! 1  + 1  * 1  o 0"
-	least := "! 1  + 1  * 1  o 0"
-	plain := onProjects(providersBoard(t, "Claude Codex", limits, limits))
-	for what, board := range map[string]model{"no category": plain, "a category": inCategories(plain, "personal"), "more of them": inCategories(plain, "personal", "work")} {
-		t.Run(what, func(t *testing.T) {
-			t.Parallel()
-			board := onItsOwn(board)
-			named, told := false, false
-			for width := ansi.StringWidth("All 4  "+least) + 2*pillPad; width <= 200; width++ {
-				if width == minMetersWidth {
-					named = false // the usage comes in, which takes the room of the names
-				}
-				for _, height := range []int{12, 40} {
-					m := board
-					m.width, m.height = width, height
-					line, chips := ansi.Strip(strings.Split(m.header(), "\n")[namesRow(m)]), m.headRow().chips
-					got := closer(ansi.Cut(line, chips[0].x, chips[len(chips)-1].end()))
-					if !strings.HasSuffix(got, least) && got != names || !strings.HasPrefix(got, "All 4  ") || width >= ansi.StringWidth(marks)+2*pillPad && got != names && got != marks || ansi.StringWidth(line) != width {
-						t.Fatalf("%s, %dx%d: the filters are %q in %q", what, width, height, got, line)
-					}
-					if height == 40 {
-						if named && got != names {
-							t.Errorf("%s: the names of the filters go again at %d columns", what, width)
-						}
-						named = got == names
-					}
-					if !m.short() {
-						told = usageApart(t, m, told)
-					}
-					for _, c := range chips {
-						if c.filter == idle {
-							continue // which has nothing, and gives way
-						}
-						for _, x := range []int{c.x, c.end() - 1} {
-							on, _ := m.click(x, namesRow(m))
-							if on.filter != c.filter || !strings.Contains(closer(chipsText(on)), strings.TrimSpace(c.text)) {
-								t.Errorf("%s, %dx%d: a click on %q sets filter %d", what, width, height, c.text, on.filter)
-							}
-						}
-					}
-				}
-			}
-			if !named {
-				t.Errorf("%s: the widest terminal lacks the names of the filters", what)
-			}
-		})
 	}
 }
 
@@ -756,9 +923,12 @@ func reasonBesideTheAge(t *testing.T) {
 						if at < 0 || at > viewRow || to < 0 || to > at || len(with) != len(without) {
 							t.Fatalf("%s, %s, %dx%d: no age, or another height:\n%s", what, view, width, height, strings.Join(with, "\n"))
 						}
-						// blank is the room left of the age, less what a pill needs of it.
+						// blank is the room left of the age, past the row of the views on its line.
 						blank := func(before string, line int) int {
-							return len(before) - len(strings.TrimRight(before, " ")) - usageGap - line*m.spaced().padding
+							if line == viewRow {
+								return ansi.StringWidth(before) - usageGap - m.headRow().end
+							}
+							return len(before) - len(strings.TrimRight(before, " ")) - usageGap
 						}
 						alone, after, _ := strings.Cut(without[at], age)
 						before, table, _ := strings.Cut(with[to], age)
@@ -863,8 +1033,7 @@ func TestTheUsageTableStartsBesideTheNames(t *testing.T) {
 			n := i + 1
 			names := strings.Fields(tt.providers)
 			m := tt.on(update(providersBoard(t, tt.providers, []usage.Limits{limits(n), limits(3)}[:len(names)]...), tea.WindowSizeMsg{Width: 190, Height: 40}))
-			chips := m.headRow().chips
-			from, first, last := chips[len(chips)-1].end(), -1, -1
+			from, first, last := m.headRow().end, -1, -1
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
 			for line := range m.headerHeight() {
 				if table := ansi.Cut(lines[line], from, 190); strings.TrimSpace(table) != "" {

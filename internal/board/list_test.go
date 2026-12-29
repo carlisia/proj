@@ -26,10 +26,11 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		t.Errorf("rows %s, want %s", got, want)
 	}
 	out := listText(m)
-	counts := "! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1"
+	if got, want := viewsText(m), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"; got != want {
+		t.Errorf("the header has %q, want %q", got, want)
+	}
 	at := 0
 	for _, want := range []string{
-		roomy("SESSIONS 8  PROJECTS 4  \u2502  " + counts),
 		"NEEDS YOU 3", "Garden shed", "fence quote", "recipe book", "UNREAD 1", "Kiln",
 		"WORKING 2", "Bread", "seed list", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
 	} {
@@ -44,11 +45,8 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	}
 
 	// The projects count the same sessions, and their filter the cards that wait.
-	board := ansi.Strip(press(m, viewKey).render())
-	for _, want := range []string{" SESSIONS 8 ", " ! needs you 1 "} {
-		if !strings.Contains(board, want) {
-			t.Errorf("the projects lack %q:\n%s", want, board)
-		}
+	if got, want := viewsText(press(m, viewKey)), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"; got != want {
+		t.Errorf("the projects have %q, want %q", got, want)
 	}
 }
 
@@ -338,7 +336,7 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s: a worker that waits moved its session", got, want)
 	}
-	if counts := roomy("! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1"); !strings.Contains(ansi.Strip(m.render()), counts) {
+	if counts := "SESSIONS 8  ! 3  + 1  * 2  o 1  "; !strings.HasPrefix(viewsText(m), counts) {
 		t.Errorf("the header lacks %q:\n%s", counts, ansi.Strip(m.render()))
 	}
 	out := listText(m)
@@ -436,8 +434,8 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{roomy("! needs you 1  + unread 2"), "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
-		if !strings.Contains(out, want) {
+	for _, want := range []string{"SESSIONS 8  ! 1  + 2  * 3  o 1  ", "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
+		if !strings.Contains(viewsText(m)+out, want) {
 			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
 		}
 	}
@@ -624,7 +622,7 @@ func TestListScrolls(t *testing.T) {
 		t.Errorf("at the top the list has %q above and %q below, and starts with %q", above, below, first)
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if got, want := strings.TrimRight(lines[0], " "), "! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1"; strings.TrimSpace(got) != want {
+	if got, want := closer(lines[0]), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"; got != want {
 		t.Errorf("the one line of a short header is %q, want %q", got, want)
 	}
 
@@ -706,7 +704,7 @@ func TestListClicks(t *testing.T) {
 
 	// The names of the views in the header take a click, and so does the key on the help line.
 	// A click on a group in the header selects the first session of it.
-	for _, tt := range []struct{ chip, tab string }{{"* working 2", "A2"}, {"? unknown 1", "E1"}, {"! needs you 3", "B1"}, {"+ unread 1", "A10"}, {"o idle 1", "A1"}} {
+	for _, tt := range []struct{ chip, tab string }{{"* 2", "A2"}, {"! 3", "B1"}, {"+ 1", "A10"}, {"o 1", "A1"}} {
 		x, y = at(m, tt.chip)
 		if m, cmd = click(m, x+3, y); chosenTab(m) != tt.tab || cmd != nil || len(m.rows) != 8 || m.filter != everything {
 			t.Errorf("a click on %q selected %s of %d rows, under filter %d", tt.chip, chosenTab(m), len(m.rows), m.filter)

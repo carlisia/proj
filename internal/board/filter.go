@@ -1,8 +1,8 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
-	"slices"
 
 	"charm.land/lipgloss/v2"
 
@@ -47,8 +47,11 @@ func (m model) passes(p project.Project, f filter) bool {
 	return isOpen && s.passes(f)
 }
 
-// count returns how many cards here a filter lets through.
-func (m model) count(f filter) int {
+// count returns how many projects a filter lets through, those of every category.
+func (m model) count(f filter) int { return m.counts()[f] }
+
+// countHere returns how many projects of the category that is up a filter lets through.
+func (m model) countHere(f filter) int {
 	n := 0
 	for _, p := range m.all {
 		if m.here(p) && m.passes(p, f) {
@@ -58,12 +61,9 @@ func (m model) count(f filter) int {
 	return n
 }
 
-// counts returns what count does for every filter, with one look at the session of each card.
+// counts returns what count does for every filter, with one look at the session of each project.
 func (m model) counts() (each [filters]int) {
 	for _, p := range m.all {
-		if !m.here(p) {
-			continue
-		}
 		each[everything]++
 		if s, isOpen := m.session(p); isOpen {
 			for f := open; f < filters; f++ {
@@ -107,24 +107,26 @@ func (m *model) setFilter(f filter) {
 	}
 }
 
-// nextFilter goes to the next filter that lets something through.
+// nextFilter goes to the next filter that lets something of the category through.
 func (m *model) nextFilter() {
 	f := m.filter
 	for range filters {
 		f = (f + 1) % filters
-		if m.count(f) > 0 {
+		if m.countHere(f) > 0 {
 			break
 		}
 	}
 	m.setFilter(f)
 }
 
-// chip is a button of the header. Over the projects it sets a filter, and that of the one that is
-// on is lit. Over the sessions it goes to a group of the list, and that of the selected one is lit.
+// chip is a count in the header, and a button of it. One of the projects sets a filter, and that of
+// the one that is on is lit. One of the sessions goes to a group of the list, and that of the
+// selected one is lit. Only the view that is up has a lit one, and each puts its own view up.
 type chip struct {
+	view   view
 	filter filter
 	group  group
-	mark   string // of its group; empty for a filter of several
+	mark   string // of its group; empty for open
 	count  int
 	lit    bool
 	x      int
@@ -135,42 +137,63 @@ type chip struct {
 // those of its chip. It has none for everything and open, which are of several groups.
 var filterGroups = [filters]group{needsYou: groupNeedsYou, unread: groupUnread, working: groupWorking, idle: groupIdle}
 
-// chips has the chips of the view that is up, for layChips to put in their places.
-func (m model) chips() []chip {
-	if m.view == sessionsView {
-		return m.groupChips()
-	}
+// openLabel is the name of the filter that has no mark, which is of several groups.
+const openLabel = "Open"
+
+// filterChips has a chip for each filter but everything, which is what the projects show while
+// none of these is lit.
+func (m model) filterChips() []chip {
 	var chips []chip
 	for f, count := range m.counts() {
-		c := chip{filter: filter(f), count: count, lit: filter(f) == m.filter}
-		switch c.filter {
-		case everything:
-			c.text = allLabel
-		case open:
-			c.text = "Open"
-		default:
-			c.group = filterGroups[f]
-			c.mark = groups[c.group].mark
+		if filter(f) != everything {
+			chips = append(chips, chip{view: projectsView, filter: filter(f), group: filterGroups[f], count: count, lit: m.view == projectsView && filter(f) == m.filter})
+			if filter(f) != open {
+				chips[len(chips)-1].mark = groups[filterGroups[f]].mark
+			}
 		}
-		chips = append(chips, c)
 	}
 	return chips
 }
 
-// layChips lays out chips from left to right, from x on: each as its mark, its name and how many
-// cards or sessions it has, or without the names of those that have a mark.
-func (m model) layChips(chips []chip, x int, names bool) []chip {
-	chips = slices.Clone(chips)
-	for i, c := range chips {
-		if c.mark != "" {
-			if c.text = c.mark; names {
-				c.text += " " + groups[c.group].name
-			}
-		}
-		c.x, c.text = x, m.pad(fmt.Sprintf("%s %d", c.text, c.count))
-		x, chips[i] = c.end(), c
+// layChips lays out chips from left to right, from x on, each as its mark or its name with how many
+// cards or sessions it has. It returns where the next thing starts.
+func (m model) layChips(chips []chip, x int) int {
+	for i := range chips {
+		chips[i].x, chips[i].text = x, m.pad(fmt.Sprintf("%s %d", cmp.Or(chips[i].mark, openLabel), chips[i].count))
+		x = chips[i].end()
 	}
-	return chips
+	return x
+}
+
+// inWords is a group as its mark and its name, for a place that says what the marks mean.
+func (g group) inWords() string { return groups[g].mark + " " + groups[g].name }
+
+// marksInWords has inWords of each group that the header counts.
+func marksInWords() []string {
+	var marks []string
+	for g := groupNeedsYou; g < groupUnknown; g++ {
+		marks = append(marks, g.inWords())
+	}
+	return marks
+}
+
+// filterInWords says which filter is on and how many projects of the category that is up it lets
+// through. Where it leaves no card, it says how many the other categories have.
+func (m model) filterInWords() string {
+	name, in, here := openLabel, "", m.countHere(m.filter)
+	if m.filter != open {
+		name = filterGroups[m.filter].inWords()
+	}
+	if !m.showsAll() {
+		in = m.in(m.category)
+	}
+	if here > 0 || m.selected() != nil {
+		return fmt.Sprintf("only %s %d%s", name, here, in)
+	}
+	if m.category == "" {
+		in = " here"
+	}
+	return fmt.Sprintf("only %s: none%s, %d in other categories", name, in, m.count(m.filter))
 }
 
 // end is where the next thing after a chip starts.

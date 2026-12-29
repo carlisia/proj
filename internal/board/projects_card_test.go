@@ -265,7 +265,7 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 }
 
 // Yellow is for what needs the user and for a limit that is close, and for nothing else: it is on
-// the stripe and the state of such a card, on the mark of their filter, and on the line of the
+// the stripe and the state of such a card, on the marks of their counts, and on the line of the
 // limit. A limit that will last has none, and neither has a failure, whose stripe is red.
 func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProjects, widestHours...) }
 
@@ -308,7 +308,7 @@ func yellowOnTheProjects(t *testing.T) {
 					}
 				}
 				slices.Sort(words)
-				if want := []string{"!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
+				if want := []string{"!", "!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
 					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
 				}
 				// Each card has a line for its title and its state, what it asks for and its tab, and
@@ -610,7 +610,7 @@ func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
 					}
 					want := 0 // the pills of three lines have corners of their own
 					if m.short() {
-						want = 4 // of the filter and the category
+						want = 4 + 2*min(1, int(on)) // of the view and the category, and of the filter
 					}
 					if ends != want {
 						t.Errorf("%v, filter %d: %d ends are round, want %d", size, on, ends, want)

@@ -254,12 +254,13 @@ var explained = []struct {
 	{"Go to", []explainer{
 		{keys: []string{tabKey}, sessions: "the next group of sessions", projects: "next category or all, if there are several"},
 		{keys: []string{backTabKey}, sessions: "the group before", projects: "the category before"},
-		{keys: []string{filterKey}, projects: "the next filter, such as needs you"},
+		{keys: []string{filterKey}, projects: "next filter, then every project again"},
+		{shown: "marks", does: strings.Join(marksInWords(), ", ")},
 	}},
 	{"View", []explainer{
 		{keys: []string{viewKey}, sessions: "the projects", projects: "the sessions"},
 		{keys: []string{usageKey}, does: "next provider's limits, if there are several"},
-		{keys: []string{escKey}, floating: true, does: "hide the board; the key that opened it brings it back as it was"},
+		{keys: []string{escKey}, floating: true, does: "hide the board as it is; its key brings it back"},
 	}},
 	{"Search", []explainer{
 		{keys: []string{findKey}, sessions: "find sessions by tab, number or words", projects: "find cards by number or words"},

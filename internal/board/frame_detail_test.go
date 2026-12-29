@@ -104,7 +104,7 @@ func TestFrameDetailOfTheSelectedSession(t *testing.T) {
 		t.Errorf("past the rule the board has:\n%s\nwant the detail in its size:\n%s", strings.Join(detail, "\n"), strings.Join(want, "\n"))
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if under := lines[m.headerHeight()+m.bodyHeight()]; under != strings.Repeat(floor, m.width) {
+	if under := lines[m.headerHeight()+m.bodyHeight()]; under != ansi.Strip(m.floorLine()) || ansi.StringWidth(under) != m.width {
 		t.Errorf("the line under the body is %q", under)
 	}
 	for _, line := range lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()] {

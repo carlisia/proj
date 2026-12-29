@@ -87,7 +87,7 @@ type categoryEntry struct {
 }
 
 // categoryLine lays out the line of the categories in the header, and says where on the screen
-// it starts. A short header has it at the right end of the line of the filters. There is none
+// it starts. A short header has it at the right end of the line of the views. There is none
 // in a header that has no such line, and in a short one without room for it.
 func (m model) categoryLine() (entries []categoryEntry, x, y int) {
 	m = m.spaced()
@@ -95,7 +95,7 @@ func (m model) categoryLine() (entries []categoryEntry, x, y int) {
 	case !m.listsCategories() || m.headerHeight() == 0:
 		return nil, 0, 0
 	case m.short():
-		entries = m.categoryEntries(m.width - spanWidth(m.filterSpans(m.headRow().chips)))
+		entries = m.categoryEntries(m.width - m.headRow().end - pillGap)
 		return entries, m.width - spanWidth(entrySpans(entries)), 0
 	}
 	if entries = m.categoryEntries(m.width - m.lead()); entries == nil {
@@ -261,9 +261,13 @@ func (m *model) nextCategory(by int) {
 	m.goToCategory(stops[(at+count)%count])
 }
 
-// goToCategory puts a category up, with a card selected where it has any.
+// goToCategory puts a category up, with a card selected where it has any. The one that was selected
+// there last is so again unless the filter hides it.
 func (m *model) goToCategory(category string) {
 	m.showCategory(category)
+	if !slices.ContainsFunc(m.all, func(p project.Project) bool { return key(p) == m.picked && m.passes(p, m.filter) }) {
+		m.picked = ""
+	}
 	m.place(m.all)
 	m.leaveEmpty()
 }

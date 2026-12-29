@@ -123,7 +123,7 @@ func TestEscTellsWhyTheBoardStays(t *testing.T) {
 // The listing says what esc does to a floating board, whatever the size, and offers it on no
 // other. What it says of esc in a search and in the listing itself is on both.
 func TestTheListingTellsOfEsc(t *testing.T) {
-	const hides = "hide the board; the key that opened it brings it back as it was"
+	const hides = "hide the board as it is; its key brings it back"
 	boards, _, _ := hideBoards(t)
 	for name, tab := range helpBoards(t) {
 		for _, width := range []int{160, 80, 62, 58, 57, 30, 27} {

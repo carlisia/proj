@@ -617,33 +617,17 @@ func (m *model) wheel(x, y, by int) {
 	}
 }
 
-// viewName is the name of a view in the header. A click on it puts that view up.
+// viewName is the name of a view in the header, with how many it has and the room for a pill on
+// both sides. A click on it puts that view up.
 type viewName struct {
 	view view
 	x    int
 	text string
 }
 
-// viewNames lays out the names of the two views, each with how many it has. There are none on
-// a board that does not look at sessions, which has the projects alone. Each has the room for a
-// pill on both sides, and nothing between them.
-func (m model) viewNames() []viewName {
-	m = m.spaced()
-	if m.opts.Sessions == nil {
-		return nil
-	}
-	names := []viewName{
-		{view: sessionsView, text: m.pad(fmt.Sprintf("SESSIONS %d", m.countOpen(everything)))},
-		{view: projectsView, text: m.pad(fmt.Sprintf("PROJECTS %d", m.count(everything)))},
-	}
-	names[0].x = m.lead()
-	names[1].x = names[0].x + lipgloss.Width(names[0].text)
-	return names
-}
-
-// groupChips has the groups of the list for the header, each with how many sessions are in it.
-// What two tabs of a session both need the user for counts once. The group of the sessions that
-// the board knows no state of is there only while it has any.
+// groupChips has a chip for each group of the list, with how many sessions are in it. What two tabs
+// of a session both need the user for counts once. The sessions that the board knows no state of
+// have a group in the list alone.
 func (m model) groupChips() []chip {
 	each := make([]int, len(groups))
 	for _, s := range m.sessions {
@@ -652,10 +636,8 @@ func (m model) groupChips() []chip {
 	each[groupNeedsYou] = len(m.needing())
 	selected, isUp := m.chosenRow()
 	var chips []chip
-	for g := range groups {
-		if of := group(g); of != groupUnknown || each[g] > 0 {
-			chips = append(chips, chip{group: of, mark: groups[g].mark, count: each[g], lit: isUp && selected.state.traits().group == of})
-		}
+	for g := groupNeedsYou; g < groupUnknown; g++ {
+		chips = append(chips, chip{view: sessionsView, group: g, mark: groups[g].mark, count: each[g], lit: isUp && selected.state.traits().group == g})
 	}
 	return chips
 }

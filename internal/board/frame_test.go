@@ -159,7 +159,7 @@ func TestCommitReady(t *testing.T) {
 	}
 	m = onProjects(m)
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"$ commit ready", " SESSIONS 2 ", "fix: Say why", " ! needs you 2 ", commitButton} {
+	for _, want := range []string{"$ commit ready", " SESSIONS 2 ", "fix: Say why", " ! 2 ", commitButton} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the board lacks %q:\n%s", want, out)
 		}
@@ -288,8 +288,8 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Fatalf("the projects have %d cards, %q in the selected column", len(slices.Concat(m.cards...)), got)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{roomy("SESSIONS 3  PROJECTS 2  \u2502  All 2  Open 1  ! needs you 0  + unread 1  * working 0  o idle 0"), "+ unread"} {
-		if !strings.Contains(out, want) {
+	for _, want := range []string{"SESSIONS 3  ! 1  + 1  * 1  o 0  \u2502  PROJECTS 2  Open 1  ! 0  + 1  * 0  o 0", "+ unread"} {
+		if !strings.Contains(viewsText(m)+out, want) {
 			t.Errorf("the projects lack %q:\n%s", want, out)
 		}
 	}
@@ -437,19 +437,19 @@ func TestOpensOnTheSessions(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "seen.json")
 	m = update(board(file, true), look(false))
-	if out := ansi.Strip(m.render()); !up(m, "P-003 c") || !strings.Contains(out, "+ unread 1") {
+	if out := ansi.Strip(m.render()); !up(m, "P-003 c") || !strings.Contains(viewsText(m), "  + 1  * 0  o 4  \u2502") {
 		t.Fatalf("one unread: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	if _, closed := enter(m); !closed {
 		t.Fatal("Once: the board stays after it opened the session")
 	}
 	m = update(board(file, true), look(true))
-	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || !strings.Contains(out, "+ unread 0") || !strings.Contains(out, "o idle 5") {
+	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || !strings.Contains(viewsText(m), "  + 0  * 0  o 5  \u2502") {
 		t.Errorf("a new board after the session was opened: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	// A board that stays keeps the session selected, among those at rest.
 	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), look(false)))
-	if m = update(m, look(true)); closed || !up(m, "P-003 c") || !strings.Contains(ansi.Strip(m.render()), "+ unread 0") {
+	if m = update(m, look(true)); closed || !up(m, "P-003 c") || !strings.Contains(viewsText(m), "  + 0  * 0  o 5  \u2502") {
 		t.Errorf("a board that stays: closed %v, view %d, %+v selected:\n%s", closed, m.view, m.selected(), ansi.Strip(m.render()))
 	}
 }
@@ -499,8 +499,8 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if len(lines) != 30 {
 		t.Fatalf("rendered %d lines in 30", len(lines))
 	}
-	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 92) {
-		t.Errorf("the line above the footer is %q, want a line across", floorLine)
+	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 48)+" ! needs you  + unread  * working  o idle "+floor+floor {
+		t.Errorf("the line above the footer is %q, want a line across, with the marks", floorLine)
 	}
 	if strings.TrimRight(lines[27], " ") != "P-001 a   no session, enter starts one" {
 		t.Errorf("the selection reads %q", lines[27])
@@ -1177,7 +1177,7 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 		{"no limits", 169, 46, false, nil, 4, "SESSIONS 8"},
 		{"as narrow as the detail gets", 118, 46, true, week, 4, "Fable"},
 		// The header of a low terminal is one line.
-		{"a low terminal", 169, 20, true, week, 1, "! needs you 3"},
+		{"a low terminal", 169, 20, true, week, 1, "! 3"},
 		{"a lower one", 169, 9, true, week, 0, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

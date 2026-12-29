@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -61,11 +62,12 @@ func cards(m model) string {
 	return strings.Join(names, ", ")
 }
 
-// topLine returns the line of the views as text, as far as the filters.
+// topLine returns the line of the views as text, without their counts.
 func topLine(m model) string {
-	line, _, _ := strings.Cut(strings.Split(ansi.Strip(m.render()), "\n")[viewRow], rule)
-	return strings.TrimSpace(line)
+	return strings.TrimSpace(wideGap.ReplaceAllString(headCounts.ReplaceAllString(viewsText(m), "  "), "    "))
 }
+
+var headCounts = regexp.MustCompile("(Open|[!+*o]) [0-9]+|" + rule)
 
 func footerText(m model) string {
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
@@ -84,8 +86,8 @@ func TestACategoryAtATime(t *testing.T) {
 		if got := cards(m); m.category != want.up || got != want.cards {
 			t.Errorf("%q has %q; want %q with %q", m.category, got, want.up, want.cards)
 		}
-		if m.count(everything) != len(strings.FieldsFunc(want.cards, func(r rune) bool { return r == ',' })) {
-			t.Errorf("%s counts %d", want.up, m.count(everything))
+		if m.countHere(everything) != len(strings.FieldsFunc(want.cards, func(r rune) bool { return r == ',' })) {
+			t.Errorf("%s counts %d", want.up, m.countHere(everything))
 		}
 		if want.cards == "" && !strings.Contains(footerText(m), "no projects in empty yet") {
 			t.Errorf("an empty category says %q", footerText(m))
@@ -219,7 +221,7 @@ func openIn(ids ...string) Options {
 func TestTheListHasEveryCategory(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "c", "z"), "personal/P-001 a", "work/P-001 c")
 	m = update(m, m.loadSessions()())
-	if len(m.rows) != 3 || m.view != sessionsView || !strings.HasPrefix(topLine(m), "SESSIONS 3    PROJECTS 1") {
+	if len(m.rows) != 3 || m.view != sessionsView || !strings.HasPrefix(topLine(m), "SESSIONS 3    PROJECTS 2") {
 		t.Fatalf("%d rows in view %d under %q", len(m.rows), m.view, topLine(m))
 	}
 	for m.rows[m.row()].project.Name != "P-001 c" {
@@ -229,11 +231,82 @@ func TestTheListHasEveryCategory(t *testing.T) {
 		t.Errorf("the detail starts with %q", detail[:3])
 	}
 	m = press(m, viewKey)
-	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3    PROJECTS 1" {
+	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3    PROJECTS 2" {
 		t.Errorf("its card is in %q, with %+v selected, under %q", m.category, m.card(), topLine(m))
 	}
-	if m = press(m, tabKey, tabKey); len(m.sessions) != 3 || m.count(open) != 1 {
-		t.Errorf("personal has %d sessions and %d open cards", len(m.sessions), m.count(open))
+	if m = press(m, tabKey, tabKey); len(m.sessions) != 3 || m.countHere(open) != 1 {
+		t.Errorf("personal has %d sessions and %d open cards", len(m.sessions), m.countHere(open))
+	}
+}
+
+// The counts of the projects are of every category, whichever is up, as those of the sessions are. The
+// footer says how many the one that is up has of a filter, and where it has none, how many the others.
+func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
+	states := map[string]rex.OpenSession{"a": {State: "idle"}, "b": {State: "idle"}, "c": {State: "done"}, "d": {State: "idle"}}
+	m, _ := filedBoard(t, Options{Sessions: func() (map[string]rex.OpenSession, error) { return states, nil }},
+		"personal/P-001 a", "personal/P-002 b", "work/P-001 c", "work/P-003 e", "P-009 d")
+	m = onProjects(update(m, m.loadSessions()()))
+	m = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
+	const line = "SESSIONS 4  ! 0  + 1  * 0  o 3  \u2502  PROJECTS 5  Open 4  ! 0  + 1  * 0  o 3"
+	row := func(m model) (at []int) {
+		for _, c := range m.headRow().chips {
+			at = append(at, c.x)
+		}
+		return at
+	}
+	same := row(m)
+	for range m.stops() {
+		m = press(m, tabKey)
+		for range 2 {
+			if m = press(m, viewKey); viewsText(m) != line || !slices.Equal(row(m), same) {
+				t.Errorf("%q in view %d: the row is %q at %v, want %q at %v", m.category, m.view, viewsText(m), row(m), line, same)
+			}
+		}
+	}
+	for m.category != "personal" {
+		m = press(m, tabKey)
+	}
+	// says checks what is up and how the footer names the filter.
+	says := func(what string, m model, category string, f filter, shown int, words string) {
+		t.Helper()
+		if n := len(slices.Concat(m.cards...)); m.view != projectsView || m.category != category || m.filter != f || n != shown || (m.card() == nil) != (shown == 0) || !strings.Contains(footerText(m), "   "+words+" (f)") {
+			t.Errorf("%s: view %d, %q with filter %d and %d cards, over\n%s\nwant %q with filter %d and %d, and %q", what, m.view, m.category, m.filter, n, footerText(m), category, f, shown, words)
+		}
+	}
+	says("f", press(m, filterKey), "personal", open, 2, "only Open 2 in personal")
+	says("f past what the category has none of", press(m, filterKey, filterKey), "personal", idle, 2, "only o idle 2 in personal")
+	says("a click", onChip(m, idle), "personal", idle, 2, "only o idle 2 in personal")
+	none := onChip(m, unread)
+	says("a click on what others have", none, "personal", unread, 0, "only + unread: none in personal, 1 in other categories")
+	says("tab from there", press(none, tabKey), "work", unread, 1, "only + unread 1 in work")
+	says("tab to all", press(none, tabKey, tabKey), project.All, unread, 1, "only + unread 1")
+	says("tab to no category", press(none, tabKey, tabKey, tabKey), "", unread, 0, "only + unread: none here, 1 in other categories")
+	low := update(onChip(m, idle), tea.WindowSizeMsg{Width: 140, Height: 9})
+	if says("without a header", low, "personal", idle, 2, "only o idle 2 in personal"); strings.Count(footerText(low), "in personal") != 1 {
+		t.Errorf("without a header the footer has the category twice:\n%s", footerText(low))
+	}
+	// From the sessions a count puts up as many projects as it says, with the selected one among them.
+	list := press(m, viewKey)
+	for list.rows[list.row()].project.Name != "P-002 b" {
+		list = press(list, downKey)
+	}
+	says("a count from the sessions", onChip(list, unread), project.All, unread, 1, "only + unread 1")
+	on := onChip(list, idle)
+	if says("one that has the selected session", on, project.All, idle, 3, "only o idle 3"); on.card().Name != "P-002 b" {
+		t.Errorf("%s is selected, want that of the session", on.card().Name)
+	}
+	if name := onChip(list, everything); name.category != "personal" || name.filter != everything {
+		t.Errorf("a click on PROJECTS goes to %q with filter %d", name.category, name.filter)
+	}
+	// The filter goes with the last card of the category that is cleared, though another one has more.
+	states = map[string]rex.OpenSession{"a": {State: "blocked"}, "c": {State: "blocked"}}
+	asks := onChip(update(m, m.loadSessions()()), needsYou)
+	says("one that asks", asks, "personal", needsYou, 1, "only ! needs you 1 in personal")
+	says("cleared", press(asks, clearKey, upKey), "personal", unread, 1, "only + unread 1 in personal")
+	// Once no category has any of it, the filter gives way.
+	states = map[string]rex.OpenSession{"a": {State: "idle"}}
+	if gone := update(none, none.loadSessions()()); gone.filter != open || gone.category != "personal" || gone.card() == nil {
+		t.Errorf("with nothing unread anywhere: filter %d in %q", gone.filter, gone.category)
 	}
 }
 
@@ -257,7 +330,7 @@ func TestMoveToAnotherCategory(t *testing.T) {
 	}
 	// Any other key, and a click beside the keys, leaves the project where it is.
 	for what, left := range map[string]model{"esc": press(m, escKey), "another key": press(m, upKey), "a click": update(m, tea.MouseClickMsg{X: 60, Y: 20, Button: tea.MouseLeft})} {
-		if left.aimed.to != "" || left.count(everything) != 2 {
+		if left.aimed.to != "" || left.countHere(everything) != 2 {
 			t.Errorf("%s leaves %+v", what, left.aimed)
 		}
 	}
@@ -297,7 +370,7 @@ func TestAMoveIsOfTheCardThatWasAskedAbout(t *testing.T) {
 		t.Errorf("with %s gone the board asks %q", asked, said)
 	}
 	m = press(m, openKey)
-	if !strings.Contains(m.message, "nothing was moved") || m.count(everything) != 1 {
+	if !strings.Contains(m.message, "nothing was moved") || m.countHere(everything) != 1 {
 		t.Errorf("%q, and %q is left", m.message, cards(m))
 	}
 }
@@ -493,7 +566,7 @@ func TestAColumnThatAMoveEmptiesGivesTheSelectionAway(t *testing.T) {
 			t.Errorf("%s: read again, %q is selected in column %d", key, again.picked, again.column)
 		}
 		// The last cards of the category leave none to select.
-		if m = press(m, key, openKey, key, openKey); m.card() != nil || m.count(everything) != 0 || m.failed {
+		if m = press(m, key, openKey, key, openKey); m.card() != nil || m.countHere(everything) != 0 || m.failed {
 			t.Errorf("%s: %q is left, and the board says %q", key, cards(m), m.message)
 		}
 	}
@@ -680,8 +753,8 @@ func TestATapGoesToACategory(t *testing.T) {
 		{130, 24, "side projects", "side projects"},
 		{40, 30, "4 more >", "career"},
 		{40, 30, "3 more >", "personal"},
-		{110, 20, "career", "career"},
-		{70, 20, "more >", "learning"},
+		{150, 20, "career", "career"},
+		{62, 20, "more >", "learning"},
 		{130, 30, "research", "research"},
 	} {
 		m = update(m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
@@ -702,18 +775,18 @@ func TestATapGoesToACategory(t *testing.T) {
 	}
 }
 
-// A low terminal has the categories on the line of the filters, as far as those leave room.
+// A low terminal has the categories on the line of the filters, as far as the view that is up leaves
+// room.
 func TestALowTerminalListsTheCategories(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c")
 	m = onProjects(update(m, m.loadSessions()()))
 	m = press(m, tabKey)
 	for width, want := range map[int]string{
-		76: " All 1  Open 1  ! 0  + 0  * 0  o 1  All 3  career 1  learning 1  personal 1 ",
-		75: " All 1  Open 1  ! 0  + 0  * 0  o 1   All 3  career 1  learning 1  1 more > ",
-		64: " All 1  Open 1  ! 0  + 0  * 0  o 1  All 3  learning 1  2 more > ",
-		63: " All 1  Open 1  ! 0  + 0  * 0  o 1           All 3  learning 1 ",
-		50: " All 1  Open 1  ! 0  + 0  * 0  o 1     in learning",
-		40: " All 1  Open 1  ! 0  + 0  * 0  o 1  i...",
+		120: " SESSIONS 2    ! 0  + 0  * 0  o 2      \u2502  PROJECTS 3    Open 2  ! 0  + 0  * 0  o 2          All 3  learning 1  2 more > ",
+		76:  " SESSIONS 2   \u2502  PROJECTS 3   ! 0  + 0  * 0  o 2          All 3  learning 1 ",
+		64:  " PROJECTS 3   ! 0  + 0  * 0  o 2    All 3  learning 1  2 more > ",
+		50:  " PROJECTS 3   ! 0  + 0  * 0  o 2       in learning",
+		40:  " PROJECTS 3   ! 0  + 0  * 0  o 2  in ...",
 	} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 20})
 		if got, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); got != want {

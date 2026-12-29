@@ -72,7 +72,7 @@ _Avoid_: row
 
 **All**:
 What the projects view shows in place of one category: the projects of every category at once. In each column the cards of a category stand together, under a heading with its name.
-_Avoid_: a category (it is none, and a category can have that name), and "All" by itself for the filter that lets every card through
+_Avoid_: a category (it is none, and a category can have that name), and "All" for the projects with no filter on
 
 **Row**:
 An open session as it shows on the sessions view.

@@ -310,19 +310,19 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if len(lines) != 20 {
 		t.Fatalf("rendered %d lines in 20", len(lines))
 	}
-	if got := strings.TrimRight(lines[0], " "); got != " All 3  Open 3  ! 1  + 0  * 2  o 0" {
+	if got := strings.TrimRight(lines[0], " "); got != " SESSIONS 3   \u2502  PROJECTS 3   ! 1  + 0  * 2  o 0" {
 		t.Errorf("the first line reads %q", got)
 	}
-	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || strings.Contains(lines[19], "only") {
-		t.Errorf("under the filters come the headings, and the footer names no filter:\n%s", strings.Join(lines, "\n"))
+	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || !strings.HasSuffix(strings.TrimSpace(lines[17]), "   only ! needs you 1 (f)") {
+		t.Errorf("under the filters come the headings, and the footer names the filter:\n%s", strings.Join(lines, "\n"))
 	}
 	tap := func(m model, text string) model {
 		t.Helper()
-		x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[0], text)
-		if x < 0 {
+		before, _, found := strings.Cut(strings.Split(ansi.Strip(m.render()), "\n")[0], text)
+		if !found {
 			t.Fatalf("no %q among the filters", text)
 		}
-		return update(m, tea.MouseClickMsg{X: x + 1, Y: 0, Button: tea.MouseLeft})
+		return update(m, tea.MouseClickMsg{X: ansi.StringWidth(before) + 1, Y: 0, Button: tea.MouseLeft})
 	}
 	if m = tap(m, "* 2"); m.filter != working || len(slices.Concat(m.cards...)) != 2 {
 		t.Errorf("a click on what works: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
@@ -331,15 +331,15 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 		t.Errorf("a click on needs you: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
 	}
 	// A card is where it is drawn, under the filters.
-	m = press(tap(m, "All"), "g")
+	m = press(tap(m, "PROJECTS"), "g")
 	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "\u2502 b ") })
 	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "\u2502 b ")
 	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
 		t.Errorf("a click on P-002 selects %s", m.selected().Name)
 	}
-	// On a phone the filters without a mark go, but for the one that is on.
+	// On a phone the names of the views go too.
 	m = update(m, tea.WindowSizeMsg{Width: 30, Height: 20})
-	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3  ! 1  + 0  * 2  o 0" {
+	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " ! 1  + 0  * 2  o 0" {
 		t.Errorf("in 30 columns the first line reads %q", got)
 	}
 	if m = tap(m, "* 2"); m.filter != working {
@@ -478,7 +478,7 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
 			at := categoryRow
-			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.Contains(closer(lines[1]), "  Open 1  ") || !strings.HasPrefix(lines[6], "  BACKLOG ") || m.headerHeight() != 6 {
+			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.HasSuffix(viewsText(m), "  o 2") || !strings.HasPrefix(lines[6], "  BACKLOG ") || m.headerHeight() != 6 {
 				t.Errorf("%dx%d has the categories on line %d:\n%s", width, height, at, strings.Join(lines[:m.headerHeight()], "\n"))
 			}
 			if on := onChip(m, idle); on.filter != idle {

@@ -67,8 +67,8 @@ func thePills(t *testing.T, width int, apart string) {
 				m = press(m, tabKey)
 				cells := screenCells(m.header())
 				text := ansi.Strip(strings.Split(m.header(), "\n")[viewRow] + strings.Split(m.header(), "\n")[categoryRow])
-				if !strings.HasPrefix(text, "  SESSIONS 6"+apart+"PROJECTS ") || !strings.Contains(text, apart+"\u2502"+apart+"All ") {
-					t.Fatalf("the names are not %d columns apart: %q", len(apart), text)
+				if half := apart[len(apart)/2:]; !strings.HasPrefix(text, "  SESSIONS 6"+half+"  "+half+"! 3"+apart+"+ 0") || !strings.Contains(text, half+"  \u2502 "+half+"PROJECTS ") {
+					t.Fatalf("the names have not %d columns on each side: %q", len(half), text)
 				}
 				if before, seen := was[m.category]; seen && text != before {
 					t.Fatalf("filter %d changes the names from %q to %q", on, before, text)
@@ -109,7 +109,7 @@ func thePills(t *testing.T, width int, apart string) {
 							}
 						}
 					}
-					if want := map[int]int{viewRow: 2, categoryRow: 1}[at]; pills != want {
+					if want := map[int]int{viewRow: 1 + min(1, int(on)), categoryRow: 1}[at]; pills != want {
 						t.Errorf("filter %d: line %d has %d pills, want %d", on, at, pills, want)
 					}
 				}
@@ -121,11 +121,20 @@ func thePills(t *testing.T, width int, apart string) {
 	for y := range 3 {
 		for x := range m.width {
 			on := update(m, tea.MouseClickMsg{X: x, Y: viewRow - 1 + y, Button: tea.MouseLeft})
-			if first := m.headRow().names[0]; (on.view == sessionsView) != (x >= first.x && x < first.x+lipgloss.Width(first.text)) {
+			first, want := m.headRow().names[0], projectsView
+			if x >= first.x && x < first.x+lipgloss.Width(first.text) {
+				want = sessionsView
+			}
+			for _, c := range m.headRow().chips {
+				if x >= c.x && x < c.end() {
+					want = c.view
+				}
+			}
+			if on.view != want {
 				t.Errorf("a click at %d,%d puts view %d up", x, y, on.view)
 			}
 			for _, c := range m.headRow().chips {
-				if m.count(c.filter) > 0 && x >= c.x && x < c.end() && on.filter != c.filter {
+				if c.view == projectsView && c.count > 0 && x >= c.x && x < c.end() && on.filter != c.filter {
 					t.Errorf("a click at %d,%d sets filter %d, want %d", x, y, on.filter, c.filter)
 				}
 			}
@@ -188,8 +197,8 @@ func oneDistance(t *testing.T) {
 						m := boards[2*turn+i]
 						m.width = width
 						lines := headerText(m)
-						_, rest, _ := strings.Cut(lines[viewRow], "SESSIONS 8")
-						apart := len(rest) - len(strings.TrimLeft(rest, " "))
+						_, rest, _ := strings.Cut(lines[viewRow], rule+" ")
+						apart := 2 * (len(rest) - len(strings.TrimLeft(rest, " ")))
 						if was != 0 && apart != was || apart != 2 && apart != 4 || !strings.HasPrefix(lines[viewRow], "  SESSIONS") {
 							t.Fatalf("%d columns, provider %d, view %d: the names are %d apart, and were %d:\n%s", width, turn, v, apart, was, strings.Join(lines, "\n"))
 						}
@@ -197,7 +206,7 @@ func oneDistance(t *testing.T) {
 						if m.listsCategories() && !strings.HasPrefix(lines[categoryRow], "  All 4"+strings.Repeat(" ", apart)+"personal 4") {
 							t.Fatalf("%d columns: the names are %d apart, and the categories %q", width, apart, lines[categoryRow])
 						}
-						if text := strings.Join(lines, "\n"); apart == 4 && (!strings.Contains(text, "needs you") || len(tt.each) > 0 && len(tt.each[turn].Each) > 0 &&
+						if text := strings.Join(lines, "\n"); apart == 4 && (!strings.Contains(text, "Open 3") || len(tt.each) > 0 && len(tt.each[turn].Each) > 0 &&
 							(!strings.Contains(text, "\u2501") || strings.Contains(text, " more"))) {
 							t.Fatalf("%d columns: the names are 4 apart, and something is gone:\n%s", width, text)
 						}

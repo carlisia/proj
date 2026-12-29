@@ -256,10 +256,16 @@ func withCleared(m model, ids ...string) model {
 	return m
 }
 
-// onChip clicks on the chip of a filter.
+// onChip clicks on the count of a filter, and for everything on the name of the projects.
 func onChip(m model, f filter) model {
-	c := m.headRow().chips[f]
-	return update(m, tea.MouseClickMsg{X: c.x + 1, Y: namesRow(m), Button: tea.MouseLeft})
+	row := m.headRow()
+	x := row.names[len(row.names)-1].x
+	for _, c := range row.chips {
+		if c.view == projectsView && c.filter == f {
+			x = c.x
+		}
+	}
+	return update(m, tea.MouseClickMsg{X: x + 1, Y: namesRow(m), Button: tea.MouseLeft})
 }
 
 // namesRow is the line of the header that has the filters or the groups.
@@ -294,8 +300,12 @@ func laneOf(t *testing.T, m model, column int) lane {
 	return lanes[i]
 }
 
-// chipsText is the part of the header's row that has the chips, as it is drawn.
-func chipsText(m model) string {
-	chips := m.headRow().chips
-	return ansi.Cut(ansi.Strip(strings.Split(m.header(), "\n")[namesRow(m)]), chips[0].x, chips[len(chips)-1].end())
+// aboveFloor is the board as it is drawn, without the words that the floor line has for the marks.
+func aboveFloor(m model) string {
+	return strings.Replace(ansi.Strip(m.render()), ansi.Strip(m.floorLine()), "", 1)
+}
+
+// viewsText is the row of the views as it is drawn, with two columns between its parts.
+func viewsText(m model) string {
+	return closer(ansi.Cut(ansi.Strip(strings.Split(m.render(), "\n")[namesRow(m)]), 0, m.headRow().end))
 }

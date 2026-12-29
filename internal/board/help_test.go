@@ -357,7 +357,7 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 func TestTheListingScrolls(t *testing.T) {
 	t.Parallel()
 	at := update(helpBoards(t)["projects"], tea.WindowSizeMsg{Width: 80, Height: 24})
-	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 34 ") {
+	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 35 ") {
 		t.Errorf("the heading does not tell which lines show:\n%s", out)
 	}
 	boards, _, _ := hideBoards(t)
