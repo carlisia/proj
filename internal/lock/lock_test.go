@@ -3,6 +3,7 @@ package lock
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -53,7 +54,17 @@ func TestClaim(t *testing.T) {
 
 // A note that does not fit on the disk leaves the claim as it stands.
 func TestNoteOnAFullDisk(t *testing.T) {
+	// The limit is for a whole process, and go test writes a log of its own from this one.
+	if os.Getenv("PROJ_TEST_FULL_DISK") == "" {
+		alone := exec.Command(os.Args[0], "-test.run=^TestNoteOnAFullDisk$")
+		alone.Env = append(os.Environ(), "PROJ_TEST_FULL_DISK=1")
+		if out, err := alone.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	if err := Claim("x", time.Minute); err != nil {
 		t.Fatal(err)
 	}
