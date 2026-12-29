@@ -150,3 +150,26 @@ func TestSkillGivesItselfNoPermissions(t *testing.T) {
 		}
 	}
 }
+
+// The prompt for a fresh session has one name. An earlier checkpoint can have it under the old
+// one, which the skill names only to say that the section moves.
+func TestSkillNamesTheFreshSessionPrompt(t *testing.T) {
+	const is, was = "Fresh Session Prompt", "Resume Prompt"
+	var rule, minimal, section bool
+	for line := range strings.Lines(skills.Proj) {
+		has := strings.Contains(line, is)
+		switch {
+		case strings.HasPrefix(line, "- **An earlier checkpoint of this work:**"):
+			rule = has && strings.Count(line, was) == 1 && strings.Contains(line, "keep any section I added")
+		case strings.Contains(line, was):
+			t.Errorf("the old name is in %q", line)
+		case strings.HasPrefix(line, "**Minimal** writes"):
+			minimal = has
+		case strings.HasPrefix(line, "- **"+is+":**"):
+			section = true
+		}
+	}
+	if !rule || !minimal || !section {
+		t.Errorf("%q is in the rule for an earlier checkpoint: %v, in the list for minimal: %v, and a section of its own: %v", is, rule, minimal, section)
+	}
+}

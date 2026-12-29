@@ -71,8 +71,9 @@ type Options struct {
 	// called concurrently.
 	Committed func(claude.Commit) bool
 
-	// Open opens a project while the board stays up, and returns a line to show. When it is
-	// nil, the board closes and Run returns the choice instead.
+	// Open opens a project while the board stays up, and returns lines to show. When it is
+	// nil, the board closes and Run returns the choice instead. The last line is whole in the
+	// footer wherever it fits, and the others give way to it.
 	Open func(p project.Project, fresh bool) (string, error)
 
 	// Hide hides the floating pane that the board is in, while the board goes on. It is nil for
@@ -84,7 +85,8 @@ type Options struct {
 	// need the user. It can be nil. It may be called concurrently.
 	Notify func(Notice) error
 
-	// Once closes the board after Open succeeds.
+	// Once closes the board after Open succeeds. A board with Hide hides instead after a fresh
+	// start that replaced a session, and so still has what Open returned when it shows again.
 	Once bool
 
 	// SeenFile is where the board keeps what the user has looked at and what they cleared, for
@@ -210,6 +212,7 @@ type model struct {
 
 	message string
 	failed  bool
+	covered string // the message that an error stands in place of, see cover
 
 	// The last error of reading the projects, and of a look. It leaves the status bar when the
 	// next one of its kind succeeds.
@@ -241,9 +244,10 @@ type (
 		err      error
 	}
 	openedMsg struct {
-		key  string // of the card
-		text string
-		err  error
+		key      string // of the card
+		text     string
+		err      error
+		replaced bool // whether it is a fresh start, of a project that had a session
 	}
 	hiddenMsg       struct{ err error } // what Options.Hide returned
 	loadProjectsMsg struct{}
@@ -451,12 +455,12 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case notifiedMsg:
 		m.notified(msg)
 		if msg.err != nil {
-			m.report("", msg.err)
+			m.cover(msg.err)
 		}
 	case hiddenMsg:
 		m.hiding = false
 		if msg.err != nil {
-			m.report("", msg.err)
+			m.cover(msg.err)
 		}
 	case openedMsg:
 		if msg.key == m.opening {
@@ -467,6 +471,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.seen.opened(s.id)
 		}
 		if msg.err == nil && m.opts.Once {
+			if msg.replaced && m.opts.Hide != nil {
+				return m.hide()
+			}
 			return m, tea.Quit
 		}
 	case tea.KeyPressMsg:
@@ -738,9 +745,8 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 	if p == nil {
 		return m, nil
 	}
-	if s, listed := m.chosenRow(); fresh && listed {
-		// Another tab of a project's session starts that project fresh.
-		p = &s.project
+	if fresh {
+		p = m.starts()
 	}
 	if fresh && isNoProject(*p) {
 		m.report("only a project can start fresh", nil)
@@ -750,17 +756,35 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		m.report("opening "+m.name(*p)+"...", nil)
 		return m, nil
 	}
-	choice := Choice{*p, fresh}
+	if fresh && p.Session != "" && p.Checkpoint == "" {
+		m.aimed = aim{key: key(*p), fresh: true}
+		return m, nil
+	}
+	return m.start(*p, fresh)
+}
+
+// starts returns the project that freshKey starts: that of the selected card or row. Another tab
+// of a project's session leads to that project too.
+func (m model) starts() *project.Project {
+	if s, listed := m.chosenRow(); listed {
+		return &s.project
+	}
+	return m.selected()
+}
+
+// start opens a project, or leaves it to the caller of Run.
+func (m model) start(p project.Project, fresh bool) (model, tea.Cmd) {
+	choice := Choice{p, fresh}
 	if m.opts.Open == nil {
 		m.choice = &choice
 		return m, tea.Quit
 	}
-	m.report("opening "+m.name(*p)+"...", nil)
-	m.opening = key(*p)
+	m.report("opening "+m.name(p)+"...", nil)
+	m.opening = key(p)
 	open := m.opts.Open
 	return m, func() tea.Msg {
 		text, err := open(choice.Project, choice.Fresh)
-		return openedMsg{key(choice.Project), text, err}
+		return openedMsg{key(choice.Project), text, err, choice.Fresh && choice.Project.Session != ""}
 	}
 }
 
@@ -774,32 +798,51 @@ func (m model) hide() (model, tea.Cmd) {
 	return m, func() tea.Msg { return hiddenMsg{hide()} }
 }
 
+// report shows a message, which can have several lines, or an error, which is put on one.
 func (m *model) report(text string, err error) {
-	m.failed = err != nil
+	m.failed, m.covered = err != nil, ""
 	if err != nil {
-		text = err.Error()
+		text = strings.ReplaceAll(err.Error(), "\n", " ")
 	}
-	// An error can name a folder that a transcript tells of.
-	m.message = claude.Shown(strings.Join(strings.Fields(text), " "))
+	var lines []string
+	for line := range strings.Lines(text) {
+		// An error can name a folder that a transcript tells of.
+		lines = append(lines, claude.Shown(strings.Join(strings.Fields(line), " ")))
+	}
+	m.message = strings.Join(lines, "\n")
 }
+
+// cover shows an error that no key led to in place of the message, which comes back once the
+// error is taken down: the user may not have seen it yet.
+func (m *model) cover(err error) {
+	under := m.covered
+	if !m.failed {
+		under = m.message
+	}
+	m.report("", err)
+	m.covered = under
+}
+
+// uncover takes down the message, and shows the one that it covered, if any.
+func (m *model) uncover() { m.message, m.failed, m.covered = m.covered, false, "" }
 
 // hush takes down the message, which the user has seen. One that came during a question was
 // not on screen, so it stays, and shows once that is answered.
 func (m *model) hush() {
 	if m.aimed.key == "" {
-		m.report("", nil)
+		m.uncover()
 	}
 }
 
 // outcome shows the error of a reading, or takes down the last one of its kind.
 func (m *model) outcome(last *string, err error) {
 	if err != nil {
-		m.report("", err)
+		m.cover(err)
 		*last = m.message
 		return
 	}
 	if m.failed && m.message == *last {
-		m.report("", nil)
+		m.uncover()
 	}
 	*last = ""
 }

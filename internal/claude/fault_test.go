@@ -23,7 +23,7 @@ func TestSessionDirSkipsDamagedLines(t *testing.T) {
 	}
 }
 
-// "Gone" makes the user start over, so it must not stand for "cannot look".
+// "Gone" makes the user start fresh, so it must not stand for "cannot look".
 func TestUnreadableTranscriptsAreNotGone(t *testing.T) {
 	folder := filepath.Dir(writeTranscript(t, "{}\n"))
 	for _, dir := range []string{folder, filepath.Dir(folder)} {

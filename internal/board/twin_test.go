@@ -117,7 +117,7 @@ func TestSecondTabIsFoundByItsProject(t *testing.T) {
 // has no checkpoint to start from, in whichever tab it is.
 func TestKeysOnASecondTab(t *testing.T) {
 	var opened []project.Project
-	m := twinBoard(t, &opened)
+	m := withCheckpoints(twinBoard(t, &opened))
 	shed := m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Session == "s1" })]
 	tap := func(tab, key string) model {
 		next, cmd := onTab(t, m, tab).press(key)
@@ -139,7 +139,7 @@ func TestKeysOnASecondTab(t *testing.T) {
 		t.Errorf("%s on a session of no project opens %+v and says %q", freshKey, opened, next.message)
 	}
 	for tab, offers := range map[string]bool{"B2": true, "C2": false} {
-		if keys := strings.Join(detailText(onTab(t, m, tab)), "\n"); strings.Contains(keys, "Reset "+freshKey) != offers {
+		if keys := strings.Join(detailText(onTab(t, m, tab)), "\n"); strings.Contains(keys, "Fresh "+freshKey) != offers {
 			t.Errorf("the detail of tab %s offers a fresh start: %v, want %v", tab, !offers, offers)
 		}
 	}

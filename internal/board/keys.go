@@ -36,7 +36,7 @@ const (
 	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
 
 	openKey     = "enter"     // opens the session of what is selected
-	freshKey    = "R"         // starts a new session of the project, from its checkpoint
+	freshKey    = "R"         // starts the project fresh, once the user has said yes to losing what is not in a checkpoint
 	findKey     = "/"         // starts a search
 	needsYouKey = "n"         // selects the next session that waits for the user
 	clearKey    = "c"         // clears what the selected session waits for
@@ -121,7 +121,7 @@ func (k shortcut) room() int {
 var leadKeys = []shortcut{
 	{cardKeys, "select", 4},
 	{openKey, "open", 0},
-	{freshKey, "reset", 5},
+	{freshKey, "fresh", 5},
 	{findKey, "search", 2},
 	{needsYouKey, "needs you", 1},
 }
@@ -184,6 +184,12 @@ var inactiveKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
+// freshKeys is the help line while the board asks whether to start a project fresh.
+var freshKeys = []shortcut{
+	{openKey, "start fresh", 0},
+	{escKey, "leave it", 0},
+}
+
 // helpKeys is the help line while the listing of the keys is up. scrollKeys is in it only where
 // the listing is longer than its room.
 var helpKeys = []shortcut{
@@ -231,8 +237,8 @@ var explained = []struct {
 		{shown: "wheel", sessions: "scroll the list", projects: "scroll a column"},
 	}},
 	{"Open", []explainer{
-		{keys: []string{openKey}, sessions: "open the session, or go to its tab", projects: "open the project's session, or go to its tab"},
-		{keys: []string{freshKey}, does: "a new session, from the project's checkpoint"},
+		{keys: []string{openKey}, sessions: "resume the session, or go to its tab", projects: "resume the project's session, or go to its tab"},
+		{keys: []string{freshKey}, does: "a fresh session that reads the checkpoint first"},
 	}},
 	{"Needs you", []explainer{
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
@@ -298,7 +304,10 @@ var taps = map[string]tea.KeyPressMsg{
 func (m model) press(key string) (model, tea.Cmd) {
 	m.hush()
 	key = keyName(key)
-	if m.aimKey(key) || m.areaKey(key) {
+	if cmd, took := m.aimKey(key); took {
+		return m, cmd
+	}
+	if m.areaKey(key) {
 		return m, nil
 	}
 	switch key {

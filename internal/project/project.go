@@ -87,7 +87,7 @@ type Project struct {
 	// current one turns out to have no transcript.
 	Previous string
 
-	// Checkpoint is the README a new session starts from. It is empty when there is none.
+	// Checkpoint is the README a fresh session reads first. It is empty when there is none.
 	Checkpoint string
 
 	// Finished is when the project became done. It is zero for a project that is not done,
@@ -604,7 +604,7 @@ func Record(root, dir, session, cwd string, resumable func(session string) bool)
 
 	home, checkpoint := owner(root, dir)
 	if checkpoint != "." {
-		// A new session could not start from a checkpoint without this file.
+		// A fresh session could not read a checkpoint without this file.
 		if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
 			return "", fmt.Errorf("a checkpoint needs a README.md, so write that first: %w", err)
 		}

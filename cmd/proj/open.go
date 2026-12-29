@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,11 +29,17 @@ func openCmd() *cobra.Command {
 	var fresh bool
 	cmd := &cobra.Command{
 		Use:   "open [NUMBER|WORDS|PATH]",
-		Short: "Reopen a project's Claude Code session, or start a new one from its checkpoint",
+		Short: "Resume a project's Claude Code session, or start a fresh one",
+		Long: "Resume a project's Claude Code session, or start a fresh one.\n\n" +
+			"To resume goes on with the same conversation, in its tab when it is open. A fresh\n" +
+			"session is another conversation for the same project, which reads the project's\n" +
+			"checkpoint first if there is one: the notes that the /proj skill writes about\n" +
+			"where the work stands. A project whose session cannot be resumed, or that has\n" +
+			"none, starts fresh by itself.",
 		Example: "  proj open 26\n" +
 			"  proj open 21 nvim       # number plus part of the title\n" +
 			"  proj open work/26       # in a category that the board did not show last\n" +
-			"  proj open 26 --fresh    # new session that reads the checkpoint\n" +
+			"  proj open 26 --fresh    # fresh session that reads the checkpoint first\n" +
 			"  proj open               # pick from the list",
 		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -46,20 +53,10 @@ func openCmd() *cobra.Command {
 					return err
 				}
 			}
-			if err := open(cmd.OutOrStdout(), p, fresh); err != nil {
-				return err
-			}
-			// Opening it twice can switch to the session that the first time started.
-			if now, err := project.Load(p.Dir); err != nil || !fresh || p.Session == "" || now.Session == p.Session {
-				return nil
-			}
-			if _, err := claude.SessionDir(p.Session); err == nil {
-				fmt.Fprintf(cmd.OutOrStdout(), "to go back to the session before it: proj record %q --session %s\n", p.FullName(), p.Session)
-			}
-			return nil
+			return open(cmd.OutOrStdout(), p, fresh)
 		},
 	}
-	cmd.Flags().BoolVar(&fresh, "fresh", false, "start a new session from the checkpoint")
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "start a fresh session, which reads the checkpoint first if there is one")
 	return cmd
 }
 
@@ -133,7 +130,7 @@ func resume(out io.Writer, p project.Project) error {
 			fmt.Sprintf("This is the session before %s, which has no transcript.", p.Session))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) && p.Numbered() {
-		err = startFresh(out, p, fmt.Sprintf("This is a new session, because session %s has no transcript.", p.Session))
+		err = startFresh(out, p, fmt.Sprintf("This is a fresh session, because session %s has no transcript.", p.Session))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
 		return fmt.Errorf("%s: the transcript of session %s is gone; %s",
@@ -177,10 +174,10 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 
 // freshAdvice says how to go on without the recorded session.
 func freshAdvice(p project.Project) string {
-	return fmt.Sprintf("proj open %q --fresh starts a new one", p.FullName())
+	return fmt.Sprintf("proj open %q --fresh starts a fresh one", p.FullName())
 }
 
-// startFresh records a new session as the one to resume, and starts it from the project's
+// startFresh records a fresh session as the one to resume, and starts it from the project's
 // checkpoint if there is one. Recording comes first, so that no session runs without it. When the
 // start then fails, "proj open" goes back to the session before it.
 func startFresh(out io.Writer, p project.Project, note string) error {
@@ -208,6 +205,9 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 	if err != nil {
 		return err
 	}
+	if back := wayBack(root, p); back != "" {
+		note = strings.TrimSpace(note + "\n" + back)
+	}
 	session := uuid.New().String()
 	command, start := []string{"claude", "--session-id", session}, p.Dir
 	if p.Checkpoint != "" {
@@ -219,6 +219,36 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 		_, err := project.Record(root, start, session, cwd, resumable)
 		return err
 	})
+}
+
+// wayBack says how to go back to the session that a fresh one replaces on a project, or on the
+// one that a folder lies in. It is empty when there is no such session, or none to resume. The
+// command is on a line of its own, for the board to show whole.
+func wayBack(root string, p project.Project) string {
+	p, err := project.Containing(p)
+	if err != nil || p.Session == "" {
+		return ""
+	}
+	if _, err := claude.SessionDir(p.Session); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("to go back to the session before it:\nproj record %q --session %s", argument(root, p), p.Session)
+}
+
+// argument returns what names a project to a command: its number, with its category, where no
+// other project has that, or else its full name. A folder outside the root goes by its path.
+func argument(root string, p project.Project) string {
+	number, _, _ := strings.Cut(p.Name, " ")
+	number = project.Project{Category: p.Category, Name: number}.FullName()
+	found, elsewhere, _ := find(root, []string{number})
+	all := append(found, elsewhere...)
+	switch {
+	case !slices.ContainsFunc(all, func(o project.Project) bool { return project.Same(o.Dir, p.Dir) }):
+		return p.Dir
+	case len(all) == 1:
+		return number
+	}
+	return p.FullName()
 }
 
 // startup is how long a new tab gets to show up in Rex as a Claude Code session. Until then,

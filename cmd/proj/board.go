@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -72,6 +73,7 @@ func boardCmd() *cobra.Command {
 			if file, err := categoryFile(); err == nil {
 				opts.CategoryFile = file
 			}
+			var opened atomic.Value // what open said last, as a string
 			watcher := new(rex.Watcher)
 			defer watcher.Close()
 			if rex.Available() {
@@ -104,14 +106,22 @@ func boardCmd() *cobra.Command {
 					var out strings.Builder
 					err := open(&out, p, fresh)
 					if err != nil {
-						err = onBoard(err, p)
+						return "", onBoard(err, p)
 					}
-					return strings.TrimSpace(out.String()), err
+					opened.Store(out.String())
+					return out.String(), nil
 				}
 			}
 			choice, err := board.Run(opts)
-			if err != nil || choice == nil {
+			if err != nil {
 				return err
+			}
+			if choice == nil {
+				// A board that closes once it has opened something takes its footer with it.
+				if text, ok := opened.Load().(string); ok && once {
+					fmt.Fprint(cmd.OutOrStdout(), text)
+				}
+				return nil
 			}
 			watcher.Close()
 			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
@@ -141,7 +151,7 @@ func providers() []board.Provider {
 
 // onBoard returns an error of open for the board, where the command that it advises is a key.
 func onBoard(err error, p project.Project) error {
-	return errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the R key starts a new one"))
+	return errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the R key starts a fresh one"))
 }
 
 // withWorkers adds to each session the work that it handed to processes that Claude Code

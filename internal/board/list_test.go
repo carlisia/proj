@@ -400,17 +400,17 @@ func TestListKeys(t *testing.T) {
 			t.Errorf("enter opened %s, want %s", got, want)
 		}
 	}
-	// f starts the session of a project anew, from its row as from its card.
-	fresh, cmd := press(m, "g").press("R")
+	// R starts the project of a session fresh, from its row as from its card.
+	fresh, cmd := press(withCheckpoints(m), "g").press("R")
 	if cmd == nil {
-		t.Fatal("f does nothing on the session of a project")
+		t.Fatal("R does nothing on the session of a project")
 	}
 	if m = update(fresh, cmd()); (*opened)[len(*opened)-1] != "P-001 Garden shed, fresh" {
 		t.Errorf("R opened %s, want P-001 Garden shed, fresh", (*opened)[len(*opened)-1])
 	}
 	m = press(m, "G", "R")
 	if !strings.Contains(m.message, "only a project can start fresh") {
-		t.Errorf("f on a session of no project: the board says %q", m.message)
+		t.Errorf("R on a session of no project: the board says %q", m.message)
 	}
 	if line := helpLine(m); !strings.HasSuffix(line, "   tab group   p projects   q quit   ? keys") || !strings.Contains(line, "n needs you") {
 		t.Errorf("the help line of the list: %q", line)
@@ -793,7 +793,7 @@ func TestFolderHasNothingForATerminal(t *testing.T) {
 func TestFreshKeyIsACapital(t *testing.T) {
 	for _, onto := range []func(model) model{func(m model) model { return m }, onProjects} {
 		m, opened := listBoard(t)
-		m = onto(m)
+		m = onto(withCheckpoints(m))
 		for _, key := range []tea.KeyPressMsg{
 			{Code: 'r', Text: "R", ShiftedCode: 'R', Mod: tea.ModShift},
 			{Code: 'r', Mod: tea.ModShift},
@@ -817,7 +817,7 @@ func TestFreshKeyIsACapital(t *testing.T) {
 				t.Errorf("%s on view %d opens %q and says %q", key, m.view, after.opening, after.message)
 			}
 		}
-		if out := ansi.Strip(m.render()); !strings.Contains(out, "R reset") {
+		if out := ansi.Strip(m.render()); !strings.Contains(out, "R fresh") {
 			t.Errorf("the keys of view %d:\n%s", m.view, out)
 		}
 	}

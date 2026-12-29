@@ -243,9 +243,9 @@ func (m model) detailButtons(s session) []detailButton {
 		last := buttons[len(buttons)-1]
 		buttons = append(buttons, detailButton{key, last.x + spanWidth(last.spans) + len(keyGap), []span{{does, normal}, {" " + key, m.muted()}}})
 	}
-	// A session of a project can start over from the checkpoint. One of no project cannot.
+	// R starts the project of a session fresh. A session of no project has nothing to start.
 	if !isNoProject(s.project) {
-		add(freshKey, "Reset")
+		add(freshKey, "Fresh")
 	}
 	switch {
 	case s.cleared:

@@ -192,6 +192,17 @@ func wrap(text string, width, most int) []string {
 	return lines
 }
 
+// wrapWhole is wrap for text with an ID in it, such as that of a session: it does not break a
+// word at a hyphen, unless the word is wider than a line.
+func wrapWhole(text string, width, most int) []string {
+	const hyphen = "\u2011" // one that no line ends at
+	lines := wrap(strings.ReplaceAll(text, "-", hyphen), width, most)
+	for i := range lines {
+		lines[i] = strings.ReplaceAll(lines[i], hyphen, "-")
+	}
+	return lines
+}
+
 // age is a duration in its largest unit.
 func age(d time.Duration) string {
 	switch {

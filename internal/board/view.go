@@ -135,7 +135,18 @@ func (m model) footerLines() []string {
 	if m.failed {
 		style = normal.Foreground(m.ink(red))
 	}
-	lines := wrap(m.message, max(1, m.width), m.mostLines())
+	// A line of the message before the last one is cut to a line, and goes first where there is
+	// no room for all: the last one can be a command to copy.
+	var lines []string
+	texts := strings.Split(m.message, "\n")
+	for i, text := range texts {
+		most := m.mostLines()
+		if i < len(texts)-1 {
+			most = 1
+		}
+		lines = append(lines, wrapWhole(text, max(1, m.width), most)...)
+	}
+	lines = lines[max(0, len(lines)-m.mostLines()):]
 	for i := range lines {
 		lines[i] = style.Render(lines[i])
 	}
@@ -181,7 +192,9 @@ func (m model) hints() []hint {
 		keys, gap = findKeys, findKeyGap
 	} else if m.aimed.key != "" {
 		keys = aimKeys
-		if m.aimed.to == "" {
+		if m.aimed.fresh {
+			keys = freshKeys
+		} else if m.aimed.to == "" {
 			keys = inactiveKeys
 		}
 	}

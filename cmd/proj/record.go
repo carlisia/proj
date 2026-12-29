@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
@@ -23,8 +24,8 @@ func recordCmd() *cobra.Command {
 		Long: "Make this Claude Code session the one that \"proj open\" resumes.\n\n" +
 			"The session goes into the frontmatter of the project's README.md. A project\n" +
 			"without a status becomes active. A path also makes the README.md in that\n" +
-			"folder the checkpoint that \"proj open --fresh\" starts from. Outside Claude\n" +
-			"Code a path sets only that.",
+			"folder the checkpoint that a fresh session (\"proj open --fresh\") reads first.\n" +
+			"Outside Claude Code a path sets only that.",
 		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := project.Root()
@@ -36,7 +37,7 @@ func recordCmd() *cobra.Command {
 				if len(args) == 1 && isPath(args[0]) {
 					p, err := project.SetCheckpoint(root, folder(args[0]))
 					if err == nil {
-						fmt.Fprintf(cmd.OutOrStdout(), "%s starts from the checkpoint %s; its session is as it was\n", p.FullName(), p.Checkpoint)
+						fmt.Fprintf(cmd.OutOrStdout(), "%s starts fresh from the checkpoint %s; its session is as it was\n", p.FullName(), p.Checkpoint)
 					}
 					return err
 				}
@@ -52,7 +53,7 @@ func recordCmd() *cobra.Command {
 			cwd, err := claude.SessionDir(session)
 			if errors.Is(err, claude.ErrNoTranscript) {
 				// Claude Code saves a session at its first message, and names it before.
-				return fmt.Errorf("session %s: %w; a new session is saved at its first message, so send it one and record again", session, err)
+				return fmt.Errorf("session %s: %w; Claude Code saves a session at its first message, so send it one and record again", session, err)
 			}
 			if err != nil {
 				return fmt.Errorf("session %s: %w", session, err)
@@ -71,6 +72,11 @@ func recordCmd() *cobra.Command {
 				readme, err = p.SetSession(session, cwd, resumable)
 				if err != nil {
 					return err
+				}
+				// The tab of the session that this one replaces can still be starting, and opening
+				// the project would go there.
+				if note, err := lock.Claimed(claimName(p), startup); err == nil && note != "" && p.Session != session {
+					_ = lock.Release(claimName(p), note)
 				}
 			} else if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
 				return err

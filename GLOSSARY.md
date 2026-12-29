@@ -28,6 +28,18 @@ _Avoid_: pane, tab
 A session that is on a pane in Rex right now.
 _Avoid_: live session, running session
 
+**Resume**:
+To go on with a session: the same conversation, as it was left.
+_Avoid_: reopen, restart, continue
+
+**Checkpoint**:
+The notes about where a project's work stands, which `/proj` writes for a fresh session to read. Any text in the project's `README.md` counts as one.
+_Avoid_: summary, handoff, recap (Claude Code's own, of one session)
+
+**Fresh**:
+Said of a session that starts as another conversation for the same project. It reads the checkpoint first if there is one, and the session before it can still be resumed.
+_Avoid_: reset (a limit does that), restart, start over, and "new" by itself (that is for a project)
+
 **Workspace**:
 The folder that `REXPROJ` names. It holds `01 Projects`, the folder that every project is in.
 _Avoid_: vault

@@ -5,8 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestOpenFailsWhenItCannotLook(t *testing.T) {
@@ -55,7 +59,7 @@ func TestOpenAfterTheDirectoryIsGone(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--fresh") {
 		t.Fatalf("err = %v, want one that points to --fresh", err)
 	}
-	if said := onBoard(err, w.p).Error(); !strings.Contains(said, "; the R key starts a new one") || strings.Contains(said, "--fresh") {
+	if said := onBoard(err, w.p).Error(); !strings.Contains(said, "; the R key starts a fresh one") || strings.Contains(said, "--fresh") {
 		t.Errorf("on the board it says %q", said)
 	}
 	if err := w.open(w.p, true); err != nil {
@@ -227,30 +231,129 @@ func TestOpenInsideAProject(t *testing.T) {
 	}
 }
 
+// namedBack returns the arguments of the "proj record" that a text names as the way back.
+func namedBack(t *testing.T, text string) []string {
+	t.Helper()
+	found := regexp.MustCompile(`(?m)^to go back to the session before it:\nproj record "(.+)" --session (\S+)$`).FindStringSubmatch(text)
+	if found == nil {
+		t.Fatalf("no way back in %q", text)
+	}
+	return []string{found[1], "--session", found[2]}
+}
+
+// Whatever starts a project fresh tells how to go back, and so does the new tab. The command
+// that it names does go back: the next "proj open" is in the old session, also right away,
+// while the tab of the fresh one still starts.
 func TestFreshSaysHowToGoBack(t *testing.T) {
+	for name, start := range map[string]func(w *world, out io.Writer) error{
+		"the command": func(_ *world, out io.Writer) error {
+			cmd := openCmd()
+			cmd.SetArgs([]string{"1", "--fresh"})
+			cmd.SetOut(out)
+			return cmd.Execute()
+		},
+		"the board": func(w *world, out io.Writer) error { return open(out, w.p, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+			var out strings.Builder
+			if err := start(w, &out); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(out.String(), "go back") != 1 {
+				t.Errorf("out = %q, want the way back once", out.String())
+			}
+			args := namedBack(t, out.String())
+			if inTab := namedBack(t, w.read("note")); !slices.Equal(inTab, args) {
+				t.Errorf("the new tab names %q, and the output %q", inTab, args)
+			}
+			back := recordCmd()
+			back.SetArgs(args)
+			back.SetOut(io.Discard)
+			if err := back.Execute(); err != nil || w.load(w.p.Dir).Session != old {
+				t.Fatalf("err = %v, session = %q", err, w.load(w.p.Dir).Session)
+			}
+			if err := w.open(w.load(w.p.Dir), false); err != nil {
+				t.Fatal(err)
+			}
+			if tabs := w.tabs(); len(tabs) != 2 || !strings.HasSuffix(tabs[1], " "+old) || w.read("active") != "w-tab2" {
+				t.Errorf("%q has the focus, and the tabs are %q; want the last one to resume %s", w.read("active"), tabs, old)
+			}
+		})
+	}
+}
+
+// There is a way back only to a session that can be resumed and that the fresh one replaced.
+func TestFreshNamesNoWayBackWithoutOne(t *testing.T) {
+	for name, readme := range map[string]string{
+		"no session":             "---\nstatus: active\n---\n# X\n",
+		"a session that is gone": "---\nclaude_session: 44444444-4444-4444-4444-444444444444\n---\n# X\n",
+	} {
+		w := newWorld(t)
+		w.write(filepath.Join(w.p.Dir, "README.md"), readme)
+		var out strings.Builder
+		if err := open(&out, w.load(w.p.Dir), true); err != nil || strings.Contains(out.String()+w.read("note"), "go back") {
+			t.Errorf("%s: %v, out = %q, note = %q", name, err, out.String(), w.read("note"))
+		}
+	}
+	// A second start right after the first one goes to its tab, and replaces nothing.
 	w := newWorld(t)
-	var out strings.Builder
-	cmd := openCmd()
-	cmd.SetArgs([]string{"1", "--fresh"})
-	cmd.SetOut(&out)
-	if err := cmd.Execute(); err != nil {
+	w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+	if err := w.open(w.p, true); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "proj record \"P-001 x\" --session "+old) {
-		t.Fatalf("out = %q", out.String())
+	var out strings.Builder
+	if err := open(&out, w.load(w.p.Dir), true); err != nil || len(w.tabs()) != 1 || strings.Contains(out.String(), "go back") {
+		t.Errorf("again: %v, out = %q, tabs = %q", err, out.String(), w.tabs())
 	}
-	back := recordCmd()
-	back.SetArgs([]string{"P-001 x", "--session", old})
-	back.SetOut(io.Discard)
-	if err := back.Execute(); err != nil || w.load(w.p.Dir).Session != old {
-		t.Errorf("err = %v, session = %q", err, w.load(w.p.Dir).Session)
+}
+
+// The way back names the project by its number, which fits in a line with the ID, where that
+// finds it and no other. A folder inside the project names the project, whose session it was.
+func TestTheWayBackNamesTheProject(t *testing.T) {
+	w := newWorld(t) // with P-001 x in no category
+	root := w.filed("work", "personal/P-032 shed", "work/P-032 api", "work/P-033 one", "work/P-033 two", "work/P-001 y")
+	outside := filepath.Join(t.TempDir(), "P-009 elsewhere")
+	readme := "---\nclaude_session: " + old + "\nclaude_cwd: " + w.cwd + "\n---\n# X\n"
+	for folder, want := range map[string]string{
+		filepath.Join(root, "personal", "P-032 shed"): "personal/P-032",
+		filepath.Join(root, "work", "P-032 api"):      "work/P-032",
+		filepath.Join(root, "work", "P-033 one"):      "work/P-033 one",
+		w.p.Dir:                                       "P-001 x",
+		outside:                                       outside,
+	} {
+		w.write(filepath.Join(folder, "README.md"), readme)
+		w.write(filepath.Join(folder, "c-1", "README.md"), "# C\n")
+		for _, from := range []string{folder, filepath.Join(folder, "c-1")} {
+			if folder == outside && from != folder {
+				continue // a folder in one that is no project of the workspace is not of a project
+			}
+			w.write(filepath.Join(folder, "README.md"), readme)
+			var out strings.Builder
+			if err := open(&out, w.load(from), true); err != nil {
+				t.Fatalf("%s: %v", from, err)
+			}
+			args := namedBack(t, out.String())
+			if args[0] != want {
+				t.Errorf("%s is named %q, want %q", from, args[0], want)
+			}
+			back := recordCmd()
+			back.SetArgs(args)
+			back.SetOut(io.Discard)
+			back.SetErr(io.Discard)
+			if err := back.Execute(); err != nil || w.load(folder).Session != old {
+				t.Errorf("proj record %q: %v, and the session is %q", args, err, w.load(folder).Session)
+			}
+			w.later()
+		}
 	}
 }
 
 func TestNewTabSaysWhyItIsAnotherSession(t *testing.T) {
 	const gone = "44444444-4444-4444-4444-444444444444"
 	for name, c := range map[string]struct{ readme, want string }{
-		"new":      {"---\nclaude_session: " + gone + "\n---\n", "This is a new session, because session " + gone},
+		"new":      {"---\nclaude_session: " + gone + "\n---\n", "This is a fresh session, because session " + gone},
 		"previous": {"---\nclaude_session: " + gone + "\nclaude_previous: " + old + "\n---\n", "This is the session before " + gone},
 		"folder":   {"---\nclaude_session: " + gone + "\nclaude_cwd: /not/there\n---\n", "/not/there is gone"},
 		"usual":    {"---\nclaude_session: " + old + "\n---\n", ""},
@@ -385,5 +488,23 @@ func TestOpenResumesWhenTheTabClosedMeanwhile(t *testing.T) {
 	}
 	if tabs := w.tabs(); len(tabs) != 1 || !strings.HasSuffix(tabs[0], old) {
 		t.Errorf("tabs = %q, want one that resumes the session", tabs)
+	}
+}
+
+// The commands and the board have one word for each thing: a session is resumed or fresh, only
+// a limit is reset, and only a project is new.
+func TestHelpHasOneWordForEachThing(t *testing.T) {
+	wrong := regexp.MustCompile(`(?i)\b(reset|restart|reopen|start(s|ed)? over|new (one|session))\b`)
+	for _, cmd := range []*cobra.Command{newCmd(), openCmd(), recordCmd(), boardCmd(), skillCmd()} {
+		text := strings.Join([]string{cmd.Short, cmd.Long, cmd.Example, cmd.Flags().FlagUsages()}, "\n")
+		if found := wrong.FindAllString(text, -1); found != nil {
+			t.Errorf("the help of %q has %q:\n%s", cmd.Name(), found, text)
+		}
+	}
+	help := openCmd().Long + openCmd().Flags().FlagUsages()
+	for _, word := range []string{"resume", "fresh session", "checkpoint first"} {
+		if !strings.Contains(help, word) {
+			t.Errorf("the help of open has no %q:\n%s", word, help)
+		}
 	}
 }

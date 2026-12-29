@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -320,13 +321,16 @@ func (m *model) aimInactive() {
 // what a narrow terminal cuts off.
 func (m model) asking() []string {
 	p := m.card()
+	if m.aimed.fresh {
+		p = m.starts()
+	}
 	if p == nil || key(*p) != m.aimed.key {
 		return nil
 	}
 	width := max(1, m.width)
 	asks, does := m.aimed.question(ansi.Truncate(m.name(*p), width, cutMark))
 	spans := []span{{asks, bold}}
-	if _, isOpen := m.session(*p); isOpen {
+	if _, isOpen := m.session(*p); isOpen && !m.aimed.fresh {
 		spans = append(spans, span{" Its session is open: close it first.", normal})
 	}
 	wrapped, most := wrapSpans(append(spans, span{does, dim}), width), m.mostLines()
@@ -341,8 +345,11 @@ func (m model) asking() []string {
 	return lines
 }
 
-// question is what the board asks of a move, with what the move does.
+// question is what the board asks the user, with what a move does.
 func (a aim) question(name string) (asks, does string) {
+	if a.fresh {
+		return "No checkpoint: the new session will know nothing of this one. Start fresh anyway?", ""
+	}
 	if a.to == "" {
 		return "make " + name + " inactive?", " Its folder goes to x_inActive, and it leaves the board."
 	}
@@ -354,31 +361,43 @@ func (m model) aims(p project.Project) []string {
 	return slices.DeleteFunc(slices.Clone(m.categories), func(c string) bool { return c == "" || c == p.Category })
 }
 
-// aimKey does what a key means while the board asks where a project goes, and reports whether
+// aimKey does what a key means while the board asks something of a project, and tells whether
 // it took the key. Any other key leaves the project where it is, and does what it always does.
-func (m *model) aimKey(key string) bool {
+func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 	aimed := m.aimed
 	m.aimed = aim{}
-	if aimed.key == "" {
-		return false
-	}
-	switch key {
-	case openKey:
+	switch {
+	case aimed.key == "":
+		return nil, false
+	case key == openKey && aimed.fresh:
+		*m, cmd = m.startAsked(aimed)
+	case key == openKey:
 		m.moveTo(aimed)
-	case moveToKey:
+	case key == moveToKey && !aimed.fresh:
 		m.aim(aimed.to)
-	case escKey:
-	default:
-		return false
+	case key != escKey:
+		return nil, false
 	}
-	return true
+	return cmd, true
 }
 
-// aim is a move of a project to another category that the user is asked about. It is the zero
-// one while there is none.
+// aim is what the user is asked about a project: a move to another category, or a fresh start.
+// It is zero for no question.
 type aim struct {
-	key string // of the card
-	to  string // the category, empty to make the project inactive
+	key   string // of the project
+	to    string // the category, empty to make the project inactive
+	fresh bool   // whether it is a fresh start, and no move
+}
+
+// startAsked starts a project fresh once the user has said yes, as long as it is still the one
+// that is selected.
+func (m model) startAsked(aimed aim) (model, tea.Cmd) {
+	p := m.starts()
+	if p == nil || key(*p) != aimed.key {
+		m.report("another project is selected now, so nothing was started", nil)
+		return m, nil
+	}
+	return m.start(*p, true)
 }
 
 // moveTo moves the selected project to another category, or makes it inactive. The view stays,

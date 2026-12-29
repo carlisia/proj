@@ -77,7 +77,7 @@ Projects are the folders named `P-<number> <title>` in `$REXPROJ/01 Projects` an
 
 Then look with `ls` at what the folder already holds, including timestamped subfolders:
 
-- **An earlier checkpoint of this work:** update it in place. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. When there are several, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
+- **An earlier checkpoint of this work:** update it in place. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. A section headed **Resume Prompt** is none of mine: it is the old name of **Fresh Session Prompt**. Move what it holds under the new heading, bring it up to date like the rest, and drop the old heading, so that the checkpoint never has both. When there are several checkpoints, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
 - **Only other files:** leave them as they are and write to a new subfolder named for the time that `date +%Y-%m-%d-%H%M` prints. Make it with `mkdir "<folder>/<time>"`.
 
 Name this session's terminal tab after the project's folder:
@@ -107,9 +107,9 @@ When unsure whether a specific value, path or instruction matters, keep it and c
 
 Each fact goes in one file, and the others link to it. Omit a section that has nothing to say, except Why.
 
-**Minimal** writes `README.md` alone: Why, Done When, the items as checklists grouped by who acts next (each with any command or open question it needs), Standing Instructions, Resume Prompt, Sessions. Otherwise write all four files, plus `artifacts/` for standalone scripts, reproducers, payloads or drafts that exist only in this chat.
+**Minimal** writes `README.md` alone: Why, Done When, the items as checklists grouped by who acts next (each with any command or open question it needs), Standing Instructions, Fresh Session Prompt, Sessions. Otherwise write all four files, plus `artifacts/` for standalone scripts, reproducers, payloads or drafts that exist only in this chat.
 
-Once `README.md` is written, run `proj record "<folder that holds it>"` with the folder's full path. It stores this session in the project's frontmatter, so that `proj open` can reopen it later, and prints the directory the session was started in, which the Sessions line needs. The frontmatter belongs to `proj`: when you update a `README.md`, keep its frontmatter exactly as it is. Skip this when the session ID is unknown.
+Once `README.md` is written, run `proj record "<folder that holds it>"` with the folder's full path. It stores this session in the project's frontmatter, so that `proj open` can resume it later, and prints the directory the session was started in, which the Sessions line needs. The frontmatter belongs to `proj`: when you update a `README.md`, keep its frontmatter exactly as it is. Skip this when the session ID is unknown.
 
 ### `README.md`, the entry point, under ~60 lines
 
@@ -141,7 +141,7 @@ Tag each item VERIFIED (tested or observed), UNTESTED (done but not checked), or
 
 - **Remaining Actions:** an ordered checklist of concrete tasks, with dependencies.
 - **Open Questions & Blockers:** what needs an answer, what is blocking progress, and assumptions still to validate.
-- **Resume Prompt:** a self-contained 5-8 line prompt in a fenced block that I can paste into a new session. It sends the agent to `README.md` first, then to the other files as needed.
+- **Fresh Session Prompt:** a self-contained 5-8 line prompt in a fenced block that I can paste into a fresh session. It sends the agent to `README.md` first, then to the other files as needed.
 
 Done when every file is written and `proj record` printed `recorded session`, or the session ID is unknown.
 

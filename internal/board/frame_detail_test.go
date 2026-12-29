@@ -57,13 +57,14 @@ func TestDetailButtonsTakeClicks(t *testing.T) {
 			t.Errorf("a click at %d of the button opened %v", at, *opened)
 		}
 	}
-	x, y = find(m, "Reset "+freshKey)
-	for at := range len("Reset R") {
+	m = withCheckpoints(m)
+	x, y = find(m, "Fresh "+freshKey)
+	for at := range len("Fresh R") {
 		if *opened = nil; true {
 			click(m, x+at, y)
 		}
 		if !slices.Equal(*opened, []string{"P-001 Garden shed, fresh"}) {
-			t.Errorf("a click at %d of Reset opened %v", at, *opened)
+			t.Errorf("a click at %d of Fresh opened %v", at, *opened)
 		}
 	}
 	x, y = find(m, "Clear "+clearKey)
@@ -76,14 +77,14 @@ func TestDetailButtonsTakeClicks(t *testing.T) {
 		t.Error("a click on Needs you again does not take the clearing back")
 	}
 
-	// A session that waits for nothing opens from its detail too. One of no project has no Reset.
+	// A session that waits for nothing opens from its detail too. One of no project has no Fresh.
 	*opened = nil
 	last := press(m, "G")
 	x, y = find(last, openButton+"  enter")
 	if click(last, x, y); !slices.Equal(*opened, []string{"E1 - old notes"}) {
 		t.Errorf("a click on the button of a session with no report opened %v", *opened)
 	}
-	if text := ansi.Strip(last.render()); strings.Contains(text, "Reset") || strings.Contains(text, "Clear") {
+	if text := ansi.Strip(last.render()); strings.Contains(text, "Fresh") || strings.Contains(text, "Clear") {
 		t.Errorf("a session of no project that asks nothing has a button for that:\n%s", text)
 	}
 }
@@ -250,7 +251,7 @@ func TestFooterNamesTheSelectionWithoutTheDetail(t *testing.T) {
 			t.Errorf("%q at %d of the footer has the ink %q on %q", c.text, i, c.ink, c.ground)
 		}
 	}
-	for _, k := range []string{"jk gG select", "enter open", "R reset", "/ search", "n needs you", "c clear", "tab group", "p projects", "q quit", "? keys"} {
+	for _, k := range []string{"jk gG select", "enter open", "R fresh", "/ search", "n needs you", "c clear", "tab group", "p projects", "q quit", "? keys"} {
 		if !strings.Contains(lines[len(lines)-1], k) {
 			t.Errorf("the footer lacks %q: %q", k, lines[len(lines)-1])
 		}
