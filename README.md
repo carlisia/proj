@@ -374,11 +374,11 @@ In Rex, a small table in the top-right corner of both views shows how much you h
 | **Codex**  | Each limit of your plan, named by the length of its window (such as `30d`), and the credits you have left                    |
 | **Amp**    | The individual credit you have left, in words (`$17.46 of credit left`)                                                      |
 
-With two or more, `u` goes from one to the next, and the table has the name of the one that is up at its left, with its place under it (`Codex`, `2/3`). The board opens on the one that you went to last. A provider takes part once the board has figures from it.
+With two or more, `u` goes from one to the next, and the table has the name of the one that is up at its right end, with its place under it (`Codex`, `2/3`), where they stay for every provider. The board opens on the one that you went to last. A provider takes part once the board has figures from it.
 
 - `5h  ━━━───── 38%  ~94% by 4:12 PM` means 38% is used (the heavy part of the bar) and ~94% is projected by the reset at 4:12 PM at your current pace. Without a forecast it says `resets 4:12 PM`.
 - **Colors:** Plain when on pace to last; yellow at 80%+ projected; red at 90%+ used or when projected to run out early (e.g., `60%  runs out Sun 12 PM`).
-- **At most four lines:** Of more limits, the yellow and red ones come first, the last ones are left out, and `+2 more` at the left of the table counts them. The credits count as the last.
+- **At most four lines:** Of more limits, the yellow and red ones come first, the last ones are left out, and `+2 more` at the right end of the table counts them. The credits count as the last.
 
 <details>
 <summary>Terminal size thresholds, what the board asks each provider, and status line fallback</summary>

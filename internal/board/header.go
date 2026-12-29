@@ -298,8 +298,9 @@ const (
 )
 
 // usageTable is what the header has at its right, from its first line on: the limits of the
-// provider that is up. Its lines are of one width. With more than one provider it has the name,
-// and the place among them under it. Under those is how many limits the table leaves out, if any.
+// provider that is up. Its lines are of one width. With more than one provider its last column has
+// the name, and the place among them under it. Under those is how many limits the table leaves out,
+// if any.
 // The caller tells how much room there is for a table of so many lines. What does not fit goes in
 // this order: the bars, what is to come of the limits that do not warn, and all the limits but
 // one, which then has what it has room for. The table is nil where not even that fits.
@@ -320,7 +321,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 		side = []string{name, place, moreLimits(more)}
 	}
 	for form := withBar; form < withShare; form++ {
-		if lines := m.usageLines(rows, side, form, room(max(len(rows), len(side)))); lines != nil {
+		if lines := m.usageLines(rows, side, sideWidth(providers, more), form, room(max(len(rows), len(side)))); lines != nil {
 			return lines
 		}
 	}
@@ -330,7 +331,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 		side = append(side, moreLimits(more))
 	}
 	for form := withBar; form <= withShare; form++ {
-		if lines := m.usageLines(rows, side, form, room(len(side))); lines != nil {
+		if lines := m.usageLines(rows, side, sideWidth(providers, more), form, room(len(side))); lines != nil {
 			return lines
 		}
 	}
@@ -340,28 +341,33 @@ func (m model) usageTable(room func(height int) int) [][]span {
 // moreLimits counts the limits that the usage table leaves out.
 func moreLimits(n int) string { return fmt.Sprintf("+%d more", n) }
 
-// sideWidth is how wide the usage table has the texts at its left, with the gap after them. That
-// of moreLimits is one space, so that it seldom makes the table wider than a name does.
-func sideWidth(side []string) int {
+// sideWidth is how wide the last column of the usage table is, with the gap before it. Among several
+// providers it has room for the name of each and for moreLimits, whichever is up and whatever is left
+// out, so that the name and the place start where they do for every other. One provider has the
+// column only while limits are left out.
+func sideWidth(providers []provider, more int) int {
 	width := 0
-	for _, text := range side {
-		switch {
-		case strings.HasPrefix(text, "+"):
-			width = max(width, lipgloss.Width(text)+1)
-		case text != "":
-			width = max(width, lipgloss.Width(text)+usageGap)
+	if more > 0 || len(providers) > 1 {
+		width = lipgloss.Width(moreLimits(max(more, 1)))
+	}
+	if len(providers) > 1 {
+		for _, p := range providers {
+			width = max(width, lipgloss.Width(p.Name))
 		}
 	}
-	return width
+	if width == 0 {
+		return 0
+	}
+	return usageGap + width
 }
 
 // leastWords is the fewest columns that the words in the place of a limit are cut to.
 const leastWords = len(limitsNotKnown)
 
-// usageLines draws the usage table, with the texts of side down its left, or returns nil when it
-// is wider than the room for it.
-func (m model) usageLines(rows []usageRow, side []string, form usageForm, room int) [][]span {
-	left := sideWidth(side)
+// usageLines draws the usage table, with the texts of side down its last column, which takes a
+// width, or returns nil when it is wider than the room for it.
+func (m model) usageLines(rows []usageRow, side []string, width int, form usageForm, room int) [][]span {
+	room -= width
 	names, shares := 0, 0
 	for _, r := range rows {
 		names, shares = max(names, lipgloss.Width(r.name)), max(shares, len(r.share))
@@ -372,23 +378,15 @@ func (m model) usageLines(rows []usageRow, side []string, form usageForm, room i
 	lines := make([][]span, max(len(rows), len(side)))
 	widest := 0
 	for i := range lines {
-		text, style := "", m.muted()
-		if i < len(side) {
-			text = side[i]
-		}
-		if i == 0 {
-			style = normal
-		}
-		lines[i] = []span{{pad(text, left), style}}
 		if i >= len(rows) {
 			continue
 		}
 		r := rows[i]
 		if r.words != "" {
-			if room-left < min(leastWords, lipgloss.Width(r.words)) {
+			if room < min(leastWords, lipgloss.Width(r.words)) {
 				return nil
 			}
-			lines[i] = append(lines[i], span{ansi.Truncate(r.words, min(room-left, m.width/2), "..."), m.muted()})
+			lines[i] = append(lines[i], span{ansi.Truncate(r.words, min(room, m.width/2), "..."), m.muted()})
 			widest = max(widest, spanWidth(lines[i]))
 			continue
 		}
@@ -412,7 +410,15 @@ func (m model) usageLines(rows []usageRow, side []string, form usageForm, room i
 		return nil
 	}
 	for i, line := range lines {
-		lines[i] = append(line, span{pad("", widest-spanWidth(line)), normal})
+		text, style := "", m.muted()
+		if i < len(side) {
+			text = side[i]
+		}
+		if i == 0 {
+			style = normal
+		}
+		gap := widest - spanWidth(line) + min(usageGap, width)
+		lines[i] = append(line, span{pad("", gap), normal}, span{pad(text, width-usageGap), style})
 	}
 	return lines
 }
@@ -431,14 +437,7 @@ func (m model) leastUsage() int {
 		if rows[0].words != "" {
 			width = min(leastWords, lipgloss.Width(rows[0].words))
 		}
-		var side []string
-		if len(providers) > 1 {
-			side = append(side, p.Name)
-		}
-		if more > 0 {
-			side = append(side, moreLimits(more))
-		}
-		least = max(least, width+sideWidth(side))
+		least = max(least, width+sideWidth(providers, more))
 	}
 	return least
 }
