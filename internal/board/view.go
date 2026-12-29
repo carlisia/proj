@@ -350,7 +350,7 @@ func (m *model) settle() {
 	}
 	if m.view == sessionsView {
 		_, m.top, _ = m.onScreen()
-		if s, _ := m.chosenRow(); m.scrolled.key != "" && !m.scrolled.in(s) {
+		if s, _ := m.detailed(); m.scrolled.key != "" && !m.scrolled.in(s) {
 			m.scrolled = scrolled{}
 		}
 		return

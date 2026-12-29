@@ -24,7 +24,7 @@ func TestActivitySaid(t *testing.T) {
 	message := "\n\n## **Done.** See [the log](x)\n\n\n- one\n  - `two`\n\n" + fence + "go\n\tx := `y` // **z**\n" + fence + "\n" +
 		"| a | b |\r\n\u001b[31mred\u001b[0m\n \n\nWant the *rest*?\n\n"
 	want := []string{
-		"## **Done.** See the log", "", "- one", "  - `two`", "", fence + "go", "    x := `y` // **z**", fence,
+		"## **Done.** See the log", "", "- one", "  - `two`", "", fence + "go", "\tx := `y` // **z**", fence,
 		"| a | b |", "red", "", "Want the *rest*?",
 	}
 	writeTranscript(t, strings.Join([]string{entry("An older one."), entry(message), bash}, "\n"))
@@ -59,7 +59,7 @@ func TestActivitySaid(t *testing.T) {
 	} else {
 		for _, i := range []int{1, 3} {
 			line := got.Said[i]
-			if n := len(line); n > maxLine+5 || n < maxLine-5 || !utf8.ValidString(line) || !strings.HasPrefix(line, "- start \u00e9") || !strings.Contains(line, "\u00e9 ... \u00e9") || !strings.HasSuffix(line, "\u00e9 and the end.") {
+			if n := len(line); !IsCut(line) || n > maxLine+9 || !utf8.ValidString(line) || !strings.HasPrefix(line, "- start \u00e9") || !strings.Contains(line, "\u00e9 ... \u00e9") || !strings.HasSuffix(line, "\u00e9 and the end.") {
 				t.Errorf("a huge line has %d bytes, from %.20q", n, line)
 			}
 		}

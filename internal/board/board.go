@@ -82,6 +82,15 @@ type Options struct {
 	// offer it for that. It is never called concurrently.
 	Hide func() error
 
+	// Copy puts text on the user's clipboard, and returns once it is there. When it is nil, the
+	// board asks the terminal to do that, which does not say whether it did. An error has none of
+	// the text. It may be called concurrently.
+	Copy func(text string) error
+
+	// Message returns the latest message of a session, whole and as Claude wrote it. When it is
+	// nil, the board does not offer to copy one. It may be called concurrently.
+	Message func(session string) (string, error)
+
 	// Notify gives a notice outside the board, such as on a phone, when a session starts to
 	// need the user. It can be nil. It may be called concurrently.
 	Notify func(Notice) error
@@ -192,6 +201,11 @@ type model struct {
 	// the zero value at the end of the message, where every message comes up.
 	scrolled scrolled
 
+	// copying is the text of the detail that the user selects with the pointer, from the press of
+	// the mouse button to its release, else nil. What it points to does not change.
+	copying *selection
+	pulling bool // whether a pullMsg is on its way
+
 	// idling means that the detail names the workers that are idle too, for every session.
 	idling bool
 
@@ -209,6 +223,8 @@ type model struct {
 		// under is the card that was under the pointer once this one was selected, which gives
 		// it another height. It is mostly this one.
 		under int
+
+		y int // where the button was pressed, on a row of the list
 
 		unsorted bool // whether Unsorted has a column for the card, though it is empty
 	}
@@ -288,7 +304,12 @@ type (
 	loadProjectsMsg struct{}
 	loadSessionsMsg struct{}
 	refreshedMsg    struct{ provider int } // its place in Options.Providers
-	spinMsg         struct{}
+	copiedMsg       struct {
+		text string // what the footer says of it
+		err  error
+	}
+	pullMsg struct{} // scrolls the message while the pointer is held past an end of it
+	spinMsg struct{}
 )
 
 func newModel(opts Options) model {
@@ -490,7 +511,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.width, m.height, m.copying = msg.Width, msg.Height, nil
 	case tea.BackgroundColorMsg:
 		m.background = msg.Color
 	case loadProjectsMsg:
@@ -550,6 +571,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if msg.err != nil {
 			m.cover(msg.err)
 		}
+	case copiedMsg:
+		m.report(msg.text, msg.err)
+	case pullMsg:
+		return m.pull()
 	case openedMsg:
 		m.opens = max(0, m.opens-1)
 		if msg.key == m.opening {
@@ -567,7 +592,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case tea.KeyPressMsg:
-		m.started = true
+		m.started, m.copying = true, nil
 		if m.helping {
 			return m.helpPress(msg.String())
 		}
@@ -582,6 +607,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		m.started = true
 		if msg.Button == tea.MouseLeft {
+			m.copying = nil
 			// A click on a key of the help line presses that key.
 			if key, tapped := m.tapped(msg.X, msg.Y); tapped {
 				m.held.key = ""
@@ -599,6 +625,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m.click(msg.X, msg.Y)
 		}
 	case tea.MouseMotionMsg:
+		if m.copying != nil {
+			m.reach(msg.X, msg.Y)
+			return m, m.pulls()
+		}
 		m.drag(msg.X, msg.Y)
 	case tea.MouseReleaseMsg:
 		return m.release(msg.X, msg.Y)
@@ -613,6 +643,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			wheel(msg.X, msg.Y, -1)
 		case tea.MouseWheelDown:
 			wheel(msg.X, msg.Y, 1)
+		}
+		if m.copying != nil {
+			m.reach(msg.X, msg.Y)
 		}
 	}
 	return m, nil
@@ -654,8 +687,12 @@ func (m *model) clickViews(x int) bool {
 	return false
 }
 
-// click selects what is under the pointer. A card selected before opens on the release.
+// click selects what is under the pointer. A card selected before opens on the release, and so do
+// the buttons of the detail what they do, since a press there can begin a selection of its text.
 func (m model) click(x, y int) (model, tea.Cmd) {
+	if m.grab(x, y) {
+		return m, nil
+	}
 	m.hush()
 	m.held.key, m.held.unsorted, m.aimed = "", false, aim{}
 	onViews := m.onNames(y, viewRow)
@@ -714,8 +751,11 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	return m, nil
 }
 
-// release ends what click and drag began with a card.
+// release ends what click, drag and grab have begun.
 func (m model) release(x, y int) (model, tea.Cmd) {
+	if m.copying != nil {
+		return m.letGo(x, y)
+	}
 	held := m.held
 	column, card := m.at(x, y) // while the columns are as they were for the held card
 	m.held.key = ""
@@ -723,7 +763,7 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 		return m, nil
 	}
 	if !held.moved {
-		if held.opens {
+		if held.opens && (m.view == projectsView || m.stillOn(held.key, held.y, x, y)) {
 			return m.open(false)
 		}
 		return m, nil

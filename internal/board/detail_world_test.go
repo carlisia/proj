@@ -198,7 +198,7 @@ func marked(spans []span) string {
 		if hasBackground(s.style) {
 			open, shut = "["+open, shut+"]"
 		}
-		text.WriteString(open + s.text + shut)
+		text.WriteString(open + unmarked(s.text) + shut)
 	}
 	return text.String()
 }

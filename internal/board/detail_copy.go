@@ -1,0 +1,468 @@
+package board
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+)
+
+// These are in the text of a row, take no column and are not drawn. They say what of the row is text
+// and what is layout, for copying it. No text that the board shows has them of its own.
+const (
+	spaceMark = "\u200b" // the row goes on with the text of the one above, after a space for each
+	joinMark  = "\u2060" // the same, with nothing between the two
+	codeMarks = "\u2062" // what follows is code
+	labelMark = "\u2063" // what comes before is a label
+	asideMark = "\u2064" // what follows is at the right end of the row, and not part of its text
+)
+
+// tabSpaces is what the board draws for a tab in code.
+const tabSpaces = "    "
+
+// pullEvery is how often the message scrolls while the pointer is held past an end of it.
+const pullEvery = 50 * time.Millisecond
+
+// goesOn returns the mark of a row that goes on with the text of the one above, with so many spaces
+// of that text left out between the two.
+func goesOn(spaces int) string { return cmp.Or(strings.Repeat(spaceMark, spaces), joinMark) }
+
+var unmark = strings.NewReplacer(spaceMark, "", joinMark, "", codeMarks, "", labelMark, "", asideMark, "")
+
+// unmarked is the text of a row as it is drawn.
+func unmarked(text string) string {
+	if strings.IndexByte(text, spaceMark[0]) < 0 {
+		return text
+	}
+	return unmark.Replace(text)
+}
+
+// spot is a place in the text of the detail: a row, and a column of it. The rows of the last message
+// count from its start, whichever of them show, and those over the message from the top.
+type spot struct {
+	said   bool
+	row, x int
+}
+
+func (a spot) before(b spot) bool {
+	if a.said != b.said {
+		return b.said
+	}
+	return cmp.Or(cmp.Compare(a.row, b.row), cmp.Compare(a.x, b.x)) < 0
+}
+
+// selection is what the user selects in the detail with the pointer. While it lasts, the detail
+// shows its session as it was at the press, whatever a look finds: the text stays under the pointer.
+type selection struct {
+	session  session
+	at       time.Time
+	key      string // of the button or the count that was pressed, see detailKey
+	from, to spot   // of the press and of the pointer, both in the selection
+	x, y     int    // where the pointer is on the board
+	moved    bool   // whether it left the cell of the press
+
+	// reached is the first row of the message that showed. A selection from over the message goes on
+	// from there, without the rows before it that were never on the screen.
+	reached int
+
+	pull int // by how many rows the message scrolls at a time, for a pointer past an end of it
+}
+
+// detailed returns the session that the detail shows: the selected one, or that of the text which the
+// user is selecting.
+func (m model) detailed() (s session, isUp bool) {
+	if m.copying != nil {
+		return m.copying.session, true
+	}
+	return m.chosenRow()
+}
+
+// sinceShown is how long ago a time was, for the detail.
+func (m model) sinceShown(t time.Time) time.Duration {
+	if m.copying != nil {
+		return m.copying.at.Sub(t)
+	}
+	return time.Since(t)
+}
+
+// grab begins a selection where the button is pressed, and reports whether that is in the detail.
+// What the footer says stays until the release, since the rows of the detail move with it.
+func (m *model) grab(x, y int) bool {
+	s, isUp := m.chosenRow()
+	row := y - m.headerHeight()
+	if !isUp || m.detailWidth() == 0 || x < m.listWidth()+ruleWidth || row < 0 || row >= m.bodyHeight() {
+		return false
+	}
+	m.held.key = ""
+	m.copying = &selection{session: s, at: time.Now(), key: m.detailKey(x, y), x: x, y: y, reached: math.MaxInt}
+	m.reach(x, y)
+	m.copying.from, m.copying.pull = m.copying.to, 0
+	return true
+}
+
+// reach takes the selection to the pointer. Past an end of the message it goes to the row there, and
+// the message is to scroll while it can: up only for a selection that began in it.
+func (m *model) reach(x, y int) {
+	if m.detailWidth() == 0 { // every session was closed meanwhile
+		return
+	}
+	next, d := *m.copying, m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	next.moved = next.moved || x != next.x || y != next.y
+	next.x, next.y, next.pull = x, y, 0
+	next.reached = min(next.reached, d.top)
+	x = max(0, x-m.listWidth()-ruleWidth-detailEdge)
+	row, room := y-m.headerHeight()-d.said, len(d.all)-d.end
+	switch {
+	case row < 0 && next.from.said && d.top > 0:
+		next.to, next.pull = spot{true, d.top, x}, row
+	case row < 0:
+		next.to = spot{false, max(0, row+d.said), x}
+	case row < room:
+		next.to = spot{true, d.top + row, x}
+	case d.top < d.end:
+		next.to, next.pull = spot{true, d.top + room - 1, x}, row-room+1
+	case room > 0:
+		next.to = spot{true, len(d.all) - 1, math.MaxInt - 1}
+	default:
+		next.to = spot{false, max(0, d.said-1), math.MaxInt - 1}
+	}
+	m.copying = &next
+}
+
+// pulls returns what scrolls the message next, when the pointer is past an end of it.
+func (m *model) pulls() tea.Cmd {
+	if m.pulling || m.copying == nil || m.copying.pull == 0 {
+		return nil
+	}
+	m.pulling = true
+	return tea.Tick(pullEvery, func(time.Time) tea.Msg { return pullMsg{} })
+}
+
+func (m model) pull() (model, tea.Cmd) {
+	m.pulling = false
+	if m.copying == nil || m.copying.pull == 0 {
+		return m, nil
+	}
+	m.scrollSaid(m.copying.pull)
+	m.reach(m.copying.x, m.copying.y)
+	return m, m.pulls()
+}
+
+// letGo ends the selection. What was selected is copied. A press that is let go on the same button
+// does what the key of that does.
+func (m model) letGo(x, y int) (model, tea.Cmd) {
+	if m.detailWidth() == 0 {
+		m.copying = nil
+		return m, nil
+	}
+	m.reach(x, y)
+	was, on := m.copying, m.detailKey(x, y)
+	d := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	m.copying = nil
+	m.hush()
+	m.aimed = aim{}
+	switch {
+	case on != "" && on == was.key:
+		return m.press(on)
+	case was.moved:
+		text, isCut := was.text(d)
+		if text == "" {
+			break
+		}
+		says := "copied " + linesOf(text)
+		if isCut {
+			says += ", without the middle of a very long one; " + copyKey + " copies the whole message"
+		}
+		return m, m.copy(text, says)
+	}
+	return m, nil
+}
+
+// linesOf says how many lines a text has.
+func linesOf(text string) string {
+	if n := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1; n > 1 {
+		return fmt.Sprintf("%d lines", n)
+	}
+	return "1 line"
+}
+
+// copyMessage copies the last message of the selected session as Claude wrote it.
+func (m model) copyMessage() (model, tea.Cmd) {
+	s, isUp := m.chosenRow()
+	read := m.opts.Message
+	if !isUp || read == nil {
+		return m, nil
+	}
+	if len(s.did.Said) == 0 {
+		m.report("this session has no last message", nil)
+		return m, nil
+	}
+	return m, func() tea.Msg {
+		text, err := read(s.claude)
+		if err != nil {
+			return copiedMsg{err: err}
+		}
+		return m.copy(text, "copied the whole last message, "+linesOf(text))()
+	}
+}
+
+// copy puts a text on the clipboard, and then has the footer say so. Without Options.Copy it goes to
+// the terminal, which does not say what became of it.
+func (m model) copy(text, says string) tea.Cmd {
+	if put := m.opts.Copy; put != nil {
+		return func() tea.Msg {
+			if err := put(text); err != nil {
+				return copiedMsg{err: err}
+			}
+			return copiedMsg{text: says}
+		}
+	}
+	says = "asked the terminal to copy" + strings.TrimPrefix(says, "copied")
+	return tea.Batch(tea.SetClipboard(text), func() tea.Msg { return copiedMsg{text: says} })
+}
+
+// textRow is a row of the detail as it is read for copying.
+type textRow struct {
+	text  string // without the marks
+	own   int    // the column that its own text starts in, after a label or an indent
+	aside int    // the column that asideMark is in, or the end of the row
+
+	labelled, code bool
+
+	goesOn bool   // whether it goes on with the text of the row above
+	after  string // what comes between the two then
+
+	// source is what the row shows a part of, from own, where dots stand for its rest from a column.
+	// A row that shows all that there is has none, with dots at 0.
+	source string
+	dots   int
+}
+
+func readRow(spans []span) textRow {
+	r := textRow{aside: math.MaxInt}
+	var text strings.Builder
+	for _, s := range spans {
+		if s.text == unmarked(s.text) {
+			text.WriteString(s.text)
+			continue
+		}
+		for _, c := range s.text {
+			at := func() int { return ansi.StringWidth(text.String()) }
+			switch string(c) {
+			case spaceMark:
+				r.own, r.goesOn, r.after = at(), true, r.after+" "
+			case joinMark:
+				r.own, r.goesOn = at(), true
+			case codeMarks:
+				r.own, r.code = at(), true
+			case labelMark:
+				r.own, r.labelled = at(), true
+			case asideMark:
+				r.aside = at()
+			default:
+				text.WriteRune(c)
+			}
+		}
+	}
+	r.text = text.String()
+	return r
+}
+
+// of gives a row the text that it shows, when that is a line of the message in one row: code as
+// Claude wrote it, and a line of a table.
+func (r textRow) of(line string) textRow {
+	whole := line
+	switch {
+	case r.code:
+		whole = strings.ReplaceAll(line, "\t", tabSpaces)
+	case strings.HasPrefix(strings.TrimSpace(line), "|"):
+		line = ""
+		for _, s := range dressed(whole, normal, nil) {
+			line += s.text
+		}
+		whole = line
+	default:
+		return r
+	}
+	shown := ansi.StringWidth(strings.TrimRight(r.text, " "))
+	r.source = line
+	if r.own+ansi.StringWidth(strings.TrimRight(whole, " ")) > shown {
+		r.dots = max(1, shown-len("..."))
+	}
+	return r
+}
+
+// bounds narrows the columns of a row that are selected to those with text. A label is among them
+// only when the pointer was as far left as that, and the indent of code and of a row that goes on is
+// not. That of any other line is, in the message alone.
+func (r textRow) bounds(from, to, left int, said bool) (int, int) {
+	if r.goesOn || r.code || r.labelled && left >= r.own {
+		from = max(from, r.own)
+	}
+	if r.code {
+		return from, to
+	}
+	if !said {
+		rest, starts, _ := between(r.text, from, to)
+		from = max(from, starts) + len(rest) - len(strings.TrimLeft(rest, " "))
+	}
+	return from, min(to, ansi.StringWidth(strings.TrimRight(r.text, " ")))
+}
+
+// part returns the text of a row between two columns, and what of it is aside.
+func (r textRow) part(from, to int) (text, aside string) {
+	if r.dots > 0 && to > r.dots {
+		to = math.MaxInt
+	}
+	if r.source != "" {
+		text, _, _ = between(r.source, from-r.own, to-r.own)
+	} else {
+		text, _, _ = between(r.text, from, min(to, r.aside))
+		text = strings.TrimRight(text, " ")
+	}
+	if to > r.aside {
+		aside, _, _ = between(r.text, max(from, r.aside), to)
+	}
+	return text, strings.TrimSpace(aside)
+}
+
+// between returns the part of a text from one column up to but not including another, and the columns
+// that it is in: it has a wide character whole that one of the two is in the middle of.
+func between(text string, from, to int) (part string, starts, ends int) {
+	var b strings.Builder
+	x := 0
+	starts = -1
+	for text != "" && x < to {
+		c, width := ansi.FirstGraphemeCluster(text, ansi.GraphemeWidth)
+		text = text[len(c):]
+		if c == "\t" {
+			width = len(tabSpaces)
+		}
+		if x+width > from {
+			if starts < 0 {
+				starts = x
+			}
+			b.WriteString(c)
+		}
+		x += width
+	}
+	if starts < 0 {
+		starts = x
+	}
+	return b.String(), starts, x
+}
+
+// ends returns the two ends of the selection from the top, and the leftmost column of either.
+func (s *selection) ends() (first, last spot, left int) {
+	first, last = s.from, s.to
+	if last.before(first) {
+		first, last = last, first
+	}
+	return first, last, min(first.x, last.x)
+}
+
+// taken calls do for the rows of the selection in one part of the detail, which has so many, with
+// the columns that are selected.
+func (s *selection) taken(said bool, rows int, do func(row, from, to int)) {
+	first, last, _ := s.ends()
+	from, to := 0, rows-1
+	if said && !first.said {
+		from = s.reached
+	}
+	if first.said == said {
+		from = first.row
+	} else if first.said {
+		return
+	}
+	if last.said == said {
+		to = min(to, last.row)
+	} else if said {
+		return
+	}
+	for row := from; row <= to; row++ {
+		starts, ends := 0, math.MaxInt
+		if first == (spot{said, row, first.x}) {
+			starts = first.x
+		}
+		if last == (spot{said, row, last.x}) {
+			ends = last.x + 1
+		}
+		do(row, starts, ends)
+	}
+}
+
+// text returns what is selected in a drawing of the detail, and whether a line of it lacks its middle,
+// see claude.IsCut. It is the text and not its layout: rows that a line was wrapped into are one line,
+// code is as Claude wrote it, and between the parts of a row over the message is one space.
+func (s *selection) text(d detailDrawing) (text string, isCut bool) {
+	var lines, asides []string
+	_, _, left := s.ends()
+	add := func(r textRow, from, to int, said bool) {
+		part, aside := r.part(r.bounds(from, to, left, said))
+		if !said && !r.code {
+			part, aside = strings.Join(strings.Fields(part), " "), strings.Join(strings.Fields(aside), " ")
+		}
+		if n := len(lines); n > 0 && r.goesOn {
+			lines[n-1] += r.after + part
+			return
+		}
+		lines, asides = append(lines, part), append(asides, aside)
+	}
+	s.taken(false, len(d.over), func(row, from, to int) { add(readRow(d.over[row]), from, to, false) })
+
+	var shown []string // the lines of the message that have rows
+	for i, at := range claude.Fences(d.message) {
+		if at != claude.Opens && at != claude.Closes {
+			shown = append(shown, d.message[i])
+		}
+	}
+	line, next := -1, 0 // that the rows before next go up to
+	s.taken(true, len(d.all), func(row, from, to int) {
+		var r textRow
+		for ; next <= row; next++ {
+			if r = readRow(d.all[next]); !r.goesOn {
+				line++
+			}
+		}
+		if line < len(shown) {
+			r = r.of(shown[line])
+			isCut = isCut || claude.IsCut(shown[line])
+		}
+		add(r, from, to, true)
+	})
+	for i, aside := range asides {
+		if aside != "" {
+			lines[i] = strings.TrimLeft(lines[i]+" "+aside, " ")
+		}
+	}
+	return strings.Trim(strings.Join(lines, "\n"), "\n"), isCut
+}
+
+// showSelected marks what the user selects in the lines of the detail.
+func (m model) showSelected(d detailDrawing) {
+	if m.copying == nil || !m.copying.moved {
+		return
+	}
+	_, _, left := m.copying.ends()
+	mark := func(r textRow, y, from, to int, said bool) {
+		from, to = r.bounds(from, to, left, said)
+		line := d.lines[y]
+		text, starts, ends := between(ansi.Strip(line), from+detailEdge, min(to, math.MaxInt-detailEdge)+detailEdge)
+		if to > from && text != "" {
+			d.lines[y] = ansi.Truncate(line, starts, "") + lipgloss.NewStyle().Reverse(true).Render(text) + ansi.TruncateLeft(line, ends, "")
+		}
+	}
+	m.copying.taken(false, len(d.over), func(row, from, to int) { mark(readRow(d.over[row]), row, from, to, false) })
+	m.copying.taken(true, len(d.all), func(row, from, to int) {
+		if y := d.said + row - d.top; y >= d.said && y < len(d.lines) {
+			mark(readRow(d.all[row]), y, from, to, true)
+		}
+	})
+}

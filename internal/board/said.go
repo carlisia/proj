@@ -52,7 +52,7 @@ func (p scrolled) in(s session) bool {
 // scrollSaid scrolls the last message in the detail by some lines, as far as it goes. A message
 // that shows whole stays as it is.
 func (m *model) scrollSaid(by int) {
-	s, isUp := m.chosenRow()
+	s, isUp := m.detailed()
 	if !isUp || m.detailWidth() == 0 {
 		return
 	}
@@ -106,14 +106,10 @@ func (m model) saidLines(said []string, width int) [][]span {
 		trimmed := strings.TrimSpace(text)
 		switch at := fences[i]; {
 		case at == claude.Opens || at == claude.Closes:
-		case at == claude.Inside && band != nil:
-			code := codeIndent + ansi.Truncate(text, max(0, width-len(codeIndent)-codeMargin), "...")
-			code += strings.Repeat(" ", max(0, width-lipgloss.Width(code)))
-			lines = append(lines, []span{{code, normal.Background(band)}})
+		case at == claude.Inside:
+			lines = append(lines, codeRow(strings.ReplaceAll(text, "\t", tabSpaces), width, band))
 		case text == "":
 			lines = append(lines, nil)
-		case at == claude.Inside:
-			lines = append(lines, []span{{codeIndent + ansi.Truncate(text, max(0, width-len(codeIndent)), "..."), normal}})
 		case strings.HasPrefix(trimmed, "|"):
 			lines = append(lines, clip(dressed(text, normal, band), width))
 		case strings.HasPrefix(trimmed, "#"):
@@ -134,6 +130,19 @@ func (m model) saidLines(said []string, width int) [][]span {
 		}
 	}
 	return lines
+}
+
+// codeRow is a line of code as a row of a width, on a band where the board has one, and cut off
+// where it is too long.
+func codeRow(code string, width int, band color.Color) []span {
+	if band == nil && code == "" {
+		return nil
+	}
+	if band == nil {
+		return []span{{codeIndent + codeMarks + ansi.Truncate(code, max(0, width-len(codeIndent)), "..."), normal}}
+	}
+	code = codeIndent + codeMarks + ansi.Truncate(code, max(0, width-len(codeIndent)-codeMargin), "...")
+	return []span{{code + strings.Repeat(" ", max(0, width-lipgloss.Width(code))), normal.Background(band)}}
 }
 
 // dressed reads the Markdown within a line into spans of a style: bold for what the line
@@ -189,6 +198,9 @@ func wrapSpans(spans []span, width int) [][]span {
 		}
 		lines := make([][]span, len(wrapped))
 		for i, part := range wrapped {
+			if i > 0 {
+				part = goesOn(1) + part
+			}
 			lines[i] = []span{{part, style}}
 		}
 		return lines
@@ -196,8 +208,10 @@ func wrapSpans(spans []span, width int) [][]span {
 
 	var lines [][]span
 	at, of, end := 0, -1, 0 // where the text is read to, in which span, and where that one ends
-	for _, part := range wrapped {
+	for i, part := range wrapped {
 		var line []span
+		before := at
+		starts := i > 0 // whether the line is to have the mark of goesOn
 		var piece strings.Builder
 		flush := func() {
 			if piece.Len() > 0 {
@@ -225,10 +239,17 @@ func wrapSpans(spans []span, width int) [][]span {
 				of++
 				end += len(spans[of].text)
 			}
+			if starts {
+				piece.WriteString(goesOn(at - before))
+				starts = false
+			}
 			piece.WriteRune(r)
 			at += utf8.RuneLen(r)
 		}
 		flush()
+		if starts {
+			line = append(line, span{goesOn(1), normal})
+		}
 		lines = append(lines, line)
 	}
 	return lines

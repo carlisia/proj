@@ -11,7 +11,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -133,7 +132,11 @@ func (m model) labelled(sections []section, width int) [][][]span {
 		var block [][]span
 		label := s.label
 		for _, row := range s.rows(max(1, width-labelColumn)) {
-			block = append(block, append([]span{{fmt.Sprintf("%-*s", labelColumn, label), m.muted()}}, row...))
+			lead := fmt.Sprintf("%-*s", labelColumn, label)
+			if label != "" {
+				lead += labelMark
+			}
+			block = append(block, append([]span{{lead, m.muted()}}, row...))
 			label = ""
 		}
 		if len(block) > 0 {
@@ -195,10 +198,10 @@ func capped(rows [][]span, most, width int) [][]span {
 	return rows
 }
 
-// saidHead is the line over the latest message, in a width: its name, and at the right how many
+// saidHead is the row over the latest message, in a width: its name, and at the right how many
 // lines of it come before those that show, how many are below them, and how long ago it came,
 // where that is known. In a line without room for all of that, the age goes first.
-func (m model) saidHead(earlier, below int, at time.Time, width int) string {
+func (m model) saidHead(earlier, below int, at time.Time, width int) []span {
 	lines := func(n int, kind string) string {
 		if n == 1 {
 			return "1 " + kind + "line"
@@ -215,7 +218,7 @@ func (m model) saidHead(earlier, below int, at time.Time, width int) string {
 		right = []span{{lines(below, "") + " below", m.muted()}}
 	}
 	if !at.IsZero() {
-		ago := age(time.Since(at)) + " ago"
+		ago := age(m.sinceShown(at)) + " ago"
 		if len(right) > 0 {
 			ago = keyGap + ago
 		}
@@ -223,7 +226,8 @@ func (m model) saidHead(earlier, below int, at time.Time, width int) string {
 			right = append(right, span{ago, m.muted()})
 		}
 	}
-	return row(width, nil, []span{{saidHeading, m.muted()}}, right)
+	gap := strings.Repeat(" ", max(0, width-lipgloss.Width(saidHeading)-spanWidth(right)))
+	return append([]span{{saidHeading + gap + asideMark, m.muted()}}, right...)
 }
 
 // detailButton is a button of the detail: the key that a click on it presses, and where it is on
@@ -257,12 +261,11 @@ func (m model) detailButtons(s session) []detailButton {
 	return buttons
 }
 
-// clickDetail presses the key of the button or of the count under the pointer, and reports
-// whether there is one.
-func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
-	s, isUp := m.chosenRow()
+// detailKey returns the key of the button or of the count under the pointer, or "" beside them.
+func (m model) detailKey(x, y int) string {
+	s, isUp := m.detailed()
 	if !isUp || m.detailWidth() == 0 {
-		return m, nil, false
+		return ""
 	}
 	at := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
 	x, y = x-m.listWidth()-ruleWidth-detailEdge, y-m.headerHeight()
@@ -271,15 +274,13 @@ func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
 	case y == at.buttons:
 		for _, b := range m.detailButtons(s) {
 			if x >= b.x && x < b.x+spanWidth(b.spans) {
-				next, cmd := m.press(b.key)
-				return next, cmd, true
+				return b.key
 			}
 		}
 	case y == at.count && x >= labelColumn && x < labelColumn+spanWidth(m.workerCount(s)) && s.idle() > 0:
-		next, cmd := m.press(idleKey)
-		return next, cmd, true
+		return idleKey
 	}
-	return m, nil, false
+	return ""
 }
 
 // showIdle has the detail name the workers that are idle too, or no longer. It stays as it is on a
@@ -417,11 +418,11 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 	}
 	slices.SortStableFunc(workers, byState)
 	lines := [][]span{m.workerCount(s)}
-	now, times, column := time.Now(), make([]string, len(workers)), 0
+	times, column := make([]string, len(workers)), 0
 	models, named := make([]string, len(workers)), 0
 	for i, worker := range workers {
 		if since := workerSince(worker); !since.IsZero() {
-			times[i] = age(now.Sub(since))
+			times[i] = age(m.sinceShown(since))
 			column = max(column, lipgloss.Width(times[i]))
 		}
 		models[i] = ansi.Truncate(modelText(worker.Model), maxWorkerModel, "...")
@@ -440,7 +441,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 			}
 			row = append([]span{mark, {"  ", normal}}, row...)
 			if model != "" {
-				row = append(row, span{strings.Repeat(" ", max(0, width-spanWidth(row)-lipgloss.Width(model))), normal}, span{model, muted})
+				row = append(row, span{strings.Repeat(" ", max(0, width-spanWidth(row)-lipgloss.Width(model))) + asideMark, normal}, span{model, muted})
 			}
 			rows[i] = row
 			mark, at, model = span{" ", normal}, "", ""
@@ -505,9 +506,15 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 		return spans
 	}
 	if parts := approval.FindStringSubmatch(asks); parts != nil {
-		block := []string{"```"}
-		block = append(block, wrap(parts[2], max(1, width-len(codeIndent)-codeMargin), maxAskLines-1)...)
-		return append([][]span{append(lead, span{parts[1], normal})}, m.saidLines(block, width)...), message
+		rows, room := [][]span{append(lead, span{parts[1], normal})}, max(1, width-len(codeIndent)-codeMargin)
+		for _, part := range capped(wrapSpans([]span{{parts[2], normal}}, room), maxAskLines-1, room) {
+			code := ""
+			for _, s := range part {
+				code += s.text
+			}
+			rows = append(rows, codeRow(code, width, band))
+		}
+		return rows, message
 	}
 	closing, lines := claude.Closing(message, claude.Plain(asks))
 	if whole := wrapSpans(append(lead, plain(closing)...), width); lines > 0 && len(whole) <= maxAskLines {
@@ -545,31 +552,32 @@ type detailDrawing struct {
 	top, end int
 
 	// said is the line that the message starts in, under its heading, and bar its scroll bar.
+	// Without a message, said is the number of lines.
 	said int
 	bar  bar
+
+	// over are the rows before the message, one for each of their lines, and all are those of the
+	// message, whichever show. They are of the lines in message.
+	over, all [][]span
+	message   []string
 }
 
 // drawDetail is renderDetail, and says where the parts of the detail are.
 func (m model) drawDetail(width, height int) detailDrawing {
-	s, isUp := m.chosenRow()
+	s, isUp := m.detailed()
 	if !isUp || height <= 0 {
 		return detailDrawing{buttons: -1, count: -1}
 	}
-	var lines []string
-	top, end, count, said := 0, 0, -1, 0
-	var scroll bar
+	var lines [][]span
+	drawn := detailDrawing{count: -1}
 	did, badge, muted := s.did, s.state.traits(), m.muted()
 	text := max(1, min(width-detailEdge, maxDetailText))
-	add := func(spans ...span) {
-		lines = append(lines, strings.Repeat(" ", detailEdge)+row(text, nil, spans, nil))
-	}
+	add := func(spans ...span) { lines = append(lines, spans) }
 
-	for _, part := range wrap(s.called(), text, maxTitleLines) {
-		add(span{part, bold})
-	}
+	lines = append(lines, capped(wrapSpans([]span{{s.called(), bold}}, text), maxTitleLines, text)...)
 	state := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
 	if since := s.stateSince(); !since.IsZero() {
-		state = append(state, span{"  for " + lasting(time.Since(since)), muted})
+		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})
 	}
 	add(state...)
 	var where []string
@@ -600,13 +608,11 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		lines = lines[:min(len(lines), max(0, height-len(asked)-1))]
 	}
 	if len(asked) > 0 {
-		lines = append(lines, make([]string, gap)...)
-		for _, spans := range asked {
-			add(spans...)
-		}
+		lines = append(lines, make([][]span, gap)...)
+		lines = append(lines, asked...)
 	}
-	lines = append(lines, make([]string, gap)...)
-	buttons := len(lines)
+	lines = append(lines, make([][]span, gap)...)
+	drawn.buttons = len(lines)
 	var keys []span
 	for i, b := range m.detailButtons(s) {
 		if i > 0 {
@@ -689,31 +695,36 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		if len(part) > 0 {
 			add()
 			if i == 1 {
-				count = len(lines)
+				drawn.count = len(lines)
 			}
 		}
-		for _, spans := range part {
-			add(spans...)
-		}
+		lines = append(lines, part...)
 	}
 	if isSaid {
 		room := min(len(all), free-saidHeadRows)
-		end = len(all) - room
-		if top = end; m.scrolled.in(s) {
+		end := len(all) - room
+		top := end
+		if m.scrolled.in(s) {
 			top = min(top, m.scrolled.top)
 		}
 		add()
-		lines = append(lines, strings.Repeat(" ", detailEdge)+m.saidHead(did.Earlier+top, end-top, did.SaidAt, text))
+		add(m.saidHead(did.Earlier+top, end-top, did.SaidAt, text)...)
 		add()
-		said, scroll = len(lines), barOf(room, len(all), room, top)
-		for _, spans := range all[top : top+room] {
-			add(spans...)
+		drawn.top, drawn.end, drawn.bar = top, end, barOf(room, len(all), room, top)
+		drawn.over, drawn.all, drawn.message = lines, all, message
+		lines = append(slices.Clip(lines), all[top:top+room]...)
+	} else {
+		drawn.over = lines[:min(len(lines), height)]
+	}
+	drawn.said = len(drawn.over)
+	drawn.lines = make([]string, height)
+	for i, spans := range lines[:min(len(lines), height)] {
+		if len(spans) > 0 {
+			drawn.lines[i] = strings.Repeat(" ", detailEdge) + row(text, nil, spans, nil)
 		}
 	}
-	for len(lines) < height {
-		lines = append(lines, "")
-	}
-	return detailDrawing{lines[:height], buttons, count, top, end, said, scroll}
+	m.showSelected(drawn)
+	return drawn
 }
 
 // apart is the width of something that is set apart from what is before it, and 0 for

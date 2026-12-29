@@ -1263,7 +1263,7 @@ func TestDetailMessageHeading(t *testing.T) {
 		"one line below":     {0, 1, ago, 50, saidHeading + strings.Repeat(" ", 17) + "1 line below   5m ago"},
 		"the counts alone":   {6, 12, ago, 47, saidHeading + strings.Repeat(" ", 10) + "6 earlier lines, 12 below"},
 	} {
-		drawn := (model{}).saidHead(tt.earlier, tt.below, tt.at, tt.width)
+		drawn := row(tt.width, nil, (model{}).saidHead(tt.earlier, tt.below, tt.at, tt.width), nil)
 		if got := ansi.Strip(drawn); got != tt.want {
 			t.Errorf("%s: got %q, want %q", name, got, tt.want)
 		}

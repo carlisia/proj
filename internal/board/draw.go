@@ -153,7 +153,7 @@ func row(width int, ground color.Color, left, right []span) string {
 	draw := func(spans []span) string {
 		var b strings.Builder
 		for _, s := range spans {
-			b.WriteString(on(s.style).Render(s.text))
+			b.WriteString(on(s.style).Render(unmarked(s.text)))
 		}
 		return b.String()
 	}

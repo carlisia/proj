@@ -133,7 +133,7 @@ func (m *model) show(v view) {
 		was = key(s.project)
 	}
 	is := func(p project.Project) bool { return key(p) == was }
-	m.view, m.held.key = v, ""
+	m.view, m.held.key, m.copying = v, "", nil
 	switch {
 	case !moved:
 	case v == sessionsView:
@@ -634,10 +634,6 @@ func (m model) rowAt(x, y int) (row, scroll int) {
 
 // clickList selects the row under the pointer. A row selected before opens on the release.
 func (m model) clickList(x, y int) (model, tea.Cmd) {
-	// A click on a button of the detail does what its key does.
-	if next, cmd, took := m.clickDetail(x, y); took {
-		return next, cmd
-	}
 	row, by := m.rowAt(x, y)
 	if by != 0 {
 		m.scrollList(by)
@@ -648,7 +644,7 @@ func (m model) clickList(x, y int) (model, tea.Cmd) {
 	}
 	opens := m.chosen == key(m.rows[row].target)
 	m.choose(row)
-	m.held.key, m.held.opens, m.held.moved = m.chosen, opens, false
+	m.held.key, m.held.opens, m.held.moved, m.held.y = m.chosen, opens, false, y
 	return m, nil
 }
 
@@ -661,6 +657,16 @@ func (m *model) scrollList(by int) {
 	m.top = min(max(0, m.top+by), len(m.rows)-1)
 	_, from, to := m.listing(m.rowWidth(), m.bodyHeight(), -1)
 	m.choose(min(max(m.row(), from), to-1))
+}
+
+// stillOn reports whether the pointer is on the row with a key, where the button was pressed at y. The
+// press can move the rows, when it takes the message in the footer down.
+func (m model) stillOn(row string, pressed, x, y int) bool {
+	if x >= m.listWidth() {
+		return false
+	}
+	i, _ := m.rowAt(x, y)
+	return y == pressed || i >= 0 && key(m.rows[i].target) == row
 }
 
 // wheel scrolls what is under the pointer: the list of sessions, the last message in the detail

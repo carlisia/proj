@@ -37,6 +37,9 @@ func clickText(t *testing.T, m model, text string) (model, tea.Cmd) {
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		if before, _, has := strings.Cut(line, text); has {
 			next, cmd := m.Update(tea.MouseClickMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft})
+			if next.(model).copying != nil {
+				next, cmd = next.Update(tea.MouseReleaseMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft})
+			}
 			return next.(model), cmd
 		}
 	}

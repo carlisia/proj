@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +96,10 @@ func boardCmd() *cobra.Command {
 					opts.Hide = func() error { return rex.Hide(floatLabel) }
 				}
 				opts.Activity = new(claude.Reader).Activity
+				opts.Message = claude.Message
+				if runtime.GOOS == "darwin" {
+					opts.Copy = toClipboard
+				}
 				opts.Committed = new(commits).committed
 				opts.Providers = providers()
 				if notify != "" {

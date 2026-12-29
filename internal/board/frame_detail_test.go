@@ -24,7 +24,8 @@ func tall(m model) model {
 func TestDetailButtonsTakeClicks(t *testing.T) {
 	m, opened := listBoard(t)
 	click := func(m model, x, y int) (model, bool) {
-		next, cmd := m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		pressed, _ := m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		next, cmd := pressed.(model).Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 		if cmd != nil {
 			next = update(next.(model), cmd())
 		}

@@ -30,6 +30,7 @@ const (
 	moveRightKey = "L"
 
 	idleKey = "w" // shows the idle workers of the sessions in the detail, or takes them away
+	copyKey = "y" // copies the last message of the selected session, all of it
 
 	stateKey     = "tab"            // the next filter of the projects, or group of the list
 	backStateKey = shift + stateKey // the one before
@@ -253,13 +254,13 @@ var explained = []struct {
 	{"Move", []explainer{
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
 		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
+		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text"},
 		{shown: "drag", projects: "a card to another column or place"},
 		{keys: []string{moveToKey}, projects: "to another category, once you say yes"},
 		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
 	}},
 	{"Go to", []explainer{
-		{keys: []string{stateKey}, sessions: "the next group of sessions", projects: "next filter, then every project again"},
-		{keys: []string{backStateKey}, sessions: "the group before", projects: "the filter before"},
+		{keys: []string{stateKey, backStateKey}, sessions: "the next group, or the one before", projects: "the next filter, or the one before"},
 		{keys: []string{categoryKey, backCategoryKey}, projects: "the next category, or the one before"},
 		{shown: "marks", does: strings.Join(marksInWords(), ", ")},
 	}},
@@ -335,6 +336,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.show(m.other())
 	case usageKey:
 		m.nextProvider()
+	case copyKey:
+		return m.copyMessage()
 	case openKey:
 		return m.open(false)
 	case freshKey:

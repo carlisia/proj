@@ -78,7 +78,11 @@ func TestActivityHasNothingForATerminal(t *testing.T) {
 	walk = func(at string, v reflect.Value) {
 		switch {
 		case v.Kind() == reflect.String && !strings.HasSuffix(at, "Dir") && !strings.Contains(at, "Worked"):
-			if seen++; acts(v.String()) {
+			text := v.String()
+			if strings.Contains(at, ".Said[") {
+				text = strings.ReplaceAll(text, "\t", "") // which code keeps
+			}
+			if seen++; acts(text) {
 				t.Errorf("%s is %q", at, v.String())
 			}
 		case v.Kind() == reflect.Slice:

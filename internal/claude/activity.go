@@ -39,7 +39,8 @@ type Activity struct {
 	// Said is that message line by line, the last maxSaid of them. A line keeps its indent
 	// and its Markdown, such as the mark of a list, the bars of a table and what Inline
 	// reads, and has nothing that a terminal would act on. An empty line is an empty string.
-	// One longer than maxLine has its start and its end, with dots between them.
+	// One longer than maxLine has its start and its end, with dots between them, see IsCut. A
+	// line in a fenced block is as Claude wrote it but for that, its tabs included.
 	Said []string
 
 	// SaidAt is when Claude said that message. It is zero when the transcript does not say.
@@ -584,13 +585,23 @@ func commitTitle(message string) string {
 func said(message string) (lines []string, earlier int) {
 	whole := slices.Collect(strings.Lines(message))
 	for i, line := range whole {
-		if len(line) > maxLine {
-			start, end := line[:maxLine/2], line[len(line)-maxLine/2:]
-			whole[i] = strings.ToValidUTF8(start, "") + " ... " + strings.ToValidUTF8(end, "")
+		if len(line) <= maxLine {
+			continue
 		}
+		// What is cut is longer than maxLine still, also without the halves of two characters.
+		if line = written(line); len(line) > maxLine {
+			const half = maxLine/2 + 2
+			line = strings.ToValidUTF8(line[:half], "") + " ... " + strings.ToValidUTF8(line[len(line)-half:], "")
+		}
+		whole[i] = line
 	}
 	for i, at := range Fences(whole) {
 		line := whole[i]
+		if at == Inside {
+			// Code keeps all of its empty lines.
+			lines = append(lines, written(line))
+			continue
+		}
 		text := printable(line)
 		if at == Outside {
 			// Where a link leads goes. In a fenced block it is the block's own text.
@@ -627,6 +638,9 @@ func said(message string) (lines []string, earlier int) {
 	return last, earlier
 }
 
+// IsCut reports whether a line of Activity.Said lacks what was between its start and its end.
+func IsCut(line string) bool { return len(line) > maxLine }
+
 // Plain is text on one line without its Markdown and without anything a terminal would act
 // on. An asterisk or an underscore that belongs to a name or to a glob stays.
 func Plain(text string) string {
@@ -644,6 +658,18 @@ func Shown(path string) string {
 		}
 		return r
 	}, path)
+}
+
+// written is a line of a message as it is, without its end and without anything that a terminal
+// would act on but tabs.
+func written(line string) string {
+	const joiner = '\u200d' // makes one character of several
+	return strings.Map(func(r rune) rune {
+		if r != '\t' && r != joiner && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(line))
 }
 
 // printable puts text on one line, without anything a terminal would act on.
