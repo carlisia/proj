@@ -124,9 +124,9 @@ func TestSaidCode(t *testing.T) {
 	want := []string{
 		"Run [go test ./...] and [*make lint*], then",
 		"/read /[/x_y/].",
-		"[ go test ./... -run TestOneWithAVery... ]",
+		"[  go test ./... -run TestOneWithAVer... ]",
 		"[                                        ]",
-		"[   make lint                            ]",
+		"[    make lint                           ]",
 		"| [a] | b |",
 	}
 	if !slices.Equal(got, want) {

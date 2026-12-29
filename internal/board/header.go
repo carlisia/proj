@@ -17,7 +17,7 @@ import (
 const (
 	minHeight      = 24 // of a terminal that has room for the header
 	minChipsHeight = 10 // of one that has room for the filters alone, on one line
-	minMetersWidth = 90 // of a terminal that has room for the limits of the plan
+	minMetersWidth = 90 // of a board that has room for the limits of the plan
 	maxMeters      = 4  // the most lines of the usage table; the last one is the empty line under the header
 	meterWidth     = 8
 

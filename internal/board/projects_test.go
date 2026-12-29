@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,6 +143,43 @@ func TestEmptyColumnsFold(t *testing.T) {
 	for _, l := range lanes {
 		if empty := len(m.cards[l.column]) == 0; empty != (l.width < minColumnWidth) {
 			t.Errorf("column %d, empty %v, is %d wide", l.column, empty, l.width)
+		}
+	}
+}
+
+// Three columns are empty between a card and the next column, at every width, and the last column
+// goes to the edge of the board. Where a column has no room, its mark has.
+func TestColumnsStandApart(t *testing.T) {
+	every, _ := everyState(t)
+	every.background = color.Black
+	folded := every
+	folded.cards = slices.Clone(every.cards)
+	folded.cards[active], folded.column = nil, backlog
+	for what, m := range map[string]model{"cards in all": every, "a folded one": folded} {
+		for width := 26; width <= 220; width++ {
+			m.width, m.from = width, 0
+			lines := screenCells(m.render())[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
+			lanes := m.lanes()
+			for i, l := range lanes {
+				end := l.x + l.width - columnGap
+				if last := i == len(lanes)-1; end > width || !last && lanes[i+1].x != end+3 {
+					t.Fatalf("%s, %d columns: %+v", what, width, lanes)
+				}
+				for y, line := range lines {
+					for x := end; x < min(end+3, len(line)); x++ {
+						if y > 0 && line[x] != (cell{text: " "}) {
+							t.Errorf("%s, %d columns: %+v is beside column %d in line %d", what, width, line[x], l.column, y)
+						}
+					}
+				}
+			}
+			var heading strings.Builder
+			for _, c := range lines[0] {
+				heading.WriteString(c.text)
+			}
+			if _, after := m.beyond(); after >= 0 != strings.HasSuffix(strings.TrimRight(heading.String(), " "), moreRight) {
+				t.Errorf("%s, %d columns: column %d is beyond %q", what, width, after, heading.String())
+			}
 		}
 	}
 }

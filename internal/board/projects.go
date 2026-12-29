@@ -29,9 +29,9 @@ var columns = []string{
 }
 
 const (
-	minColumnWidth = 24
-	maxColumnWidth = 64
-	columnGap      = 2
+	minColumnWidth = 25 // with the gap after it, as the next one
+	maxColumnWidth = 65
+	columnGap      = 3
 	maxTitleLines  = 2
 	maxAskLines    = 5
 	maxSaidLines   = 2
@@ -436,7 +436,8 @@ func (m *model) replace(card *project.Project, edited project.Project) {
 	m.place(projects)
 }
 
-// lane is a column as it is on screen.
+// lane is a column as it is on screen. Its width has the gap to the next one in it, for which the
+// last one can be too wide for the board.
 type lane struct{ column, x, width int }
 
 // lanes lays out the columns from left to right. Empty ones fold to their heading, and the
@@ -466,6 +467,14 @@ func (m model) lanes() []lane {
 		}
 		return minColumnWidth
 	}
+	// room is what the lanes before a column can take. The last of them needs no gap after it, but
+	// for a folded one that has the mark of what is beyond it there.
+	room := func(to int) int {
+		if to == len(columns) || len(m.cards[to-1]) > 0 {
+			return m.width + columnGap
+		}
+		return m.width
+	}
 	// The view stays where it is while the selected column is in it, so that nothing moves under
 	// the pointer between two clicks.
 	from := max(first, min(m.from, m.column))
@@ -475,7 +484,7 @@ func (m model) lanes() []lane {
 	var to, used int
 	for ; ; from++ {
 		to, used = from+1, least(from)
-		for to < len(columns) && used+least(to) <= m.width {
+		for to < len(columns) && used+least(to) <= room(to+1) {
 			used += least(to)
 			to++
 		}
@@ -483,7 +492,7 @@ func (m model) lanes() []lane {
 			break
 		}
 	}
-	for to == len(columns) && from > first && used+least(from-1) <= m.width {
+	for to == len(columns) && from > first && used+least(from-1) <= room(to) {
 		from--
 		used += least(from)
 	}
@@ -496,9 +505,9 @@ func (m model) lanes() []lane {
 	for c := from; c < to; c++ {
 		width := least(c)
 		if share(c) > 0 {
-			width = min(width+(m.width-used)*share(c)/shares, maxColumnWidth)
+			width = min(width+(room(to)-used)*share(c)/shares, maxColumnWidth)
 		}
-		width = min(width, m.width)
+		width = min(width, room(to))
 		lanes = append(lanes, lane{c, x, width})
 		x += width
 	}
@@ -605,7 +614,8 @@ func (m model) renderLane(l lane) string {
 	if after >= 0 && l == lanes[len(lanes)-1] {
 		heading += bold.Render(moreRight)
 	}
-	lines := append([]string{ansi.Truncate(heading, l.width, ""), above}, cards[from:to]...)
+	width := min(l.width, m.width-l.x)
+	lines := append([]string{ansi.Truncate(heading, width, ""), above}, cards[from:to]...)
 	// The count of the earlier ones is the last line, right under the cards when they all show.
 	if below != "" || m.earlier(l) == "" {
 		lines = append(lines, below)
@@ -613,7 +623,7 @@ func (m model) renderLane(l lane) string {
 	if earlier := m.earlier(l); earlier != "" {
 		lines = append(lines, earlier)
 	}
-	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(lines, "\n"))
+	return lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
 }
 
 // at returns the column and the card at a point of the screen, or -1 for either.

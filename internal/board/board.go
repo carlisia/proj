@@ -110,13 +110,13 @@ func Run(opts Options) (*Choice, error) {
 	defer stop()
 	m := newModel(opts)
 	m.refreshes.ctx = ctx
-	final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	final, err := tea.NewProgram(inMargins{model: m}, tea.WithContext(ctx)).Run()
 	end()
 	m.refreshes.wait()
 	if err != nil {
 		return nil, err
 	}
-	return final.(model).choice, nil
+	return final.(inMargins).choice, nil
 }
 
 type model struct {

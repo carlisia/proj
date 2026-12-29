@@ -16,10 +16,10 @@ const (
 	// codeShare is how much of the gray the band behind code has.
 	codeShare = 0.2
 
-	// codeMargin is the room on either side of a line of a code block, within its band.
-	// codeIndent goes before such a line instead, where the board has no band to draw.
-	codeMargin = 1
+	// codeIndent goes before a line of a code block. codeMargin is the least room after it, within
+	// the band behind the block.
 	codeIndent = "  "
+	codeMargin = 1
 
 	// codeMark is on either side of a code span where the board has no band to draw.
 	codeMark = "`"
@@ -54,7 +54,7 @@ func (m model) saidLines(said []string, width int) [][]span {
 		case strings.HasPrefix(trimmed, "```"):
 			fenced = !fenced
 		case fenced && band != nil:
-			code := strings.Repeat(" ", codeMargin) + ansi.Truncate(text, max(0, width-2*codeMargin), "...")
+			code := codeIndent + ansi.Truncate(text, max(0, width-len(codeIndent)-codeMargin), "...")
 			code += strings.Repeat(" ", max(0, width-lipgloss.Width(code)))
 			lines = append(lines, []span{{code, normal.Background(band)}})
 		case text == "":

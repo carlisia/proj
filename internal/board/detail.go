@@ -452,7 +452,7 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 	}
 	if parts := approval.FindStringSubmatch(asks); parts != nil {
 		block := []string{"```"}
-		block = append(block, wrap(parts[2], max(1, width-2*codeMargin), maxAskLines-1)...)
+		block = append(block, wrap(parts[2], max(1, width-len(codeIndent)-codeMargin), maxAskLines-1)...)
 		return append([][]span{append(lead, span{parts[1], normal})}, m.saidLines(block, width)...), message
 	}
 	closing, lines := claude.Closing(message, claude.Plain(asks))
