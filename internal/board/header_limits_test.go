@@ -662,7 +662,7 @@ func TestTheFooterHasTheWordsForTheMarks(t *testing.T) {
 		if has := strings.Contains(lines[0], marks); has != (width >= ansi.StringWidth(marks)+4) || ansi.StringWidth(lines[0]) != width {
 			t.Errorf("%d columns: the line over the footer is %q", width, lines[0])
 		}
-		if !strings.HasPrefix(lines[1], "name ") || !strings.HasSuffix(lines[1], "...   only ! needs you 1 (f)") || ansi.StringWidth(lines[1]) > width {
+		if !strings.HasPrefix(lines[1], "name ") || !strings.HasSuffix(lines[1], "...   only ! needs you 1 (tab)") || ansi.StringWidth(lines[1]) > width {
 			t.Errorf("%d columns: the footer says %q", width, lines[1])
 		}
 	}

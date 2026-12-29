@@ -114,7 +114,7 @@ func TestEveryKeyHasItsLine(t *testing.T) {
 			t.Errorf("%s: the board handles %q, which has no line in explained", at, key)
 		}
 	}
-	for _, key := range []string{openKey, backTabKey, moveToKey, stopKey, eraseKey, helpKey, leftArrow} {
+	for _, key := range []string{openKey, backStateKey, moveToKey, stopKey, eraseKey, helpKey, leftArrow} {
 		if handled[key] == "" {
 			t.Errorf("%q is not among the keys that were found in the code", key)
 		}
@@ -161,7 +161,7 @@ func TestMarkedKeysDoNothingInTheList(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(marked, " "); got != "h l left right H L J K m x f" {
+	if got := strings.Join(marked, " "); got != "h l left right H L J K m x f F" {
 		t.Errorf("the marked keys are %s", got)
 	}
 }
@@ -188,7 +188,7 @@ func TestTheListingTakesEveryKey(t *testing.T) {
 		open, under := up.render(), board.render()
 		for _, press := range []tea.KeyPressMsg{
 			{Code: 'x', Text: "x"}, {Code: 'm', Text: "m"}, enterPress, {Code: 'r', Mod: tea.ModShift, Text: "R"}, {Code: 'c', Text: "c"},
-			{Code: 'l', Mod: tea.ModShift, Text: "L"}, {Code: 'p', Text: "p"}, {Code: '/', Text: "/"}, {Code: 'n', Text: "n"}, {Code: 'f', Text: "f"},
+			{Code: 'l', Mod: tea.ModShift, Text: "L"}, {Code: 'p', Text: "p"}, {Code: '/', Text: "/"}, {Code: 'n', Text: "n"}, {Code: 'f', Text: "f"}, {Code: 'f', Mod: tea.ModShift, Text: "F"},
 			{Code: 'j', Text: "j"}, {Code: 'k', Text: "k"}, {Code: tea.KeyDown}, {Code: tea.KeyTab},
 		} {
 			next, cmd := up.handle(press)

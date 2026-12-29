@@ -95,39 +95,59 @@ func TestACategoryAtATime(t *testing.T) {
 		if want.cards != "" && m.card() == nil {
 			t.Errorf("%s has no card selected", want.up)
 		}
-		m = press(m, tabKey)
+		m = press(m, categoryKey)
 	}
 }
 
-// tab goes through the categories and shift+tab goes back, each round the ends, and neither
-// touches the filter. That has a key of its own, and s has no meaning.
-func TestTabGoesThroughTheCategories(t *testing.T) {
+// f goes through the categories and F goes back, each round the ends, and neither touches the
+// filter. tab and shift+tab do so with the filters, and leave the category. s has no meaning.
+func TestTheKeysOfTheCategoriesAndTheFilters(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a"), "personal/P-001 a", "side", "work/P-001 c")
 	m = onProjects(update(m, m.loadSessions()()))
 	for _, step := range []struct{ key, up string }{
-		{"tab", "side"}, {"tab", "work"}, {"tab", project.All}, {"tab", "personal"},
-		{"shift+tab", project.All}, {"shift+tab", "work"}, {"shift+tab", "side"}, {"shift+tab", "personal"}, {"s", "personal"},
+		{"f", "side"}, {"f", "work"}, {"f", project.All}, {"f", "personal"},
+		{"F", project.All}, {"shift+f", "work"}, {"F", "side"}, {"F", "personal"}, {"s", "personal"},
 	} {
 		if m = press(m, step.key); m.category != step.up || m.filter != everything || m.message != "" {
 			t.Errorf("%s: %q is up with filter %d, and the board says %q", step.key, m.category, m.filter, m.message)
 		}
 	}
-	for _, want := range []filter{open, idle, everything} {
-		if m = press(m, "f"); m.filter != want || m.category != "personal" {
-			t.Errorf("f: filter %d in %q, want %d", m.filter, m.category, want)
+	for _, step := range []struct {
+		key string
+		on  filter
+	}{{"tab", open}, {"tab", idle}, {"tab", everything}, {"shift+tab", idle}, {"shift+tab", open}, {"shift+tab", everything}} {
+		if m = press(m, step.key); m.filter != step.on || m.category != "personal" {
+			t.Errorf("%s: filter %d in %q, want %d", step.key, m.filter, m.category, step.on)
 		}
 	}
-	// Without another category to go to, tab does nothing, and the help line is without it.
+	if help := m.help(); !strings.Contains(help, "f category") || !strings.Contains(help, "tab filter") {
+		t.Errorf("help %q", help)
+	}
+	// In a category without an open session tab does nothing, and the help line is without it, unless
+	// a filter is on that tab takes off.
+	side := press(m, "f")
+	if after := press(side, "tab"); after.render() != side.render() || strings.Contains(side.help(), "tab") {
+		t.Errorf("without an open session, help %q, and tab goes to filter %d", side.help(), after.filter)
+	}
+	if list := press(side, "p"); !strings.Contains(list.help(), "tab group") {
+		t.Errorf("the list from there has help %q", list.help())
+	}
+	for _, key := range []string{"tab", "shift+tab"} {
+		if on := press(press(m, "tab"), "f"); on.filter != open || !strings.Contains(on.help(), "tab filter") || press(on, key).filter != everything {
+			t.Errorf("filter %d over an empty category, help %q, and %s goes to %d", on.filter, on.help(), key, press(on, key).filter)
+		}
+	}
+	// Without another category to go to, f does nothing, and the help line is without it.
 	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
 		m, _ := filedBoard(t, openIn("a"), folders...)
 		m = onProjects(update(m, m.loadSessions()()))
 		was := m.render()
-		for _, key := range []string{"tab", "shift+tab", "s"} {
+		for _, key := range []string{"f", "F", "s"} {
 			if after := press(m, key); after.render() != was {
 				t.Errorf("%q: %s changes the board to\n%s", folders, key, ansi.Strip(after.render()))
 			}
 		}
-		if strings.Contains(m.help(), "tab") || !strings.Contains(m.help(), "f filter") {
+		if strings.Contains(m.help(), "category") || !strings.Contains(m.help(), "tab filter") {
 			t.Errorf("%q: help %q", folders, m.help())
 		}
 	}
@@ -138,11 +158,11 @@ func TestACategoryKeepsItsSelection(t *testing.T) {
 	m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-001 c")
 	m = press(m, downKey)
 	was := m.picked
-	m = press(m, tabKey)
+	m = press(m, categoryKey)
 	if m.card().Name != "P-001 c" {
 		t.Errorf("in work %q is selected", m.card().Name)
 	}
-	if m = press(m, tabKey, tabKey); m.picked != was {
+	if m = press(m, categoryKey, categoryKey); m.picked != was {
 		t.Errorf("back in personal %q is selected, want %q", m.picked, was)
 	}
 }
@@ -155,7 +175,7 @@ func TestTheBoardOpensInTheCategorySeenLast(t *testing.T) {
 	if _, err := os.Stat(file); m.category != "personal" || err != nil {
 		t.Errorf("the first board comes up on %q, and the note of it: %v", m.category, err)
 	}
-	press(m, tabKey, tabKey)
+	press(m, categoryKey, categoryKey)
 	if m, _ := filedBoard(t, opts, folders...); m.category != "work" || cards(m) != "P-001 c" {
 		t.Errorf("the next board comes up on %q with %q", m.category, cards(m))
 	}
@@ -169,7 +189,7 @@ func TestAFlatWorkspaceHasNoCategory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "category")
 	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_inActive/P-003 c")
 	was := m.render()
-	for _, key := range []string{tabKey, moveToKey, inactiveKey} {
+	for _, key := range []string{categoryKey, backCategoryKey, moveToKey, inactiveKey} {
 		if m = press(m, key); m.render() != was {
 			t.Errorf("%s changes the board to\n%s", key, ansi.Strip(m.render()))
 		}
@@ -186,7 +206,7 @@ func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 	if m.category != "" || categoryLine(m)+"  " != roomy("All 3  in no category 2  personal 1") || cards(m) != "P-001 a, P-002 b" {
 		t.Fatalf("%q, under %q, has %q", m.category, categoryLine(m), cards(m))
 	}
-	if m := press(m, tabKey); m.category != "personal" || cards(m) != "P-003 c" {
+	if m := press(m, categoryKey); m.category != "personal" || cards(m) != "P-003 c" {
 		t.Errorf("%q has %q", m.category, cards(m))
 	}
 	if m := press(m, moveToKey); m.aimed.to != "" || !strings.Contains(m.message, "drag its folder") {
@@ -201,7 +221,7 @@ func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 	if topLine(m) != "PROJECTS 3    in personal" || cards(m) != "P-001 a, P-002 b, P-003 c" || m.card().Name != "P-001 a" {
 		t.Errorf("moved, %q has %q with %q selected", topLine(m), cards(m), m.card().Name)
 	}
-	if m = press(m, tabKey); m.category != "personal" || m.message != "" || strings.Contains(m.help(), "category") {
+	if m = press(m, categoryKey); m.category != "personal" || m.message != "" || strings.Contains(m.help(), "category") {
 		t.Errorf("with one category: %q, help %q", m.message, m.help())
 	}
 }
@@ -234,7 +254,7 @@ func TestTheListHasEveryCategory(t *testing.T) {
 	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3    PROJECTS 2" {
 		t.Errorf("its card is in %q, with %+v selected, under %q", m.category, m.card(), topLine(m))
 	}
-	if m = press(m, tabKey, tabKey); len(m.sessions) != 3 || m.countHere(open) != 1 {
+	if m = press(m, categoryKey, categoryKey); len(m.sessions) != 3 || m.countHere(open) != 1 {
 		t.Errorf("personal has %d sessions and %d open cards", len(m.sessions), m.countHere(open))
 	}
 }
@@ -256,7 +276,7 @@ func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
 	}
 	same := row(m)
 	for range m.stops() {
-		m = press(m, tabKey)
+		m = press(m, categoryKey)
 		for range 2 {
 			if m = press(m, viewKey); viewsText(m) != line || !slices.Equal(row(m), same) {
 				t.Errorf("%q in view %d: the row is %q at %v, want %q at %v", m.category, m.view, viewsText(m), row(m), line, same)
@@ -264,23 +284,23 @@ func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
 		}
 	}
 	for m.category != "personal" {
-		m = press(m, tabKey)
+		m = press(m, categoryKey)
 	}
 	// says checks what is up and how the footer names the filter.
 	says := func(what string, m model, category string, f filter, shown int, words string) {
 		t.Helper()
-		if n := len(slices.Concat(m.cards...)); m.view != projectsView || m.category != category || m.filter != f || n != shown || (m.card() == nil) != (shown == 0) || !strings.Contains(footerText(m), "   "+words+" (f)") {
+		if n := len(slices.Concat(m.cards...)); m.view != projectsView || m.category != category || m.filter != f || n != shown || (m.card() == nil) != (shown == 0) || !strings.Contains(footerText(m), "   "+words+" (tab)") {
 			t.Errorf("%s: view %d, %q with filter %d and %d cards, over\n%s\nwant %q with filter %d and %d, and %q", what, m.view, m.category, m.filter, n, footerText(m), category, f, shown, words)
 		}
 	}
-	says("f", press(m, filterKey), "personal", open, 2, "only Open 2 in personal")
-	says("f past what the category has none of", press(m, filterKey, filterKey), "personal", idle, 2, "only o idle 2 in personal")
+	says("tab", press(m, stateKey), "personal", open, 2, "only Open 2 in personal")
+	says("tab past what the category has none of", press(m, stateKey, stateKey), "personal", idle, 2, "only o idle 2 in personal")
 	says("a click", onChip(m, idle), "personal", idle, 2, "only o idle 2 in personal")
 	none := onChip(m, unread)
 	says("a click on what others have", none, "personal", unread, 0, "only + unread: none in personal, 1 in other categories")
-	says("tab from there", press(none, tabKey), "work", unread, 1, "only + unread 1 in work")
-	says("tab to all", press(none, tabKey, tabKey), project.All, unread, 1, "only + unread 1")
-	says("tab to no category", press(none, tabKey, tabKey, tabKey), "", unread, 0, "only + unread: none here, 1 in other categories")
+	says("f from there", press(none, categoryKey), "work", unread, 1, "only + unread 1 in work")
+	says("f to all", press(none, categoryKey, categoryKey), project.All, unread, 1, "only + unread 1")
+	says("f to no category", press(none, categoryKey, categoryKey, categoryKey), "", unread, 0, "only + unread: none here, 1 in other categories")
 	low := update(onChip(m, idle), tea.WindowSizeMsg{Width: 140, Height: 9})
 	if says("without a header", low, "personal", idle, 2, "only o idle 2 in personal"); strings.Count(footerText(low), "in personal") != 1 {
 		t.Errorf("without a header the footer has the category twice:\n%s", footerText(low))
@@ -351,7 +371,7 @@ func TestMoveToAnotherCategory(t *testing.T) {
 	if m = reload(m); m.category != "personal" || cards(m) != "P-002 b" {
 		t.Errorf("read again, %s has %q", m.category, cards(m))
 	}
-	m = press(press(m, tabKey, tabKey), moveToKey, moveToKey, moveToKey)
+	m = press(press(m, categoryKey, categoryKey), moveToKey, moveToKey, moveToKey)
 	if !strings.Contains(footerText(m), "to personal?") {
 		t.Errorf("round the categories it asks %q", footerText(m))
 	}
@@ -635,7 +655,7 @@ func TestTheHeaderListsTheCategories(t *testing.T) {
 				t.Errorf("with %s up, %s is not drawn so in\n%q", up, name, line)
 			}
 		}
-		m = press(m, tabKey)
+		m = press(m, categoryKey)
 	}
 	// The list of the sessions is of every category, and its header is without them.
 	if m = press(m, viewKey); strings.Contains(ansi.Strip(m.header()), "career 1") {
@@ -698,7 +718,7 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 		{11, "side projects", " side p..."},
 	} {
 		for m.category != want.up {
-			m = press(m, tabKey)
+			m = press(m, categoryKey)
 		}
 		m = update(m, tea.WindowSizeMsg{Width: want.width, Height: 30})
 		if got := categoryLine(m); got != " "+want.line {
@@ -719,7 +739,7 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 				}
 			}
 		}
-		m = press(m, tabKey)
+		m = press(m, categoryKey)
 	}
 }
 
@@ -769,7 +789,7 @@ func TestATapGoesToACategory(t *testing.T) {
 	if left := update(m, tea.MouseClickMsg{X: len(categoryLine(m)) + pillPad + 1, Y: categoryRow, Button: tea.MouseLeft}); left.category != "research" {
 		t.Errorf("a tap beside the names goes to %q", left.category)
 	}
-	m = update(press(m, tabKey, tabKey, tabKey), tea.WindowSizeMsg{Width: 110, Height: 20})
+	m = update(press(m, categoryKey, categoryKey, categoryKey), tea.WindowSizeMsg{Width: 110, Height: 20})
 	if m = tap(t, m, "Open"); m.filter != open || m.category != "career" {
 		t.Errorf("a tap on a filter sets %d in %q", m.filter, m.category)
 	}
@@ -780,7 +800,7 @@ func TestATapGoesToACategory(t *testing.T) {
 func TestALowTerminalListsTheCategories(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c")
 	m = onProjects(update(m, m.loadSessions()()))
-	m = press(m, tabKey)
+	m = press(m, categoryKey)
 	for width, want := range map[int]string{
 		120: " SESSIONS 2    ! 0  + 0  * 0  o 2      \u2502  PROJECTS 3    Open 2  ! 0  + 0  * 0  o 2          All 3  learning 1  2 more > ",
 		76:  " SESSIONS 2   \u2502  PROJECTS 3   ! 0  + 0  * 0  o 2          All 3  learning 1 ",

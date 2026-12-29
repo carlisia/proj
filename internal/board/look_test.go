@@ -64,7 +64,7 @@ func thePills(t *testing.T, width int, apart string) {
 		for on := range filters {
 			m.setFilter(on)
 			for range m.stops() {
-				m = press(m, tabKey)
+				m = press(m, categoryKey)
 				cells := screenCells(m.header())
 				text := ansi.Strip(strings.Split(m.header(), "\n")[viewRow] + strings.Split(m.header(), "\n")[categoryRow])
 				if half := apart[len(apart)/2:]; !strings.HasPrefix(text, "  SESSIONS 6"+half+"  "+half+"! 3"+apart+"+ 0") || !strings.Contains(text, half+"  \u2502 "+half+"PROJECTS ") {

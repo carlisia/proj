@@ -33,7 +33,7 @@ func (m model) here(p project.Project) bool {
 	return len(m.categories) == 0 || m.showsAll() || p.Category == m.category
 }
 
-// stops returns what tabKey goes through: all categories at once, and then each of them. With
+// stops returns what categoryKey goes through: all categories at once, and then each of them. With
 // one category there is nothing to go through, and it is the only one.
 func (m model) stops() []string {
 	if len(m.categories) < 2 {
@@ -129,7 +129,7 @@ func entrySpans(entries []categoryEntry) []span {
 	return spans
 }
 
-// categoryEntries lists the stops in the order that tabKey goes through them, each with
+// categoryEntries lists the stops in the order that categoryKey goes through them, each with
 // how many projects it has on the board. In a room that is too narrow for all of them it leaves
 // out the last ones, but for the one that is up, and counts them at the end. That count leads to
 // the first one that it stands for, and goes before the first stop and the one that is up do.

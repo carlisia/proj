@@ -26,12 +26,12 @@ func TestFilter(t *testing.T) {
 		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())
 	}
 
-	m = press(m, filterKey)
+	m = press(m, stateKey)
 	if m.filter != open || shown() != 2 {
-		t.Fatalf("f: filter %d shows %d", m.filter, shown())
+		t.Fatalf("tab: filter %d shows %d", m.filter, shown())
 	}
 	m = press(m, "H") // moves a card while others are hidden
-	if m = press(m, filterKey); m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
+	if m = press(m, stateKey); m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
 		t.Fatalf("skipping an empty filter: %d shows %d", m.filter, shown())
 	}
 	if len(m.all) != 3 {
@@ -40,10 +40,10 @@ func TestFilter(t *testing.T) {
 	if m = onChip(onChip(m, idle), idle); m.filter != idle || shown() != 1 || m.selected().Name != "P-003 c" {
 		t.Errorf("a click on a filter, and one on it when it is lit: %d shows %d", m.filter, shown())
 	}
-	if m = press(m, filterKey); m.filter != everything || shown() != 3 {
+	if m = press(m, stateKey); m.filter != everything || shown() != 3 {
 		t.Errorf("after the last filter comes %d, which shows %d", m.filter, shown())
 	}
-	if m = press(m, filterKey); m.filter == everything {
+	if m = press(m, stateKey); m.filter == everything {
 		t.Fatal("no filter is on")
 	}
 	m = update(m, sessionsMsg{})
@@ -313,7 +313,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if got := strings.TrimRight(lines[0], " "); got != " SESSIONS 3   \u2502  PROJECTS 3   ! 1  + 0  * 2  o 0" {
 		t.Errorf("the first line reads %q", got)
 	}
-	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || !strings.HasSuffix(strings.TrimSpace(lines[17]), "   only ! needs you 1 (f)") {
+	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || !strings.HasSuffix(strings.TrimSpace(lines[17]), "   only ! needs you 1 (tab)") {
 		t.Errorf("under the filters come the headings, and the footer names the filter:\n%s", strings.Join(lines, "\n"))
 	}
 	tap := func(m model, text string) model {

@@ -177,9 +177,9 @@ func (m *model) listKey(key string) bool {
 		m.choose(0)
 	case lastKey:
 		m.choose(len(m.rows) - 1)
-	case tabKey:
+	case stateKey:
 		m.nextGroup(1)
-	case backTabKey:
+	case backStateKey:
 		m.nextGroup(-1)
 	case leftKey, rightKey:
 	case moveLeftKey, moveRightKey, moveUpKey, moveDownKey:

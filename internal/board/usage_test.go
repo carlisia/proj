@@ -126,7 +126,7 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 func TestUsageHintIsDirectlyBeforeQuit(t *testing.T) {
 	right := map[string]string{
 		"sessions": "   tab group   p projects   u usage   q quit   ? keys",
-		"projects": "   tab category   p sessions   u usage   q quit   ? keys",
+		"projects": "   tab filter   p sessions   u usage   q quit   ? keys",
 	}
 	for view, board := range helpBoards(t) {
 		board.providers = []provider{{Provider: Provider{Name: "Claude"}}, {Provider: Provider{Name: "Codex"}}}

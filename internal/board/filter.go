@@ -107,17 +107,21 @@ func (m *model) setFilter(f filter) {
 	}
 }
 
-// nextFilter goes to the next filter that lets something of the category through.
-func (m *model) nextFilter() {
+// nextFilter goes to the filter after the one that is on (1) or before it (-1), of those that let
+// something of the category through, and round by everything.
+func (m *model) nextFilter(by filter) {
 	f := m.filter
 	for range filters {
-		f = (f + 1) % filters
-		if m.countHere(f) > 0 {
+		f = (f + by + filters) % filters
+		if f == everything || m.countHere(f) > 0 {
 			break
 		}
 	}
 	m.setFilter(f)
 }
+
+// filtersHere reports whether nextFilter has anywhere to go.
+func (m model) filtersHere() bool { return m.filter != everything || m.countHere(open) > 0 }
 
 // chip is a count in the header, and a button of it. One of the projects sets a filter, and that of
 // the one that is on is lit. One of the sessions goes to a group of the list, and that of the

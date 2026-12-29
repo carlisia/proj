@@ -417,10 +417,10 @@ func TestColumnsKeepTheirPlace(t *testing.T) {
 	}
 	m.started = true // by the keys above, on a board that runs
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s4": {}}})
-	if m = press(m, filterKey); m.selected().Name != "P-004 d" {
+	if m = press(m, stateKey); m.selected().Name != "P-004 d" {
 		t.Fatalf("the filter shows %s", m.selected().Name)
 	}
-	if m = press(m, filterKey); m.filter != everything || m.selected().Name != "P-005 e" {
+	if m = press(m, stateKey); m.filter != everything || m.selected().Name != "P-005 e" {
 		t.Errorf("after the filter: %s", m.selected().Name)
 	}
 }

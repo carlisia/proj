@@ -122,7 +122,7 @@ func TestAllHasAHeadingForEachGroup(t *testing.T) {
 			t.Errorf("column %d has the headings %q, want %q", l.column, got, want)
 		}
 	}
-	m = press(m, tabKey)
+	m = press(m, categoryKey)
 	if text := ansi.Strip(m.renderLane(laneOf(t, m, backlog))); strings.Contains(text, "career") {
 		t.Errorf("a single category has a heading:\n%s", text)
 	}
@@ -281,7 +281,7 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 	if tab := (session{id: "other"}).of(*m.card()); tab.target.FullName() != "career/P-004 kiln" {
 		t.Errorf("its other tab is one of %q", tab.target.FullName())
 	}
-	m = press(m, viewKey, tabKey, viewKey)
+	m = press(m, viewKey, categoryKey, viewKey)
 	if detail := detailLines(m, 80, 20); detail[0] != "  kiln" || !strings.HasPrefix(detail[2], "  P-004 in career") {
 		t.Errorf("with one category up the detail starts with %q", detail[:3])
 	}
@@ -304,10 +304,10 @@ func TestFiltersAndSearchAreOfAllCategories(t *testing.T) {
 	if m.count(open) != 3 {
 		t.Errorf("%d are open", m.count(open))
 	}
-	if m = press(m, filterKey); cards(m) != "P-004 kiln, P-004 salt, P-006 grant" {
+	if m = press(m, stateKey); cards(m) != "P-004 kiln, P-004 salt, P-006 grant" {
 		t.Errorf("the filter shows %q", cards(m))
 	}
-	m = press(m, filterKey, findKey)
+	m = press(m, stateKey, findKey)
 	if found := typed(m, "4"); cards(found) != "P-004 kiln, P-004 salt, P-004 shed" {
 		t.Errorf("4 finds %q", cards(found))
 	}
@@ -334,7 +334,7 @@ func TestAllIsNotTheCategoryAll(t *testing.T) {
 			if next, _ := filedBoard(t, opts, folders...); next.category != want.up || cards(next) != want.cards {
 				t.Errorf("after %q the next board comes up on %q with %q", want.up, next.category, cards(next))
 			}
-			m = press(m, tabKey)
+			m = press(m, categoryKey)
 		}
 	}
 }

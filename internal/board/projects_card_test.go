@@ -476,7 +476,7 @@ func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
 	}
 
 	empty, _ := newBoard(t, nil, Options{})
-	for _, key := range []string{"", leftKey, rightKey, downKey, moveLeftKey, moveRightKey, filterKey, openKey} {
+	for _, key := range []string{"", leftKey, rightKey, downKey, moveLeftKey, moveRightKey, stateKey, openKey} {
 		if key != "" {
 			empty = press(empty, key)
 		}

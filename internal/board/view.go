@@ -103,7 +103,7 @@ func (m model) footer(name string) string {
 	if len(lines) == 0 {
 		note := ""
 		if m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   %s (%s)", m.filterInWords(), filterKey)
+			note = fmt.Sprintf("   %s (%s)", m.filterInWords(), stateKey)
 		}
 		room := max(0, m.width-lipgloss.Width(note))
 		name = ansi.Truncate(m.withClosedNote(name+dim.Render(m.selectedIn()), room), room, cutMark)
@@ -271,8 +271,11 @@ func (m model) shownKeys() []shortcut {
 	if m.view == projectsView && len(m.categories) < 2 {
 		// One category has no other to go to, and a workspace without any has none of these keys.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool {
-			return k.press == tabKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
+			return k.press == categoryKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
 		})
+	}
+	if m.view == projectsView && !m.filtersHere() {
+		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == stateKey })
 	}
 	if m.view == projectsView && sorted[m.column] != "" {
 		keys = slices.Clone(keys)

@@ -33,7 +33,7 @@ func quits(cmd tea.Cmd) bool {
 // that leave the board quit it.
 func TestEscHidesTheBoard(t *testing.T) {
 	boards, calls, _ := hideBoards(t)
-	boards["filter"] = press(boards["projects"], filterKey, downKey)
+	boards["filter"] = press(boards["projects"], stateKey, downKey)
 	for name, m := range boards {
 		*calls = 0
 		before := m.render()

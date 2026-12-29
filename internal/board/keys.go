@@ -28,10 +28,12 @@ const (
 	moveUpKey    = "K"
 	moveRightKey = "L"
 
-	tabKey     = "tab"          // the next category of the projects, or group of the list
-	backTabKey = shift + tabKey // the one before
+	stateKey     = "tab"            // the next filter of the projects, or group of the list
+	backStateKey = shift + stateKey // the one before
 
-	filterKey   = "f" // the next filter of the projects
+	categoryKey     = "f" // the next category of the projects
+	backCategoryKey = "F" // the one before
+
 	moveToKey   = "m" // moves the selected project to another category, which it asks for
 	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
 
@@ -77,6 +79,7 @@ var keyNames = map[string]string{
 	shift + upKey:      moveUpKey,
 	shift + rightKey:   moveRightKey,
 	shift + "r":        freshKey,
+	shift + "f":        backCategoryKey,
 	shift + findKey:    helpKey,
 	shift + leftArrow:  moveLeftKey,
 	shift + downArrow:  moveDownKey,
@@ -131,7 +134,7 @@ var leadKeys = []shortcut{
 // openKey goes before helpKey, whose listing has the keys that there is no room for.
 var besideKeys = []shortcut{
 	{clearKey, "clear", 1},
-	{tabKey, "category", 4},
+	{stateKey, "filter", 4},
 	{viewKey, "sessions", 4},
 	{quitKey, "quit", lastRank},
 	{helpKey, "keys", 0},
@@ -140,11 +143,11 @@ var besideKeys = []shortcut{
 // projectsKeys is the projects' help line after leadKeys. The highest rank goes first where
 // there is no room.
 var projectsKeys = []shortcut{
-	{filterKey, "filter", 4},
+	{categoryKey, "category", 4},
 	{moveLeftKey + moveDownKey + moveUpKey + moveRightKey, "move", 5},
 	{moveToKey, "move to", 5},
 	{inactiveKey, "inactive", 6},
-	{tabKey, "category", 3},
+	{stateKey, "filter", 3},
 	{viewKey, "sessions", 2},
 	{usageKey, "usage", 7},
 	{quitKey, "quit", lastRank},
@@ -153,7 +156,7 @@ var projectsKeys = []shortcut{
 
 // listKeys is the help line of the list of sessions after leadKeys.
 var listKeys = []shortcut{
-	{tabKey, "group", 3},
+	{stateKey, "group", 3},
 	{viewKey, "projects", 2},
 	{usageKey, "usage", 4},
 	{quitKey, "quit", lastRank},
@@ -162,7 +165,7 @@ var listKeys = []shortcut{
 
 // rightKeys are the keys of the view itself, which the help line sets apart from those of
 // the selection: at the right edge of the board. They come last in the line of each view.
-var rightKeys = []string{tabKey, viewKey, usageKey, quitKey, helpKey}
+var rightKeys = []string{stateKey, viewKey, usageKey, quitKey, helpKey}
 
 // findKeys is the help line while the user names a project.
 var findKeys = []shortcut{
@@ -252,9 +255,9 @@ var explained = []struct {
 		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
 	}},
 	{"Go to", []explainer{
-		{keys: []string{tabKey}, sessions: "the next group of sessions", projects: "next category or all, if there are several"},
-		{keys: []string{backTabKey}, sessions: "the group before", projects: "the category before"},
-		{keys: []string{filterKey}, projects: "next filter, then every project again"},
+		{keys: []string{stateKey}, sessions: "the next group of sessions", projects: "next filter, then every project again"},
+		{keys: []string{backStateKey}, sessions: "the group before", projects: "the filter before"},
+		{keys: []string{categoryKey, backCategoryKey}, projects: "the next category, or the one before"},
 		{shown: "marks", does: strings.Join(marksInWords(), ", ")},
 	}},
 	{"View", []explainer{
@@ -285,7 +288,7 @@ const moveKeys = moveLeftKey + moveRightKey
 var taps = map[string]tea.KeyPressMsg{
 	openKey:     {Code: tea.KeyEnter},
 	escKey:      {Code: tea.KeyEscape},
-	tabKey:      {Code: tea.KeyTab},
+	stateKey:    {Code: tea.KeyTab},
 	freshKey:    {Code: rune(freshKey[0]), Text: freshKey},
 	findKey:     {Code: rune(findKey[0]), Text: findKey},
 	needsYouKey: {Code: rune(needsYouKey[0]), Text: needsYouKey},
@@ -294,7 +297,7 @@ var taps = map[string]tea.KeyPressMsg{
 	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
 	usageKey:    {Code: rune(usageKey[0]), Text: usageKey},
-	filterKey:   {Code: rune(filterKey[0]), Text: filterKey},
+	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
 	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
 }
