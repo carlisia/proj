@@ -944,7 +944,7 @@ func TestDetailLabels(t *testing.T) {
 		"  Waits on  Your answers, asked in chat: the claim of the",
 		"            issue in one sentence, and what the mayor said",
 		"            about the bridge that summer.",
-	); lacks != "" || strings.Contains(strings.Join(detail[:18], "\n"), "...") || strings.Contains(text, "Awaiting") || strings.Contains(text, nextLead) {
+	); lacks != "" || strings.Contains(strings.Join(detail[:18], "\n"), "...") || strings.Contains(text, "Awaiting") || strings.Contains(text, nextLabel+": ") {
 		t.Errorf("the detail lacks %q in its place, or cuts a line off:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// One empty row parts two labels, and none comes twice.
@@ -966,7 +966,7 @@ func TestDetailTextStartsAtOneColumn(t *testing.T) {
 	}{
 		"a goal alone":    {rex.OpenSession{State: "idle"}, claude.Activity{Goal: "=We bake."}, []string{goalLabel}},
 		"a step alone":    {rex.OpenSession{State: "working"}, claude.Activity{Steps: recap.Steps}, []string{doingLabel}},
-		"a whole recap":   {rex.OpenSession{State: "idle"}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel}},
+		"a whole recap":   {rex.OpenSession{State: "idle"}, recap, []string{goalLabel, nextLabel, waitLabel, doneLabel}},
 		"workers as well": {rex.OpenSession{State: "working", Workers: atWork("bake")}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel, workersLabel}},
 	} {
 		look := detailLook()
@@ -1100,7 +1100,7 @@ func TestDetailNextMayBeDone(t *testing.T) {
 
 // Doing is the latest step of a session: the last thing it did, which its own words are
 // not. It wraps under itself, is cut off after maxDoingRows rows, and is as any text, in a turn
-// of the session's own or outside of one.
+// of the session's own or outside of one, where its label is Done.
 func TestDetailDoing(t *testing.T) {
 	m := detailBoard(t)
 	show := func(session rex.OpenSession, steps ...claude.Step) model {
@@ -1114,6 +1114,10 @@ func TestDetailDoing(t *testing.T) {
 	doing := func(session rex.OpenSession, steps ...claude.Step) []string {
 		t.Helper()
 		return under(detailLines(show(session, steps...), detailWide, detailHigh), doingLabel)
+	}
+	done := func(session rex.OpenSession, steps ...claude.Step) []string {
+		t.Helper()
+		return under(detailLines(show(session, steps...), detailWide, detailHigh), doneLabel)
 	}
 	// inks reports whether the detail has a text as it is, and whether it has it in dim.
 	inks := func(session rex.OpenSession, text string, steps ...claude.Step) (plain, faint bool) {
@@ -1146,23 +1150,72 @@ func TestDetailDoing(t *testing.T) {
 	for name, session := range map[string]rex.OpenSession{
 		"an idle session":              {Label: working.Label, State: "idle"},
 		"an unread session":            {Label: working.Label, State: "done"},
-		"a session that needs you":     {Label: working.Label, State: "blocked", Kind: "question", Message: "Knead it more?"},
+		"a session that failed":        {Label: working.Label, State: "error", Message: "API Error: 529"},
+		"a session without a report":   {Label: working.Label},
 		"a session whose workers work": {Label: working.Label, State: "working", Kind: onlyWorkers, Workers: atWork("proof the dough")},
 	} {
-		if got := doing(session, read, weigh, said); !slices.Equal(got, []string{"Weigh the flour"}) {
-			t.Errorf("%s has %q under %s", name, got, doingLabel)
+		if got := done(session, read, weigh, said); !slices.Equal(got, []string{"Weigh the flour"}) {
+			t.Errorf("%s has %q under %s", name, got, doneLabel)
 		}
 		if plain, faint := inks(session, "Weigh the flour", read, weigh, said); !plain || faint {
 			t.Errorf("%s has its step plain: %v, dim: %v", name, plain, faint)
 		}
-		if got := doing(session, claude.Step{Text: strings.Repeat(fold+" ", 12)}); len(got) != maxDoingRows || !strings.HasSuffix(got[maxDoingRows-1], "...") {
+		if got := done(session, claude.Step{Text: strings.Repeat(fold+" ", 12)}); len(got) != maxDoingRows || !strings.HasSuffix(got[maxDoingRows-1], "...") {
 			t.Errorf("%s has a step of too many rows as %q", name, got)
 		}
 		// Without a step there is no label either.
 		for _, steps := range [][]claude.Step{nil, {said}} {
-			if detail := detailLines(show(session, steps...), detailWide, detailHigh); inOrder(detail, doingLabel) == "" {
-				t.Errorf("%s with no step to tell has the label %s:\n%s", name, doingLabel, strings.Join(detail, "\n"))
+			if detail := detailLines(show(session, steps...), detailWide, detailHigh); inOrder(detail, doneLabel) == "" {
+				t.Errorf("%s with no step to show has the label %s:\n%s", name, doneLabel, strings.Join(detail, "\n"))
 			}
+		}
+	}
+}
+
+// The label of the latest step is Doing while the session is in its turn, also while that step waits
+// for the user, and Done once the turn is over. The detail never has both.
+func TestDetailDoingOrDone(t *testing.T) {
+	steps := []claude.Step{{Text: "Read recipe.md"}}
+	said, asks := claude.Activity{Text: "It is up.", Steps: steps}, claude.Activity{Text: "Is it up?", Asks: true, Steps: steps}
+	commit := said
+	commit.Commit = claude.Commit{Title: "fix: Bake"}
+	for name, tt := range map[string]struct {
+		session rex.OpenSession
+		did     claude.Activity
+		clear   bool
+		want    string
+	}{
+		"at work":                        {rex.OpenSession{State: "working"}, said, false, doingLabel},
+		"at work, with workers":          {rex.OpenSession{State: "working", Workers: atWork("knead")}, said, false, doingLabel},
+		"asks for an approval":           {rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}, said, false, doingLabel},
+		"asks for an approval, cleared":  {rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}, said, true, doingLabel},
+		"asks in the middle of its turn": {rex.OpenSession{State: "blocked", Kind: "question", Message: "answer: Which one?"}, said, false, doingLabel},
+		"asks in its last message":       {rex.OpenSession{State: "done"}, asks, false, doneLabel},
+		"asked there, cleared":           {rex.OpenSession{State: "done"}, asks, true, doneLabel},
+		"unread":                         {rex.OpenSession{State: "done"}, said, false, doneLabel},
+		"idle":                           {rex.OpenSession{State: "idle"}, said, false, doneLabel},
+		"a commit ready":                 {rex.OpenSession{State: "done"}, commit, false, doneLabel},
+		"failed":                         {rex.OpenSession{State: "error"}, said, false, doneLabel},
+		"only its workers go on":         {rex.OpenSession{State: "done", Workers: atWork("knead")}, said, false, doneLabel},
+	} {
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+			Sessions: func() (map[string]rex.OpenSession, error) { return map[string]rex.OpenSession{"s1": tt.session}, nil },
+			Activity: func(string) claude.Activity { return tt.did },
+		})
+		m = update(update(m, m.loadSessions()()), tea.WindowSizeMsg{Width: 150, Height: 40})
+		if tt.clear {
+			if m = press(m, clearKey); !m.looked["s1"].cleared {
+				t.Fatalf("%s: it is not cleared: %q", name, m.message)
+			}
+		}
+		var got []string
+		for _, line := range detailText(m) {
+			if label, _, _ := strings.Cut(strings.TrimSpace(line), " "); label == doingLabel || label == doneLabel {
+				got = append(got, label)
+			}
+		}
+		if !slices.Equal(got, []string{tt.want}) {
+			t.Errorf("%s: the step is under %q, want %q", name, got, tt.want)
 		}
 	}
 }

@@ -667,16 +667,20 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 func TestRecapIsOnlyShown(t *testing.T) {
 	goal, next, said := "Painting the boat for the regatta.", "Tell me which colour you want?", "The hull is dry."
 	recapped := claude.Activity{Text: said, Goal: goal, Next: next}
-	stale := claude.Activity{Text: said, Goal: goal}
+	stale := claude.Activity{Text: said, Goal: goal, StaleNext: next, Stale: true}
+	const goalLead, nextLead = "Goal: ", "Next: "
 	for name, tt := range map[string]struct {
 		state      string
 		did        claude.Activity
 		want, lack []string
 	}{
-		"unread":                 {"done", recapped, []string{goal, nextLead + next}, []string{said}},
-		"idle":                   {"idle", recapped, []string{goal, nextLead + next}, []string{said}},
-		"no report":              {"", recapped, []string{goal, nextLead + next}, []string{said}},
-		"unread, said since":     {"done", stale, []string{goal, said}, []string{nextLead}},
+		"unread":                 {"done", recapped, []string{goalLead + goal, nextLead + next}, []string{said}},
+		"idle":                   {"idle", recapped, []string{goalLead + goal, nextLead + next}, []string{said}},
+		"no report":              {"", recapped, []string{goalLead + goal, nextLead + next}, []string{said}},
+		"unread, said since":     {"done", stale, []string{goalLead + goal, nextLead + staleNext + " " + next}, []string{said}},
+		"unread, no next step":   {"done", claude.Activity{Text: said, Goal: goal, Stale: true}, []string{goalLead + goal, said}, []string{nextLead}},
+		"unread, a goal so said": {"done", claude.Activity{Text: said, Goal: "Goal: paint the boat."}, []string{goalLead + "Paint the boat."}, []string{"Goal: Goal"}},
+		"unread, one old step":   {"done", claude.Activity{Text: said, StaleNext: next, Stale: true}, []string{nextLead + staleNext + " " + next}, []string{said, goalLead}},
 		"unread, only a step":    {"done", claude.Activity{Text: said, Next: next}, []string{nextLead + next}, []string{said}},
 		"unread, without recaps": {"done", claude.Activity{Text: said}, []string{said}, []string{nextLead}},
 		"at work":                {"working", recapped, []string{said}, []string{goal, nextLead}},
@@ -731,11 +735,23 @@ func TestRecapIsCutOff(t *testing.T) {
 	for _, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		switch {
 		case !strings.Contains(line, "word"):
-		case next > 0 || strings.Contains(line, nextLead):
+		case next > 0 || strings.Contains(line, nextLabel+":"):
 			next++
 		default:
 			goal++
 		}
+	}
+	// The labels alone are in bold.
+	var strong []string
+	for _, line := range m.sessionLines(m.looked["s1"], 40) {
+		for _, part := range line {
+			if part.style.GetBold() {
+				strong = append(strong, part.text)
+			}
+		}
+	}
+	if want := []string{goalLabel + ":", nextLabel + ":"}; !slices.Equal(strong, want) {
+		t.Errorf("%q is in bold on the card, want %q", strong, want)
 	}
 	if goal != maxGoalLines || next != maxNextLines {
 		t.Errorf("%d lines of the goal and %d of the next step", goal, next)

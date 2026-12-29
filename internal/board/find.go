@@ -108,7 +108,7 @@ func (m model) found(p project.Project, s session) bool {
 // not open. A word of a query that is in it names the card, as one in the project's name or
 // number does.
 func (s session) says() string {
-	said := []string{s.label, s.location(""), s.message, s.did.Text, s.did.Goal, s.did.Next}
+	said := []string{s.label, s.location(""), s.message, s.did.Text, goal(s.did.Goal), s.did.Next, s.did.StaleNext}
 	if s.showsWorkers() {
 		for _, worker := range s.workers {
 			said = append(said, worker.Name, worker.Note)

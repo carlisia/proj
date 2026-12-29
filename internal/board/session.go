@@ -170,6 +170,16 @@ func (s session) showsWorkers() bool {
 // busy reports whether the session's own turn is at work, and not only what it started.
 func (s session) busy() bool { return s.state == stateWorking && s.kind != onlyWorkers }
 
+// offers reports whether what the session needs the user for is in its last message: a commit
+// to make, or a question in plain text. Its turn is over then.
+func (s session) offers() bool {
+	return s.reported == stateCommit || s.reported == stateAsks && s.did.Asks && s.message == s.did.Text
+}
+
+// inTurn reports whether the session is in a turn of its own: at work, or waiting for something
+// that Claude Code reports, such as an approval, whether or not the user cleared that.
+func (s session) inTurn() bool { return s.busy() || s.reported == stateAsks && !s.offers() }
+
 // button returns the button of a session's card, or nothing for a session that does not wait.
 func (s session) button() string {
 	if label, known := asked[s.kind]; known && s.state == stateAsks {

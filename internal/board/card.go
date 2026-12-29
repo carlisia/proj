@@ -20,13 +20,12 @@ const (
 	approveButton = " Approve "
 	signInButton  = " Sign in "
 	commitButton  = " Commit "
-	openButton    = " Open " // of a session that failed, and in the detail of one that waits for nothing
-	workerMark    = "& "     // goes before what a session runs in the background
-	minTitleWidth = 12       // that the state leaves to the title of a card on the same line
-	cardEdge      = 2        // columns on each side of the text of a card or a line: its outline, and a space
-	folderMark    = "/"      // ends the name of a folder on a card, which tells it from a title
-	branchMark    = "@ "     // goes before the name of a branch on a card
-	nextLead      = "Next: "
+	openButton    = " Open "  // of a session that failed, and in the detail of one that waits for nothing
+	workerMark    = "& "      // goes before what a session runs in the background
+	minTitleWidth = 12        // that the state leaves to the title of a card on the same line
+	cardEdge      = 2         // columns on each side of the text of a card or a line: its outline, and a space
+	folderMark    = "/"       // ends the name of a folder on a card, which tells it from a title
+	branchMark    = "@ "      // goes before the name of a branch on a card
 	clearedNote   = "cleared" // goes beside the state of a session that the user cleared
 	waitsNote     = " waits"  // goes after the name of a worker that waits
 )
@@ -243,25 +242,21 @@ func (m model) sessionLines(s session, width int) [][]span {
 			lines = append(lines, []span{{text, normal}})
 		}
 		lines = append(lines, m.workerLines(s, width)...)
-	case s.state.isOver() && did.Goal+did.Next != "":
+	case s.state.isOver() && did.Goal+did.Next+did.StaleNext != "":
 		// The goal of the session comes first, from its recap. Under it goes the next
-		// step that the recap names, or else what Claude said last, which is newer then.
+		// step that the recap names, or else what Claude said last.
 		if did.Goal != "" {
-			for _, text := range wrap(did.Goal, width, maxGoalLines) {
-				lines = append(lines, []span{{text, normal}})
-			}
+			lines = append(lines, recapLines(goalLabel, goal(did.Goal), normal, width, maxGoalLines)...)
 		}
-		under := did.Text
-		if did.Next != "" {
-			under = nextLead + did.Next
+		next := did.Next
+		if did.StaleNext != "" {
+			next = staleNext + " " + did.StaleNext
 		}
-		for i, text := range wrap(under, width, maxNextLines) {
-			label, rest, cut := strings.Cut(text, " ")
-			switch {
-			case under == "":
-			case i == 0 && cut && did.Next != "":
-				lines = append(lines, []span{{label + " ", bold}, {rest, m.muted()}})
-			default:
+		if next != "" {
+			return append(lines, recapLines(nextLabel, next, m.muted(), width, maxNextLines)...)
+		}
+		if did.Text != "" {
+			for _, text := range wrap(did.Text, width, maxNextLines) {
 				lines = append(lines, []span{{text, m.muted()}})
 			}
 		}
@@ -269,6 +264,21 @@ func (m model) sessionLines(s session, width int) [][]span {
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
+	}
+	return lines
+}
+
+// recapLines is what a recap says under a label, as lines of a card: the label in bold before the
+// text, which has a style of its own.
+func recapLines(label, text string, style lipgloss.Style, width, most int) [][]span {
+	label += ":"
+	var lines [][]span
+	for i, line := range wrap(label+" "+text, width, most) {
+		if rest, found := strings.CutPrefix(line, label); i == 0 && found {
+			lines = append(lines, []span{{label, bold}, {rest, style}})
+			continue
+		}
+		lines = append(lines, []span{{line, style}})
 	}
 	return lines
 }

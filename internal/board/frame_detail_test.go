@@ -204,13 +204,13 @@ func TestFrameDetailLabels(t *testing.T) {
 		"and what the mayor said about the bridge that summer."
 	look.did["s1"] = did
 	look.did["s4"] = claude.Activity{Goal: did.Goal, Next: "Run the plan. Awaiting your answer."}
-	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLead+"Run the plan. Awaiting your") {
+	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLabel+": Run the plan. Awaiting your") {
 		t.Errorf("the card of a session with a recap:\n%s", cards)
 	}
 }
 
-// A card and a search have the next step of a recap only while it is next: one that may be
-// done is not on the card, where what the session said since stands, and no query finds it.
+// A card has the next step of a recap also when the session went on after that, with a note that
+// it may be done, and a query finds the card by it.
 func TestFrameDetailNextMayBeDone(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
@@ -219,13 +219,17 @@ func TestFrameDetailNextMayBeDone(t *testing.T) {
 	look.did["s1"] = did
 	look.did["s4"] = claude.Activity{Text: "The plan has run.", Goal: did.Goal, StaleNext: "Run the plan.", Stale: true}
 	cards := press(update(m, look), viewKey)
-	if text := ansi.Strip(cards.render()); strings.Contains(text, "Run the plan.") || !strings.Contains(text, "The plan has run.") {
+	if text := ansi.Strip(cards.render()); !strings.Contains(text, "Next: (may be done) Run the") || strings.Contains(text, "The plan has run.") {
 		t.Errorf("the card of a session that went on after its recap:\n%s", text)
 	}
+	found := 0
 	for _, p := range cards.all {
 		if s, _ := cards.session(p); strings.Contains(s.says(), "Run the plan.") {
-			t.Errorf("%s says %q of its session", p.Name, s.says())
+			found++
 		}
+	}
+	if found != 1 {
+		t.Errorf("%d cards have the step in what they say, want 1", found)
 	}
 }
 

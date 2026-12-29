@@ -55,9 +55,9 @@ const (
 	// waits on, where it has said or done something since the recap that names them.
 	staleGoal, staleNext, staleWait = "(may be out of date)", "(may be done)", "(may be over)"
 
-	// The labels of the latest step of a session, in a turn or not, and of what it started
-	// and that runs apart from its own turn. They are in the column of the other labels.
-	doingLabel, workersLabel = "Doing", "Workers"
+	// The labels of the latest step of a session, in a turn and once that is over, and of what
+	// it started and that runs apart from its own turn. They are in the column of the others.
+	doingLabel, doneLabel, workersLabel = "Doing", "Done", "Workers"
 
 	// clearedLabel is the label of what a session asked before the user cleared it, and
 	// clearedMark goes before that, in its text.
@@ -110,7 +110,7 @@ func flow(items []string, width int) []string {
 }
 
 // goal is the goal that a recap names, without the label that it may have there, which the
-// detail has its own for.
+// detail and a card have their own for.
 func goal(said string) string {
 	lead := goalLabel + ":"
 	if len(said) <= len(lead) || !strings.EqualFold(said[:len(lead)], lead) {
@@ -559,6 +559,10 @@ func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 		goalNote, nextNote, waitNote = staleGoal, staleNext, staleWait
 	}
 	step, stepRows := doing(did)
+	stepLabel := doneLabel
+	if s.inTurn() {
+		stepLabel = doingLabel
+	}
 	var sections []section
 	if s.cleared && !s.state.needsYou() {
 		sections = append(sections, section{clearedLabel, func(width int) (rows [][]span) {
@@ -570,7 +574,7 @@ func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 		section{goalLabel, m.tell(goalNote, goal(did.Goal), 0)},
 		section{nextLabel, m.tell(nextNote, next, 0)},
 		section{waitLabel, m.tell(waitNote, wait, 0)},
-		section{doingLabel, m.tell("", step, stepRows)},
+		section{stepLabel, m.tell("", step, stepRows)},
 	)
 	workerRows := math.MaxInt // that what it runs may take
 	if s.showsWorkers() {

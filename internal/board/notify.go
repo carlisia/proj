@@ -40,8 +40,7 @@ type attempt struct {
 // else. What a tab reports itself, such as an approval that it waits for, is its own.
 func (m model) need(s session) string {
 	id := s.id
-	told := s.reported == stateCommit || s.reported == stateAsks && s.did.Asks && s.message == s.did.Text
-	if first := m.looked[s.claude]; told && (!first.reported.needsYou() || first.message == s.message) {
+	if first := m.looked[s.claude]; s.offers() && (!first.reported.needsYou() || first.message == s.message) {
 		id = s.claude
 	}
 	return id + "/" + string(s.reported)
