@@ -139,7 +139,7 @@ func TestRecapBefore(t *testing.T) {
 	}
 	// cut is how much goes after the recap's line for the edge of the first block that is
 	// read to be so many bytes into the recap's mark.
-	cut := func(into int) int { return recapBlock - len(short) - 1 + mark + into }
+	cut := func(into int) int { return searchBlock - len(short) - 1 + mark + into }
 	// A line that quotes the mark and is no recap, longer than what lineAt reads at a time.
 	quoting := `{"type":"user","quoted":{"type":"system","subtype":"away_summary","isSidechain":true,"content":"Sanding."},"pad":"` + strings.Repeat("x", 3*lineBlock) + `"}`
 	// The recap that the user asks for with /recap, whose mark is a byte longer, and what
@@ -149,7 +149,7 @@ func TestRecapBefore(t *testing.T) {
 	if typedMarkAt < 0 {
 		t.Fatalf("no mark in %q", typed)
 	}
-	typedCut := func(into int) int { return recapBlock - len(typed) - 1 + typedMarkAt + into }
+	typedCut := func(into int) int { return searchBlock - len(typed) - 1 + typedMarkAt + into }
 	model := localCommand(t, "model", printed("Set the model. Next: nothing."))
 	for name, tt := range map[string]struct {
 		lines []string
@@ -162,13 +162,13 @@ func TestRecapBefore(t *testing.T) {
 		"its mark cut in the middle":   {[]string{bash, short}, cut(len(recapMark) / 2), recap{"Painting the boat.", "Buy a sail."}},
 		"its mark cut before a byte":   {[]string{bash, short}, cut(len(recapMark) - 1), recap{"Painting the boat.", "Buy a sail."}},
 		"its mark ends a block":        {[]string{bash, short}, cut(len(recapMark)), recap{"Painting the boat.", "Buy a sail."}},
-		"some blocks back":             {[]string{short}, 3*recapBlock + 17, recap{"Painting the boat.", "Buy a sail."}},
-		"a line longer than a block":   {[]string{bash, entry("Rigging the mast.", strings.Repeat("x", 2*recapBlock))}, 5, recap{"Rigging the mast.", ""}},
+		"some blocks back":             {[]string{short}, 3*searchBlock + 17, recap{"Painting the boat.", "Buy a sail."}},
+		"a line longer than a block":   {[]string{bash, entry("Rigging the mast.", strings.Repeat("x", 2*searchBlock))}, 5, recap{"Rigging the mast.", ""}},
 		"behind a line that quotes it": {[]string{short, bash, quoting}, 9, recap{"Painting the boat.", "Buy a sail."}},
 		"only a line that quotes it":   {[]string{bash, quoting}, 9, recap{}},
-		"none":                         {[]string{bash, hello}, 2 * recapBlock, recap{}},
+		"none":                         {[]string{bash, hello}, 2 * searchBlock, recap{}},
 
-		"typed, some blocks back":          {[]string{typed}, 3*recapBlock + 17, recap{"Painting the boat.", "Buy a sail."}},
+		"typed, some blocks back":          {[]string{typed}, 3*searchBlock + 17, recap{"Painting the boat.", "Buy a sail."}},
 		"typed, its mark starts a block":   {[]string{bash, typed}, typedCut(0), recap{"Painting the boat.", "Buy a sail."}},
 		"typed, its mark cut after a byte": {[]string{bash, typed}, typedCut(1), recap{"Painting the boat.", "Buy a sail."}},
 		"typed, its mark cut in two":       {[]string{bash, typed}, typedCut(len(typedMark) / 2), recap{"Painting the boat.", "Buy a sail."}},

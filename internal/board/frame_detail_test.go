@@ -217,7 +217,7 @@ func TestFrameDetailNextMayBeDone(t *testing.T) {
 	did := look.did["s1"]
 	did.Goal, did.Next = "Crafting the first issue.", ""
 	look.did["s1"] = did
-	look.did["s4"] = claude.Activity{Text: "The plan has run.", Goal: did.Goal, StaleNext: "Run the plan."}
+	look.did["s4"] = claude.Activity{Text: "The plan has run.", Goal: did.Goal, StaleNext: "Run the plan.", Stale: true}
 	cards := press(update(m, look), viewKey)
 	if text := ansi.Strip(cards.render()); strings.Contains(text, "Run the plan.") || !strings.Contains(text, "The plan has run.") {
 		t.Errorf("the card of a session that went on after its recap:\n%s", text)

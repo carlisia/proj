@@ -82,7 +82,7 @@ func (m model) listed() []session {
 	slices.SortStableFunc(rows, func(a, b session) int {
 		// The time is the one that the age of a row counts from, so the ages of a group grow
 		// down the list. A session that has none comes last, and tabs order those of one time.
-		return cmp.Or(cmp.Compare(a.state.traits().group, b.state.traits().group), b.since.Compare(a.since), byTab(a.tab, b.tab),
+		return cmp.Or(cmp.Compare(a.state.traits().group, b.state.traits().group), b.stateSince().Compare(a.stateSince()), byTab(a.tab, b.tab),
 			cmp.Compare(a.target.Name, b.target.Name), cmp.Compare(a.id, b.id))
 	})
 	return rows
@@ -277,8 +277,8 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	}
 	end := width - 1 - cols.age // where the time starts
 	since := ""
-	if !s.since.IsZero() {
-		since = age(time.Since(s.since))
+	if at := s.stateSince(); !at.IsZero() {
+		since = age(time.Since(at))
 	}
 	right := []span{{fmt.Sprintf("%*s ", cols.age, since), muted}}
 
@@ -386,8 +386,8 @@ func (m model) widths(width int) widths {
 		name = max(name, spanWidth(m.nameSpans(s, width)))
 		place = max(place, lipgloss.Width(s.location(s.title)))
 		tab = max(tab, lipgloss.Width(s.tab))
-		if !s.since.IsZero() {
-			c.age = max(c.age, len(age(time.Since(s.since))))
+		if at := s.stateSince(); !at.IsZero() {
+			c.age = max(c.age, len(age(time.Since(at))))
 		}
 	}
 	end := width - 1 - c.age - timeGap

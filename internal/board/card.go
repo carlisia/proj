@@ -37,7 +37,7 @@ var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 var spinner = []string{"|", "/", "-", "\\"}
 
 // renderCard draws a project in its column: a card for one whose session is open, and a line for
-// any other. A card has its state at the right of the title, with the time since the last report,
+// any other. A card has its state at the right of the title, with the time that stateSince has,
 // or under the title where that is too narrow for both. The picked one is on the ground of what is
 // selected, which takes the place of the outline of a card. That has the button of a session that
 // needs the user under its text. A card that needs the user or is unread has a stripe, picked or
@@ -54,8 +54,8 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	if s.cleared { // before the state, which stays where it is on every card
 		status = append([]span{{clearedNote + "  ", muted}}, status...)
 	}
-	if !s.since.IsZero() {
-		status = append(status, span{" " + age(time.Since(s.since)), muted})
+	if at := s.stateSince(); !at.IsZero() {
+		status = append(status, span{" " + age(time.Since(at)), muted})
 	}
 	edge, ground := m.lineStyle(), color.Color(nil)
 	top, end, bottom := "\u2500\u256e", "\u2502", "\u2500\u256f"

@@ -99,6 +99,10 @@ func TestActivityRecap(t *testing.T) {
 			if got.Goal != tt.goal || got.Next != tt.next || got.StaleNext != tt.stale {
 				t.Errorf("goal %q, next %q, stale %q; want %q, %q and %q", got.Goal, got.Next, got.StaleNext, tt.goal, tt.next, tt.stale)
 			}
+			// It is stale where a step came after it, also when it names no next step.
+			if want := tt.stale != "" || name == "without one, and a step"; got.Stale != want {
+				t.Errorf("stale: %v, want %v", got.Stale, want)
+			}
 		})
 	}
 	// A recap is not a message: it asks nothing and offers no commit.

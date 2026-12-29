@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -56,44 +57,56 @@ var (
 // recap is what a recap says, as readRecap reads it. The zero value is no recap.
 type recap struct{ goal, next string }
 
-// searched is how far a transcript was searched for its recaps: up to a byte that starts a
-// line, with the newest recap before it. The zero value is a transcript not searched at all.
+// searched is how far a transcript was searched: up to a byte that starts a line, with the
+// newest recap before it, and when the user sent the latest message before it. The zero value
+// is a transcript not searched at all.
 type searched struct {
 	to     int64
 	newest recap
+	sent   time.Time
 }
 
-// recapBlock is how much of a transcript recapBefore reads at a time, and lineBlock how much
+// searchBlock is how much of a transcript searchBack reads at a time, and lineBlock how much
 // lineAt does.
 const (
-	recapBlock = 1 << 20
-	lineBlock  = 1 << 16
+	searchBlock = 1 << 20
+	lineBlock   = 1 << 16
 )
 
 // recapBefore reads the newest recap of a transcript whose mark is in the bytes from start
 // to end, where end is the start of a line. It reads back from end and stops at the first
 // one that it finds. The result is zero when there is none, and when start is not before end.
-func recapBefore(f io.ReaderAt, start, end int64) recap {
+func recapBefore(f io.ReaderAt, start, end int64) (newest recap) {
+	searchBack(f, start, end, max(len(recapMark), len(typedMark)), lastMark, func(line []byte) bool {
+		newest.goal, newest.next = readRecap(line)
+		return newest != (recap{})
+	})
+	return newest
+}
+
+// searchBack goes through the lines of a transcript that have a mark in the bytes from start
+// to end, the last one first, until take is done with one. last is where the last mark starts
+// in a text, or -1, and longest is how long a mark can be.
+func searchBack(f io.ReaderAt, start, end int64, longest int, last func([]byte) int, take func(line []byte) (done bool)) {
 	// A mark that the edge of a block cuts in two is whole in the next block.
-	overlap := int64(max(len(recapMark), len(typedMark)) - 1)
-	read := make([]byte, recapBlock)
+	overlap := int64(longest - 1)
+	read := make([]byte, min(searchBlock, max(0, end-start)))
 	for to := end; to > start; {
-		from := max(start, to-recapBlock)
+		from := max(start, to-searchBlock)
 		block := read[:to-from]
 		if _, err := f.ReadAt(block, from); err != nil && err != io.EOF {
-			return recap{}
+			return
 		}
-		for at := lastMark(block); at >= 0; at = lastMark(block[:at]) {
-			if goal, next := readRecap(lineAt(f, from+int64(at))); goal != "" || next != "" {
-				return recap{goal, next}
+		for at := last(block); at >= 0; at = last(block[:at]) {
+			if take(lineAt(f, from+int64(at))) {
+				return
 			}
 		}
 		if from == start {
-			break
+			return
 		}
 		to = from + overlap
 	}
-	return recap{}
 }
 
 // lineAt returns the line of a transcript that has the byte at a place, however long it is.

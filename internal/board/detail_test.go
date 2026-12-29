@@ -3,6 +3,7 @@ package board
 import (
 	"fmt"
 	"image/color"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -282,51 +283,52 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	}
 }
 
-// A session at work shows how long ago the session began, and not how long ago it last
-// reported that it works, which it does at every step. One whose transcript has no start
-// counts from its report, as a session in any other state does.
-func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
+// A session at work shows how long ago the user sent it their latest message, and not how long
+// ago it last reported that it works, which it does at every step. One whose transcript has no
+// such message counts from its report, as a session in any other state does. Its row, its card
+// and its detail have one time in each case.
+func TestAWorkingSessionCountsFromTheLatestMessageOfTheUser(t *testing.T) {
 	m := detailBoard(t)
-	first := func(session, tab string, open rex.OpenSession, began time.Duration) string {
-		t.Helper()
+	now := time.Now()
+	reported := now.Add(-6*time.Minute - 5*time.Second)
+	for name, tt := range map[string]struct {
+		open       rex.OpenSession
+		sent       time.Duration
+		word, want string // the state, and the time on the row and on the card
+		long       string // the time in the detail
+	}{
+		"at work":                         {rex.OpenSession{State: "working", Since: reported}, 10 * time.Hour, "* working", "10h", "10 hours"},
+		"at work, with no message":        {rex.OpenSession{State: "working", Since: reported}, 0, "* working", "6m", "6 minutes"},
+		"at work through what it started": {rex.OpenSession{State: "working", Kind: onlyWorkers, Since: reported, Workers: atWork("proof")}, 3 * 24 * time.Hour, "* working", "3d", "3 days"},
+		"at work without its own report":  {rex.OpenSession{State: "working"}, 2 * time.Minute, "* working", "2m", "2 minutes"},
+		"with neither time":               {rex.OpenSession{State: "working"}, 0, "* working", "", ""},
+		"that waits":                      {rex.OpenSession{State: "blocked", Kind: "question", Message: "Salt?", Since: reported}, 10 * time.Hour, "! asks", "6m", "6 minutes"},
+		"that rests":                      {rex.OpenSession{State: "idle", Since: reported}, 10 * time.Hour, "o idle", "6m", "6 minutes"},
+		"that is done":                    {rex.OpenSession{State: "done", Since: reported}, 10 * time.Hour, "+ unread", "6m", "6 minutes"},
+	} {
 		look := detailLook()
-		did := look.did[session]
-		if did.Began = (time.Time{}); began > 0 {
-			did.Began = time.Now().Add(-began - 5*time.Second)
+		did := look.did["s2"]
+		if did.Sent = (time.Time{}); tt.sent > 0 {
+			did.Sent = now.Add(-tt.sent - 5*time.Second)
 		}
-		look.sessions[session], look.did[session] = open, did
-		return detailLines(detailOn(t, update(m, look), tab), detailWide, detailHigh)[1]
-	}
-	reported := time.Now().Add(-6*time.Minute - 5*time.Second)
-	working := rex.OpenSession{Label: "A2 - P-002 Bread", State: "working", Since: reported}
-	resting := rex.OpenSession{Label: "A2 - P-002 Bread", State: "working", Kind: onlyWorkers, Since: reported, Workers: atWork("proof")}
-	for name, tt := range map[string]struct {
-		open  rex.OpenSession
-		began time.Duration
-		want  string
-	}{
-		"at work":                         {working, 10 * time.Hour, "* working  for 10 hours"},
-		"at work, with no start":          {working, 0, "* working  for 6 minutes"},
-		"at work through what it started": {resting, 3 * 24 * time.Hour, "* working  for 3 days"},
-		"at work without its own report":  {rex.OpenSession{Label: "A2 - P-002 Bread", State: "working"}, 2 * time.Minute, "* working  for 2 minutes"},
-		"with neither time":               {rex.OpenSession{Label: "A2 - P-002 Bread", State: "working"}, 0, "* working"},
-	} {
-		if got := first("s2", "A2", tt.open, tt.began); got != "  "+tt.want {
-			t.Errorf("a session %s: its state reads %q, want %q", name, got, tt.want)
+		tt.open.Label = "A2 - P-002 Bread"
+		look.sessions["s2"], look.did["s2"] = tt.open, did
+		on := detailOn(t, update(m, look), "A2")
+
+		state := "  " + tt.word
+		if tt.long != "" {
+			state += "  for " + tt.long
 		}
-	}
-	// A session in another state has been in it since its report, whenever it began.
-	for name, tt := range map[string]struct {
-		session, tab string
-		open         rex.OpenSession
-		want         string
-	}{
-		"that waits":   {"s1", "B1", rex.OpenSession{Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?", Since: reported}, "! asks  for 6 minutes"},
-		"that rests":   {"s5", "A1", rex.OpenSession{Label: "A1 - tax forms", State: "idle", Since: reported}, "o idle  for 6 minutes"},
-		"that is done": {"s4", "A10", rex.OpenSession{Label: "A10 - P-004 Kiln", State: "done", Since: reported}, "+ unread  for 6 minutes"},
-	} {
-		if got := first(tt.session, tt.tab, tt.open, 10*time.Hour); got != "  "+tt.want {
-			t.Errorf("a session %s: its state reads %q, want %q", name, got, tt.want)
+		if got := detailLines(on, detailWide, detailHigh)[1]; got != state {
+			t.Errorf("a session %s: its detail has %q, want %q", name, got, state)
+		}
+		if row := regexp.MustCompile(`(?m) A2 *(\w*)$`).FindStringSubmatch(listText(on)); row == nil || row[1] != tt.want {
+			t.Errorf("a session %s: its row has the time %q, want %q:\n%s", name, row, tt.want, listText(on))
+		}
+		s, _ := on.sessionAt(on.chosen)
+		card := ansi.Strip(on.renderCard(s.target, 60, false))
+		if want := strings.TrimSpace(tt.word + " " + tt.want); !strings.Contains(card, want+" ") {
+			t.Errorf("a session %s: its card lacks %q:\n%s", name, want, card)
 		}
 	}
 }
@@ -1050,18 +1052,18 @@ func TestLoneShellsShowWhereTheyKeepASessionAtWork(t *testing.T) {
 }
 
 // A step that the session may have taken since its recap is in the detail all the same,
-// after a note in dim that says so, and so is what it waited on then.
+// after a note in dim that says so, and so are its goal and what it waited on then.
 func TestDetailNextMayBeDone(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
 	did := look.did["s1"]
 	did.Goal, did.Next = "Crafting the first issue.", ""
-	did.StaleNext = "Quit the editor, then run the plan. Awaiting your answers, asked in chat."
+	did.StaleNext, did.Stale = "Quit the editor, then run the plan. Awaiting your answers, asked in chat.", true
 	look.did["s1"] = did
 	stale := update(m, look)
 	detail := detailLines(stale, detailWide, detailHigh)
 	if lacks := inOrder(detail,
-		"  Goal      Crafting the first issue.",
+		"  Goal      (may be out of date) Crafting the first issue.",
 		"",
 		"  Next      (may be done) Quit the editor, then run the plan.",
 		"",
@@ -1069,15 +1071,22 @@ func TestDetailNextMayBeDone(t *testing.T) {
 	); lacks != "" {
 		t.Errorf("the detail lacks %q in its place:\n%s", lacks, strings.Join(detail, "\n"))
 	}
-	for _, want := range []string{"\x1b[2m" + staleNext + " \x1b[mQuit the editor, then run the", "\x1b[2m" + staleWait + " \x1b[mYour answers, asked in chat."} {
+	for _, want := range []string{"\x1b[2m" + staleGoal + " \x1b[mCrafting the first", "\x1b[2m" + staleNext + " \x1b[mQuit the editor, then run the", "\x1b[2m" + staleWait + " \x1b[mYour answers, asked in chat."} {
 		if drawn := detailDrawn(stale, detailWide, detailHigh); !strings.Contains(drawn, want) {
 			t.Errorf("the detail lacks %q:\n%q", want, drawn)
 		}
 	}
-	// A step that is next for all the board knows has no note.
-	did.Next, did.StaleNext = did.StaleNext, ""
+	// The goal has its note also where the recap names no step.
+	next := did.StaleNext
+	did.StaleNext = ""
 	look.did["s1"] = did
-	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, staleNext) || strings.Contains(text, staleWait) ||
+	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); !strings.Contains(text, "  Goal      "+staleGoal+" Crafting") || strings.Contains(text, " "+nextLabel+" ") {
+		t.Errorf("the detail of a session that went on after a recap with no step:\n%s", text)
+	}
+	// What a recap says has no note for all the board knows that it is up to date.
+	did.Next, did.Stale = next, false
+	look.did["s1"] = did
+	if text := strings.Join(detailLines(update(m, look), detailWide, detailHigh), "\n"); strings.Contains(text, staleGoal) || strings.Contains(text, staleNext) || strings.Contains(text, staleWait) ||
 		!strings.Contains(text, "  Next      Quit the editor, then run the plan.") {
 		t.Errorf("the detail of a session whose recap is its latest:\n%s", text)
 	}
@@ -1125,6 +1134,10 @@ func TestDetailDoing(t *testing.T) {
 	long := doing(working, claude.Step{Text: strings.Repeat(fold+" ", 12)})
 	if len(long) != maxDoingRows || !strings.HasPrefix(long[0], "Fold the dough") || !strings.HasSuffix(long[maxDoingRows-1], "...") {
 		t.Errorf("a step of too many rows is %q", long)
+	}
+	// A command that Claude said nothing of takes one row, cut at its end.
+	if got := doing(working, claude.Step{Command: true, Text: strings.Repeat("knead --twice ", 20)}); len(got) != 1 || !strings.HasPrefix(got[0], "knead --twice") || !strings.HasSuffix(got[0], "...") {
+		t.Errorf("a long command is %q", got)
 	}
 	said := claude.Step{Said: true, Text: "Kneading now."}
 	if plain, faint := inks(working, "Weigh the flour", read, weigh, said); !plain || faint {

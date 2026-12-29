@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"encoding/json"
@@ -70,20 +69,25 @@ type Activity struct {
 	// a reader that says so. Next is empty then.
 	StaleNext string
 
+	// Stale is whether Claude has said or done something since that recap, so that the goal
+	// may be out of date as well.
+	Stale bool
+
 	// Title is what Claude Code calls the session: the name that the user gave it there, or else the
 	// title that Claude Code made up. It is empty when the end of the transcript has neither.
 	Title string
 
-	// Began is when the session began: the time of the first entry of its transcript that
-	// has one. It is zero when the transcript has none.
-	Began time.Time
+	// Sent is when the user sent the session its latest message, however far back. It is zero
+	// when the transcript holds none, as for a session that only a program wrote to.
+	Sent time.Time
 }
 
 // recapped takes into an activity what a recap says. The steps that the activity has by
 // then are those that come after the recap: with any, the step that the recap names may be
 // taken.
 func (a *Activity) recapped(r recap) {
-	if a.Goal = r.goal; len(a.Steps) == 0 {
+	a.Goal, a.Stale = r.goal, r != (recap{}) && len(a.Steps) > 0
+	if len(a.Steps) == 0 {
 		a.Next = r.next
 		return
 	}
@@ -169,7 +173,7 @@ type Step struct {
 	Said    bool   // Claude's own words, and not something it did
 	Command bool   // a shell command
 	Note    string // what a shell command is for, in Claude's words, when it said so
-	Text    string
+	Text    string // of a shell command its first line, without what only sets the stage for it
 }
 
 // Reader reads what Claude did in sessions, and reads a transcript again only after it
@@ -183,8 +187,7 @@ type reading struct {
 	size     int64
 	modified time.Time
 	activity Activity
-	recaps   searched
-	began    time.Time // the time of the transcript's first entry, once it is found
+	found    searched
 }
 
 // Activity returns what Claude did last in a session. It is empty when nothing can be read.
@@ -206,21 +209,15 @@ func (r *Reader) Activity(session string) Activity {
 		return last.activity
 	}
 	if info.Size() < last.size {
-		// A transcript only grows. A shorter one is another, with recaps of its own.
-		last.recaps, last.began, last.activity.Title = searched{}, time.Time{}, ""
+		// A transcript only grows. A shorter one is another, with lines of its own.
+		last.found, last.activity.Title = searched{}, ""
 	}
 	title := last.activity.Title
 	read := false
-	if last.activity, last.recaps, read = readActivity(last.path, info.Size(), last.recaps); !read {
+	if last.activity, last.found, read = readActivity(last.path, info.Size(), last.found); !read {
 		delete(r.seen, session)
 		return Activity{}
 	}
-	// The start of a transcript stays as it is, so its first time is looked for until it
-	// is found, and never again.
-	if last.began.IsZero() {
-		last.began = began(last.path)
-	}
-	last.activity.Began = last.began
 	last.activity.Title = cmp.Or(last.activity.Title, title)
 	last.size, last.modified = info.Size(), info.ModTime()
 	if r.seen == nil {
@@ -230,34 +227,6 @@ func (r *Reader) Activity(session string) Activity {
 	return last.activity
 }
 
-// maxHead is how far into a transcript its first time is looked for. Claude Code starts a
-// transcript with lines about the session that have no time, each well under a kilobyte.
-const maxHead = 1 << 20
-
-// began returns the time of the first entry of a transcript that has one. It is zero for a
-// transcript that cannot be read, and for one that has no such entry within maxHead.
-func began(path string) time.Time {
-	f, err := os.Open(path)
-	if err != nil {
-		return time.Time{}
-	}
-	defer f.Close()
-	lines := bufio.NewReader(io.LimitReader(f, maxHead))
-	for {
-		line, err := lines.ReadBytes('\n')
-		var entry struct {
-			Timestamp time.Time `json:"timestamp"`
-		}
-		// A line that is cut, as the last one within maxHead can be, is not read as an entry.
-		if json.Unmarshal(line, &entry) == nil && !entry.Timestamp.IsZero() {
-			return entry.Timestamp
-		}
-		if err != nil {
-			return time.Time{}
-		}
-	}
-}
-
 // readActivity reads a transcript from its end, because transcripts grow to tens of
 // megabytes. It goes back until it has a message and all that goes with it, and gives up
 // on the older steps, but not on the message, after maxTail.
@@ -265,8 +234,9 @@ func began(path string) time.Time {
 // The newest recap can be further back than any of that: what a session writes after one
 // can be of any size. So a transcript whose end holds no recap is searched for one, and
 // only once: before is what an earlier read found, and what the transcript has grown by
-// since is all that is searched. What this read found goes with what Claude did, and read
-// is false when the transcript cannot be read.
+// since is all that is searched. The latest message of the user is searched for in the same
+// way. What this read found goes with what Claude did, and read is false when the
+// transcript cannot be read.
 func readActivity(path string, size int64, before searched) (activity Activity, now searched, read bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -300,6 +270,10 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 			}
 			activity.recapped(now.newest)
 		}
+		if now.sent = sentBefore(f, before.to, size); now.sent.IsZero() {
+			now.sent = before.sent
+		}
+		activity.Sent = now.sent
 		activity.Title = lastTitle(tail)
 		return activity, now, true
 	}
@@ -420,7 +394,36 @@ type content struct {
 	} `json:"input"`
 }
 
-var changeDir = regexp.MustCompile(`^cd ("[^"]*"|\S+)\s*(&&|;)\s*`)
+// stage matches what a shell command can start with that only sets the stage for the rest: a
+// comment, a cd, a set or an export up to what ends it, and an assignment, which can also be
+// right before a command. It knows quotes, and $(...) with one more pair of brackets inside,
+// and no more of the language of the shell: what it cannot read stays in the command.
+var stage = func() *regexp.Regexp {
+	const (
+		output = `\$\((?:[^()]|\([^()]*\))*\)`
+		part   = `(?:"(?:[^"\\$]|\\.|` + output + `|\$)*"|'[^']*'|` + output + `|\\.|[^\s;&|<>()"'\\])`
+		end    = `[ \t]*(?:&&|;|\n|$)`
+	)
+	return regexp.MustCompile(`(?s)^(?:#[^\n]*|(?:cd|set|export)(?:[ \t]+` + part + `+)*` + end +
+		`|[A-Za-z_]\w*=` + part + `*(?:` + end + `|[ \t]+))\s*`)
+}()
+
+// commandLine is the line that a shell command shows as: its first one, from the first command
+// on that does more than set the stage. A command that does nothing else shows its first line
+// as it is.
+func commandLine(command string) string {
+	command = strings.TrimSpace(continued.ReplaceAllString(command, " "))
+	rest := command
+	for rest != "" {
+		at := stage.FindStringIndex(rest)
+		if at == nil {
+			break
+		}
+		rest = rest[at[1]:]
+	}
+	line, _, _ := strings.Cut(cmp.Or(rest, command), "\n")
+	return printable(line)
+}
 
 func (c content) step() Step {
 	switch {
@@ -430,9 +433,8 @@ func (c content) step() Step {
 	case c.Type != "tool_use":
 		return Step{}
 	case c.Input.Command != "":
-		command, _, _ := strings.Cut(strings.TrimSpace(c.Input.Command), "\n")
 		note, _, _ := strings.Cut(strings.TrimSpace(c.Input.Description), "\n")
-		return Step{Command: true, Note: printable(note), Text: printable(changeDir.ReplaceAllString(command, ""))}
+		return Step{Command: true, Note: printable(note), Text: commandLine(c.Input.Command)}
 	case c.Input.FilePath != "":
 		return Step{Text: printable(c.Name + " " + filepath.Base(c.Input.FilePath))}
 	}

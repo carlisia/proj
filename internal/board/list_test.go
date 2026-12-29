@@ -571,6 +571,14 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 		}
 	}
 
+	// Sessions at work go by the time that their rows show, which is that of the latest message
+	// of the user, whichever took a step last.
+	look.did["s6"] = claude.Activity{Sent: now.Add(-3*time.Hour - 10*time.Second)}
+	if m = update(m, look); tabs(m) != "C1 B1 D1 A10 A2 AA1 O1 J1 L1 A1 K1 M1 E1" || !regexp.MustCompile(`(?m) AA1 +3h$`).MatchString(listText(m)) {
+		t.Errorf("with a message of three hours ago to AA1, rows %s:\n%s", tabs(m), listText(m))
+	}
+	delete(look.did, "s6")
+
 	// A session that reports goes to the top of its group, and stays selected there.
 	for range m.rows {
 		if chosenTab(m) != "L1" {

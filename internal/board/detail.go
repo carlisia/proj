@@ -51,9 +51,9 @@ const (
 	// next, and what it waits on.
 	goalLabel, nextLabel, waitLabel = "Goal", "Next", "Waits on"
 
-	// staleNext and staleWait go before a next step and before what a session waits on,
-	// where the session has said or done something since the recap that names them.
-	staleNext, staleWait = "(may be done)", "(may be over)"
+	// staleGoal, staleNext and staleWait go before a goal, a next step and what a session
+	// waits on, where it has said or done something since the recap that names them.
+	staleGoal, staleNext, staleWait = "(may be out of date)", "(may be done)", "(may be over)"
 
 	// The labels of the latest step of a session, in a turn or not, and of what it started
 	// and that runs apart from its own turn. They are in the column of the other labels.
@@ -275,26 +275,32 @@ func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
 	return m, nil, false
 }
 
-// stateSince is when the time beside the state of a session counts from. A session at work
-// counts from when the session began, where its transcript has that: Claude Code reports that
-// state again at each step it takes, so the time of the report is that of the latest step.
-// Any other state counts from its report, which is when the session came to it.
+// stateSince is when the time beside the state of a session counts from, on its row, on its
+// card and in the detail. A session at work counts from the latest message that the user sent
+// it, where its transcript has that: Claude Code reports that state again at each step it
+// takes, so the time of the report is that of the latest step. Any other state counts from its
+// report, which is when the session came to it.
 func (s session) stateSince() time.Time {
-	if s.state == stateWorking && !s.did.Began.IsZero() {
-		return s.did.Began
+	if s.state == stateWorking && !s.did.Sent.IsZero() {
+		return s.did.Sent
 	}
 	return s.since
 }
 
 // doing is the latest step of a session, in a turn or not: the last thing it did, by what
-// Claude said it is for where it said so. It is empty for a session with no step to show.
-func doing(did claude.Activity) string {
+// Claude said it is for where it said so. It is empty for a session with no step to show. most
+// is how many rows it takes at most: one for a command as it is.
+func doing(did claude.Activity) (text string, most int) {
 	for _, step := range slices.Backward(did.Steps) {
-		if !step.Said {
-			return cmp.Or(step.Note, step.Text)
+		switch {
+		case step.Said:
+		case step.Command && step.Note == "":
+			return step.Text, 1
+		default:
+			return cmp.Or(step.Note, step.Text), maxDoingRows
 		}
 	}
-	return ""
+	return "", 0
 }
 
 // workerState is the state that the detail shows of a worker. One that neither waits nor works is
@@ -547,12 +553,12 @@ func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 	add(keys...)
 
 	// What its work is, what it did last, and what it runs beside that.
-	next, wait := claude.SplitNext(did.Next)
-	nextNote, waitNote := "", ""
-	if did.Next == "" {
-		next, wait = claude.SplitNext(did.StaleNext)
-		nextNote, waitNote = staleNext, staleWait
+	next, wait := claude.SplitNext(cmp.Or(did.Next, did.StaleNext))
+	goalNote, nextNote, waitNote := "", "", ""
+	if did.Stale {
+		goalNote, nextNote, waitNote = staleGoal, staleNext, staleWait
 	}
+	step, stepRows := doing(did)
 	var sections []section
 	if s.cleared && !s.state.needsYou() {
 		sections = append(sections, section{clearedLabel, func(width int) (rows [][]span) {
@@ -561,10 +567,10 @@ func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 		}})
 	}
 	sections = append(sections,
-		section{goalLabel, m.tell("", goal(did.Goal), 0)},
+		section{goalLabel, m.tell(goalNote, goal(did.Goal), 0)},
 		section{nextLabel, m.tell(nextNote, next, 0)},
 		section{waitLabel, m.tell(waitNote, wait, 0)},
-		section{doingLabel, m.tell("", doing(did), maxDoingRows)},
+		section{doingLabel, m.tell("", step, stepRows)},
 	)
 	workerRows := math.MaxInt // that what it runs may take
 	if s.showsWorkers() {
