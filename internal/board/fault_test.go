@@ -187,8 +187,8 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 }
 
 // What a session does is not known without a report, or with a state that the board does not know,
-// so its card has no stripe: its left side is that of a session that rests, selected or not.
-func TestNoReportHasNoStripe(t *testing.T) {
+// so the stripe of its card is that of a session that rests, selected or not.
+func TestNoReportHasAGrayStripe(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m.background = color.Black
@@ -207,7 +207,7 @@ func TestNoReportHasNoStripe(t *testing.T) {
 			}
 		}
 		if slices.Equal(side("done"), rests) {
-			t.Errorf("selected %v, an unread session has no stripe", picked)
+			t.Errorf("selected %v, an unread session has the stripe of one that rests", picked)
 		}
 	}
 }

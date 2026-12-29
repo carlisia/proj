@@ -51,10 +51,10 @@ var (
 	solid = hue{rgb(0x10131a), rgb(0xffffff)}
 
 	// paper is the ground of the button on the selected card, with solid on it, and the ink of
-	// what is lit in the header.
+	// the outline of that card and of what is lit in the header.
 	paper = hue{rgb(0xffffff), rgb(0x10131a)}
 
-	// deep is the ground of what is selected: a card, a row, a view, a category or a filter. What is
+	// deep is the ground of what is selected: a line, a row, a view, a category or a filter. What is
 	// on it reads there, in paper or in the ink of its state.
 	deep = hue{rgb(0x2b3f63), rgb(0xc8dbfb)}
 
@@ -109,12 +109,21 @@ func (m model) muted() lipgloss.Style {
 }
 
 // lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not report
-// its background, gets it as the lesser text.
+// its background, gets it as faint text: none of 16 is a gray that differs from slate on any theme.
 func (m model) lineStyle() lipgloss.Style {
 	if m.background == nil || fewColors() {
-		return m.muted()
+		return dim
 	}
 	return normal.Foreground(m.ink(outline))
+}
+
+// brightStyle is the style of the outline of the selected card. A terminal that does not report its
+// background gets its own text for it, in bold.
+func (m model) brightStyle() lipgloss.Style {
+	if m.background == nil {
+		return bold
+	}
+	return normal.Foreground(m.ink(paper))
 }
 
 // deepGround is the ground of what is selected in either view. A terminal that does not

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -161,14 +162,16 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 	}
 }
 
-// What is selected has every character of its text in the ink that it had, on another ground, and
-// covers the same cells: the ground takes the place of the outline of a card, and leaves its stripe
-// as it is. It is so on a terminal that does not report its background too.
-func TestSelectionChangesTheGroundAlone(t *testing.T) {
+// The selected card has every cell of its text as it was, with no ground, and its stripe as it was.
+// The rest of its outline has the same characters in another style. A selected line has the ground of
+// what is selected, and its text as it was. It is so on a terminal that does not report its
+// background too.
+func TestSelectionChangesTheOutlineAlone(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
 		m.background = background
-		grounds := map[string]bool{}
+		bright := screenCells(m.brightStyle().Render("x"))[0][0]
+		ground := screenCells(over(m.deepGround())(normal).Render("x"))[0][0].ground
 		for _, p := range m.all {
 			plain, picked := screenCells(m.renderCard(p, 40, false)), screenCells(m.renderCard(p, 40, true))
 			s, isOpen := m.session(p)
@@ -185,45 +188,58 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 					at = picked[len(picked)-1]
 				}
 				for x, was := range line {
-					now := at[x]
-					if x == 0 && striped(s) {
-						if now != was {
-							t.Fatalf("on %v, the stripe of %s is %+v in line %d, and %+v when it is selected", background, p.Name, was, y, now)
+					want := was
+					switch {
+					case !isOpen:
+						want.ground = ground
+					case x > 0 && (y == 0 || y == len(plain)-1 || x == len(line)-1):
+						want.ink, want.attributes = bright.ink, bright.attributes
+						if want == was {
+							t.Fatalf("on %v, the outline of %s at %d,%d is no other when it is selected", background, p.Name, x, y)
 						}
-						continue
 					}
-					if isOpen && (y == 0 || y == len(plain)-1 || x == 0 || x == len(line)-1) {
-						if was.ground != "" || now.ground != "" || was == now {
-							t.Fatalf("on %v, the edge of %s at %d,%d is %+v, and %+v when it is selected", background, p.Name, x, y, was, now)
-						}
-						continue
-					}
-					if was.ground != "" || now.ground == "" {
-						t.Fatalf("on %v, %s at %d,%d is on %q, and on %q when it is selected", background, p.Name, x, y, was.ground, now.ground)
-					}
-					grounds[now.ground] = true
-					if now.ground = ""; now != was {
-						t.Fatalf("on %v, %s at %d,%d is %+v, and %+v when it is selected", background, p.Name, x, y, was, now)
+					if was.ground != "" || at[x] != want {
+						t.Fatalf("on %v, %s at %d,%d is %+v, and %+v when it is selected, want %+v", background, p.Name, x, y, was, at[x], want)
 					}
 				}
 			}
 		}
-		if len(grounds) != 1 {
-			t.Errorf("on %v, what is selected has the grounds %v, want one", background, grounds)
+	}
+}
+
+// The stripe of an idle session, the outline of a card and that of the selected one are three grays
+// or whites that differ, in many colors and in 16, on any background.
+func TestTheGraysOfACardDiffer(t *testing.T) {
+	was := lipgloss.Writer.Profile
+	t.Cleanup(func() { lipgloss.Writer.Profile = was })
+	for _, few := range []bool{false, true} {
+		if few {
+			lipgloss.Writer.Profile = 3 // that of 16 colors
+		}
+		for _, background := range []color.Color{nil, color.Black, color.White} {
+			m := model{background: background}
+			seen := map[string]bool{}
+			for _, style := range []lipgloss.Style{normal.Foreground(m.strong(slate)), m.lineStyle(), m.brightStyle()} {
+				ink := style.GetForeground()
+				if few {
+					ink = lipgloss.Writer.Profile.Convert(ink)
+				}
+				seen[fmt.Sprint(ink, style.GetFaint(), style.GetBold())] = true
+			}
+			if len(seen) != 3 {
+				t.Errorf("on %v, with 16 colors %v: the three are %v", background, few, seen)
+			}
 		}
 	}
 }
 
-// striped reports whether the card of a session has a stripe.
-func striped(s session) bool { return s.state.needsYou() || s.state == stateUnread }
-
-// A card has a stripe in the color of its state when it needs the user or is unread, cleared or not.
-// It is the left side of the outline, as thin as the rest of it, and is there on a selected card too,
-// next to the ground. It is one line without a gap, from the corner at the top to the one at the
-// bottom, so the stripes of two cards never meet. Any other card has its outline or its ground there,
-// and a line of the list has nothing. The stripe takes no room: the text is where it is without one.
+// A card has a stripe in the color of its state, whatever that is, cleared or not. It is the left
+// side of the outline, as thin as the rest of it, and is there on a selected card too. It is one line
+// without a gap, from the corner at the top to the one at the bottom, so the stripes of two cards
+// never meet. A line of the list has none. The stripe takes no room of the text.
 func TestACardHasTheStripeOfItsState(t *testing.T) {
 	m, _ := everyState(t)
+	hues := map[state]hue{stateAsks: yellow, stateCommit: yellow, stateFailed: red, stateUnread: green, stateWorking: cyan, stateIdle: slate, stateUnknown: slate}
 	for _, background := range []color.Color{nil, color.Black, color.White} {
 		m.background = background
 		seen := map[state]bool{}
@@ -237,28 +253,29 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 				s, isOpen := m.session(p)
 				for _, picked := range []bool{false, true} {
 					cells := screenCells(m.renderCard(p, 40, picked))
-					hue := m.strong(s.state.traits().hue)
 					for y, line := range cells {
-						want := cell{text: "\u2502", ink: inkOf(hue)}
+						want := cell{text: "\u2502", ink: inkOf(m.strong(hues[s.state]))}
 						switch y {
 						case 0:
 							want.text = "\u256d"
 						case len(cells) - 1:
 							want.text = "\u2570"
 						}
-						if got := line[0]; isOpen && striped(s) != (got == want) || !isOpen && got.text != " " {
+						if got := line[0]; isOpen && got != want || !isOpen && got.text != " " {
 							t.Errorf("on %v, %s in state %q, selected %v: line %d starts with %+v, a stripe is %+v", background, p.Name, s.state, picked, y, got, want)
 						}
 						if len(line) != 40 || isOpen && y > 0 && y < len(cells)-1 && line[1].text != " " {
 							t.Errorf("on %v, %s, selected %v: line %d has %d columns, and %+v after its edge", background, p.Name, picked, y, len(line), line[1])
 						}
 					}
-					seen[s.state] = true
+					if isOpen {
+						seen[s.state] = true
+					}
 				}
 			}
 		}
 		m, _ = everyState(t)
-		if len(seen) < 7 {
+		if len(seen) != len(hues) {
 			t.Fatalf("the cards have the states %v alone", seen)
 		}
 	}

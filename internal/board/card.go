@@ -37,10 +37,10 @@ var spinner = []string{"|", "/", "-", "\\"}
 
 // renderCard draws a project in its column: a card for one whose session is open, and a line for
 // any other. A card has its state at the right of the title, with the time that stateSince has,
-// or under the title where that is too narrow for both. The picked one is on the ground of what is
-// selected, which takes the place of the outline of a card. That has the button of a session that
-// needs the user under its text. A card that needs the user or is unread has a stripe, picked or
-// not: the left side of its outline, in the color of its state.
+// or under the title where that is too narrow for both. The left side of its outline is a stripe in
+// the color of its state, picked or not. The other sides of the picked one are bright, and that has
+// the button of a session that needs the user under its text. A line that is picked is on the ground
+// of what is selected.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
 	s, isOpen := m.session(p)
 	if !isOpen {
@@ -56,28 +56,16 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	if at := s.stateSince(); !at.IsZero() {
 		status = append(status, span{" " + age(time.Since(at)), muted})
 	}
-	edge, ground := m.lineStyle(), color.Color(nil)
-	top, end, bottom := "\u2500\u256e", "\u2502", "\u2500\u256f"
-	outline := [3]string{"\u256d", "\u2502", "\u2570"} // above, beside and below the text
-	side, left := edge, outline
+	side, edge := normal.Foreground(m.strong(badge.hue)), m.lineStyle()
 	if picked {
-		ground = m.deepGround()
-		edge = normal.Foreground(ground)
-		top, end, bottom = "\u2584\u2596", "\u258c", "\u2580\u2598"
-		side, left = edge, [3]string{"\u2597", "\u2590", "\u259d"}
+		edge = m.brightStyle()
 	}
-	if s.state.needsYou() || s.state == stateUnread {
-		side, left = normal.Foreground(m.strong(s.state.traits().hue)), outline
-	}
-	across := func(line string) string {
-		ends := []rune(line)
-		return edge.Render(strings.Repeat(string(ends[0]), max(0, width-2)) + string(ends[1]))
-	}
-	lines := []string{side.Render(left[0]) + across(top)}
-	from, to := side.Render(left[1]), edge.Render(end) // the sides of every line of text
+	across := strings.Repeat("\u2500", max(0, width-2))
+	lines := []string{side.Render("\u256d") + edge.Render(across+"\u256e")}
+	from, to := side.Render("\u2502"), edge.Render("\u2502") // the sides of every line of text
 	line := func(right []span, text ...span) {
 		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
-		lines = append(lines, from+row(max(0, width-2), ground, text, right)+to)
+		lines = append(lines, from+row(max(0, width-2), nil, text, right)+to)
 	}
 
 	inner := max(1, width-2*cardEdge)
@@ -111,7 +99,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		line(nil)
 		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
 	}
-	return strings.Join(append(lines, side.Render(left[2])+across(bottom)), "\n")
+	return strings.Join(append(lines, side.Render("\u2570")+edge.Render(across+"\u256f")), "\n")
 }
 
 // renderClosed draws a project whose session is not open: its title, and at the right what there

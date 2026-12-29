@@ -394,7 +394,7 @@ func TestTheFooterTellsWhatALineLeavesOut(t *testing.T) {
 	}
 }
 
-// The outlines and the lines have a gray of their own, and that of the lesser text on a terminal
+// The outlines and the lines have a gray of their own, and are faint on a terminal
 // that has 16 colors or does not report its background.
 func TestTheLinesAreGray(t *testing.T) {
 	if got := (model{}).lineStyle(); got.Render("x") != dim.Render("x") {
@@ -410,7 +410,7 @@ func TestTheLinesAreGray(t *testing.T) {
 	t.Cleanup(func() { lipgloss.Writer.Profile = was })
 	lipgloss.Writer.Profile = 3 // that of 16 colors
 	m := model{background: color.Black}
-	if got := m.lineStyle().Render("x"); got != m.muted().Render("x") {
+	if got := m.lineStyle().Render("x"); got != dim.Render("x") {
 		t.Errorf("with 16 colors a line is %q", got)
 	}
 }
