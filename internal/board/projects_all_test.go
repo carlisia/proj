@@ -374,6 +374,7 @@ func TestAllGoesWithTheCategories(t *testing.T) {
 // At every size the board keeps its size, shows the selected card under the name of its
 // category, and a tap on a line of a card is one on that card.
 func TestAllFitsEverySize(t *testing.T) {
+	t.Parallel()
 	statuses := maps.Clone(three)
 	for i := range 9 {
 		statuses[fmt.Sprintf("career/P-%03d more", 20+i)] = "backlog"

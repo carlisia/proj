@@ -542,45 +542,50 @@ func inCategories(m model, categories ...string) model {
 // and the group of the selected session is the lit one.
 func TestTheGroupsStayAtEveryWidth(t *testing.T) {
 	const names, marks = " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 ", " ! 3  + 1  * 2  o 1  ? 1 "
+	t.Parallel()
 	for _, f := range headerFrames() {
-		list := f.board(t)
-		if list.view == projectsView {
+		if f.view == projectsView {
 			continue
 		}
-		named := false
-		for width := ansi.StringWidth(marks); width <= 200; width++ {
-			if width == minMetersWidth {
-				named = false // the usage comes in, which takes the room of the names
-			}
-			for _, height := range []int{12, 40} {
-				m := update(list, tea.WindowSizeMsg{Width: width, Height: height})
-				line, got := ansi.Strip(strings.Split(m.header(), "\n")[viewRow]), chipsText(m)
-				if got != names && got != marks || ansi.StringWidth(line) != width {
-					t.Fatalf("%s, %dx%d: the groups are %q in %q", f.name, width, height, got, line)
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			list := f.board(t)
+			named := false
+			for width := ansi.StringWidth(marks); width <= 200; width++ {
+				if width == minMetersWidth {
+					named = false // the usage comes in, which takes the room of the names
 				}
-				if height == 40 {
-					if named && got != names {
-						t.Errorf("%s: the names of the groups go again at %d columns", f.name, width)
+				for _, height := range []int{12, 40} {
+					m := update(list, tea.WindowSizeMsg{Width: width, Height: height})
+					line, chips := ansi.Strip(strings.Split(m.header(), "\n")[viewRow]), m.headRow().chips
+					got := ansi.Cut(line, chips[0].x, chips[len(chips)-1].end())
+					if got != names && got != marks || ansi.StringWidth(line) != width {
+						t.Fatalf("%s, %dx%d: the groups are %q in %q", f.name, width, height, got, line)
 					}
-					named = got == names
-				}
-				if rest := ansi.Cut(line, m.headRow().chips[4].end(), width); !m.short() && width >= minMetersWidth && (!strings.HasPrefix(rest, "  ") || strings.TrimSpace(rest) == "") {
-					t.Errorf("%s, %dx%d: the usage is not beside the groups, apart: %q", f.name, width, height, line)
-				}
-				for i, c := range m.headRow().chips {
-					for _, x := range []int{c.x, c.end() - 1} {
-						on := update(m, tea.MouseClickMsg{X: x, Y: viewRow, Button: tea.MouseLeft})
-						lit := slices.IndexFunc(on.headRow().chips, func(c chip) bool { return c.lit })
-						if want := []string{"B1", "A10", "A2", "A1", "E1"}[i]; chosenTab(on) != want || lit != i || len(on.rows) != 8 {
-							t.Errorf("%s, %dx%d: a click on %q selects %s, with chip %d lit", f.name, width, height, c.text, chosenTab(on), lit)
+					if height == 40 {
+						if named && got != names {
+							t.Errorf("%s: the names of the groups go again at %d columns", f.name, width)
+						}
+						named = got == names
+					}
+					if rest := ansi.Cut(line, chips[4].end(), width); !m.short() && width >= minMetersWidth && (!strings.HasPrefix(rest, "  ") || strings.TrimSpace(rest) == "") {
+						t.Errorf("%s, %dx%d: the usage is not beside the groups, apart: %q", f.name, width, height, line)
+					}
+					for i, c := range chips {
+						for _, x := range []int{c.x, c.end() - 1} {
+							on := update(m, tea.MouseClickMsg{X: x, Y: viewRow, Button: tea.MouseLeft})
+							lit := slices.IndexFunc(on.headRow().chips, func(c chip) bool { return c.lit })
+							if want := []string{"B1", "A10", "A2", "A1", "E1"}[i]; chosenTab(on) != want || lit != i || len(on.rows) != 8 {
+								t.Errorf("%s, %dx%d: a click on %q selects %s, with chip %d lit", f.name, width, height, c.text, chosenTab(on), lit)
+							}
 						}
 					}
 				}
 			}
-		}
-		if !named {
-			t.Errorf("%s: the widest terminal lacks the names of the groups", f.name)
-		}
+			if !named {
+				t.Errorf("%s: the widest terminal lacks the names of the groups", f.name)
+			}
+		})
 	}
 }
 
@@ -623,50 +628,55 @@ func TestTheLitGroupIsThatOfTheSelection(t *testing.T) {
 // The row over the projects is never cut at the marks and the counts of its filters, and never
 // has the usage table against them. A click on either end of each filter sets it.
 func TestTheFiltersStayAtEveryWidth(t *testing.T) {
+	t.Parallel()
 	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, time.Hour), ofWindow("All models", 41, 7*aDay, 2*aDay), ofWindow("Fable", 22, 7*aDay, 2*aDay))
 	names := " All 4  Open 3  ! needs you 1  + unread 1  * working 1  o idle 0 "
 	marks := " All 4  Open 3  ! 1  + 1  * 1  o 0 "
 	least := " ! 1  + 1  * 1  o 0 "
 	plain := onProjects(providersBoard(t, "Claude Codex", limits, limits))
 	for what, board := range map[string]model{"no category": plain, "a category": inCategories(plain, "personal"), "more of them": inCategories(plain, "personal", "work")} {
-		named := false
-		for width := ansi.StringWidth(" All 4 " + least); width <= 200; width++ {
-			if width == minMetersWidth {
-				named = false // the usage comes in, which takes the room of the names
-			}
-			for _, height := range []int{12, 40} {
-				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
-				line := ansi.Strip(strings.Split(m.header(), "\n")[viewRow])
-				got := chipsText(m)
-				if !strings.HasSuffix(got, least) && got != names || !strings.HasPrefix(got, " All 4 ") || width >= ansi.StringWidth(marks) && got != names && got != marks || ansi.StringWidth(line) != width {
-					t.Fatalf("%s, %dx%d: the filters are %q in %q", what, width, height, got, line)
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			board := onItsOwn(board)
+			named := false
+			for width := ansi.StringWidth(" All 4 " + least); width <= 200; width++ {
+				if width == minMetersWidth {
+					named = false // the usage comes in, which takes the room of the names
 				}
-				if height == 40 {
-					if named && got != names {
-						t.Errorf("%s: the names of the filters go again at %d columns", what, width)
+				for _, height := range []int{12, 40} {
+					m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+					line, chips := ansi.Strip(strings.Split(m.header(), "\n")[viewRow]), m.headRow().chips
+					got := ansi.Cut(line, chips[0].x, chips[len(chips)-1].end())
+					if !strings.HasSuffix(got, least) && got != names || !strings.HasPrefix(got, " All 4 ") || width >= ansi.StringWidth(marks) && got != names && got != marks || ansi.StringWidth(line) != width {
+						t.Fatalf("%s, %dx%d: the filters are %q in %q", what, width, height, got, line)
 					}
-					named = got == names
-				}
-				told := !m.short() && strings.Contains(line, "Claude")
-				if told != (!m.short() && width >= minMetersWidth) || told && !strings.HasPrefix(ansi.Cut(line, m.headRow().chips[filters-1].end(), width), "  ") {
-					t.Errorf("%s, %dx%d: the usage is not beside the filters, apart: %q", what, width, height, line)
-				}
-				for _, c := range m.headRow().chips {
-					if c.filter == idle {
-						continue // which has nothing, and gives way
+					if height == 40 {
+						if named && got != names {
+							t.Errorf("%s: the names of the filters go again at %d columns", what, width)
+						}
+						named = got == names
 					}
-					for _, x := range []int{c.x, c.end() - 1} {
-						on := update(m, tea.MouseClickMsg{X: x, Y: viewRow, Button: tea.MouseLeft})
-						if on.filter != c.filter || !strings.Contains(chipsText(on), c.text) {
-							t.Errorf("%s, %dx%d: a click on %q sets filter %d", what, width, height, c.text, on.filter)
+					told := !m.short() && strings.Contains(line, "Claude")
+					if told != (!m.short() && width >= minMetersWidth) || told && !strings.HasPrefix(ansi.Cut(line, chips[filters-1].end(), width), "  ") {
+						t.Errorf("%s, %dx%d: the usage is not beside the filters, apart: %q", what, width, height, line)
+					}
+					for _, c := range chips {
+						if c.filter == idle {
+							continue // which has nothing, and gives way
+						}
+						for _, x := range []int{c.x, c.end() - 1} {
+							on := update(m, tea.MouseClickMsg{X: x, Y: viewRow, Button: tea.MouseLeft})
+							if on.filter != c.filter || !strings.Contains(chipsText(on), c.text) {
+								t.Errorf("%s, %dx%d: a click on %q sets filter %d", what, width, height, c.text, on.filter)
+							}
 						}
 					}
 				}
 			}
-		}
-		if !named {
-			t.Errorf("%s: the widest terminal lacks the names of the filters", what)
-		}
+			if !named {
+				t.Errorf("%s: the widest terminal lacks the names of the filters", what)
+			}
+		})
 	}
 }
 

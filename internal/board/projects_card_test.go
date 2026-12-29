@@ -120,6 +120,7 @@ func pick(t *testing.T, m model, name string) model {
 // Only the selected card offers the key that opens it, and what it is for. A click in the
 // place where another card has none selects that card and opens nothing.
 func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
+	t.Parallel()
 	m, opened := everyState(t)
 	buttons := map[string]string{"ask": answerButton, "commit": commitButton, "fail": openButton, "sign": signInButton}
 	for _, name := range []string{"ask", "commit", "fail", "sign", "read", "work", "rest", "mute", "shut", "past"} {
@@ -138,16 +139,24 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 			t.Errorf("with %s selected, %q is there %d times, want %d:\n%s", name, openKey, got, want, screen)
 		}
 	}
-	for y := m.headerHeight() + 1; y < m.headerHeight()+m.bodyHeight(); y++ {
-		for x := range m.width {
-			at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
-			clicked := update(m, at)
-			next, cmd := clicked.Update(tea.MouseReleaseMsg(at))
-			if clicked.picked != m.picked && (cmd != nil || next.(model).opening != "") {
-				t.Fatalf("one click at %d,%d opens a card that was not selected", x, y)
-			}
+	t.Run("clicks", func(t *testing.T) {
+		for y := m.headerHeight() + 1; y < m.headerHeight()+m.bodyHeight(); y++ {
+			t.Run(fmt.Sprintf("line %d", y), func(t *testing.T) {
+				t.Parallel()
+				m := onItsOwn(m)
+				for x := range m.width {
+					at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+					clicked := update(m, at)
+					if clicked.picked == m.picked {
+						continue
+					}
+					if next, cmd := clicked.Update(tea.MouseReleaseMsg(at)); cmd != nil || next.(model).opening != "" {
+						t.Fatalf("one click at %d,%d opens a card that was not selected", x, y)
+					}
+				}
+			})
 		}
-	}
+	})
 	if len(*opened) > 0 {
 		t.Errorf("the clicks opened %q", *opened)
 	}
@@ -360,50 +369,61 @@ func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
 // card, and goes when the button is let go of. It comes in without putting another column under the
 // pointer, so that a card goes where the pointer was when the user let go of it.
 func TestDraggingToAnEmptyUnsorted(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{80, 100, 130, 200} {
-		m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "active", "P-004 d": "waiting"}, Options{})
-		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
-		top := m.headerHeight() + 2
-		has := func(m model) bool { return strings.Contains(ansi.Strip(m.render()), "UNSORTED 0") }
-		left := tea.MouseLeft
+		t.Run(fmt.Sprintf("%d columns", width), func(t *testing.T) {
+			t.Parallel()
+			m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "active", "P-004 d": "waiting"}, Options{})
+			m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+			top := m.headerHeight() + 2
+			has := func(m model) bool { return strings.Contains(ansi.Strip(m.render()), "UNSORTED 0") }
+			left := tea.MouseLeft
 
-		held := update(m, tea.MouseClickMsg{X: 15, Y: top, Button: left})
-		if has(held) || held.selected().Name != "P-002 b" {
-			t.Fatalf("%d columns: a click selects %s, and shows Unsorted: %v", width, held.selected().Name, has(held))
-		}
-		held = update(held, tea.MouseMotionMsg{X: 15, Y: top + 8, Button: left})
-		if !has(held) || columnAt(held, 3) != unsorted {
-			t.Fatalf("%d columns: Unsorted is not there for the card that is held:\n%s", width, ansi.Strip(held.render()))
-		}
-		if back := update(held, tea.MouseReleaseMsg{X: 15, Y: top + 8, Button: left}); has(back) {
-			t.Errorf("%d columns: Unsorted stays without a card", width)
-		}
-		held = update(held, tea.MouseMotionMsg{X: 3, Y: top + 8, Button: left})
-		if !strings.Contains(held.message, "unsorted") {
-			t.Errorf("%d columns: over Unsorted the board says %q", width, held.message)
-		}
-		held = update(held, tea.MouseReleaseMsg{X: 3, Y: top + 8, Button: left})
-		if p, err := project.Load(filepath.Join(root, "P-002 b")); err != nil || p.Status != "" || held.column != unsorted {
-			t.Errorf("%d columns: the card has the status %q, %v, in column %d", width, p.Status, err, held.column)
-		}
-
-		// From a place near the left edge, the way there is to that edge.
-		held = update(update(m, tea.MouseClickMsg{X: 4, Y: top, Button: left}), tea.MouseMotionMsg{X: 4, Y: top + 8, Button: left})
-		if has(held) {
-			t.Errorf("%d columns: Unsorted comes in under the pointer", width)
-		}
-		if held = update(held, tea.MouseMotionMsg{X: 0, Y: top + 8, Button: left}); columnAt(held, 0) != unsorted {
-			t.Errorf("%d columns: Unsorted does not come in at the edge", width)
-		}
-
-		for from := range width {
-			for to := 1; to < width; to += 3 {
-				clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
-				if was, now := columnAt(clicked, to), columnAt(update(clicked, tea.MouseMotionMsg{X: to, Y: top + 8, Button: left}), to); was != now {
-					t.Fatalf("%d columns: from %d to %d, the pointer is over column %d and then over %d", width, from, to, was, now)
-				}
+			held := update(m, tea.MouseClickMsg{X: 15, Y: top, Button: left})
+			if has(held) || held.selected().Name != "P-002 b" {
+				t.Fatalf("%d columns: a click selects %s, and shows Unsorted: %v", width, held.selected().Name, has(held))
 			}
-		}
+			held = update(held, tea.MouseMotionMsg{X: 15, Y: top + 8, Button: left})
+			if !has(held) || columnAt(held, 3) != unsorted {
+				t.Fatalf("%d columns: Unsorted is not there for the card that is held:\n%s", width, ansi.Strip(held.render()))
+			}
+			if back := update(held, tea.MouseReleaseMsg{X: 15, Y: top + 8, Button: left}); has(back) {
+				t.Errorf("%d columns: Unsorted stays without a card", width)
+			}
+			held = update(held, tea.MouseMotionMsg{X: 3, Y: top + 8, Button: left})
+			if !strings.Contains(held.message, "unsorted") {
+				t.Errorf("%d columns: over Unsorted the board says %q", width, held.message)
+			}
+			held = update(held, tea.MouseReleaseMsg{X: 3, Y: top + 8, Button: left})
+			if p, err := project.Load(filepath.Join(root, "P-002 b")); err != nil || p.Status != "" || held.column != unsorted {
+				t.Errorf("%d columns: the card has the status %q, %v, in column %d", width, p.Status, err, held.column)
+			}
+
+			// From a place near the left edge, the way there is to that edge.
+			held = update(update(m, tea.MouseClickMsg{X: 4, Y: top, Button: left}), tea.MouseMotionMsg{X: 4, Y: top + 8, Button: left})
+			if has(held) {
+				t.Errorf("%d columns: Unsorted comes in under the pointer", width)
+			}
+			if held = update(held, tea.MouseMotionMsg{X: 0, Y: top + 8, Button: left}); columnAt(held, 0) != unsorted {
+				t.Errorf("%d columns: Unsorted does not come in at the edge", width)
+			}
+
+			// The way from each place to the others, the places by twenties.
+			for first := 0; first < width; first += 20 {
+				t.Run(fmt.Sprintf("from %d", first), func(t *testing.T) {
+					t.Parallel()
+					m := onItsOwn(m)
+					for from := first; from < min(first+20, width); from++ {
+						clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
+						for to := 1; to < width; to += 3 {
+							if was, now := columnAt(clicked, to), columnAt(update(clicked, tea.MouseMotionMsg{X: to, Y: top + 8, Button: left}), to); was != now {
+								t.Fatalf("%d columns: from %d to %d, the pointer is over column %d and then over %d", width, from, to, was, now)
+							}
+						}
+					}
+				})
+			}
+		})
 	}
 }
 
@@ -427,49 +447,55 @@ func TestAClickThatMovesTheCardsIsNoDrag(t *testing.T) {
 // What is lit in the header has round ends on a board that is Rounded, and square ones on
 // another. Nothing else differs between the two: not a width, and not where a click goes.
 func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
+	t.Parallel()
 	const left, right = "\ue0b6", "\ue0b4"
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "work/P-001 b", "work/P-002 c")
 	m = onProjects(update(m, m.loadSessions()()))
 	round := m
 	round.opts.Rounded = true
 	for _, background := range []color.Color{nil, color.Black, color.White} {
-		m.background, round.background = background, background
 		for _, size := range [][2]int{{160, 40}, {100, 30}, {80, 24}, {60, 12}} {
-			for on := range filters {
-				m, round := update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]}), update(round, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				m.filter, round.filter = on, on
-				squares, rounds := screenCells(m.header()), screenCells(round.header())
-				ends := 0
-				for y, line := range squares {
-					for x, was := range line {
-						now := rounds[y][x]
-						if now == was {
-							continue
+			t.Run(fmt.Sprintf("%v on %v", size, background), func(t *testing.T) {
+				t.Parallel()
+				m, round := onItsOwn(m), onItsOwn(round)
+				m.background, round.background = background, background
+				for on := range filters {
+					m, round := update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]}), update(round, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+					m.filter, round.filter = on, on
+					squares, rounds := screenCells(m.header()), screenCells(round.header())
+					ends := 0
+					for y, line := range squares {
+						for x, was := range line {
+							now := rounds[y][x]
+							if now == was {
+								continue
+							}
+							ends++
+							if side := map[bool]string{true: left, false: right}[ends%2 == 1]; was.text != " " || now.text != side || now.ground != "" || strings.TrimPrefix(now.ink, "3") != strings.TrimPrefix(was.ground, "4") {
+								t.Fatalf("%v, filter %d: at %d,%d is %+v, and %+v without round ends", size, on, x, y, now, was)
+							}
 						}
-						ends++
-						if side := map[bool]string{true: left, false: right}[ends%2 == 1]; was.text != " " || now.text != side || now.ground != "" || strings.TrimPrefix(now.ink, "3") != strings.TrimPrefix(was.ground, "4") {
-							t.Fatalf("%v, filter %d: at %d,%d is %+v, and %+v without round ends", size, on, x, y, now, was)
+					}
+					want := 6 // of the view, the filter and the category
+					if m.short() {
+						want = 4
+					}
+					if ends != want {
+						t.Errorf("%v, filter %d: %d ends are round, want %d", size, on, ends, want)
+					}
+					for y := range squares {
+						for x := range size[0] {
+							at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+							if a, b := update(m, at), update(round, at); a.view != b.view || a.filter != b.filter || a.category != b.category {
+								t.Fatalf("%v: a click at %d,%d does not do the same with round ends", size, x, y)
+							}
 						}
 					}
 				}
-				want := 6 // of the view, the filter and the category
-				if m.short() {
-					want = 4
-				}
-				if ends != want {
-					t.Errorf("%v, filter %d: %d ends are round, want %d", size, on, ends, want)
-				}
-				for y := range squares {
-					for x := range size[0] {
-						at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
-						if a, b := update(m, at), update(round, at); a.view != b.view || a.filter != b.filter || a.category != b.category {
-							t.Fatalf("%v: a click at %d,%d does not do the same with round ends", size, x, y)
-						}
-					}
-				}
-			}
+			})
 		}
 	}
+	round.background = color.White
 	if body := strings.Join(strings.Split(round.render(), "\n")[round.headerHeight():], "\n"); strings.Contains(body, left) || strings.Contains(body, right) {
 		t.Error("there are round ends under the header")
 	}

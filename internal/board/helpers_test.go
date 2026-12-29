@@ -32,13 +32,17 @@ var widestHours = []int{9, 10, 11, 12, 22, 23, 0}
 // of its own. The clock stands still, so what the test is given and what the board says of it are
 // of one moment. Neither the time, the date and the zone of the computer nor how busy it is matter
 // then. The test can have no subtests.
+//
+// The hours run side by side. A test that calls this cannot be parallel itself: the zone is that
+// of the whole program, and tests that are parallel wait until every other one is through.
 func atHours(t *testing.T, test func(*testing.T), hours ...int) {
 	t.Helper()
 	was := time.Local
 	time.Local = time.FixedZone("test", -8*60*60)
-	defer func() { time.Local = was }()
+	t.Cleanup(func() { time.Local = was }) // after the last of the hours
 	for _, hour := range hours {
 		t.Run(fmt.Sprintf("%02d:30", hour), func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				time.Sleep(time.Until(time.Date(2026, 12, 28, hour, 30, 0, 0, time.Local)))
 				test(t)
@@ -80,6 +84,13 @@ var created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 func update(m model, msg tea.Msg) model {
 	next, _ := m.Update(msg)
 	return next.(model)
+}
+
+// onItsOwn returns a board for a part of a test that runs beside others. Copies of a board share
+// what was drawn last, which each update of any of them clears.
+func onItsOwn(m model) model {
+	m.drawn = &drawn{}
+	return m
 }
 
 func press(m model, keys ...string) model {

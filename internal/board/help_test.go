@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/parser"
@@ -354,6 +355,7 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 // Where the listing is longer than its room, j and k scroll it, and so does the wheel, down to
 // the smallest terminal that the board fits in.
 func TestTheListingScrolls(t *testing.T) {
+	t.Parallel()
 	at := update(helpBoards(t)["projects"], tea.WindowSizeMsg{Width: 80, Height: 24})
 	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 34 ") {
 		t.Errorf("the heading does not tell which lines show:\n%s", out)
@@ -364,46 +366,49 @@ func TestTheListingScrolls(t *testing.T) {
 	}
 	for name, board := range boards {
 		for _, size := range [][2]int{{80, 24}, {62, 18}, {61, 18}, {30, 12}, {27, 5}} {
-			m := openedHelp(t, update(board, tea.WindowSizeMsg{Width: size[0], Height: size[1]}))
-			all := m.helpLines()
-			top := m.render()
-			seen := map[string]bool{}
-			room, _ := m.helpRoom()
-			for i := range all {
-				// A page at a time shows them all.
-				if i%room == 0 {
-					out := m.render()
-					if w, h := lipgloss.Size(out); w > size[0] || h != size[1] || !strings.Contains(out, "\u2514") {
-						t.Fatalf("%s at %v: drawn %dx%d, or without the end of its frame:\n%s", name, size, w, h, ansi.Strip(out))
+			t.Run(fmt.Sprintf("%s at %v", name, size), func(t *testing.T) {
+				t.Parallel()
+				m := openedHelp(t, update(onItsOwn(board), tea.WindowSizeMsg{Width: size[0], Height: size[1]}))
+				all := m.helpLines()
+				top := m.render()
+				seen := map[string]bool{}
+				room, _ := m.helpRoom()
+				for i := range all {
+					// A page at a time shows them all.
+					if i%room == 0 {
+						out := m.render()
+						if w, h := lipgloss.Size(out); w > size[0] || h != size[1] || !strings.Contains(out, "\u2514") {
+							t.Fatalf("%s at %v: drawn %dx%d, or without the end of its frame:\n%s", name, size, w, h, ansi.Strip(out))
+						}
+						for _, line := range strings.Split(ansi.Strip(out), "\n") {
+							seen[strings.Trim(line, "\u2502 ")] = true
+						}
 					}
-					for _, line := range strings.Split(ansi.Strip(out), "\n") {
-						seen[strings.Trim(line, "\u2502 ")] = true
+					m, _ = m.handle(tea.KeyPressMsg{Code: 'j', Text: "j"})
+				}
+				for _, line := range all {
+					if line = strings.TrimSpace(ansi.Strip(line)); !seen[line] || strings.HasSuffix(line, cutMark) {
+						t.Errorf("%s at %v: %q never shows, or not all of it", name, size, line)
 					}
 				}
-				m, _ = m.handle(tea.KeyPressMsg{Code: 'j', Text: "j"})
-			}
-			for _, line := range all {
-				if line = strings.TrimSpace(ansi.Strip(line)); !seen[line] || strings.HasSuffix(line, cutMark) {
-					t.Errorf("%s at %v: %q never shows, or not all of it", name, size, line)
+				// One k goes back from the end, however often j was pressed there.
+				end := m.render()
+				if m = update(m, tea.KeyPressMsg{Code: 'k', Text: "k"}); m.render() == end {
+					t.Errorf("%s at %v: k does nothing at the end", name, size)
 				}
-			}
-			// One k goes back from the end, however often j was pressed there.
-			end := m.render()
-			if m = update(m, tea.KeyPressMsg{Code: 'k', Text: "k"}); m.render() == end {
-				t.Errorf("%s at %v: k does nothing at the end", name, size)
-			}
-			if m = update(m, tea.MouseWheelMsg{Button: tea.MouseWheelDown}); m.render() != end {
-				t.Errorf("%s at %v: the wheel does not scroll down", name, size)
-			}
-			if again := openedHelp(t, update(m, escPress)); again.render() != top {
-				t.Errorf("%s at %v: the listing does not come up again from its top", name, size)
-			}
-			for range all {
-				m, _ = m.handle(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
-			}
-			if m.render() != top {
-				t.Errorf("%s at %v: the wheel does not scroll back to the top", name, size)
-			}
+				if m = update(m, tea.MouseWheelMsg{Button: tea.MouseWheelDown}); m.render() != end {
+					t.Errorf("%s at %v: the wheel does not scroll down", name, size)
+				}
+				if again := openedHelp(t, update(m, escPress)); again.render() != top {
+					t.Errorf("%s at %v: the listing does not come up again from its top", name, size)
+				}
+				for range all {
+					m, _ = m.handle(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+				}
+				if m.render() != top {
+					t.Errorf("%s at %v: the wheel does not scroll back to the top", name, size)
+				}
+			})
 		}
 	}
 }

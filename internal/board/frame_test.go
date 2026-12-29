@@ -728,6 +728,7 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 // The first five keys are in the same columns in both views, whatever the width, the selected
 // session and the categories, and a width that has no room for one has it in neither.
 func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
+	t.Parallel()
 	boards := helpBoards(t)
 	boards["sessions, cleared"] = press(boards["sessions"], clearKey)
 	boards["sessions, nothing to clear"] = press(boards["sessions"], lastKey)
@@ -749,18 +750,24 @@ func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
 		}
 		return strings.Join(at, ", ")
 	}
+	want := map[int]string{}
 	for width := len("q quit"); width <= 200; width++ {
-		size := tea.WindowSizeMsg{Width: width, Height: 30}
-		want := places(update(boards["sessions"], size))
-		for name, board := range boards {
-			m := update(board, size)
-			if got := places(m); got != want {
-				t.Fatalf("%d columns: the %s have %s, and the sessions %s", width, name, got, want)
+		want[width] = places(update(boards["sessions"], tea.WindowSizeMsg{Width: width, Height: 30}))
+	}
+	for name, board := range boards {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			board := onItsOwn(board)
+			for width := len("q quit"); width <= 200; width++ {
+				m := update(board, tea.WindowSizeMsg{Width: width, Height: 30})
+				if got := places(m); got != want[width] {
+					t.Fatalf("%d columns: the %s have %s, and the sessions %s", width, name, got, want[width])
+				}
+				if line := helpLine(m); len(line) != width || !strings.HasSuffix(line, lastKeys(width)) {
+					t.Fatalf("%d columns: the keys of the %s do not end at the right edge: %q", width, name, line)
+				}
 			}
-			if line := helpLine(m); len(line) != width || !strings.HasSuffix(line, lastKeys(width)) {
-				t.Fatalf("%d columns: the keys of the %s do not end at the right edge: %q", width, name, line)
-			}
-		}
+		})
 	}
 	if got := places(update(boards["projects"], tea.WindowSizeMsg{Width: 150, Height: 30})); got != " gG select 0, enter open 17, R fresh 30, / search 40, n needs you 51" {
 		t.Errorf("the places are %s", got)

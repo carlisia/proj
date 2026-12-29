@@ -607,6 +607,7 @@ func TestTheChipHasAColorThatNoStateHas(t *testing.T) {
 // Where the categories do not fit, all of them at once and the one that is up show, and those at
 // the end go first and are counted there.
 func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
+	t.Parallel()
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c", "research/P-001 d", "side projects/P-001 e")
 	m = onProjects(update(m, m.loadSessions()()))
 	for _, want := range []struct {
