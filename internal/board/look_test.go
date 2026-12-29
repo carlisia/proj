@@ -166,19 +166,27 @@ func oneDistance(t *testing.T) {
 		plain := tell(providersBoard(t, tt.names, before...), tt.each...)
 		for _, categories := range [][]string{nil, {"personal"}, {"personal", "work"}} {
 			from := 0
+			var boards []model // of each provider in each view
+			for turn := range max(1, len(tt.each)) {
+				for _, v := range []view{sessionsView, projectsView} {
+					m := plain
+					if categories != nil {
+						m = inCategories(m, categories...)
+					}
+					m.height = 30
+					if len(tt.each) > 0 {
+						m.shown = strings.Fields(tt.names)[turn]
+					}
+					m.show(v)
+					boards = append(boards, m)
+				}
+			}
 			for width := 90; width <= 200; width++ {
 				was := 0
 				for turn := range max(1, len(tt.each)) {
-					for _, v := range []view{sessionsView, projectsView} {
-						m := plain
-						if categories != nil {
-							m = inCategories(m, categories...)
-						}
-						m.width, m.height = width, 30
-						if len(tt.each) > 0 {
-							m.shown = strings.Fields(tt.names)[turn]
-						}
-						m.show(v)
+					for i, v := range []view{sessionsView, projectsView} {
+						m := boards[2*turn+i]
+						m.width = width
 						lines := headerText(m)
 						_, rest, _ := strings.Cut(lines[viewRow], "SESSIONS 8")
 						apart := len(rest) - len(strings.TrimLeft(rest, " "))
@@ -343,11 +351,15 @@ func TestWhatIsSelectedShows(t *testing.T) {
 			board := bothKinds(t)
 			for _, height := range []int{12, 16, 23, 24, 31, 40} {
 				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+				checked := map[string]bool{} // by what is on the screen
 				for _, category := range m.stops() {
 					m.goToCategory(category)
 					for _, key := range strings.Fields("h h h g j j j j j j k k k l j j j j j j j k l g j j j j j j k k k") {
 						m = press(m, key)
-						checkColumns(t, m)
+						if screen := ansi.Strip(m.render()) + m.picked; !checked[screen] {
+							checked[screen] = true
+							checkColumns(t, m)
+						}
 					}
 				}
 			}
@@ -375,7 +387,7 @@ func checkColumns(t *testing.T, m model) {
 				continue
 			}
 			shown++
-			clicked := update(m, tea.MouseClickMsg{X: l.x + 3, Y: m.headerHeight() + y, Button: tea.MouseLeft})
+			clicked, _ := m.click(l.x+3, m.headerHeight()+y)
 			if name := clicked.selected().Name; !strings.Contains(text, " "+name[len("P-000 "):]) {
 				t.Fatalf("%dx%d: a click on %q selects %s", m.width, m.height, text, name)
 			}

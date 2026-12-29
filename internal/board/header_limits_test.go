@@ -24,7 +24,7 @@ func usageBar(used int) string {
 
 // headerText returns the lines of the header, without colors.
 func headerText(m model) []string {
-	return strings.Split(ansi.Strip(m.render()), "\n")[:m.headerHeight()]
+	return strings.Split(ansi.Strip(m.header()), "\n")[:m.headerHeight()]
 }
 
 // ofWindow returns a limit of a window of this length, of which this much is left.
@@ -585,7 +585,8 @@ func TestTheGroupsStayAtEveryWidth(t *testing.T) {
 					named = false // the usage comes in, which takes the room of the names
 				}
 				for _, height := range []int{12, 40} {
-					m := update(list, tea.WindowSizeMsg{Width: width, Height: height})
+					m := list
+					m.width, m.height = width, height
 					line, chips := ansi.Strip(strings.Split(m.header(), "\n")[namesRow(m)]), m.headRow().chips
 					got := closer(ansi.Cut(line, chips[0].x, chips[len(chips)-1].end()))
 					if got != names && got != marks || ansi.StringWidth(line) != width {
@@ -602,7 +603,7 @@ func TestTheGroupsStayAtEveryWidth(t *testing.T) {
 					}
 					for i, c := range chips {
 						for _, x := range []int{c.x, c.end() - 1} {
-							on := update(m, tea.MouseClickMsg{X: x, Y: namesRow(m), Button: tea.MouseLeft})
+							on, _ := m.click(x, namesRow(m))
 							lit := slices.IndexFunc(on.headRow().chips, func(c chip) bool { return c.lit })
 							if want := []string{"B1", "A10", "A2", "A1", "E1"}[i]; chosenTab(on) != want || lit != i || len(on.rows) != 8 {
 								t.Errorf("%s, %dx%d: a click on %q selects %s, with chip %d lit", f.name, width, height, c.text, chosenTab(on), lit)
@@ -673,7 +674,8 @@ func TestTheFiltersStayAtEveryWidth(t *testing.T) {
 					named = false // the usage comes in, which takes the room of the names
 				}
 				for _, height := range []int{12, 40} {
-					m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
+					m := board
+					m.width, m.height = width, height
 					line, chips := ansi.Strip(strings.Split(m.header(), "\n")[namesRow(m)]), m.headRow().chips
 					got := closer(ansi.Cut(line, chips[0].x, chips[len(chips)-1].end()))
 					if !strings.HasSuffix(got, least) && got != names || !strings.HasPrefix(got, "All 4  ") || width >= ansi.StringWidth(marks)+2*pillPad && got != names && got != marks || ansi.StringWidth(line) != width {
@@ -693,7 +695,7 @@ func TestTheFiltersStayAtEveryWidth(t *testing.T) {
 							continue // which has nothing, and gives way
 						}
 						for _, x := range []int{c.x, c.end() - 1} {
-							on := update(m, tea.MouseClickMsg{X: x, Y: namesRow(m), Button: tea.MouseLeft})
+							on, _ := m.click(x, namesRow(m))
 							if on.filter != c.filter || !strings.Contains(closer(chipsText(on)), strings.TrimSpace(c.text)) {
 								t.Errorf("%s, %dx%d: a click on %q sets filter %d", what, width, height, c.text, on.filter)
 							}

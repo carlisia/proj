@@ -145,12 +145,11 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 				t.Parallel()
 				m := onItsOwn(m)
 				for x := range m.width {
-					at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
-					clicked := update(m, at)
+					clicked, _ := m.click(x, y)
 					if clicked.picked == m.picked {
 						continue
 					}
-					if next, cmd := clicked.Update(tea.MouseReleaseMsg(at)); cmd != nil || next.(model).opening != "" {
+					if next, cmd := clicked.release(x, y); cmd != nil || next.opening != "" {
 						t.Fatalf("one click at %d,%d opens a card that was not selected", x, y)
 					}
 				}
@@ -488,7 +487,9 @@ func TestDraggingToAnEmptyUnsorted(t *testing.T) {
 					for from := first; from < min(first+20, width); from++ {
 						clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
 						for to := 1; to < width; to += 3 {
-							if was, now := columnAt(clicked, to), columnAt(update(clicked, tea.MouseMotionMsg{X: to, Y: top + 8, Button: left}), to); was != now {
+							held := clicked
+							held.drag(to, top+8)
+							if was, now := columnAt(clicked, to), columnAt(held, to); was != now {
 								t.Fatalf("%d columns: from %d to %d, the pointer is over column %d and then over %d", width, from, to, was, now)
 							}
 						}
@@ -557,8 +558,8 @@ func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
 					}
 					for y := range squares {
 						for x := range size[0] {
-							at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
-							if a, b := update(m, at), update(round, at); a.view != b.view || a.filter != b.filter || a.category != b.category {
+							a, _ := m.click(x, y)
+							if b, _ := round.click(x, y); a.view != b.view || a.filter != b.filter || a.category != b.category {
 								t.Fatalf("%v: a click at %d,%d does not do the same with round ends", size, x, y)
 							}
 						}

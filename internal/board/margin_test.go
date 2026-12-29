@@ -83,31 +83,34 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 	failed.report("", fmt.Errorf("%s", strings.Repeat("a long failure ", 40)))
 	boards["a failure"] = failed
 	for what, m := range boards {
-		for _, ground := range []color.Color{nil, color.Black} {
-			m.background, m.drawn = ground, nil
-			for _, width := range []int{30, 60, 92, 120, 220} {
-				for _, height := range []int{12, 25, 26} {
-					b := inTerminal(m, width, height)
-					lines := screenCells(b.View().Content)
-					if last := height - 1; what != "loading" && (height < 26) != (len(lines) > last) {
-						t.Errorf("%s, %dx%d: %d lines", what, width, height, len(lines))
-					}
-					for y, line := range lines {
-						x := 0
-						for _, c := range line {
-							inside := x > 0 && x < width-1 && (y < height-1 || height < 26)
-							if !inside && c != (cell{text: " "}) {
-								t.Errorf("%s, %dx%d: %+v is in column %d of line %d", what, width, height, c, x, y)
-							}
-							x += ansi.StringWidth(c.text)
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			for _, ground := range []color.Color{nil, color.Black} {
+				m.background, m.drawn = ground, nil
+				for _, width := range []int{30, 60, 92, 120, 220} {
+					for _, height := range []int{12, 25, 26} {
+						b := inTerminal(m, width, height)
+						lines := screenCells(b.View().Content)
+						if last := height - 1; what != "loading" && (height < 26) != (len(lines) > last) {
+							t.Errorf("%s, %dx%d: %d lines", what, width, height, len(lines))
 						}
-						if x >= width {
-							t.Errorf("%s, %dx%d: line %d has %d columns", what, width, height, y, x)
+						for y, line := range lines {
+							x := 0
+							for _, c := range line {
+								inside := x > 0 && x < width-1 && (y < height-1 || height < 26)
+								if !inside && c != (cell{text: " "}) {
+									t.Errorf("%s, %dx%d: %+v is in column %d of line %d", what, width, height, c, x, y)
+								}
+								x += ansi.StringWidth(c.text)
+							}
+							if x >= width {
+								t.Errorf("%s, %dx%d: line %d has %d columns", what, width, height, y, x)
+							}
 						}
 					}
 				}
 			}
-		}
+		})
 	}
 }
 
