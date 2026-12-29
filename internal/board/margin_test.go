@@ -39,12 +39,10 @@ func seenAt(t *testing.T, b inMargins, text string, from int) (x, y int) {
 	return 0, 0
 }
 
-// Nothing is at the edge of the terminal: the Rex app paints the padding beside it in the
-// background that it has. Only the first row has some of the board, which is no more than the upper
-// half of a pill and the usage limits there, and a terminal of less than 26 rows has it in the last
-// one too. A scroll bar is in the column at the right, and has no background.
-func TestTheMarginsAreEmpty(t *testing.T) {
-	t.Parallel()
+// everyBoard returns boards in each state that changes what is at the edge of the terminal, by what
+// they show.
+func everyBoard(t *testing.T) map[string]model {
+	t.Helper()
 	cards, _ := everyState(t)
 	rows := cards
 	rows.show(sessionsView)
@@ -76,10 +74,20 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 		m.setFilter(f)
 		boards[fmt.Sprintf("filter %d", f)] = m
 	}
-	failed := rows
-	failed.report("", fmt.Errorf("%s", strings.Repeat("a long failure ", 40)))
-	boards["a failure"] = failed
-	for what, m := range boards {
+	for what, m := range map[string]model{"cards": cards, "rows": rows} {
+		m.report("", fmt.Errorf("%s", strings.Repeat("a long failure ", 40)))
+		boards["a failure over the "+what] = m
+	}
+	return boards
+}
+
+// Nothing is at the edge of the terminal: the Rex app paints the padding beside it in the
+// background that it has. Only the first row has some of the board, which is no more than the upper
+// half of a pill and the usage limits there, and the last one, see TestTheLastRowIsTheKeys. A scroll
+// bar is in the column at the right, and has no background.
+func TestTheMarginsAreEmpty(t *testing.T) {
+	t.Parallel()
+	for what, m := range everyBoard(t) {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			for _, ground := range []color.Color{nil, color.Black} {
@@ -88,13 +96,13 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 					for _, height := range []int{12, 25, 26} {
 						b := inTerminal(m, width, height)
 						lines := screenCells(b.View().Content)
-						if last := height - 1; what != "loading" && (height < 26) != (len(lines) > last) {
+						if what != "loading" && len(lines) != height {
 							t.Errorf("%s, %dx%d: %d lines", what, width, height, len(lines))
 						}
 						for y, line := range lines {
 							x := 0
 							for _, c := range line {
-								inside := x > 0 && x < width-1 && (y < height-1 || height < 26)
+								inside := x > 0 && x < width-1
 								if bar := c.text == barMark && c.ground == "" && x == width-1; !inside && !bar && c != (cell{text: " "}) {
 									t.Errorf("%s, %dx%d: %+v is in column %d of line %d", what, width, height, c, x, y)
 								}
@@ -108,6 +116,70 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The last row of the terminal has the keys, and never a background, at every height: the Rex app
+// would paint the padding under it in that. This holds too while text is selected, which is drawn in
+// reverse. The terminal shows the first lines of a drawing that is higher than it is.
+func TestTheLastRowIsTheKeys(t *testing.T) {
+	t.Parallel()
+	selected := map[string]bool{} // the views that had a selection drawn
+	check := func(t *testing.T, what string, b inMargins, height int) (reversed bool) {
+		t.Helper()
+		lines := strings.Split(b.View().Content, "\n")
+		for _, line := range lines[:min(height, len(lines))] {
+			reversed = reversed || strings.Contains(line, "\x1b[7m")
+		}
+		if len(lines) < height {
+			if b.loaded {
+				t.Errorf("%s: %d lines in %d rows", what, len(lines), height)
+			}
+			return reversed
+		}
+		last := lines[height-1]
+		for x, c := range screenCells(last)[0] {
+			// Bold and faint are all the attributes that are no background.
+			if c.ground != "" || strings.Trim(c.attributes, "12 ") != "" {
+				t.Errorf("%s: %+v is in column %d of the last row", what, c, x)
+				break
+			}
+		}
+		first := b.hints()[0]
+		if b.helping && height == 1 {
+			return reversed // the frame of the listing has the one row
+		}
+		if b.loaded && b.width >= first.x+first.width && ansi.Cut(ansi.Strip(last), margin+first.x, margin+first.x+first.width) != first.press+" "+first.does {
+			t.Errorf("%s: the last row is %q, want %s in column %d", what, ansi.Strip(last), first.press, margin+first.x)
+		}
+		return reversed
+	}
+	heights := []int{1, 2, 3, 4, 5, 6, 8, 10, 24, 25, 26, 40}
+	boards := everyBoard(t)
+	for what, m := range boards {
+		m.background, m.drawn = color.Black, &drawn{}
+		for _, width := range []int{10, 48, 160} { // 48 columns are the fewest with the words over the footer
+			for _, height := range heights {
+				check(t, fmt.Sprintf("%s, %dx%d", what, width, height), inTerminal(m, width, height), height)
+			}
+		}
+	}
+	// A drag from each row to the last one, and past it on the keys.
+	for what, x := range map[string]int{"card P-001 ask": 45, "row 0": 100} {
+		m := boards[what]
+		for _, height := range []int{2, 3, 5, 12, 26} {
+			for y := range height {
+				m.drawn = &drawn{}
+				b := send(inTerminal(m, 160, height), tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft},
+					tea.MouseMotionMsg{X: x + 20, Y: height - 1, Button: tea.MouseLeft})
+				if check(t, fmt.Sprintf("%s, a drag from row %d of %d", what, y, height), b, height) {
+					selected[what] = true
+				}
+			}
+		}
+	}
+	if len(selected) != 2 {
+		t.Errorf("text was selected on %v, want a card and the detail", selected)
 	}
 }
 
@@ -153,7 +225,7 @@ func TestThePointerIsOnWhatItShows(t *testing.T) {
 	// The key at the end of the footer has the margin beside it too.
 	b = inTerminal(cards, width, height)
 	last := b.hints()[len(b.hints())-1]
-	x, y = seenAt(t, b, last.press+" "+last.does, height-2)
+	x, y = seenAt(t, b, last.press+" "+last.does, height-1)
 	if x+last.width != width-margin {
 		t.Fatalf("%s ends in column %d of %d", last.press, x+last.width, width)
 	}
@@ -163,7 +235,7 @@ func TestThePointerIsOnWhatItShows(t *testing.T) {
 		}
 	}
 
-	for at, want := range map[int]bool{height - 3: false, height - 2: true, height - 1: true} {
+	for at, want := range map[int]bool{height - 2: false, height - 1: true} {
 		if got := click(b, x, at).helping; got != want {
 			t.Errorf("a click in line %d, with the keys in line %d: %v, want %v", at, y, got, want)
 		}
@@ -191,7 +263,8 @@ func TestThePointerIsOnWhatItShows(t *testing.T) {
 	}
 }
 
-// The sizes at which the board changes are two more in the terminal than in the board.
+// The widths at which the board changes are two more in the terminal than in the board, which has all
+// of the rows.
 func TestTheSizesOfTheTerminal(t *testing.T) {
 	m, _ := everyState(t)
 	m.show(sessionsView)
@@ -207,7 +280,7 @@ func TestTheSizesOfTheTerminal(t *testing.T) {
 			t.Errorf("%d columns have the usage: %v, want %v", width, !want, want)
 		}
 	}
-	for height, want := range map[int]int{9: 9, 10: 10, 23: 23, 24: 24, 25: 25, 26: 25, 40: 39} {
+	for height, want := range map[int]int{9: 9, 10: 10, 23: 23, 24: 24, 25: 25, 26: 26, 40: 40} {
 		if b := inTerminal(m, 120, height); b.height != want {
 			t.Errorf("of %d rows the board has %d, want %d", height, b.height, want)
 		}

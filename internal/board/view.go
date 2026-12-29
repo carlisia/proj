@@ -65,7 +65,10 @@ func (m model) render() string {
 	} else if m.countHere(everything) == 0 && m.view == projectsView {
 		name = "no projects" + m.in(m.category) + " yet; \"proj new TITLE\" makes one"
 	}
-	return m.withHelp(header + body + "\n" + m.clip(m.footer(name)))
+	// The terminal leaves out the last lines of a board that is higher than it is. The first ones go
+	// here in their place, so that the keys are in the last row.
+	lines := strings.Split(header+body+"\n"+m.clip(m.footer(name)), "\n")
+	return m.withHelp(strings.Join(lines[max(0, len(lines)-m.height):], "\n"))
 }
 
 // floorLine closes the columns off from the footer, across the whole width. At its right it says
