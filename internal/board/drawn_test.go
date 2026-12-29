@@ -7,13 +7,14 @@ import (
 )
 
 func TestSpinnerTurnsOnTheDrawnBoard(t *testing.T) {
-	m, _ := newBoard(t, map[string]string{"P-001 a|-": "backlog", "P-002 b": "active", "P-003 c": "active"}, Options{})
+	m, _ := newBoard(t, map[string]string{"P-001 a|-": "backlog", "P-002 b": "active", "P-003 c": "active"}, Options{
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+	})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	busy := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}, "s2": {State: "working"}, "s3": {State: "done"}}}
 	m = update(m, busy)
-	m.setFilter(everything)
 	m.drawn.changed()
 
 	for turn := range 9 {

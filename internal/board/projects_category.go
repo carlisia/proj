@@ -101,17 +101,13 @@ func (m model) categoryLine() (entries []categoryEntry, x, y int) {
 	case !m.listsCategories() || m.headerHeight() == 0:
 		return nil, 0, 0
 	case m.short():
-		entries = m.categoryEntries(m.width - spanWidth(m.filters()) - 1)
+		entries = m.categoryEntries(m.width - spanWidth(m.filterSpans(m.headRow().chips)))
 		return entries, m.width - spanWidth(entrySpans(entries)), 0
 	}
-	room := m.width
-	if meters := m.meters(); m.categoryRow() < len(meters) && meters[m.categoryRow()] != nil {
-		room -= spanWidth(meters[m.categoryRow()]) + len(metersMargin) + len(viewGap)
-	}
-	if entries = m.categoryEntries(room); entries == nil {
+	if entries = m.categoryEntries(m.width); entries == nil {
 		entries = []categoryEntry{{m.category, m.categoryName(m.category)}}
 	}
-	return entries, 0, m.categoryRow()
+	return entries, 0, categoryRow
 }
 
 // categoryAt returns the category that a tap at a point goes to, if there is one.
@@ -125,7 +121,7 @@ func (m model) categoryAt(x, y int) (category string, found bool) {
 		if x >= at && x < at+width {
 			return entry.to, true
 		}
-		at += width + 1
+		at += width
 	}
 	return "", false
 }
@@ -133,10 +129,7 @@ func (m model) categoryAt(x, y int) (category string, found bool) {
 // entrySpans puts the entries of the line of the categories one after another.
 func entrySpans(entries []categoryEntry) []span {
 	var spans []span
-	for i, entry := range entries {
-		if i > 0 {
-			spans = append(spans, span{" ", normal})
-		}
+	for _, entry := range entries {
 		spans = append(spans, entry.spans...)
 	}
 	return spans
@@ -144,9 +137,9 @@ func entrySpans(entries []categoryEntry) []span {
 
 // categoryEntries lists the stops in the order that tabKey goes through them, each with
 // how many projects it has on the board. In a room that is too narrow for all of them it leaves
-// out the last ones, and as many of the first as it takes to show the one that is up, and counts
-// what it left out on each side. Such a count leads to the nearest one that it stands for. The
-// result is nil when there is no room for the one that is up beside those counts.
+// out the last ones, but for the one that is up, and counts them at the end. That count leads to
+// the first one that it stands for, and goes before the first stop and the one that is up do.
+// The result is nil when there is no room for those two.
 func (m model) categoryEntries(room int) []categoryEntry {
 	stops := m.stops()
 	most, up := len(stops), slices.Index(stops, m.category)
@@ -154,27 +147,31 @@ func (m model) categoryEntries(room int) []categoryEntry {
 	for i, category := range stops {
 		names[i] = categoryEntry{category, m.categoryName(category)}
 	}
-	for from := range up + 1 {
-		for to := most; to > up; to-- {
-			shown := slices.Clone(names[from:to])
-			if from > 0 {
-				count := []span{{fmt.Sprintf(" %s%d more ", moreLeft, from), dim}}
-				shown = slices.Insert(shown, 0, categoryEntry{names[from-1].to, count})
+	for to := most; to > 0; to-- {
+		shown, next := slices.Clone(names[:to]), to // the first that is left out
+		if up >= to {
+			shown = append(shown, names[up])
+			if up == to {
+				next++
 			}
-			if to < most {
-				shown = append(shown, categoryEntry{names[to].to, []span{{fmt.Sprintf(" %d more%s ", most-to, moreRight), dim}}})
-			}
-			if spanWidth(entrySpans(shown)) <= room {
-				return shown
-			}
+		}
+		last := len(shown)
+		if last < most {
+			count := fmt.Sprintf(" %d more%s ", most-last, moreRight)
+			shown = append(shown, categoryEntry{names[next].to, []span{{count, m.muted()}}})
+		}
+		if spanWidth(entrySpans(shown)) <= room {
+			return shown
+		}
+		if to == 1 && spanWidth(entrySpans(shown[:last])) <= room {
+			return shown[:last]
 		}
 	}
 	return nil
 }
 
-// categoryName is a category in the header, with how many projects it has on the board and a
-// space on each side. The one that is up is a chip. It is blue, for the chip of the filter
-// that is on has the color of the text, and the two are not one control.
+// categoryName is a category in the header, with how many projects it has on the board. The one
+// that is up is lit.
 func (m model) categoryName(category string) []span {
 	count := 0
 	for _, p := range m.all {
@@ -182,19 +179,14 @@ func (m model) categoryName(category string) []span {
 			count++
 		}
 	}
-	name, number := categoryLabel(category), " "+strconv.Itoa(count)+" "
-	if category != m.category {
-		return []span{{" " + name, normal}, {number, dim}}
-	}
-	return []span{{" " + name + number, bold.Foreground(m.chipInk()).Reverse(true)}}
+	return m.tab(category == m.category, span{categoryLabel(category) + " " + strconv.Itoa(count), normal})
 }
 
-// chipInk is for the chip of the category that is up and for the headings in All. 16 colors show
-// blue as they show the cyan of a session at work, so both have the terminal's cyan there, which is
-// for no state.
+// chipInk is for the headings of the categories in All. 16 colors show blue as they show the cyan
+// of a session at work, so they have the terminal's cyan there, which is for no state.
 func (m model) chipInk() color.Color {
 	ink := m.ink(blue)
-	if _, few := lipgloss.Writer.Profile.Convert(ink).(ansi.BasicColor); !few {
+	if !fewColors() {
 		return ink
 	}
 	if ink == blue.light {

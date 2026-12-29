@@ -41,9 +41,9 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		t.Errorf("a project without an open session is in the list:\n%s", out)
 	}
 
-	// The projects have the same line, and their filter counts the cards that wait.
+	// The projects count the same sessions, and their filter the cards that wait.
 	board := ansi.Strip(press(m, viewKey).render())
-	for _, want := range []string{counts, " 1 needs you "} {
+	for _, want := range []string{" SESSIONS 8 ", " ! needs you 1 "} {
 		if !strings.Contains(board, want) {
 			t.Errorf("the projects lack %q:\n%s", want, board)
 		}

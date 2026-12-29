@@ -34,8 +34,7 @@ const (
 	columnGap      = 2
 	maxTitleLines  = 2
 	maxAskLines    = 5
-	maxSaidLines   = 3
-	maxDoingLines  = 2 // of what a session at work does now
+	maxSaidLines   = 2
 	maxWorkerLines = 2 // of what a session runs in the background
 	maxGoalLines   = 2 // of a session's goal
 	maxNextLines   = 2 // of the next step that a recap names, or of what Claude said since
@@ -54,8 +53,8 @@ func (m *model) drag(x, y int) {
 	if m.held.key == "" || m.held.key != m.picked || m.view != projectsView {
 		return
 	}
-	column, card, _ := m.at(x, y)
-	if !m.held.moved && column == m.column && card == m.index() {
+	column, card := m.at(x, y)
+	if !m.held.moved && column == m.column && (card == m.index() || card == m.held.under) {
 		return
 	}
 	p, at := m.card(), m.index()
@@ -63,6 +62,15 @@ func (m *model) drag(x, y int) {
 		return
 	}
 	m.held.moved, m.held.over = true, column
+	// Unsorted has no column while it is empty. It comes in for the card, once that puts nothing
+	// else under the pointer, or once the pointer is at the edge that it comes in at.
+	if with := *m; !m.held.unsorted {
+		with.held.unsorted = true
+		if c, i := with.at(x, y); c == column && i == card || x == 0 {
+			m.held.unsorted, m.held.over = true, c
+			column, card = c, i
+		}
+	}
 	from, to := m.group(at)
 	switch {
 	case column >= 0 && column != m.column && m.showsAll():
@@ -141,6 +149,7 @@ func (m *model) place(projects []project.Project) {
 	shows := func(p project.Project) bool {
 		return m.shows(p) || m.query == "" && m.filter == before && key(p) == m.picked
 	}
+	bare := !slices.ContainsFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 })
 	m.cards = make([][]project.Project, len(columns))
 	for _, p := range projects {
 		if !m.here(p) || !shows(p) {
@@ -198,15 +207,18 @@ func (m *model) place(projects []project.Project) {
 			return
 		}
 	}
-	if len(m.cards[m.column]) == 0 && (switched || m.filter != everything || m.query != "") {
+	if len(m.cards[m.column]) == 0 && (switched || bare || m.filter != everything || m.query != "" || m.column == unsorted) {
 		m.column = m.firstFull()
 	}
 	m.selectCard(0)
 }
 
-// firstFull returns the first column that has cards.
+// firstFull returns the first column that has cards, or the one of the backlog when none has.
 func (m model) firstFull() int {
-	return max(0, slices.IndexFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 }))
+	if c := slices.IndexFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 }); c >= 0 {
+		return c
+	}
+	return backlog
 }
 
 func columnOf(status string) int {
@@ -432,8 +444,14 @@ type lane struct{ column, x, width int }
 
 // lanes lays out the columns from left to right. Empty ones fold to their heading, and the
 // others share the rest, with twice as much for those that have an open session. A narrow
-// terminal shows as many as fit, with the selected one.
+// terminal shows as many as fit, with the selected one. Unsorted is among them while it has a
+// card, and while the user drags one, see drag.
 func (m model) lanes() []lane {
+	none := len(m.cards[unsorted]) == 0
+	first := unsorted
+	if none && (m.held.key == "" || !m.held.unsorted) {
+		first = backlog
+	}
 	share := func(c int) int {
 		if len(m.cards[c]) == 0 {
 			return 0
@@ -453,7 +471,10 @@ func (m model) lanes() []lane {
 	}
 	// The view stays where it is while the selected column is in it, so that nothing moves under
 	// the pointer between two clicks.
-	from := min(m.from, m.column)
+	from := max(first, min(m.from, m.column))
+	if none && from == backlog {
+		from = first
+	}
 	var to, used int
 	for ; ; from++ {
 		to, used = from+1, least(from)
@@ -465,7 +486,7 @@ func (m model) lanes() []lane {
 			break
 		}
 	}
-	for to == len(columns) && from > 0 && used+least(from-1) <= m.width {
+	for to == len(columns) && from > first && used+least(from-1) <= m.width {
 		from--
 		used += least(from)
 	}
@@ -489,14 +510,11 @@ func (m model) lanes() []lane {
 
 func (m model) heading(c int) string {
 	title := strings.ToUpper(cmp.Or(columns[c], "unsorted"))
-	style := bold
+	style := normal
 	if len(m.cards[c]) == 0 {
-		style = dim
+		style = m.muted()
 	}
-	if c == m.column {
-		style = style.Underline(true)
-	}
-	return style.Render(title) + dim.Render(fmt.Sprintf(" %d", len(m.cards[c])))
+	return style.Render(title) + m.muted().Render(fmt.Sprintf(" %d", len(m.cards[c])))
 }
 
 // leads returns how many lines a card has over it for the heading of its category: one for the
@@ -560,14 +578,14 @@ func (m model) earlier(l lane) string {
 	if l.column != done || m.older == 0 {
 		return ""
 	}
-	return dim.Render(fmt.Sprintf("  %d done earlier", m.older))
+	return m.muted().Render(fmt.Sprintf("  %d done earlier", m.older))
 }
 
 func (m model) renderLane(l lane) string {
 	cards, from, to := m.visible(l)
 	above, below := "", ""
 	if from > 0 {
-		above = dim.Render(fmt.Sprintf("  %d more above", from))
+		above = m.muted().Render(fmt.Sprintf("  %d more above", from))
 	}
 	if m.showsAll() && from < to {
 		count := ""
@@ -576,10 +594,10 @@ func (m model) renderLane(l lane) string {
 		}
 		room := l.width - columnGap - len(count)
 		name := ansi.Truncate(m.groupHeading(l.column, m.cards[l.column][from].Category), room, cutMark)
-		above = name + strings.Repeat(" ", max(0, room-lipgloss.Width(name))) + dim.Render(count)
+		above = name + strings.Repeat(" ", max(0, room-lipgloss.Width(name))) + m.muted().Render(count)
 	}
 	if to < len(cards) {
-		below = dim.Render(fmt.Sprintf("  %d more below", len(cards)-to))
+		below = m.muted().Render(fmt.Sprintf("  %d more below", len(cards)-to))
 	}
 	heading := m.heading(l.column)
 	lanes := m.lanes()
@@ -601,12 +619,11 @@ func (m model) renderLane(l lane) string {
 	return lipgloss.NewStyle().Width(l.width).Render(strings.Join(lines, "\n"))
 }
 
-// at returns the column and the card at a point of the screen, or -1 for either, and
-// whether the point is on the card's button.
-func (m model) at(x, y int) (column, card int, button bool) {
+// at returns the column and the card at a point of the screen, or -1 for either.
+func (m model) at(x, y int) (column, card int) {
 	y -= m.headerHeight()
 	if !m.loaded || y < 0 || y >= m.bodyHeight() {
-		return -1, -1, false
+		return -1, -1
 	}
 	for _, l := range m.lanes() {
 		if x < l.x || x >= l.x+l.width {
@@ -625,15 +642,12 @@ func (m model) at(x, y int) (column, card int, button bool) {
 			}
 			if y < bottom {
 				// The last line of a card is the gap to the next one.
-				s, _ := m.session(m.cards[l.column][i])
-				label := s.button()
-				button = y == bottom-2 && label != "" && x-l.x < cardEdge+lipgloss.Width(label)
-				return l.column, i, button
+				return l.column, i
 			}
 		}
-		return l.column, -1, false
+		return l.column, -1
 	}
-	return -1, -1, false
+	return -1, -1
 }
 
 // hidden returns how far to scroll for the cards that the line at a point counts, such as
@@ -662,7 +676,7 @@ func (m model) hidden(x, y int) int {
 // scroll moves the cards of the column under the pointer. The selection stays, unless its card
 // leaves the screen: then the nearest one that shows is selected.
 func (m *model) scroll(x, y, by int) {
-	column, _, _ := m.at(x, y)
+	column, _ := m.at(x, y)
 	if column < 0 || len(m.cards[column]) == 0 {
 		return
 	}

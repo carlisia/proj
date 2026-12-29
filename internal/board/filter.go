@@ -16,9 +16,10 @@ type filter int
 const (
 	everything filter = iota
 	open
-	working
-	unread
 	needsYou
+	unread
+	working
+	idle
 	filters // how many there are
 )
 
@@ -31,6 +32,8 @@ func (s session) passes(f filter) bool {
 		return s.state.needsYou()
 	case unread:
 		return s.state == stateUnread
+	case idle:
+		return s.state == stateIdle
 	}
 	return true
 }
@@ -94,64 +97,44 @@ func (m *model) nextFilter() {
 	m.setFilter(f)
 }
 
-// chip is a button of the header that sets a filter.
+// chip is a button of the header that sets a filter. That of the one that is on is lit.
 type chip struct {
 	filter filter
 	x      int
 	text   string
 }
 
-// chips lays out the buttons of the filters, from left to right.
-//
-// A narrow terminal or a limit on the same line can leave too little room for all. A chip
-// that is not there has no text: first those that would let nothing through, then what is
-// open, working and unread, then all cards, and last what needs the user. The chip of the
-// filter that is on stays, since nothing else on the board tells of it.
-func (m model) chips() []chip {
-	format := [filters]string{" All %d ", " Open %d ", " Working %d ", " %d unread ", " %d needs you "}
-	var texts [filters]string
-	for f := range filters {
-		texts[f] = fmt.Sprintf(format[f], m.count(f))
+// filterGroups has the group of the list that a filter lets through, whose mark and name are
+// those of its chip. It has none for everything and open, which are of several groups.
+var filterGroups = [filters]group{needsYou: groupNeedsYou, unread: groupUnread, working: groupWorking, idle: groupIdle}
+
+// mark is what tells a filter by the color of a state. The ones of several states have none.
+func (f filter) mark() string {
+	if f <= open {
+		return ""
 	}
-	width := func() int {
-		n := -1
-		for _, text := range texts {
-			if text != "" {
-				n += lipgloss.Width(text) + 1
-			}
-		}
-		return n
-	}
-	drop := func(f filter) {
-		if f != m.filter {
-			texts[f] = ""
-		}
-	}
-	room := m.chipRoom()
-	// A short header, which has the category on the same line, never has the empty ones.
-	for f := open; f < filters; f++ {
-		if m.count(f) == 0 && (m.short() || f != needsYou && width() > room) {
-			drop(f)
-		}
-	}
-	for _, f := range []filter{open, working, unread, everything} {
-		if width() > room {
-			drop(f)
-		}
-	}
-	if m.short() {
-		room = m.width // the name of the category is cut before this one goes
-	}
-	if width() > room {
-		drop(needsYou)
-	}
+	return groups[filterGroups[f]].mark
+}
+
+// chips lays out the filters from left to right, from x on: each as its mark, its name and how
+// many cards it lets through, or without the names of those that have a mark.
+func (m model) chips(x int, names bool) []chip {
 	chips := make([]chip, filters)
-	x := 0
 	for f := range filters {
-		chips[f] = chip{f, x, texts[f]}
-		if texts[f] != "" {
-			x += lipgloss.Width(texts[f]) + 1
+		text := f.mark()
+		switch {
+		case f == everything:
+			text = allLabel
+		case f == open:
+			text = "Open"
+		case names:
+			text += " " + groups[filterGroups[f]].name
 		}
+		chips[f] = chip{f, x, fmt.Sprintf("%s %d", text, m.count(f))}
+		x = chips[f].end()
 	}
 	return chips
 }
+
+// end is where the next thing after a chip starts. A chip has a space on each side.
+func (c chip) end() int { return c.x + lipgloss.Width(c.text) + 2 }

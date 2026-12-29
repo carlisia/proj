@@ -51,27 +51,39 @@ var (
 	// orange is for the name of the selected card in the footer. No state has it.
 	orange = hue{rgb(0xf59e42), rgb(0xb8560a)}
 
-	// blue is for the chip of the category that is up. No state has it, but with 16 colors it is
+	// blue is for the headings of the categories in All. No state has it, but with 16 colors it is
 	// the same as cyan, so chipInk has another one there.
 	blue = hue{rgb(0x4f97f7), rgb(0x1f4fb0)}
+
+	// coral is for the words of a failure: red as it reads on body and on deep.
+	coral = hue{rgb(0xff8a8f), rgb(0xc92a3a)}
 
 	// solid is for text on a ground that a hue fills.
 	solid = hue{rgb(0x10131a), rgb(0xffffff)}
 
-	// shades go with the columns from unsorted to done, in the bar of their shares.
-	shades = []hue{
-		{rgb(0x363b47), rgb(0xd6d9df)}, {rgb(0x525866), rgb(0xb3b8c2)}, {rgb(0x747b89), rgb(0x8a909c)},
-		{rgb(0x9aa1ae), rgb(0x606673)}, {rgb(0xc9ced8), rgb(0x3a3f4a)},
-	}
+	// paper is the ground of the button on the selected card, with solid on it, and the ink of
+	// what is lit in the header.
+	paper = hue{rgb(0xffffff), rgb(0x10131a)}
+
+	// deep is the ground of what is selected: a card, a view, a category or a filter. What is
+	// on it reads there, in paper or in the ink of its state.
+	deep = hue{rgb(0x2b3f63), rgb(0xc8dbfb)}
+
+	// body is the ground of a card whose session is open.
+	body = hue{rgb(0x262b3b), rgb(0xeceef2)}
+
+	// slate is for an idle session and for the muted text of the projects view. It reads on deep
+	// and on body, where faint text does not.
+	slate = hue{rgb(0xa8adbd), rgb(0x5f6775)}
+
+	// rail is for the part of a limit's bar that is not used.
+	rail = hue{rgb(0x525866), rgb(0xb3b8c2)}
 )
 
-// onPicked returns a hue as it is on the picked card, whose ground is the color of the
-// terminal's text: the one made for the other kind of terminal, which contrasts there.
-func (m model) onPicked(h hue) color.RGBA {
-	if m.ink(h) == h.dark {
-		return h.light
-	}
-	return h.dark
+// fewColors reports whether the terminal has 16 colors, or fewer.
+func fewColors() bool {
+	_, few := lipgloss.Writer.Profile.Convert(blue.dark).(ansi.BasicColor)
+	return few
 }
 
 // ink returns a hue as it is on the terminal's background, which counts as dark while it is
@@ -83,6 +95,42 @@ func (m model) ink(h hue) color.RGBA {
 		}
 	}
 	return h.dark
+}
+
+// strong returns a hue for text on the grounds of the projects view. A light terminal gets it
+// darker than ink has it, since those grounds are darker than its own.
+func (m model) strong(h hue) color.RGBA {
+	c := m.ink(h)
+	if c == h.light {
+		for _, part := range []*uint8{&c.R, &c.G, &c.B} {
+			*part = uint8(int(*part) * 4 / 5)
+		}
+	}
+	return c
+}
+
+// muted is the style of the lesser text of the projects view. A terminal that does not tell its
+// background gets its own faint text, which reads on any.
+func (m model) muted() lipgloss.Style {
+	if m.background == nil {
+		return dim
+	}
+	return normal.Foreground(m.strong(slate))
+}
+
+// deepGround is the ground of what is selected in the projects view. A terminal that does not
+// tell its background gets a blue on which dark and light text both read, and one with 16 colors
+// a blue of its own.
+func (m model) deepGround() color.Color {
+	switch {
+	case m.background == nil:
+		return rgb(0x3b74cc)
+	case !fewColors():
+		return m.ink(deep)
+	case m.ink(deep) == deep.light:
+		return lipgloss.BrightCyan
+	}
+	return lipgloss.Blue
 }
 
 // span is a piece of text in one style.

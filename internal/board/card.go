@@ -3,11 +3,11 @@ package board
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -21,11 +21,11 @@ const (
 	commitButton  = " Commit "
 	failedButton  = " Open "
 	workerMark    = "& " // goes before what a session runs in the background
-	cardEdge      = 1    // columns left of a card's text
+	cardEdge      = 2    // columns left of a card's text: the stripe of its state, and a space
 	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ " // goes before the name of a branch on a card
 	nextLead      = "Next: "
-	clearedNote   = "cleared" // stands where the button is on a card that needs the user
+	clearedNote   = "cleared" // goes after the state of a session that the user cleared
 	waitsNote     = " waits"  // goes after the name of a worker that waits
 )
 
@@ -46,61 +46,58 @@ const pulsePace = 3
 // beat returns the frame of the pulse at the model's turn of the spinner.
 func (m model) beat() string { return pulse[m.frame/pulsePace%len(pulse)] }
 
-// renderCard draws a card, and an empty line below it. The picked one is inverted,
-// except for its title bar, whose color tells the state of the session.
+// renderCard draws a card, and an empty line below it. One whose session is open has a ground of
+// its own, and a stripe at its left when it needs the user or is unread. The picked one has
+// another ground, and under its text the button of a session that needs the user.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
-	on := over(m.mix(m.ink(gray), 0.13))
-	if picked {
-		on = invert
+	s, isOpen := m.session(p)
+	title, name, right := p.Name, normal, []span(nil)
+	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil && parts[2] != "" {
+		title = parts[2]
 	}
-	line := func(left ...span) string {
-		return paint(width, on, append([]span{{" ", normal}}, left...), nil)
+	var ground color.Color
+	stripe, muted := normal, m.muted()
+	if isOpen {
+		name = bold
+		if m.background != nil {
+			ground = m.ink(body)
+		}
+		if s.state.needsYou() || s.state == stateUnread {
+			stripe = normal.Background(m.strong(s.state.cardHue()))
+		}
+		if !s.since.IsZero() {
+			right = []span{{" " + age(time.Since(s.since)), muted}}
+		}
+	}
+	if picked {
+		ground = m.deepGround()
+	}
+	var lines []string
+	line := func(right []span, left ...span) {
+		edge := []span{{" ", stripe}, {strings.Repeat(" ", cardEdge-1), normal}}
+		lines = append(lines, row(width, ground, append(edge, left...), append(right, span{" ", normal})))
 	}
 
-	number, title := "", p.Name
-	if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
-		number, title = parts[1], parts[2]
-	}
-	s, isOpen := m.session(p)
-	folder := locationOf(p, s.did, title)
-	inner := max(1, width-2*cardEdge)
-	var lines []string
-	// plain is the name of a card without a bar.
-	plain := func() {
-		for _, text := range wrap(strings.TrimSpace(number+" "+title), inner, maxTitleLines) {
-			lines = append(lines, line(span{text, bold}))
+	inner := max(1, width-cardEdge-1)
+	for i, text := range wrap(title, max(1, inner-spanWidth(right)), maxTitleLines) {
+		if i > 0 {
+			right = nil
 		}
-		if folder != "" {
-			lines = append(lines, line(span{folder, dim}))
-		}
+		line(right, span{text, name})
 	}
+	place := locationOf(p, s.did, title)
 	if isOpen {
-		if s.tab != "" {
-			number = s.tab + "  " + number
-		}
 		badge := s.state.traits()
-		if badge.fill == 0 {
-			plain()
-		} else {
-			lines = append(lines, m.titleBar(s, number, title, folder, width)...)
+		status := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
+		if s.cleared {
+			status = append(status, span{"  " + clearedNote, muted})
 		}
-		status := []span{{badge.mark + " ", bold.Foreground(m.ink(badge.hue))}, {badge.word, normal}}
-		if model := modelText(s.did.Model); model != "" {
-			// The model's name is red text. On the picked card, whose colors are swapped,
-			// a red background that is swapped as well keeps it text, not a block.
-			named := m.modelInk()
-			if picked {
-				named = bold.Background(m.onPicked(brick)).Reverse(true)
-			}
-			status = append(status, span{"  " + model, named})
-		}
-		lines = append(lines, line(status...))
-	} else {
-		plain()
-	}
-	if isOpen {
+		line(nil, status...)
 		for _, spans := range m.sessionLines(s, inner) {
-			lines = append(lines, line(spans...))
+			line(nil, spans...)
+		}
+		if s.tab != "" {
+			place = strings.TrimSpace(s.tab + "  " + place)
 		}
 	} else {
 		note := noSession
@@ -112,7 +109,14 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		if p.Status != "" && columnOf(p.Status) == unsorted {
 			note = p.Status + ", " + note
 		}
-		lines = append(lines, line(span{note, dim}))
+		line(nil, span{note, muted})
+	}
+	if place != "" {
+		line(nil, span{place, muted})
+	}
+	if label := s.button(); picked && isOpen && label != "" {
+		line(nil)
+		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -131,7 +135,7 @@ func folderOf(p project.Project, did claude.Activity) string {
 	return ""
 }
 
-// locationOf is the line under a card's name: the folder that its session works in, unless the
+// locationOf is where a card's session is: the folder that its session works in, unless the
 // title names that folder already, and the branch that the folder is on, as in "proj/ @ main".
 // A session that has left the folder where it started tells no branch: the one it tells is
 // that of where it is now. The line is empty when the card has no folder to name.
@@ -150,98 +154,23 @@ func locationOf(p project.Project, did claude.Activity, title string) string {
 	return strings.Join(parts, " ")
 }
 
-// titleBar is the top of a card whose session is open: its name, on a bar of the color of
-// what Claude Code is doing, and for how long. A folder, when there is one, has a line of
-// its own on the bar, under the name.
-func (m model) titleBar(s session, number, name, folder string, width int) []string {
-	badge := s.state.traits()
-	tint := m.ink(badge.hue)
-	ground := m.mix(tint, badge.fill)
-	// A bar has the color, so its text is plain, and dark or light on a bar of the color alone.
-	title, note := bold, normal
-	switch {
-	case badge.fill == 1:
-		ground, note = tint, normal.Foreground(m.ink(solid))
-		title = note.Bold(true)
-	case badge.hue == gray:
-		note = dim
-	}
-	if ground == nil {
-		// Without a bar, the text has the color.
-		title = bold.Foreground(tint)
-	}
-	prefix := ""
-	if number != "" {
-		prefix = number + "  "
-	}
-	var right []span
-	if !s.since.IsZero() {
-		right = []span{{" " + age(time.Since(s.since)) + " ", note}}
-	}
-	room := width - cardEdge - lipgloss.Width(prefix) - spanWidth(right)
-	indent := span{strings.Repeat(" ", cardEdge), normal}
-	var lines []string
-	for i, text := range wrap(name, max(1, room), maxTitleLines) {
-		if i == 0 {
-			lines = append(lines, row(width, ground, []span{indent, {prefix, title}, {text, title}}, right))
-			continue
-		}
-		// A second line has the whole width, and starts under the first.
-		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {text, title}}, nil))
-	}
-	if folder != "" {
-		lines = append(lines, row(width, ground, []span{indent, {strings.Repeat(" ", lipgloss.Width(prefix)), normal}, {folder, note}}, nil))
-	}
-	return lines
-}
-
-// sessionLines is what a card tells about its open session: what Claude asks for, what it
-// is doing, or what it said last.
+// sessionLines is what a card tells about its open session: what Claude asks for, or what it
+// said last, and what runs in the background.
 func (m model) sessionLines(s session, width int) [][]span {
-	did, tint := s.did, m.ink(s.state.traits().hue)
+	did := s.did
 	var lines [][]span
 	switch {
-	case s.state.needsYou():
-		for _, text := range wrap(s.asks(), width, maxAskLines) {
-			lines = append(lines, []span{{text, bold.Foreground(tint)}})
-		}
-		lines = append(lines, m.workerLines(s, width)...)
-		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(tint)
-		lines = append(lines, nil, []span{{s.button(), pressed}, {"  " + openKey, dim}})
-	case s.cleared:
+	case s.state.needsYou(), s.cleared:
 		// What a cleared session asks stays on its card, for the user to answer later.
 		for _, text := range wrap(s.asks(), width, maxAskLines) {
-			lines = append(lines, []span{{text, bold.Foreground(tint)}})
+			lines = append(lines, []span{{text, normal}})
 		}
 		lines = append(lines, m.workerLines(s, width)...)
-		lines = append(lines, nil, []span{{clearedNote, dim}, {"  " + openKey, dim}})
 	case s.state == stateWorking:
-		// What Claude said last comes first, in words, and under it what it does now.
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
-		var doing [][]span
-		// The steps of a turn that is over are not what the session does now.
-		for i := len(did.Steps) - 1; i >= 0 && len(doing) < maxDoingLines && s.busy(); i-- {
-			step := did.Steps[i]
-			if step.Said {
-				continue
-			}
-			// A command shows as what it is for, when Claude said so, and else as it is.
-			mark, text := doingMark, cmp.Or(step.Note, step.Text)
-			if step.Command && step.Note == "" {
-				mark = "$ "
-			}
-			text = ansi.Truncate(text, max(1, width-lipgloss.Width(mark)), "...")
-			doing = append([][]span{{{mark, normal.Foreground(m.ink(cyan))}, {text, dim}}}, doing...)
-		}
-		lines = append(lines, doing...)
 		lines = append(lines, m.workerLines(s, width)...)
-		frame, note := spinner[m.frame%len(spinner)], "at work"
-		if !s.busy() {
-			note = "in the background"
-		}
-		lines = append(lines, []span{{frame + " ", bold.Foreground(m.ink(cyan))}, {note, dim}})
 	case s.state.isOver() && did.Goal+did.Next != "":
 		// The goal of the session comes first, from its recap. Under it goes the next
 		// step that the recap names, or else what Claude said last, which is newer then.
@@ -259,14 +188,14 @@ func (m model) sessionLines(s session, width int) [][]span {
 			switch {
 			case under == "":
 			case i == 0 && cut && did.Next != "":
-				lines = append(lines, []span{{label + " ", bold}, {rest, dim}})
+				lines = append(lines, []span{{label + " ", bold}, {rest, m.muted()}})
 			default:
-				lines = append(lines, []span{{text, dim}})
+				lines = append(lines, []span{{text, m.muted()}})
 			}
 		}
 	case did.Text != "":
 		for _, text := range wrap(did.Text, width, maxSaidLines) {
-			lines = append(lines, []span{{text, dim}})
+			lines = append(lines, []span{{text, normal}})
 		}
 	}
 	return lines
@@ -292,13 +221,12 @@ func (m model) workerLines(s session, width int) [][]span {
 		}
 	}
 	var lines [][]span
-	mark := span{workerMark, normal.Foreground(m.ink(cyan))}
 	for i, name := range names {
 		if rest := len(names) - i; i == maxWorkerLines-1 && rest > 1 {
-			lines = append(lines, []span{mark, {fmt.Sprintf("%d more in the background", rest), dim}})
+			lines = append(lines, []span{{fmt.Sprintf("%s%d more in the background", workerMark, rest), m.muted()}})
 			break
 		}
-		lines = append(lines, []span{mark, {ansi.Truncate(name, max(1, width-lipgloss.Width(workerMark)), "..."), dim}})
+		lines = append(lines, []span{{ansi.Truncate(workerMark+name, width, "..."), m.muted()}})
 	}
 	return lines
 }

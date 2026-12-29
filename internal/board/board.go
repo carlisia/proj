@@ -56,6 +56,10 @@ type Options struct {
 	// those that have given their limits, the first of them is shown.
 	ProviderFile string
 
+	// Rounded gives the names that are lit in the header round ends, for a terminal that has the
+	// characters for them, which few fonts have. Without it the ends are square.
+	Rounded bool
+
 	// Committed reports whether a commit that Claude left for the user has been made. When
 	// it is nil, such a commit counts as ready until the session's next turn. It is never
 	// called concurrently.
@@ -166,6 +170,12 @@ type model struct {
 		key          string
 		opens, moved bool
 		over         int // -1 beside the columns
+
+		// under is the card that was under the pointer once this one was selected, which gives
+		// it another height. It is mostly this one.
+		under int
+
+		unsorted bool // whether Unsorted has a column for the card, though it is empty
 	}
 
 	// The cards to select on the way into a filter and back out of it.
@@ -496,9 +506,13 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 // click selects what is under the pointer. A card selected before opens on the release.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.hush()
-	m.held.key, m.aimed = "", aim{}
-	if y == m.viewRow() && !m.short() && m.headerHeight() > 0 {
-		for _, name := range m.viewNames() {
+	m.held.key, m.held.unsorted, m.aimed = "", false, aim{}
+	if y == viewRow && !m.short() && m.headerHeight() > 0 {
+		names := m.viewNames()
+		if m.view == projectsView {
+			names = m.headRow().names
+		}
+		for _, name := range names {
 			if x >= name.x && x < name.x+lipgloss.Width(name.text) {
 				m.show(name.view)
 				return m, nil
@@ -512,10 +526,11 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 		m.goToCategory(category)
 		return m, nil
 	}
-	if m.headerHeight() > 0 && y == m.chipRow() {
-		for _, c := range m.chips() {
-			if x >= c.x && x < c.x+lipgloss.Width(c.text) {
+	if y == viewRow && m.headerHeight() > 0 {
+		for _, c := range m.headRow().chips {
+			if x >= c.x && x < c.end() {
 				m.setFilter(c.filter)
+				break
 			}
 		}
 		return m, nil
@@ -535,7 +550,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	column, card, button := m.at(x, y)
+	column, card := m.at(x, y)
 	if column < 0 {
 		return m, nil
 	}
@@ -546,11 +561,13 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	if card < 0 && column == m.column {
 		return m, nil
 	}
-	opens := button || card >= 0 && column == m.column && card == m.index()
+	opens := card >= 0 && column == m.column && card == m.index()
 	m.column = column
 	m.selectCard(max(card, m.first[column]))
 	if card >= 0 {
 		m.held.key, m.held.opens, m.held.moved = m.picked, opens, false
+		m.settle()
+		_, m.held.under = m.at(x, y)
 	}
 	return m, nil
 }
@@ -558,6 +575,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 // release ends what click and drag began with a card.
 func (m model) release(x, y int) (model, tea.Cmd) {
 	held := m.held
+	column, card := m.at(x, y) // while the columns are as they were for the held card
 	m.held.key = ""
 	if held.key == "" || held.key != m.current() {
 		return m, nil
@@ -569,7 +587,6 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 		return m, nil
 	}
 	m.report("", nil)
-	column, card, _ := m.at(x, y)
 	switch {
 	case column < 0:
 	case column != m.column:
@@ -609,7 +626,7 @@ func (m *model) look() {
 }
 
 // follows are the filters that the view goes to with the selected card, the narrowest first.
-var follows = []filter{working, unread, needsYou, open}
+var follows = []filter{working, unread, needsYou, idle, open}
 
 // follow keeps the selected card in view when a look finds its session in another state than
 // it was in, or open when it was not, and the filter no longer lets the card through: the

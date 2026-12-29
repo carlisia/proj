@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,11 @@ import (
 )
 
 const aDay = 24 * time.Hour
+
+// usageBar is the bar of a limit in the usage table with this many of its cells filled.
+func usageBar(used int) string {
+	return strings.Repeat("\u2501", used) + strings.Repeat("\u2500", meterWidth-used)
+}
 
 // headerText returns the lines of the header, without colors.
 func headerText(m model) []string {
@@ -34,18 +40,18 @@ func TestWindowName(t *testing.T) {
 	for w, want := range map[time.Duration]string{
 		0:                           "",
 		-time.Hour:                  "",
-		30 * time.Minute:            "30-minute",
-		5 * time.Hour:               "5-hour",
-		299 * time.Minute:           "5-hour",
-		aDay:                        "24-hour",
-		7 * aDay:                    "Weekly",
-		7*aDay - time.Minute:        "Weekly",
-		30 * aDay:                   "30-day",
-		30*aDay - time.Minute:       "30-day",
-		2*aDay - time.Nanosecond:    "48-hour",
-		2 * aDay:                    "2-day",
-		2*time.Hour - time.Second:   "120-minute",
-		2*time.Hour + 1*time.Second: "2-hour",
+		30 * time.Minute:            "30m",
+		5 * time.Hour:               "5h",
+		299 * time.Minute:           "5h",
+		aDay:                        "24h",
+		7 * aDay:                    "Week",
+		7*aDay - time.Minute:        "Week",
+		30 * aDay:                   "30d",
+		30*aDay - time.Minute:       "30d",
+		2*aDay - time.Nanosecond:    "48h",
+		2 * aDay:                    "2d",
+		2*time.Hour - time.Second:   "120m",
+		2*time.Hour + 1*time.Second: "2h",
 	} {
 		if got := windowName(w); got != want {
 			t.Errorf("%v is %q, want %q", w, got, want)
@@ -68,77 +74,43 @@ func TestClockHasADateBeyondAWeek(t *testing.T) {
 	}
 }
 
-// The title has the length of the window, and a limit that is not under it has its own, once.
+// A limit that every model counts toward is named by its window, and another by what counts toward
+// it, with its window unless that is the week.
 func TestLimitsAreNamedByTheirWindow(t *testing.T) {
 	const month = 30 * aDay
-	jan := func(left time.Duration) string { return time.Now().Add(left + 30*time.Second).Format("Jan 2") }
-	for _, tt := range []struct {
-		what   string
-		limits []usage.Limit
-		want   []string // in the header, in this order
-		not    string
-	}{
-		{"one of 30 days", []usage.Limit{ofWindow("All models", 9, month, 15*aDay+11*time.Hour)},
-			[]string{"30-day limit, resets " + jan(15*aDay+11*time.Hour), "  15d 11h left", "All models  \u2501", "  9%  (~18% at reset)"}, "Weekly"},
-		{"the first tenth of one", []usage.Limit{ofWindow("All models", 9, month, 28*aDay)},
-			[]string{"30-day limit", "  9%"}, "at reset"},
-		{"Claude's of 5 hours", []usage.Limit{ofWindow("5h", 42, 5*time.Hour, 2*time.Hour), ofWindow("All models", 59, 7*aDay, 2*aDay)},
-			[]string{" 5h          \u2501", "Weekly limit", "All models  \u2501"}, "5-hour"},
-		{"another's of 5 hours", []usage.Limit{ofWindow("All models", 42, 5*time.Hour, 2*time.Hour), ofWindow("All models", 59, 7*aDay, 2*aDay)},
-			[]string{" 5-hour: All models  \u2501", "Weekly limit", " All models          \u2501"}, "Weekly:"},
-		{"two long ones", []usage.Limit{ofWindow("All models", 42, 7*aDay, 2*aDay), ofWindow("All models", 9, month, 15*aDay)},
-			[]string{"Weekly limit", " All models          \u2501", " 30-day: All models  \u2501", "resets " + jan(15*aDay)}, "30-day limit"},
-		{"named by its length alone", []usage.Limit{ofWindow("", 42, 5*time.Hour, 2*time.Hour)}, []string{" 5-hour  \u2501"}, ":  "},
-		{"of a length not known", []usage.Limit{ofWindow("All models", 42, 0, 2*time.Hour)}, []string{" All models  \u2501", "42%  resets "}, "limit"},
+	for want, l := range map[string]usage.Limit{
+		"5h":         ofWindow("5h", 1, 5*time.Hour, time.Hour),
+		"5h ":        ofWindow("All models", 1, 5*time.Hour, time.Hour),
+		"Week":       ofWindow("All models", 1, 7*aDay, aDay),
+		"30d":        ofWindow("", 1, month, aDay),
+		"Fable":      ofWindow("Fable", 1, 7*aDay, aDay),
+		"Spark 5h":   ofWindow("Spark", 1, 5*time.Hour, time.Hour),
+		"Large 30d":  ofWindow("Large", 1, month, aDay),
+		"All models": ofWindow("All models", 1, 0, time.Hour),
+		"Large":      ofWindow("Large", 1, 0, time.Hour),
 	} {
-		text := strings.Join(headerText(providersBoard(t, "Codex", toldNow(tt.limits...))), "\n")
-		rest := text
-		for _, want := range tt.want {
-			_, after, ok := strings.Cut(rest, want)
-			if !ok {
-				t.Errorf("%s: no %q where it should be in:\n%s", tt.what, want, text)
-				break
-			}
-			rest = after
-		}
-		if strings.Contains(text, tt.not) {
-			t.Errorf("%s: there is %q in:\n%s", tt.what, tt.not, text)
+		if got := limitName(l); got != strings.TrimSpace(want) {
+			t.Errorf("%+v is %q, want %q", l, got, want)
 		}
 	}
 }
 
-// A limit without a known reset has its bar, and says nothing about one. One that has been
-// reset is left out all the same.
+// A limit without a known reset has its bar and its share, and says nothing of what is to come.
+// One that has been reset is left out all the same.
 func TestLimitWithoutAKnownReset(t *testing.T) {
 	month := usage.Limit{Name: "All models", Used: 40, Window: 30 * aDay}
 	hours := usage.Limit{Name: "5h", Used: 95, Window: 5 * time.Hour}
 	ended := ofWindow("Ended", 7, 30*aDay, -time.Hour)
-	bar := func(used int) string {
-		return strings.Repeat("\u2501", used) + strings.Repeat("\u2500", meterWidth-used)
-	}
 	for _, width := range []int{160, 100} {
-		m := update(providersBoard(t, "Codex", toldNow(hours, ended, month)), tea.WindowSizeMsg{Width: width, Height: 30})
-		text := strings.Join(headerText(m), "\n")
-		for _, want := range []string{"5h          " + bar(19) + "   95%  ", "30-day limit   ", "All models  " + bar(8) + "   40%  "} {
-			if !strings.Contains(text, want) {
-				t.Errorf("at %d, no %q in:\n%s", width, want, text)
+		lines := headerText(update(providersBoard(t, "Codex", toldNow(hours, ended, month)), tea.WindowSizeMsg{Width: width, Height: 30}))
+		for i, want := range []string{"  5h   " + usageBar(8) + " 95%", "  30d  " + usageBar(3) + " 40%"} {
+			if !strings.HasSuffix(lines[i], want) {
+				t.Errorf("at %d, line %d does not end in %q:\n%s", width, i, want, strings.Join(lines, "\n"))
 			}
 		}
-		for _, not := range []string{"reset", "left", "Ended", "limit,"} {
-			if strings.Contains(text, not) {
-				t.Errorf("at %d, there is %q in:\n%s", width, not, text)
-			}
+		if text := strings.Join(lines, "\n"); len(lines) != 3 || strings.Contains(text, "Ended") || strings.Contains(text, "resets") {
+			t.Errorf("at %d, there is more in:\n%s", width, text)
 		}
-	}
-	// One that has a reset tells of it under a title that has none.
-	known := ofWindow("Large", 40, 30*aDay, 15*aDay)
-	text := strings.Join(headerText(providersBoard(t, "Codex", toldNow(month, known))), "\n")
-	if want := "40%  (~80% at reset)  resets " + known.Resets.Format("Jan 2"); !strings.Contains(text, want) {
-		t.Errorf("no %q in:\n%s", want, text)
-	}
-	text = strings.Join(headerText(providersBoard(t, "Codex", toldNow(known, month))), "\n")
-	if strings.Count(text, "resets ") != 1 {
-		t.Errorf("not one reset, that of the title, in:\n%s", text)
 	}
 }
 
@@ -154,13 +126,13 @@ func TestProviderWithoutLimits(t *testing.T) {
 		want   string
 		bar    bool
 	}{
-		{"a balance", usage.Limits{Balance: "$17.46 of credit left"}, "$17.46 of credit left  \n", false},
+		{"a balance", usage.Limits{Balance: "$17.46 of credit left"}, "  Codex  $17.46 of credit left\n", false},
 		{"an old balance", usage.Limits{Balance: "$17.46 of credit left", At: time.Now().Add(-26 * time.Minute)}, "26m ago", false},
-		{"a balance beside a limit", both, "$5.00 of credit left  ", true},
-		{"stopped", usage.Limits{Unknown: "signed out"}, "limits not known: signed out  \n", false},
-		{"stopped long ago", usage.Limits{Unknown: "signed out", At: time.Now().Add(-3 * time.Hour)}, "limits not known: signed out  \n", false},
-		{"stopped without a reason", usage.Limits{}, "limits not known  \n", false},
-		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "limits not known  \n", false},
+		{"a balance beside a limit", both, "  2/2    $5.00 of credit left", true},
+		{"stopped", usage.Limits{Unknown: "signed out"}, "  Codex  limits not known: signed out\n", false},
+		{"stopped long ago", usage.Limits{Unknown: "signed out", At: time.Now().Add(-3 * time.Hour)}, "  Codex  limits not known: signed out\n", false},
+		{"stopped without a reason", usage.Limits{}, "  Codex  limits not known\n", false},
+		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "  Codex  limits not known\n", false},
 		{"a long reason", usage.Limits{Unknown: strings.Repeat("no answer ", 20)}, "limits not known: no answer no answer ", false},
 	} {
 		for _, width := range []int{160, 100, minMetersWidth} {
@@ -175,15 +147,16 @@ func TestProviderWithoutLimits(t *testing.T) {
 			}
 		}
 	}
-	// With no other provider there is nothing to tell it from, and the header is without it.
+	// With no other provider there is nothing to tell it from, and it has no name.
 	alone := tell(providersBoard(t, "Claude", claude), usage.Limits{Unknown: "signed out"})
-	if text := strings.Join(headerText(alone), "\n"); strings.Contains(text, "not known") {
+	if text := strings.Join(headerText(alone), "\n"); !strings.Contains(text, "   limits not known: signed out\n") || strings.Contains(text, "Claude") {
 		t.Errorf("one provider alone:\n%s", text)
 	}
 }
 
-// Among several providers the first line has the name and the place of the one that is up, in
-// both views, and no provider makes the header another height or moves what is under it.
+// Among several providers the usage table has the name of the one that is up on its first line, and
+// the place among them under it, in both views. No provider makes the header another height or
+// moves what is beside the table or under it.
 func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 	week, month := ofWindow("All models", 59, 7*aDay, 2*aDay), ofWindow("All models", 9, 30*aDay, 15*aDay)
 	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
@@ -191,46 +164,39 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 	amp, stopped := usage.Limits{Balance: "$17.46 of credit left"}, usage.Limits{Unknown: "signed out"}
 	names := []string{"Claude", "Codex", "Amp", "Cursor"}
 	for _, tt := range []struct {
-		what         string
-		claude       usage.Limits
-		wide, narrow int // how many lines the header has over the list
+		what   string
+		claude usage.Limits
+		height int // of the header
 	}{
-		{"two limits", toldNow(week, fable), 6, 5},
-		{"all three", toldNow(hours, week, fable), 7, 6},
-		{"one limit", toldNow(week), 5, 4},
-		{"nothing longer than a line", amp, 3, 3},
+		{"two limits", toldNow(week, fable), 3},
+		{"all three", toldNow(hours, week, fable), 4},
+		{"more than there is room for", toldNow(hours, week, fable, month, week), 4},
+		{"one limit", toldNow(week), 3},
+		{"a balance", amp, 3},
 	} {
 		for _, size := range [][2]int{{160, 40}, {130, 36}, {100, 30}, {minMetersWidth, minHeight}} {
-			codex := toldNow(month)
-			want := tt.wide
-			if size[1] < minRoomyHeight {
-				want = tt.narrow
-			}
-			if tt.what == "nothing longer than a line" {
-				codex = amp
-				if size[1] >= minRoomyHeight {
-					want++ // the empty line over the views
-				}
-			}
-			m := providersBoard(t, strings.Join(names, " "), tt.claude, codex, amp, amp)
-			m = update(tell(m, tt.claude, codex, amp, stopped), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m := providersBoard(t, strings.Join(names, " "), tt.claude, toldNow(month), amp, amp)
+			m = update(tell(m, tt.claude, toldNow(month), amp, stopped), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			for _, view := range []view{sessionsView, projectsView} {
 				m.show(view)
 				under := func(m model) string {
 					return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight():], "\n")
 				}
-				height, rest := m.headerHeight(), under(m)
-				if view == sessionsView && height != want {
-					t.Errorf("%s, %v: the header has %d lines, want %d", tt.what, size, height, want)
-				}
+				rest, filters := under(m), chipsText(m)
 				for i, name := range names {
 					lines := headerText(m)
-					tag := fmt.Sprintf("%s %d/%d  ", name, i+1, len(names))
-					if text := strings.Join(lines, "\n"); !strings.Contains(lines[0], tag) || strings.Count(text, "/4 ") != 1 {
-						t.Errorf("%s, %v, view %d: no %q on the first line, or another:\n%s", tt.what, size, view, tag, text)
+					place := fmt.Sprintf("%d/%d", i+1, len(names))
+					at := strings.Index(lines[0], "  "+name+"  ")
+					if text := strings.Join(lines, "\n"); at < 0 || strings.Count(text, "/4") > 1 {
+						t.Errorf("%s, %v, view %d: no %s on the first line, or more than one place:\n%s", tt.what, size, view, name, text)
+						break
 					}
-					if m.headerHeight() != height || under(m) != rest {
-						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is under it", tt.what, size, view, name, m.headerHeight(), height)
+					column := ansi.StringWidth(lines[0][:at])
+					if got := ansi.Cut(lines[1], column, column+5); got != "  "+place && strings.Contains(lines[1], "/4") || size[0] >= 130 && !strings.Contains(lines[1], place) {
+						t.Errorf("%s, %v, view %d: %s is not under %s:\n%s", tt.what, size, view, place, name, strings.Join(lines, "\n"))
+					}
+					if m.headerHeight() != tt.height || under(m) != rest || view == projectsView && chipsText(m) != filters {
+						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is beside or under it", tt.what, size, view, name, m.headerHeight(), tt.height)
 					}
 					for _, line := range lines {
 						if ansi.StringWidth(line) > size[0] {
@@ -244,37 +210,189 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 	}
 }
 
-// The name and the place of a provider end in the same column whichever is up and whatever it
-// tells, over its limits and with nothing after them. An age comes before the name.
-func TestTheNameStaysWhereItIs(t *testing.T) {
-	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
-	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
-	fable.Name = "Fable"
-	month := toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))
-	old, oldCredit := month, usage.Limits{At: time.Now().Add(-3 * time.Hour), Balance: "$5.00 of credit left"}
-	old.At = time.Now().Add(-26 * time.Minute)
-	names := []string{"Claude", "Codex", "Amp", "Cursor", "Gemini", "Pi", "Zed"}
-	tells := []usage.Limits{toldNow(hours, week, fable), month, {Balance: "$17.46 of credit left"}, {Unknown: "signed out"}, {}, old, oldCredit}
-	ages := []string{"", "", "", "", "", "26m ago   ", "3h ago   "}
-	before := make([]usage.Limits, len(names))
-	for i := range before {
-		before[i] = weekOf("All models", 1)
+// The usage table is one table in both views: every column of it starts at one place, its last one
+// ends at the right end, and what a limit is about to do has the color of the limit.
+func TestTheUsageTable(t *testing.T) {
+	now := time.Now()
+	hours, week, fable := ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second), ofWindow("All models", 41, 7*aDay, 3*aDay), ofWindow("Fable", 5, 7*aDay, 3*aDay)
+	short := func(l usage.Limit) string { return clock(l.Resets, now) }
+	early := ofWindow("Large", 0, 30*aDay, 29*aDay)
+	spent := ofWindow("All models", 100, 7*aDay, 3*aDay)
+	soon := ofWindow("Spark", 90, 5*time.Hour, 3*time.Hour)
+	runs := outlook(soon, now)
+	if !strings.HasPrefix(runs, "runs out ") {
+		t.Fatalf("the limit that runs out says %q", runs)
 	}
-	board := tell(providersBoard(t, strings.Join(names, " "), before...), tells...)
-	for _, view := range []view{sessionsView, projectsView} {
-		board.show(view)
-		for _, width := range []int{minMetersWidth, 91, 100, 129, minWordsWidth, 160, 200} {
-			for _, height := range []int{minHeight, 30, minRoomyHeight} {
-				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
-				for i, name := range names {
-					first := strings.Split(ansi.Strip(m.header()), "\n")[0]
-					tag := fmt.Sprintf("%s%s %d/%d", ages[i], name, i+1, len(names))
-					if at := strings.Index(first, tag); at < 0 || ansi.StringWidth(first[:at]+tag) != width-len(metersMargin) || !strings.HasSuffix(first[:at], "  ") {
-						t.Errorf("view %d, %dx%d: %q does not end in column %d: %q", view, width, height, tag, width-len(metersMargin), first)
-					}
-					m = press(m, usageKey)
+	codex := weekOf("All models", 1)
+	for _, tt := range []struct {
+		what   string
+		limits usage.Limits
+		want   []string
+		warns  []hue
+	}{
+		{"as drawn", toldNow(hours, week, fable), []string{
+			"Claude  5h     " + usageBar(3) + " 38%  ~94% by " + short(hours),
+			"1/2     Week   " + usageBar(3) + " 41%  ~71% by " + short(week),
+			"        Fable  " + usageBar(1) + " 5%   ~8% by " + short(fable),
+		}, []hue{yellow, green, green}},
+		{"the rest that it can say", toldNow(early, spent, soon), []string{
+			"Claude  Large 30d  " + usageBar(0) + " 0%    resets " + short(early),
+			"1/2     Week       " + usageBar(8) + " 100%  used up, resets " + short(spent),
+			"        Spark 5h   " + usageBar(7) + " 90%   " + runs,
+		}, []hue{green, red, red}},
+		{"those that warn come first of too many", toldNow(week, fable, early, soon, hours), []string{
+			"Claude  Spark 5h  " + usageBar(7) + " 90%  " + runs,
+			"1/2     5h        " + usageBar(3) + " 38%  ~94% by " + short(hours),
+			"+1 more Week      " + usageBar(3) + " 41%  ~71% by " + short(week),
+			"        Fable     " + usageBar(1) + " 5%   ~8% by " + short(fable),
+		}, []hue{red, yellow, green, green}},
+	} {
+		board := update(providersBoard(t, "Claude Codex", tt.limits, codex), tea.WindowSizeMsg{Width: 170, Height: 40})
+		board.background = color.Black
+		widest := 0
+		for _, line := range tt.want {
+			widest = max(widest, ansi.StringWidth(line))
+		}
+		for _, view := range []view{sessionsView, projectsView} {
+			board.show(view)
+			cells := screenCells(board.render())
+			for i, want := range tt.want {
+				var got strings.Builder
+				line := cells[i][170-widest-usageGap:]
+				for _, c := range line {
+					got.WriteString(c.text)
+				}
+				if strings.TrimRight(got.String(), " ") != "  "+want {
+					t.Errorf("%s, view %d: line %d is %q, want %q", tt.what, view, i, got.String(), want)
+					continue
+				}
+				bar := usageGap + strings.IndexAny(want, "\u2501\u2500")
+				share := bar + meterWidth + 1
+				ink, next := "", inkOf(slate.dark)
+				if h := tt.warns[i]; h != green {
+					ink, next = inkOf(h.dark), inkOf(h.dark)
+				}
+				last := len(line) - 1
+				for line[last].text == " " {
+					last--
+				}
+				full := strings.Contains(want, "\u2501")
+				if full && line[bar].ink != ink || line[share].ink != ink || line[last].ink != next || line[usageGap+8].ink != "" {
+					t.Errorf("%s, view %d: line %d has the inks %q, %q and %q, want %q, %q and %q", tt.what, view, i, line[bar].ink, line[share].ink, line[last].ink, ink, ink, next)
 				}
 			}
+		}
+	}
+}
+
+// A fourth limit is on the empty line under the header, and moves nothing. What the table leaves out
+// is counted at its left, in muted text also when it warns: past the fourth line, and past the only
+// one where the terminal has no room for more. A balance counts as a limit does.
+func TestTheUsageTableCountsWhatItLeavesOut(t *testing.T) {
+	close := ofWindow("Close", 65, 5*time.Hour, time.Hour)
+	calm := func(n int) []usage.Limit {
+		var each []usage.Limit
+		for i := range n {
+			each = append(each, ofWindow(fmt.Sprint("Calm", i), 1, 7*aDay, aDay))
+		}
+		return each
+	}
+	with := func(balance string, each ...usage.Limit) usage.Limits {
+		limits := toldNow(each...)
+		limits.Balance = balance
+		return limits
+	}
+	for _, tt := range []struct {
+		what   string
+		limits usage.Limits
+		rows   int
+		more   string
+	}{
+		{"three", with("", calm(3)...), 3, ""},
+		{"four", with("", calm(4)...), 4, ""},
+		{"five", with("", append(calm(4), close)...), 4, "+1 more"},
+		{"six", with("", append(calm(5), close)...), 4, "+2 more"},
+		{"six that warn", with("", close, close, close, close, close, close), 4, "+2 more"},
+		{"three and a balance", with("$5.00 of credit left", calm(3)...), 4, ""},
+		{"four and a balance", with("$5.00 of credit left", calm(4)...), 4, "+1 more"},
+	} {
+		for _, names := range []string{"Claude", "Claude Codex"} {
+			board := providersBoard(t, names, slices.Repeat([]usage.Limits{tt.limits}, len(strings.Fields(names)))...)
+			board.background = color.Black
+			for _, view := range []view{sessionsView, projectsView} {
+				board.show(view)
+				m := update(board, tea.WindowSizeMsg{Width: 170, Height: 40})
+				screen := strings.Split(ansi.Strip(m.render()), "\n")
+				rows := 0
+				for _, line := range screen[:4] {
+					if strings.Contains(line, "%  ") || strings.Contains(line, "credit") {
+						rows++
+					}
+				}
+				if m.headerHeight() != 4 || rows != tt.rows || strings.Contains(screen[4], "%") || strings.TrimSpace(ansi.Truncate(screen[3], 80, "")) != "" {
+					t.Errorf("%s, %s, view %d: %d rows in a header of %d lines, want %d in 4:\n%s", tt.what, names, view, rows, m.headerHeight(), tt.rows, strings.Join(screen[:6], "\n"))
+				}
+				if warns := strings.Contains(tt.more, "+") && strings.Contains(fmt.Sprint(tt.limits.Each), "Close"); warns && !strings.Contains(screen[0], "Close") {
+					t.Errorf("%s, %s, view %d: the limit that warns is not the first:\n%s", tt.what, names, view, screen[0])
+				}
+				if got := strings.Contains(screen[2], tt.more); !got || strings.Contains(strings.Join(screen[:4], "\n"), " more") != (tt.more != "") {
+					t.Errorf("%s, %s, view %d: want %q on the third line:\n%s", tt.what, names, view, tt.more, strings.Join(screen[:4], "\n"))
+				}
+				if tt.more != "" && !strings.Contains(m.header(), m.muted().Render(tt.more+" ")) {
+					t.Errorf("%s, %s, view %d: %q is not muted", tt.what, names, view, tt.more)
+				}
+			}
+		}
+		// In room for one limit alone, the rest is counted under it.
+		m := providersBoard(t, "Claude", tt.limits)
+		all := len(tt.limits.Each) + min(1, len(tt.limits.Balance))
+		alone := false
+		for room := 60; room > 10; room-- {
+			table := m.usageTable(func(int) int { return room })
+			if len(table) != 2 {
+				continue
+			}
+			alone = true
+			if got := strings.TrimSpace(ansi.Strip(row(room, nil, table[1], nil))); got != fmt.Sprintf("+%d more", all-1) {
+				t.Errorf("%s, in %d columns: under the one limit is %q", tt.what, room, got)
+			}
+		}
+		if warns := strings.Contains(fmt.Sprint(tt.limits.Each), "Close"); warns && !alone {
+			t.Errorf("%s: no width has one limit alone", tt.what)
+		}
+	}
+}
+
+// What has no room beside the views and the filters leaves the usage table a column at a time: the
+// bars, then what is to come of the limits that do not warn, and then every line but the first.
+func TestTheUsageTableGivesWay(t *testing.T) {
+	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second), ofWindow("All models", 41, 7*aDay, 3*aDay), ofWindow("Fable", 22, 7*aDay, 3*aDay))
+	m := providersBoard(t, "Claude Codex", limits, limits)
+	was := -1
+	seen := map[int]bool{}
+	for room := 80; room >= 0; room-- {
+		lines := m.usageTable(func(int) int { return room })
+		var text string
+		for _, line := range lines {
+			if spanWidth(line) > room || spanWidth(line) != spanWidth(lines[0]) {
+				t.Fatalf("in %d columns a line has %d", room, spanWidth(line))
+			}
+			text += ansi.Strip(row(spanWidth(line), nil, line, nil)) + "\n"
+		}
+		form := 0 // how much has gone
+		for i, gone := range []bool{!strings.Contains(text, "\u2501"), !strings.Contains(text, "~71%"), !strings.Contains(text, "Week"), !strings.Contains(text, "~94%"), lines == nil} {
+			if gone {
+				form = i + 1
+			}
+		}
+		if form < was || form == 1 && !strings.Contains(text, "~38%") || form <= 3 && !strings.Contains(text, "~94%") || lines != nil && !strings.Contains(text, "38%") {
+			t.Errorf("in %d columns, after form %d:\n%s", room, was, text)
+		}
+		was, seen[form] = form, true
+	}
+	for form := range 6 {
+		if form != 3 && !seen[form] {
+			t.Errorf("no width has form %d", form)
 		}
 	}
 }
@@ -282,62 +400,38 @@ func TestTheNameStaysWhereItIs(t *testing.T) {
 // With one provider the header has its limits and nothing that tells it from another: these are
 // all the cells of it.
 func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
-	all := ofWindow("All models", 59, 7*aDay, 38*time.Hour)
-	fable, hours := all, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
-	fable.Name, fable.Used = "Fable", 12
-	title, own := "Weekly limit, resets "+all.Resets.Format("Mon 3 PM"), "  resets "+clock(hours.Resets, time.Now())
+	week := ofWindow("All models", 41, 7*aDay, 3*aDay)
+	fable, hours := week, ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second)
+	fable.Name, fable.Used = "Fable", 22
+	now := time.Now()
 	every := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"
-	bar := func(used, later int) string {
-		return strings.Repeat("\u2501", used) + strings.Repeat("\u2504", later) + strings.Repeat("\u2500", meterWidth-used-later)
-	}
 	for _, tt := range []struct {
 		width, height int
 		limits        []usage.Limit
 		counts        string
-		right         []string // of each line of the header, with a tab where the room goes
+		right         []string
 	}{
-		{160, 40, []usage.Limit{all, fable}, every, []string{
-			"",
-			title + "\t  1d 14h left",
-			"",
-			"All models  " + bar(12, 4) + "   59%  (~76% at reset)",
-			"Fable       " + bar(3, 0) + "   12%  (~15% at reset)",
-			"",
+		{160, 40, []usage.Limit{week, fable}, every, []string{
+			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
+			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
-		{160, 40, []usage.Limit{hours, all, fable}, every, []string{
-			"5h          " + bar(9, 5) + "   42%  (~70% at reset)" + own,
-			title + "\t  1d 14h left",
-			"",
-			"All models  " + bar(12, 4) + "   59%  (~76% at reset)",
-			"Fable       " + bar(3, 0) + "   12%  (~15% at reset)",
-			"",
-		}},
-		{100, 30, []usage.Limit{all, fable}, "8 sessions open   ! needs you 3   + unread 1", []string{
-			"",
-			title + "\t  1d 14h left",
-			"All models  " + bar(12, 4) + "   59%",
-			"Fable       " + bar(3, 0) + "   12%",
-			"",
+		{100, 24, []usage.Limit{hours, week, fable}, "8 sessions open   ! needs you 3   + unread 1   * working 2", []string{
+			"5h     " + usageBar(3) + " 38%  ~94% by " + clock(hours.Resets, now),
+			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
+			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
 	} {
 		m := update(providersBoard(t, "Claude", toldNow(tt.limits...)), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
-		left := make([]string, len(tt.right))
-		left[m.viewRow()], left[m.viewRow()+1] = "SESSIONS 8   PROJECTS 4", tt.counts
+		left := []string{"SESSIONS 8   PROJECTS 4", tt.counts, ""}
 		widest := 0
 		for _, right := range tt.right {
-			widest = max(widest, ansi.StringWidth(strings.Replace(right, "\t", "", 1)))
+			widest = max(widest, ansi.StringWidth(right))
 		}
 		var want []string
 		for i, right := range tt.right {
-			right = strings.Replace(right, "\t", strings.Repeat(" ", widest-ansi.StringWidth(strings.Replace(right, "\t", "", 1))), 1)
-			end := ""
-			if right != "" {
-				end = right + strings.Repeat(" ", widest-ansi.StringWidth(right)) + metersMargin
-			}
-			want = append(want, ansi.Strip(row(tt.width, nil, []span{{strings.TrimRight(left[i], " "), normal}}, []span{{end, normal}})))
+			want = append(want, left[i]+strings.Repeat(" ", tt.width-len(left[i])-widest)+right+strings.Repeat(" ", widest-ansi.StringWidth(right)))
 		}
-		want[len(want)-1] = "" // the one under the header is not filled
-		if got := headerText(m); !slices.Equal(got, want) {
+		if got := headerText(m); !slices.Equal(got, append(want, "")) {
 			t.Errorf("%dx%d: the header is\n%s\nwant\n%s", tt.width, tt.height, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
@@ -411,158 +505,102 @@ func inCategories(m model, categories ...string) model {
 	return m
 }
 
-// filterLine returns the filters as a line has them that is this wide, with this one on: whole,
-// and less those that go first.
-func filterLine(m model, on filter, width int) string {
-	texts := map[filter]string{everything: " All 4 ", open: " Open 3 ", working: " Working 1 ", unread: " 1 unread ", needsYou: " 1 needs you "}
-	line := func() string {
-		var shown []string
-		for f := range filters {
-			if texts[f] != "" {
-				shown = append(shown, texts[f])
-			}
-		}
-		return strings.Join(shown, " ")
-	}
-	for _, f := range []filter{open, working, unread, everything, needsYou} {
-		if ansi.StringWidth(line()) > width && f != on {
-			texts[f] = ""
-		}
-	}
-	return line()
-}
-
-// The limits have two spaces before them at every width, and beside them are as many of the
-// counts and of the filters as fit, all of them whole.
+// The usage table over the sessions has two spaces before it at every width, and beside it are as
+// many of the counts as fit, all of them whole.
 func TestNothingTouchesTheLimits(t *testing.T) {
 	const gap = "  "
-	check := func(t *testing.T, name string, m model, whole []string) {
-		t.Helper()
-		lines, meters := strings.Split(ansi.Strip(m.header()), "\n"), m.meters()
-		if m.view == projectsView {
-			room := m.width
-			if at := m.chipRow(); at < len(meters) && meters[at] != nil {
-				room -= spanWidth(meters[at]) + len(metersMargin) + len(gap)
-			}
-			if got, want := ansi.Truncate(lines[m.chipRow()], room, ""), filterLine(m, m.filter, room); strings.TrimRight(got, " ") != strings.TrimRight(want, " ") || !strings.Contains(got, " 1 needs you ") {
-				t.Errorf("%s: the filters are %q, want %q", name, got, want)
-			}
-		}
-		for i, meter := range meters {
-			if meter == nil {
-				continue
-			}
-			left := ansi.Truncate(lines[i], m.width-spanWidth(meter)-len(metersMargin), "")
-			if ansi.StringWidth(lines[i]) != m.width || !strings.HasSuffix(left, gap) {
-				t.Errorf("%s: line %d has no gap before the limits: %q", name, i, lines[i])
-			}
-			if i == m.viewRow()+1 {
-				fits := slices.IndexFunc(whole, func(s string) bool { return ansi.StringWidth(s+gap) <= ansi.StringWidth(left) })
-				if got := strings.TrimRight(left, " "); fits < 0 || got != whole[fits] {
-					t.Errorf("%s: the counts are not the whole ones that fit: %q", name, lines[i])
-				}
-			}
-			if i == m.viewRow() && !strings.HasPrefix(left, "SESSIONS 8   PROJECTS 4"+gap) {
-				t.Errorf("%s: a view is cut: %q", name, lines[i])
-			}
-		}
-	}
 	for _, f := range headerFrames() {
 		list := f.board(t)
 		if list.view == projectsView {
-			continue // its limits are those of another frame, whose projects are drawn below
+			continue
 		}
 		var whole []string // the counts, and then less and less of the last ones
 		for spans := list.counts(); len(spans) > 0; spans = spans[:max(0, len(spans)-2)] {
 			whole = append(whole, ansi.Strip(row(spanWidth(spans), nil, spans, nil)))
 		}
-		projects := onProjects(list)
-		for _, b := range []struct {
-			what string
-			m    model
-			on   map[int]filter // the filter that is on, by the height
-		}{
-			{"sessions", list, map[int]filter{30: everything, 40: everything}},
-			{"projects", projects, map[int]filter{30: everything, 40: working}},
-			{"categories", inCategories(projects, "personal", "work"), map[int]filter{minHeight: working, 40: everything}},
-		} {
-			for width := minMetersWidth; width <= 200; width++ {
-				for height, on := range b.on {
-					m := b.m
-					m.width, m.height, m.filter = width, height, on
-					check(t, fmt.Sprintf("%s, %s, %dx%d, filter %d", f.name, b.what, width, height, on), m, whole)
+		for width := minMetersWidth; width <= 200; width++ {
+			m := list
+			m.width, m.height = width, 30
+			lines := strings.Split(ansi.Strip(m.header()), "\n")
+			table := m.usageTable(func(int) int { return width - usageGap - spanWidth(m.title()) })
+			if table == nil {
+				t.Fatalf("%s, %d columns: no table", f.name, width)
+			}
+			for i, line := range table {
+				left := ansi.Truncate(lines[i], width-spanWidth(line), "")
+				if ansi.StringWidth(lines[i]) != width || !strings.HasSuffix(left, gap) {
+					t.Errorf("%s, %d columns: line %d has no gap before the table: %q", f.name, width, i, lines[i])
+				}
+				if i == 0 && !strings.HasPrefix(left, "SESSIONS 8   PROJECTS 4"+gap) {
+					t.Errorf("%s, %d columns: a view is cut: %q", f.name, width, lines[i])
+				}
+				if i == 1 {
+					left, _, _ = strings.Cut(left, "26m ago")
+					fits := slices.IndexFunc(whole, func(s string) bool { return ansi.StringWidth(s+gap) <= ansi.StringWidth(left) })
+					if got := strings.TrimRight(left, " "); fits < 0 || got != whole[fits] {
+						t.Errorf("%s, %d columns: the counts are not the whole ones that fit: %q", f.name, width, lines[i])
+					}
 				}
 			}
 		}
 	}
 }
 
-// Where the terminal itself is too narrow for the filters, they are whole too, and a click
-// on what is there sets it. Under its least height the header is one line, which has the
-// category that is up as well.
-func TestFiltersAreWholeOnANarrowTerminal(t *testing.T) {
-	plain := onProjects(providersBoard(t, "Claude", toldNow()))
+// The row over the projects is never cut at the marks and the counts of its filters, and never
+// has the usage table against them. A click on either end of each filter sets it.
+func TestTheFiltersStayAtEveryWidth(t *testing.T) {
+	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, time.Hour), ofWindow("All models", 41, 7*aDay, 2*aDay), ofWindow("Fable", 22, 7*aDay, 2*aDay))
+	names := " All 4  Open 3  ! needs you 1  + unread 1  * working 1  o idle 0 "
+	marks := " All 4  Open 3  ! 1  + 1  * 1  o 0 "
+	least := " ! 1  + 1  * 1  o 0 "
+	plain := onProjects(providersBoard(t, "Claude Codex", limits, limits))
 	for what, board := range map[string]model{"no category": plain, "a category": inCategories(plain, "personal"), "more of them": inCategories(plain, "personal", "work")} {
-		for width := 21; width < minMetersWidth; width++ {
-			for _, height := range []int{12, 30} {
+		named := false
+		for width := ansi.StringWidth(" All 4 " + least); width <= 200; width++ {
+			if width == minMetersWidth {
+				named = false // the usage comes in, which takes the room of the names
+			}
+			for _, height := range []int{12, 40} {
 				m := update(board, tea.WindowSizeMsg{Width: width, Height: height})
-				for _, on := range []filter{everything, working, needsYou} {
-					m.filter = on
-					line := strings.Split(ansi.Strip(m.header()), "\n")[m.chipRow()]
-					room := width
-					if m.short() {
-						room -= ansi.StringWidth(m.in(m.category))
+				line := ansi.Strip(strings.Split(m.header(), "\n")[viewRow])
+				got := chipsText(m)
+				if !strings.HasSuffix(got, least) && got != names || !strings.HasPrefix(got, " All 4 ") || width >= ansi.StringWidth(marks) && got != names && got != marks || ansi.StringWidth(line) != width {
+					t.Fatalf("%s, %dx%d: the filters are %q in %q", what, width, height, got, line)
+				}
+				if height == 40 {
+					if named && got != names {
+						t.Errorf("%s: the names of the filters go again at %d columns", what, width)
 					}
-					want := filterLine(m, on, room)
-					if m.short() && !strings.Contains(want, "needs you") && ansi.StringWidth(want+"  1 needs you ") <= width {
-						want += "  1 needs you " // which goes after the name of the category
+					named = got == names
+				}
+				told := !m.short() && strings.Contains(line, "Claude")
+				if told != (!m.short() && width >= minMetersWidth) || told && !strings.HasPrefix(ansi.Cut(line, m.headRow().chips[filters-1].end(), width), "  ") {
+					t.Errorf("%s, %dx%d: the usage is not beside the filters, apart: %q", what, width, height, line)
+				}
+				for _, c := range m.headRow().chips {
+					if c.filter == idle {
+						continue // which has nothing, and gives way
 					}
-					if !strings.HasPrefix(line, want) || strings.Contains(strings.TrimPrefix(line, want), "needs") || ansi.StringWidth(line) != width {
-						t.Errorf("%s, %dx%d, filter %d: %q, want %q", what, width, height, on, line, want)
-					}
-					for _, c := range m.chips() {
-						clicked, _ := m.click(c.x, m.chipRow())
-						if x := ansi.StringWidth(line[:max(0, strings.Index(line, c.text))]); c.text != "" && (x != c.x || clicked.filter != c.filter) {
-							t.Errorf("%s, %dx%d: a click on %q misses it", what, width, height, c.text)
+					for _, x := range []int{c.x, c.end() - 1} {
+						on := update(m, tea.MouseClickMsg{X: x, Y: viewRow, Button: tea.MouseLeft})
+						if on.filter != c.filter || !strings.Contains(chipsText(on), c.text) {
+							t.Errorf("%s, %dx%d: a click on %q sets filter %d", what, width, height, c.text, on.filter)
 						}
 					}
 				}
 			}
 		}
-	}
-}
-
-// The filters that let nothing through are the first to go beside a limit, but for the one of
-// what needs the user, which goes last with nothing in it too.
-func TestEmptyFiltersGoFirst(t *testing.T) {
-	limits := []usage.Limits{toldNow(ofWindow("All models", 59, 7*aDay, 2*aDay), ofWindow("Claude Fable 5 1M", 96, 7*aDay, 2*aDay))}
-	for _, tt := range []struct {
-		state string // of every session
-		width int
-		want  string
-	}{
-		{"blocked", 92, " All 4   Open 3   0 unread   3 needs you  "},
-		{"working", 92, " All 4   Open 3   Working 3   0 needs you  "},
-		{"working", minMetersWidth, " All 4   Working 3   0 needs you  "},
-	} {
-		look := listLook()
-		look.limits = limits
-		for id, s := range look.sessions {
-			s.State = tt.state
-			look.sessions[id] = s
-		}
-		m := update(onProjects(providersBoard(t, "Claude", limits[0])), look)
-		m = update(m, tea.WindowSizeMsg{Width: tt.width, Height: 30})
-		if line := ansi.Strip(strings.Split(m.header(), "\n")[m.chipRow()]); !strings.HasPrefix(line, tt.want) {
-			t.Errorf("%s, %d columns: the filters are %q, want %q", tt.state, tt.width, line, tt.want)
+		if !named {
+			t.Errorf("%s: the widest terminal lacks the names of the filters", what)
 		}
 	}
 }
 
-// A provider whose last look failed has the reason before the age of its limits, whole, where the
-// line has room for both. Nothing else in the header is other than with the age alone.
+// The age of limits stands left of the usage table on its second line, and moves no column of it. A
+// provider whose last look failed has the reason before it, whole, where the line has room for both.
+// Nothing else in the header is other than with the age alone.
 func TestTheReasonIsBesideTheAge(t *testing.T) {
-	const age = "3h ago   "
+	const age = "3h ago"
 	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
 	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
 	fable.Name = "Fable"
@@ -587,24 +625,23 @@ func TestTheReasonIsBesideTheAge(t *testing.T) {
 			for view, board := range map[string]model{"sessions": plain, "projects": projects,
 				"a category": inCategories(projects, "personal"), "categories": inCategories(projects, "personal", "work")} {
 				for width := minMetersWidth; width <= 170; width++ {
-					for _, height := range []int{minHeight, 30, minRoomyHeight} {
+					for _, height := range []int{30} {
 						m := board
 						m.width, m.height = width, height
 						without := strings.Split(ansi.Strip(m.header()), "\n")
 						m.learn(failed)
 						with := strings.Split(ansi.Strip(m.header()), "\n")
 						at := slices.IndexFunc(without, func(line string) bool { return strings.Contains(line, age) })
-						if at < 0 || len(with) != len(without) {
+						if at != 1 || len(with) != len(without) {
 							t.Fatalf("%s, %s, %dx%d: no age, or another height:\n%s", what, view, width, height, strings.Join(with, "\n"))
 						}
 						before, after, _ := strings.Cut(without[at], age)
 						blank := len(before) - len(strings.TrimRight(before, " "))
 						whole := strings.TrimSuffix(before, strings.Repeat(" ", min(blank, len(reason)))) + reason + age + after
 						switch {
-						case with[at] == whole && blank >= len(reason)+len(metersMargin):
+						case with[at] == whole && blank >= len(reason)+usageGap:
 							shown = true
-						// A filter ends with a blank of its own.
-						case with[at] == without[at] && blank <= len(reason)+len(metersMargin):
+						case with[at] == without[at] && blank < len(reason)+usageGap:
 						default:
 							t.Errorf("%s, %s, %dx%d:\n%q, and with the age alone\n%q", what, view, width, height, with[at], without[at])
 						}
@@ -635,9 +672,9 @@ func TestTheReasonNeedsAnAge(t *testing.T) {
 			want   string
 		}{
 			{"a look that failed just now", 4 * time.Minute, "signed out", ""},
-			{"old, and it failed", 26 * time.Minute, "signed out", "signed out, 26m ago   "},
-			{"old, for no known reason", 26 * time.Minute, "", "26m ago   "},
-			{"a reason without room", 26 * time.Minute, strings.Repeat("no answer ", 20), "26m ago   "},
+			{"old, and it failed", 26 * time.Minute, "signed out", "signed out, 26m ago"},
+			{"old, for no known reason", 26 * time.Minute, "", "26m ago"},
+			{"a reason without room", 26 * time.Minute, strings.Repeat("no answer ", 20), "26m ago"},
 		} {
 			limits := usage.Limits{At: time.Now().Add(-tt.age), Looked: time.Now(), Unknown: tt.reason, Each: []usage.Limit{week}}
 			m := providersBoard(t, names, slices.Repeat([]usage.Limits{limits}, len(strings.Fields(names)))...)
@@ -653,8 +690,8 @@ func TestTheReasonNeedsAnAge(t *testing.T) {
 						t.Errorf("%s, %v: there is no room for the limits, and a part of them in:\n%s", tt.what, size, text)
 					}
 				}
-				if tt.want != "" && !strings.Contains(m.header(), dim.Render(tt.want)) {
-					t.Errorf("%s: %q is not dim, as an age is", tt.what, tt.want)
+				if tt.want != "" && !strings.Contains(m.header(), m.muted().Render(tt.want)) {
+					t.Errorf("%s: %q is not muted, as an age is", tt.what, tt.want)
 				}
 				m = press(m, usageKey)
 			}

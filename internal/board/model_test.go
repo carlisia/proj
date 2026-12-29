@@ -197,17 +197,11 @@ func TestListHasAColumnOfModels(t *testing.T) {
 	if text := strings.TrimSpace(ansi.Strip(detail)); text != "tab B1"+keyGap+"fable 5.2" || !strings.Contains(detail, listInk.Render("fable 5.2")) {
 		t.Errorf("the line of where the session is reads %q, or its model is not in the ink of a row:\n%q", text, detail)
 	}
-	// A card has it the same. The picked card has its colors swapped, so its model is in the
-	// red made for that ground, and the other has it in the ink of a row.
-	cards := onProjects(m).render()
-	swapped := bold.Background(m.onPicked(brick)).Reverse(true)
-	if !strings.Contains(cards, swapped.Render("  fable 5.2")) || !strings.Contains(cards, listInk.Render("  opus 5.6")) {
-		t.Errorf("the picked card lacks its model, or the other one lacks it in the ink of a row:\n%q", cards)
+	if text := ansi.Strip(m.render()); strings.Contains(text, "Fable 5.2") || strings.Contains(text, "Opus 5.6") {
+		t.Errorf("the sessions have a model with its capital:\n%s", text)
 	}
-	for view, drawn := range map[string]string{"the sessions": m.render(), "the projects": cards} {
-		if text := ansi.Strip(drawn); strings.Contains(text, "Fable 5.2") || strings.Contains(text, "Opus 5.6") {
-			t.Errorf("%s have a model with its capital:\n%s", view, text)
-		}
+	if text := strings.ToLower(ansi.Strip(onProjects(m).render())); strings.Contains(text, "fable 5.2") || strings.Contains(text, "opus 5.6") {
+		t.Errorf("a card has a model:\n%s", text)
 	}
 	// No state has that ink: a session that failed has another red, on a dark terminal and on
 	// a light one.

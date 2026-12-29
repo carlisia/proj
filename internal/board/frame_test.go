@@ -44,7 +44,7 @@ func TestOpen(t *testing.T) {
 func TestRenderFitsTheTerminal(t *testing.T) {
 	statuses := map[string]string{"P-100 a-very-long-title-without-any-spaces-that-keeps-going-on-and-on-and-on": "active"}
 	for i := range 25 {
-		statuses[fmt.Sprintf("P-%03d some project with a title of average length", i+1)] = "active"
+		statuses[fmt.Sprintf("P-%03d no%03d is a project with a title of average length", i+1, i+1)] = "active"
 	}
 	m, _ := newBoard(t, statuses, Options{})
 	m.meet(map[string]rex.OpenSession{}, nil)
@@ -55,8 +55,11 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 			if w, h := lipgloss.Size(out); w > size[0] || h > size[1] {
 				t.Fatalf("%v: rendered %dx%d", size, w, h)
 			}
-			if number := m.selected().Name[:5]; strings.Count(out, number) < 2 {
-				t.Fatalf("%v: selected card %s is not visible:\n%s", size, number, out)
+			if at := strings.Split(out, "\n"); !slices.ContainsFunc(at[m.headerHeight():m.headerHeight()+m.bodyHeight()], func(line string) bool {
+				_, title, _ := strings.Cut(m.selected().Name, " ")
+				return strings.Contains(line, title[:min(len(title), size[0]-10, 12)])
+			}) {
+				t.Fatalf("%v: selected card %s is not visible:\n%s", size, m.selected().Name, out)
 			}
 			m = press(m, "j")
 		}
@@ -156,7 +159,7 @@ func TestCommitReady(t *testing.T) {
 	}
 	m = onProjects(m)
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"$ commit ready", "2 sessions open   ! needs you 2 ", "fix: Say why", " 2 needs you ", commitButton} {
+	for _, want := range []string{"$ commit ready", " SESSIONS 2 ", "fix: Say why", " ! needs you 2 ", commitButton} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the board lacks %q:\n%s", want, out)
 		}
@@ -285,19 +288,19 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Fatalf("the projects have %d cards, %q in the selected column", len(slices.Concat(m.cards...)), got)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"SESSIONS 3   PROJECTS 2", "3 sessions open   ! needs you 1   + unread 1   * working 1", " All 2   Open 1   Working 0   1 unread   0 needs you", "+ unread"} {
+	for _, want := range []string{" SESSIONS 3  PROJECTS 2  \u2502  All 2  Open 1  ! needs you 0  + unread 1  * working 0  o idle 0 ", "+ unread"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the projects lack %q:\n%s", want, out)
 		}
 	}
-	for _, not := range []string{"Fix the login", "approve Bash: ls", "Claude session", rule, floorJoint} {
+	for _, not := range []string{"Fix the login", "approve Bash: ls", "Claude session", "sessions open", floorJoint} {
 		if strings.Contains(out, not) {
 			t.Errorf("the projects have %q:\n%s", not, out)
 		}
 	}
 	// The columns are those of the statuses, and the header ends in an empty line above them.
 	lines := strings.Split(out, "\n")
-	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "UNSORTED 0") || strings.TrimSpace(lines[m.headerHeight()-1]) != "" {
+	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "BACKLOG 1") || strings.TrimSpace(lines[m.headerHeight()-1]) != "" {
 		t.Errorf("under the header come %q and %q", lines[m.headerHeight()-1], heads)
 	}
 	if w, h := lipgloss.Size(out); w > m.width || h != m.height {
@@ -323,7 +326,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	// A project that takes the session has it on its card.
 	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-002 b" })].Session = "s2"
 	m = update(m, sessionsMsg{sessions: sessions})
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "A2  P-002  b") || !strings.Contains(out, "approve Bash: ls") || m.count(needsYou) != 1 {
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "A2") || !strings.Contains(out, "approve Bash: ls") || m.count(needsYou) != 1 {
 		t.Errorf("the card of the project that took the session, of %d that need you:\n%s", m.count(needsYou), out)
 	}
 	if m = update(m, sessionsMsg{}); len(m.rows) != 0 || len(slices.Concat(m.cards...)) != 2 {
@@ -499,16 +502,11 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 92) {
 		t.Errorf("the line above the footer is %q, want a line across", floorLine)
 	}
-	// The number stands on a tag of its own, apart from the title.
-	if strings.TrimRight(lines[27], " ") != " P-001  a" {
+	if strings.TrimRight(lines[27], " ") != "P-001 a" {
 		t.Errorf("the selection reads %q", lines[27])
 	}
 	if lines[28] != "" {
 		t.Errorf("the line between the selection and the keys reads %q, want it empty", lines[28])
-	}
-	// Its band runs across the board, which sets it apart from the keys.
-	if w := lipgloss.Width(lines[27]); w != 92 {
-		t.Errorf("the selection is %d wide, want the whole 92", w)
 	}
 	if !strings.HasPrefix(lines[29], "hjkl gG select"+keyGap+"enter open") {
 		t.Errorf("the keys read %q", lines[29])
@@ -826,7 +824,7 @@ func TestLowTerminalNamesTheFilter(t *testing.T) {
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}}})
 	m.setFilter(working)
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: minChipsHeight - 1})
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "only Working 1") {
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "only * working 1") {
 		t.Errorf("the filter is not named:\n%s", out)
 	}
 }
@@ -999,8 +997,7 @@ func TestPointerEndsFind(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{
 		Open: func(project.Project, bool) (string, error) { return "opened", nil },
 	})
-	all := m.chips()[everything]
-	if on := update(typed(m, "/2"), tea.MouseClickMsg{X: all.x + 1, Y: m.chipRow(), Button: tea.MouseLeft}); on.finding || len(slices.Concat(on.cards...)) != 2 {
+	if on := onChip(typed(m, "/2"), everything); on.finding || len(slices.Concat(on.cards...)) != 2 {
 		t.Error("a click on a filter leaves the search on")
 	}
 	m = typed(m, "/2")
@@ -1072,13 +1069,8 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 			if tt.want != "working" {
 				return
 			}
-			// The steps of a turn that is over are not what the session does now.
-			note, step := spinner[0]+" in the background", true
-			if tt.state == "working" {
-				note, step = spinner[0]+" at work", false
-			}
-			if !strings.Contains(card, note) || strings.Contains(card, "Edit old.go") == step {
-				t.Errorf("want %q, and the turn's last step left out: %v\n%s", note, step, card)
+			if !strings.Contains(card, "* working") || !strings.Contains(card, "The server is up.") || strings.Contains(card, "Edit old.go") {
+				t.Errorf("a session at work has its state and what Claude said, and no step:\n%s", card)
 			}
 		})
 	}
@@ -1170,15 +1162,12 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 		header        int    // how many lines the header has, with the empty one it ends with
 		last          string // what the last one that says something says
 	}{
-		{"roomy, the limits of the week", 169, 46, true, week, 6, "Fable"},
-		{"roomy, a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 6, "Fable"},
-		{"roomy, one limit", 169, 46, true, week[:1], 5, "All models"},
-		{"roomy, no limit read", 169, 46, true, nil, 4, "8 sessions open"},
-		{"the limits of the week", 169, 30, true, week, 5, "Fable"},
-		{"a limit before them", 169, 30, true, append([]claude.Limit{hours}, week...), 5, "Fable"},
-		{"no limit read", 169, 30, true, nil, 3, "8 sessions open"},
+		{"the limits of the week", 169, 30, true, week, 3, "Fable"},
+		{"a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 4, "Fable"},
+		{"one limit", 169, 46, true, week[:1], 3, "8 sessions open"},
+		{"no limit read", 169, 46, true, nil, 3, "8 sessions open"},
 		{"no limits", 169, 46, false, nil, 3, "8 sessions open"},
-		{"as narrow as the detail gets", 118, 46, true, week, 6, "Fable"},
+		{"as narrow as the detail gets", 118, 46, true, week, 3, "Fable"},
 		// The header of a low terminal is one line, and has no empty one under it.
 		{"a low terminal", 169, 20, true, week, 1, "8 sessions open"},
 		{"a lower one", 169, 9, true, week, 0, ""},

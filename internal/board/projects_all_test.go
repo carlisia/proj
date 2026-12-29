@@ -78,7 +78,7 @@ func TestAllHasTheColumnsOfEveryCategory(t *testing.T) {
 	}
 	statuses["personal/P-030 one"] = "done"
 	m, _ := allBoard(t, Options{}, statuses, "empty")
-	if got, want := categoryLine(m), " All 35   career 16   empty 0   personal 2   research 17"; got != want {
+	if got, want := categoryLine(m), " All 35  career 16  empty 0  personal 2  research 17"; got != want {
 		t.Errorf("the header has %q, want %q", got, want)
 	}
 	if m.count(everything) != 35 {
@@ -123,7 +123,7 @@ func TestAllHasAHeadingForEachGroup(t *testing.T) {
 		}
 	}
 	m = press(m, tabKey)
-	if text := ansi.Strip(m.renderLane(m.lanes()[backlog])); strings.Contains(text, "career") {
+	if text := ansi.Strip(m.renderLane(laneOf(t, m, backlog))); strings.Contains(text, "career") {
 		t.Errorf("a single category has a heading:\n%s", text)
 	}
 }
@@ -132,7 +132,7 @@ func TestAllHasAHeadingForEachGroup(t *testing.T) {
 func TestSelectionSkipsTheHeadings(t *testing.T) {
 	m, _ := allBoard(t, Options{}, three)
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 50})
-	m = clickOn(t, m, "P-005")
+	m = clickOn(t, m, "press")
 	want := []string{"career/P-005 press", "career/P-004 kiln", "research/P-009 glaze", "research/P-008 ash", "research/P-007 clay"}
 	for i, name := range want {
 		if got := m.card().FullName(); got != name {
@@ -146,7 +146,7 @@ func TestSelectionSkipsTheHeadings(t *testing.T) {
 	if m = press(m, lastKey); m.card().FullName() != want[4] {
 		t.Errorf("G selects %q", m.card().FullName())
 	}
-	column, headings := m.lanes()[backlog], 0
+	column, headings := laneOf(t, m, backlog), 0
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		if name := strings.TrimSpace(ansi.Cut(line, column.x, column.x+column.width)); y > m.headerHeight() && slices.Contains(m.categories, name) {
 			headings++
@@ -168,7 +168,7 @@ func TestSelectionSkipsTheHeadings(t *testing.T) {
 // A card goes up and down among those of its category, and never past them.
 func TestReorderingStaysInTheCategory(t *testing.T) {
 	m, root := allBoard(t, Options{}, three)
-	m = clickOn(t, m, "P-005")
+	m = clickOn(t, m, "press")
 	others := noted(t, root, "research/P-009 glaze") + noted(t, root, "career/P-004 kiln")
 	if m = press(m, moveDownKey); m.message != "career/P-005 press moved down" {
 		t.Errorf("it says %q", m.message)
@@ -205,15 +205,15 @@ func TestDraggingStaysInTheCategory(t *testing.T) {
 		column           int
 		cards            []string
 	}{
-		{"P-005", "P-008", "release to make it the last of the cards in career; a card stays in its category", backlog,
+		{"press", "ash", "release to make it the last of the cards in career; a card stays in its category", backlog,
 			[]string{"career/P-004 kiln", "career/P-005 press", "research/P-009 glaze", "research/P-008 ash", "research/P-007 clay"}},
-		{"P-007", "P-005", "release to make it the first of the cards in research; a card stays in its category", backlog,
+		{"clay", "press", "release to make it the first of the cards in research; a card stays in its category", backlog,
 			[]string{"career/P-005 press", "career/P-004 kiln", "research/P-007 clay", "research/P-009 glaze", "research/P-008 ash"}},
-		{"P-009", "P-005", "it is the first of the cards in research; a card stays in its category", backlog,
+		{"glaze", "press", "it is the first of the cards in research; a card stays in its category", backlog,
 			[]string{"career/P-005 press", "career/P-004 kiln", "research/P-009 glaze", "research/P-008 ash", "research/P-007 clay"}},
-		{"P-008", "P-006", "release to move to active; it stays in research", active,
+		{"ash", "grant", "release to move to active; it stays in research", active,
 			[]string{"career/P-006 grant", "research/P-008 ash", "research/P-004 salt"}},
-		{"P-005", "shed", "release to move to waiting; it stays in career", waiting,
+		{"press", "shed", "release to move to waiting; it stays in career", waiting,
 			[]string{"career/P-005 press", "personal/P-004 shed"}},
 	} {
 		m, root := allBoard(t, Options{}, three)
@@ -251,7 +251,7 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 	opts := openIn("n")
 	opts.Open = func(p project.Project, _ bool) (string, error) { return "opened " + p.FullName(), nil }
 	m, _ := allBoard(t, opts, three)
-	if m = clickOn(t, m, "kiln"); !strings.Contains(footerText(m), " career/P-004  kiln") {
+	if m = clickOn(t, m, "kiln"); !strings.Contains(footerText(m), "career/P-004 kiln") {
 		t.Errorf("the footer has %q", footerText(m))
 	}
 	if asked := overKeys(t, press(m, moveToKey)); !strings.HasPrefix(asked, "move career/P-004 kiln to personal?") {
@@ -287,7 +287,7 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 // A move to another category in the view of all of them keeps the card in view, and selected.
 func TestMoveToACategoryAmongAll(t *testing.T) {
 	m, _ := allBoard(t, Options{}, three)
-	m = press(clickOn(t, m, "P-005"), moveToKey, openKey)
+	m = press(clickOn(t, m, "press"), moveToKey, openKey)
 	if m.message != "career/P-005 press is now personal/P-005 press" || m.card().FullName() != "personal/P-005 press" || m.count(everything) != len(three) {
 		t.Errorf("%q, with %s selected of %d", m.message, m.card().FullName(), m.count(everything))
 	}
@@ -321,7 +321,7 @@ func TestAllIsNotTheCategoryAll(t *testing.T) {
 		opts := Options{CategoryFile: file}
 		folders := []string{name + "/P-001 a", "work/P-001 b"}
 		m, _ := filedBoard(t, opts, folders...)
-		if got, want := categoryLine(m), " All 2   "+name+"/ 1   work 1"; got != want {
+		if got, want := categoryLine(m), " All 2  "+name+"/ 1  work 1"; got != want {
 			t.Errorf("the header has %q, want %q", got, want)
 		}
 		for _, want := range []struct{ up, cards string }{{name, "P-001 a"}, {"work", "P-001 b"}, {project.All, "P-001 a, P-001 b"}} {
@@ -352,7 +352,7 @@ func TestAllGoesWithTheCategories(t *testing.T) {
 	if err := os.Rename(filepath.Join(root, "work"), filepath.Join(t.TempDir(), "work")); err != nil {
 		t.Fatal(err)
 	}
-	if m = reload(m); m.category != "personal" || topLine(m) != "PROJECTS in personal" {
+	if m = reload(m); m.category != "personal" || topLine(m) != "PROJECTS 1 in personal" {
 		t.Errorf("with one category left %q is up under %q", m.category, topLine(m))
 	}
 	for _, flat := range [][]string{{"P-001 a"}, {"work/P-001 a"}} {
@@ -394,9 +394,9 @@ func TestAllFitsEverySize(t *testing.T) {
 							category = name
 						}
 					}
-					_, card, _ := m.at(l.x, y)
-					if number, _, _ := strings.Cut(m.card().Name, " "); strings.Contains(line, number) && category == m.card().Category {
-						shown = card == m.index()
+					_, card := m.at(l.x, y)
+					if _, title, _ := strings.Cut(m.card().Name, " "); strings.Contains(line, title) && card == m.index() {
+						shown = category == m.card().Category
 						break
 					}
 				}
@@ -426,7 +426,7 @@ func TestTheRoomForCardsUnderHeadings(t *testing.T) {
 func TestTheHeadingsAreBlue(t *testing.T) {
 	m, _ := allBoard(t, Options{}, three)
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 50})
-	column := m.lanes()[backlog]
+	column := laneOf(t, m, backlog)
 	blueName := func(name string) string { return bold.Foreground(m.chipInk()).Render(" " + name) }
 	for _, ground := range []color.Color{color.Black, color.White} {
 		m = update(m, tea.BackgroundColorMsg{Color: ground})
@@ -437,11 +437,11 @@ func TestTheHeadingsAreBlue(t *testing.T) {
 			}
 		}
 	}
-	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 20})
+	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 14})
 	m.first[backlog] = 1
 	_, from, _ := m.visible(column)
 	line := strings.Split(m.renderLane(column), "\n")[1]
-	if from == 0 || !strings.HasPrefix(line, blueName("career")) || !strings.Contains(line, dim.Render(fmt.Sprintf(" %d above", from))) {
+	if from == 0 || !strings.HasPrefix(line, blueName("career")) || !strings.Contains(line, m.muted().Render(fmt.Sprintf(" %d above", from))) {
 		t.Errorf("with %d cards above the line is %q", from, line)
 	}
 }
@@ -453,7 +453,7 @@ func TestAGroupKeepsItsHeadingWhileItScrolls(t *testing.T) {
 		statuses[fmt.Sprintf("career/P-%03d c", 20+i)] = "backlog"
 	}
 	m, _ := allBoard(t, Options{}, statuses)
-	x, y := point(t, m, "P-039")
+	x, y := point(t, m, "career")
 	column := func() lane {
 		return m.lanes()[slices.IndexFunc(m.lanes(), func(l lane) bool { return l.column == backlog })]
 	}

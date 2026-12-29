@@ -85,6 +85,7 @@ func boardCmd() *cobra.Command {
 						return withWorkers(store, found)
 					}
 				}
+				opts.Rounded = true
 				if floating {
 					opts.Hide = func() error { return rex.Hide(floatLabel) }
 				}

@@ -1,0 +1,517 @@
+package board
+
+import (
+	"fmt"
+	"image/color"
+	"math"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
+)
+
+// cell is a character on the screen, with the colors and the attributes that it is drawn in.
+type cell struct{ text, ink, ground, attributes string }
+
+// screenCells returns the cells of each line of a drawing.
+func screenCells(drawing string) [][]cell {
+	var lines [][]cell
+	for line := range strings.SplitSeq(drawing, "\n") {
+		var cells []cell
+		var now cell
+		for line != "" {
+			if codes, isStyle := strings.CutPrefix(line, "\x1b["); isStyle {
+				codes, line, _ = strings.Cut(codes, "m")
+				all := strings.Split(codes, ";")
+				for i := 0; i < len(all); i++ {
+					switch code := all[i]; code {
+					case "", "0":
+						now = cell{}
+					case "38":
+						now.ink, i = strings.Join(all[i:i+5], ";"), i+4
+					case "48":
+						now.ground, i = strings.Join(all[i:i+5], ";"), i+4
+					default:
+						now.attributes += code + " "
+					}
+				}
+				continue
+			}
+			char := string([]rune(line)[:1])
+			line = line[len(char):]
+			now.text = char
+			cells = append(cells, now)
+		}
+		lines = append(lines, cells)
+	}
+	return lines
+}
+
+// inkOf and groundOf are the codes of a color, as a cell has them.
+func inkOf(c color.RGBA) string    { return fmt.Sprintf("38;2;%d;%d;%d", c.R, c.G, c.B) }
+func groundOf(c color.RGBA) string { return fmt.Sprintf("48;2;%d;%d;%d", c.R, c.G, c.B) }
+
+// everyState returns a board that has the projects up, with a card for each thing that a card
+// can tell, and the names of what was opened from it since.
+func everyState(t *testing.T) (model, *[]string) {
+	t.Helper()
+	opened := new([]string)
+	m, _ := newBoard(t, map[string]string{
+		"P-001 ask": "active", "P-002 commit": "active", "P-003 fail": "active", "P-004 sign": "active",
+		"P-005 read": "waiting", "P-006 work": "backlog", "P-007 rest": "waiting", "P-008 mute": "waiting",
+		"P-009 shut": "backlog", "P-010 past": "done",
+	}, Options{
+		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Open: func(p project.Project, _ bool) (string, error) {
+			*opened = append(*opened, p.Name)
+			return "", nil
+		},
+	})
+	for i, p := range m.all {
+		m.all[i].Session = "s" + p.Name[2:5]
+	}
+	since := time.Now().Add(-5 * time.Minute)
+	m = update(m, sessionsMsg{
+		sessions: map[string]rex.OpenSession{
+			"s001": {Label: "A1 - ask", State: "blocked", Kind: "question", Message: "Paint it green?", Since: since, Workers: atWork("measure")},
+			"s002": {Label: "A2 - commit", State: string(stateCommit), Message: "feat: Add the index", Since: since},
+			"s003": {Label: "A3 - fail", State: "error", Message: "API Error: 529", Since: since},
+			"s004": {Label: "A4 - sign", State: "blocked", Kind: "auth", Message: "Sign in again", Since: since},
+			"s005": {Label: "B1 - read", State: "done", Since: since},
+			"s006": {Label: "B2 - work", State: "working", Since: since, Workers: atWork("watch")},
+			"s007": {Label: "B3 - rest", State: "idle", Since: since},
+			"s008": {Label: "B4 - mute"},
+		},
+		did: map[string]claude.Activity{
+			"s001": {Dir: "/code/shed", Branch: "main", Model: "Opus 5.6"},
+			"s005": {Text: "It is all in the notes.", Dir: "/code/notes", Branch: "main"},
+			"s006": {Text: "Kneading now.", Steps: []claude.Step{{Text: "Read recipe.md"}}, Dir: "/code/bread", Branch: "main"},
+			"s007": {Goal: "We filed the forms.", Next: "Send them"},
+		},
+	})
+	m = onProjects(update(m, tea.WindowSizeMsg{Width: 160, Height: 60}))
+	return m, opened
+}
+
+// pick returns the board with the card of a project selected.
+func pick(t *testing.T, m model, name string) model {
+	t.Helper()
+	for column, cards := range m.cards {
+		if i := slices.IndexFunc(cards, func(p project.Project) bool { return strings.HasSuffix(p.Name, " "+name) }); i >= 0 {
+			m.column = column
+			m.selectCard(i)
+			m.settle()
+			return m
+		}
+	}
+	t.Fatalf("no card %s", name)
+	return m
+}
+
+// Only the selected card offers the key that opens it, and what it is for. A click in the
+// place where another card has none selects that card and opens nothing.
+func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
+	m, opened := everyState(t)
+	buttons := map[string]string{"ask": answerButton, "commit": commitButton, "fail": failedButton, "sign": signInButton}
+	for _, name := range []string{"ask", "commit", "fail", "sign", "read", "work", "rest", "mute", "shut", "past"} {
+		m = pick(t, m, name)
+		body := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
+		screen, want := strings.Join(body, "\n"), 0
+		for of, button := range buttons {
+			if of == name {
+				want = 1
+			}
+			if got := strings.Contains(screen, button+"  "+openKey); got != (of == name) {
+				t.Errorf("with %s selected, the button%sis there: %v", name, button, got)
+			}
+		}
+		if got := strings.Count(screen, openKey); got != want {
+			t.Errorf("with %s selected, %q is there %d times, want %d:\n%s", name, openKey, got, want, screen)
+		}
+	}
+	for y := m.headerHeight() + 1; y < m.headerHeight()+m.bodyHeight(); y++ {
+		for x := range m.width {
+			at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+			clicked := update(m, at)
+			next, cmd := clicked.Update(tea.MouseReleaseMsg(at))
+			if clicked.picked != m.picked && (cmd != nil || next.(model).opening != "") {
+				t.Fatalf("one click at %d,%d opens a card that was not selected", x, y)
+			}
+		}
+	}
+	if len(*opened) > 0 {
+		t.Errorf("the clicks opened %q", *opened)
+	}
+}
+
+// A card that is selected has every character in the ink that it had, on another ground. The
+// stripe stays as it is. It is so on a terminal that does not tell its background too.
+func TestSelectionChangesTheGroundAlone(t *testing.T) {
+	m, _ := everyState(t)
+	for _, background := range []color.Color{nil, color.Black, color.White} {
+		m.background = background
+		grounds := map[string]bool{}
+		for _, p := range m.all {
+			plain, picked := screenCells(m.renderCard(p, 40, false)), screenCells(m.renderCard(p, 40, true))
+			s, _ := m.session(p)
+			more := 0
+			if s.state.needsYou() {
+				more = 2 // an empty line, and the button
+			}
+			if len(picked) != len(plain)+more {
+				t.Fatalf("on %v, %s has %d lines, and %d when it is selected", background, p.Name, len(plain), len(picked))
+			}
+			for y, line := range plain[:len(plain)-1] { // the last one is the gap under the card
+				for x, was := range line {
+					now := picked[y][x]
+					stripe := x == 0 && (s.state.needsYou() || s.state == stateUnread)
+					if same := now.ground == was.ground; same != stripe {
+						t.Fatalf("on %v, %s at %d,%d is on %q, and on %q when it is selected", background, p.Name, x, y, was.ground, now.ground)
+					}
+					if !stripe {
+						grounds[now.ground] = true
+					}
+					if now.ground = was.ground; now != was {
+						t.Fatalf("on %v, %s at %d,%d is %+v, and %+v when it is selected", background, p.Name, x, y, was, now)
+					}
+				}
+			}
+		}
+		if len(grounds) != 1 {
+			t.Errorf("on %v, the selected cards have the grounds %v, want one", background, grounds)
+		}
+	}
+}
+
+// Yellow tells of what needs the user and of a limit that is close, and of nothing else: it is on
+// the stripe and the state of such a card, on the mark of their filter, and on the line of the
+// limit. A limit that will last has none, and neither has a failure, which is as red as it is in
+// the list.
+func TestYellowIsForWhatNeedsTheUser(t *testing.T) {
+	m, _ := everyState(t)
+	near := ofWindow("5h", 65, 5*time.Hour, time.Hour)
+	m.providers = []provider{{Provider: Provider{Name: "Claude"}, given: true, limits: toldNow(near, ofWindow("All models", 20, 7*aDay, 2*aDay))}}
+	for _, background := range []color.Color{nil, color.Black, color.White} {
+		m.background = background
+		amber, alarm := m.strong(yellow), m.strong(red)
+		for _, on := range []filter{everything, needsYou} {
+			m.setFilter(on)
+			for _, name := range []string{"ask", "commit"} {
+				m = pick(t, m, name)
+				var words []string
+				stripes, failed := 0, 0
+				lines := screenCells(m.render())
+				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
+					word := ""
+					for x, c := range line {
+						if c.ground == groundOf(alarm) {
+							failed++
+						}
+						if c.ground == groundOf(amber) {
+							stripes++
+							if c.text != " " || x+1 < len(line) && line[x+1].ground == c.ground {
+								t.Errorf("on %v, %q has a yellow ground", background, c.text)
+							}
+						}
+						if c.ink == inkOf(amber) {
+							word += c.text
+						} else if word != "" {
+							words, word = append(words, strings.TrimSpace(word)), ""
+						}
+					}
+				}
+				slices.Sort(words)
+				if want := []string{"!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
+					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
+				}
+				// Each card has a line for its title, its state, what it asks for and its tab,
+				// one names a worker, and the selected one has two more for its button.
+				if stripes != 3*4+1+2 || failed != 4 {
+					t.Errorf("on %v, with %s selected: %d cells of the yellow stripes and %d of the red one, want %d and 4", background, name, stripes, failed, 3*4+1+2)
+				}
+			}
+		}
+	}
+}
+
+// The words of a failure are lighter than its stripe on a dark terminal, on the selected card as on
+// any other, and no other state has two colors.
+func TestAFailureHasALighterWordThanStripe(t *testing.T) {
+	m, _ := everyState(t)
+	m.background = color.Black
+	for _, p := range m.all {
+		s, isOpen := m.session(p)
+		if !isOpen {
+			continue
+		}
+		for _, picked := range []bool{false, true} {
+			word := inkOf(m.strong(s.state.wordHue()))
+			if want := map[bool]string{true: inkOf(rgb(0xff8a8f)), false: inkOf(m.strong(s.state.cardHue()))}[s.state == stateFailed]; word != want {
+				t.Errorf("the state of %s is in %s, want %s", p.Name, word, want)
+			}
+			cells := screenCells(m.renderCard(p, 40, picked))
+			if at := cells[1][cardEdge]; at.text != s.state.traits().mark || at.ink != word {
+				t.Errorf("%s, selected %v, has %+v for its mark, want it in %s", p.Name, picked, at, word)
+			}
+			if at := cells[1][0]; s.state == stateFailed && at.ground != groundOf(red.dark) {
+				t.Errorf("the stripe of %s, selected %v, is %+v, want it red", p.Name, picked, at)
+			}
+		}
+	}
+}
+
+// Every line of a card ends in one empty column on the ground of the card, whatever its texts are,
+// and a long one uses every other.
+func TestACardEndsInAnEmptyColumn(t *testing.T) {
+	m, _ := everyState(t)
+	m.background = color.Black
+	long := strings.Repeat("abcdefghi", 30)
+	for i := range m.all {
+		m.all[i].Name += " " + long
+		for id, s := range m.sessions {
+			s.message, s.did.Text, s.did.Dir = long, long, "/code/"+strings.Repeat("shed", 20)
+			m.sessions[id] = s
+		}
+	}
+	for _, p := range m.all {
+		for width := 16; width <= 60; width++ {
+			full := false
+			for _, picked := range []bool{false, true} {
+				cells := screenCells(m.renderCard(p, width, picked))
+				for y, line := range cells[:len(cells)-1] {
+					if last := line[width-1]; len(line) != width || last.text != " " || last.ground != line[1].ground {
+						t.Fatalf("%s in %d columns, selected %v: line %d ends in %+v on a card of %q", p.Name[:5], width, picked, y, last, line[1].ground)
+					}
+					full = full || line[width-2].text != " "
+				}
+			}
+			if !full {
+				t.Errorf("%s in %d columns: no line reaches the empty column", p.Name[:5], width)
+			}
+		}
+	}
+}
+
+// columnAt returns the column at a place of the screen, or -1 beside them.
+func columnAt(m model, x int) int {
+	for _, l := range m.lanes() {
+		if x >= l.x && x < l.x+l.width {
+			return l.column
+		}
+	}
+	return -1
+}
+
+// Unsorted has no column while it has no card, on a board without any card too. A key moves a
+// card there and back, and the column comes and goes with it.
+func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
+	m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "active"}, Options{})
+	has := func(m model) bool { return strings.Contains(ansi.Strip(m.render()), "UNSORTED") }
+	for _, width := range []int{30, 80, 100, 130, 200} {
+		if m = update(m, tea.WindowSizeMsg{Width: width, Height: 30}); has(m) {
+			t.Errorf("%d columns: there is an empty Unsorted", width)
+		}
+	}
+	m = pick(t, update(m, tea.WindowSizeMsg{Width: 130, Height: 30}), "a")
+	m = press(m, moveLeftKey)
+	if p, err := project.Load(filepath.Join(root, "P-001 a")); err != nil || p.Status != "" || !has(m) || m.column != unsorted || m.selected().Name != "P-001 a" {
+		t.Fatalf("after %s: status %q, %v, column %d:\n%s", moveLeftKey, p.Status, err, m.column, ansi.Strip(m.render()))
+	}
+	m = press(m, moveRightKey)
+	if p, err := project.Load(filepath.Join(root, "P-001 a")); err != nil || p.Status != project.Backlog || has(m) || m.selected().Name != "P-001 a" {
+		t.Errorf("after %s: status %q, %v:\n%s", moveRightKey, p.Status, err, ansi.Strip(m.render()))
+	}
+
+	empty, _ := newBoard(t, nil, Options{})
+	for _, key := range []string{"", leftKey, rightKey, downKey, moveLeftKey, moveRightKey, filterKey, openKey} {
+		if key != "" {
+			empty = press(empty, key)
+		}
+		if screen := ansi.Strip(empty.render()); has(empty) || !strings.Contains(screen, "BACKLOG 0") || !strings.Contains(screen, "DONE 0") {
+			t.Fatalf("after %q on a board without cards:\n%s", key, screen)
+		}
+	}
+	for x := range empty.width {
+		at := tea.MouseClickMsg{X: x, Y: empty.headerHeight() + 3, Button: tea.MouseLeft}
+		empty = update(update(update(empty, at), tea.MouseMotionMsg{X: x, Y: at.Y + 1, Button: tea.MouseLeft}), tea.MouseReleaseMsg(at))
+	}
+	// The first project of such a board is selected, wherever it goes.
+	first := project.Project{Name: "P-001 a", Dir: filepath.Join(root, "P-001 a"), Status: project.Backlog}
+	if empty.place([]project.Project{first}); empty.selected() == nil {
+		t.Error("the first card of an empty board is not selected")
+	}
+}
+
+// A card can be dragged to an empty Unsorted: its column shows once the pointer has left the
+// card, and goes when the button is let go of. It comes in without putting another column under the
+// pointer, so that a card goes where the pointer was when the user let go of it.
+func TestDraggingToAnEmptyUnsorted(t *testing.T) {
+	for _, width := range []int{80, 100, 130, 200} {
+		m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "active", "P-004 d": "waiting"}, Options{})
+		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		top := m.headerHeight() + 2
+		has := func(m model) bool { return strings.Contains(ansi.Strip(m.render()), "UNSORTED 0") }
+		left := tea.MouseLeft
+
+		held := update(m, tea.MouseClickMsg{X: 15, Y: top, Button: left})
+		if has(held) || held.selected().Name != "P-002 b" {
+			t.Fatalf("%d columns: a click selects %s, and shows Unsorted: %v", width, held.selected().Name, has(held))
+		}
+		held = update(held, tea.MouseMotionMsg{X: 15, Y: top + 8, Button: left})
+		if !has(held) || columnAt(held, 3) != unsorted {
+			t.Fatalf("%d columns: Unsorted is not there for the card that is held:\n%s", width, ansi.Strip(held.render()))
+		}
+		if back := update(held, tea.MouseReleaseMsg{X: 15, Y: top + 8, Button: left}); has(back) {
+			t.Errorf("%d columns: Unsorted stays without a card", width)
+		}
+		held = update(held, tea.MouseMotionMsg{X: 3, Y: top + 8, Button: left})
+		if !strings.Contains(held.message, "unsorted") {
+			t.Errorf("%d columns: over Unsorted the board says %q", width, held.message)
+		}
+		held = update(held, tea.MouseReleaseMsg{X: 3, Y: top + 8, Button: left})
+		if p, err := project.Load(filepath.Join(root, "P-002 b")); err != nil || p.Status != "" || held.column != unsorted {
+			t.Errorf("%d columns: the card has the status %q, %v, in column %d", width, p.Status, err, held.column)
+		}
+
+		// From a place near the left edge, the way there is to that edge.
+		held = update(update(m, tea.MouseClickMsg{X: 4, Y: top, Button: left}), tea.MouseMotionMsg{X: 4, Y: top + 8, Button: left})
+		if has(held) {
+			t.Errorf("%d columns: Unsorted comes in under the pointer", width)
+		}
+		if held = update(held, tea.MouseMotionMsg{X: 0, Y: top + 8, Button: left}); columnAt(held, 0) != unsorted {
+			t.Errorf("%d columns: Unsorted does not come in at the edge", width)
+		}
+
+		for from := range width {
+			for to := 1; to < width; to += 3 {
+				clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
+				if was, now := columnAt(clicked, to), columnAt(update(clicked, tea.MouseMotionMsg{X: to, Y: top + 8, Button: left}), to); was != now {
+					t.Fatalf("%d columns: from %d to %d, the pointer is over column %d and then over %d", width, from, to, was, now)
+				}
+			}
+		}
+	}
+}
+
+// A selected card is taller by its button, so to select another one can move that one under the
+// pointer. The pointer has then not left the card before it moves on.
+func TestAClickThatMovesTheCardsIsNoDrag(t *testing.T) {
+	m, _ := everyState(t)
+	for i := range m.all {
+		m.all[i].Status = project.Backlog
+	}
+	m.place(m.all)
+	m = pick(t, m, "ask")
+	for x, y := 5, m.headerHeight()+2; y < m.headerHeight()+m.bodyHeight(); y++ {
+		clicked := update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		if moved := update(clicked, tea.MouseMotionMsg{X: x + 1, Y: y, Button: tea.MouseLeft}); moved.held.key != "" && moved.held.moved {
+			t.Errorf("a click on line %d that slips by a cell drags %s", y, moved.selected().Name)
+		}
+	}
+}
+
+// What is lit in the header has round ends on a board that is Rounded, and square ones on
+// another. Nothing else differs between the two: not a width, and not where a click goes.
+func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
+	const left, right = "\ue0b6", "\ue0b4"
+	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "work/P-001 b", "work/P-002 c")
+	m = onProjects(update(m, m.loadSessions()()))
+	round := m
+	round.opts.Rounded = true
+	for _, background := range []color.Color{nil, color.Black, color.White} {
+		m.background, round.background = background, background
+		for _, size := range [][2]int{{160, 40}, {100, 30}, {80, 24}, {60, 12}} {
+			for on := range filters {
+				m, round := update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]}), update(round, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				m.filter, round.filter = on, on
+				squares, rounds := screenCells(m.header()), screenCells(round.header())
+				ends := 0
+				for y, line := range squares {
+					for x, was := range line {
+						now := rounds[y][x]
+						if now == was {
+							continue
+						}
+						ends++
+						if side := map[bool]string{true: left, false: right}[ends%2 == 1]; was.text != " " || now.text != side || now.ground != "" || strings.TrimPrefix(now.ink, "3") != strings.TrimPrefix(was.ground, "4") {
+							t.Fatalf("%v, filter %d: at %d,%d is %+v, and %+v without round ends", size, on, x, y, now, was)
+						}
+					}
+				}
+				want := 6 // of the view, the filter and the category
+				if m.short() {
+					want = 4
+				}
+				if ends != want {
+					t.Errorf("%v, filter %d: %d ends are round, want %d", size, on, ends, want)
+				}
+				for y := range squares {
+					for x := range size[0] {
+						at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+						if a, b := update(m, at), update(round, at); a.view != b.view || a.filter != b.filter || a.category != b.category {
+							t.Fatalf("%v: a click at %d,%d does not do the same with round ends", size, x, y)
+						}
+					}
+				}
+			}
+		}
+	}
+	if body := strings.Join(strings.Split(round.render(), "\n")[round.headerHeight():], "\n"); strings.Contains(body, left) || strings.Contains(body, right) {
+		t.Error("there are round ends under the header")
+	}
+}
+
+// contrast is how much two colors differ in brightness, from 1 to 21, as WCAG 2 has it.
+func contrast(a, b color.RGBA) float64 {
+	bright := func(c color.RGBA) float64 {
+		sum := 0.0
+		for i, part := range []uint8{c.R, c.G, c.B} {
+			x := float64(part) / 255
+			if x <= 0.03928 {
+				x /= 12.92
+			} else {
+				x = math.Pow((x+0.055)/1.055, 2.4)
+			}
+			sum += x * []float64{0.2126, 0.7152, 0.0722}[i]
+		}
+		return sum
+	}
+	return (max(bright(a), bright(b)) + 0.05) / (min(bright(a), bright(b)) + 0.05)
+}
+
+// Every text of a card and of the header reads on each ground that it can be on, dark or light.
+func TestTheColorsReadOnTheirGrounds(t *testing.T) {
+	for _, tt := range []struct {
+		look       string
+		background color.RGBA
+	}{{"dark", rgb(0x1a1a1d)}, {"navy", rgb(0x12161f)}, {"light", rgb(0xffffff)}, {"cream", rgb(0xfbf7ee)}} {
+		m := model{background: tt.background}
+		grounds := map[string]color.RGBA{"the background": tt.background, "a card": m.ink(body), "the selected card": m.ink(deep)}
+		inks := map[string]color.RGBA{
+			"needs you": m.strong(yellow), "unread": m.strong(green), "working": m.strong(cyan), "failed": m.strong(stateFailed.wordHue()),
+			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper),
+		}
+		for on, ground := range grounds {
+			for name, ink := range inks {
+				const least = 4.5
+				if name == "lit" && on != "the selected card" {
+					continue
+				}
+				got := contrast(ink, ground)
+				t.Logf("%s: %s on %s: %.1f", tt.look, name, on, got)
+				if got < least {
+					t.Errorf("%s: %s on %s has a contrast of %.2f, want %.1f", tt.look, name, on, got, least)
+				}
+			}
+		}
+	}
+}

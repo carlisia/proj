@@ -212,3 +212,26 @@ func withCleared(m model, ids ...string) model {
 	}
 	return m
 }
+
+// onChip clicks on the chip of a filter.
+func onChip(m model, f filter) model {
+	c := m.headRow().chips[f]
+	return update(m, tea.MouseClickMsg{X: c.x + 1, Y: viewRow, Button: tea.MouseLeft})
+}
+
+// laneOf returns the place of a column on the screen.
+func laneOf(t *testing.T, m model, column int) lane {
+	t.Helper()
+	lanes := m.lanes()
+	i := slices.IndexFunc(lanes, func(l lane) bool { return l.column == column })
+	if i < 0 {
+		t.Fatalf("column %d has no place", column)
+	}
+	return lanes[i]
+}
+
+// chipsText is the part of the header's row that has the chips, as it is drawn.
+func chipsText(m model) string {
+	chips := m.headRow().chips
+	return ansi.Cut(ansi.Strip(strings.Split(m.header(), "\n")[viewRow]), chips[0].x, chips[len(chips)-1].end())
+}

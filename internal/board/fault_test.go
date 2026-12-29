@@ -174,7 +174,7 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	}
 	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"? no report", "? paused for a ...", "? unknown 2"} {
+	for _, want := range []string{"? no report", "? paused for a ...", " Open 3 "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is not on the board", want)
 		}
@@ -184,9 +184,9 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	}
 }
 
-// What a session without a report does is not known, so its card has no bar of a color, as a
-// card without a session has none. The gray bar is for a session that reports that it rests.
-func TestNoReportHasNoBar(t *testing.T) {
+// What a session without a report does is not known, so its card has no stripe, as that of a
+// session that rests has none.
+func TestNoReportHasNoStripe(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m = update(m, tea.BackgroundColorMsg{Color: lipgloss.Color("#121620")})
@@ -195,15 +195,14 @@ func TestNoReportHasNoBar(t *testing.T) {
 		first, _, _ := strings.Cut(m.renderCard(*m.selected(), 40, false), "\n")
 		return first
 	}
-	closed := title(nil)
-	if got := title(map[string]rex.OpenSession{"s1": {}}); got != closed {
-		t.Errorf("a card without a report has a bar:\n%s\n%s", got, closed)
+	rests := title(map[string]rex.OpenSession{"s1": {State: "idle"}})
+	for _, state := range []string{"", "paused"} {
+		if got := title(map[string]rex.OpenSession{"s1": {State: state}}); got != rests {
+			t.Errorf("a card of a session that reports %q has a stripe:\n%q\n%q", state, got, rests)
+		}
 	}
-	if got := title(map[string]rex.OpenSession{"s1": {State: "paused"}}); got != closed {
-		t.Errorf("a card with a state that is not known has a bar:\n%s\n%s", got, closed)
-	}
-	if title(map[string]rex.OpenSession{"s1": {State: "idle"}}) == closed {
-		t.Error("a session at rest has no bar")
+	if title(map[string]rex.OpenSession{"s1": {State: "done"}}) == rests {
+		t.Error("an unread session has no stripe")
 	}
 }
 

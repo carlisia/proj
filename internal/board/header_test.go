@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"errors"
-	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -38,9 +37,11 @@ func TestFilter(t *testing.T) {
 	if len(m.all) != 3 {
 		t.Fatalf("%d projects are left after moving a card", len(m.all))
 	}
-	all := m.chips()[everything]
-	if m = update(m, tea.MouseClickMsg{X: all.x + 1, Y: m.chipRow(), Button: tea.MouseLeft}); shown() != 3 {
-		t.Errorf("clicking All shows %d", shown())
+	if m = onChip(onChip(m, idle), idle); m.filter != idle || shown() != 1 || m.selected().Name != "P-003 c" {
+		t.Errorf("a click on a filter, and one on it when it is lit: %d shows %d", m.filter, shown())
+	}
+	if m = press(m, filterKey); m.filter != everything || shown() != 3 {
+		t.Errorf("after the last filter comes %d, which shows %d", m.filter, shown())
 	}
 	if m = press(m, filterKey); m.filter == everything {
 		t.Fatal("no filter is on")
@@ -72,7 +73,7 @@ func TestNeedsYouFilter(t *testing.T) {
 	gone := at("working")
 	gone.sessions["s3"] = rex.OpenSession{State: "done"}
 	// The selected card's commit was made, so the view goes with it to where it is now.
-	if m = update(update(m, gone), gone); m.filter != open || m.selected().Name != "P-003 c" {
+	if m = update(update(m, gone), gone); m.filter != idle || m.selected().Name != "P-003 c" {
 		t.Errorf("with nothing left to wait for: filter %d, selected %s", m.filter, m.selected().Name)
 	}
 }
@@ -112,8 +113,8 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		{"it offers a commit, which the filter has too", string(stateCommit), needsYou, "c a"},
 		{"it fails, which the filter has too", "error", needsYou, "c a"},
 		{"it works", "working", working, "b a"},
-		{"it rests, which only the open ones have", "idle", open, "c b a"},
-		{"Rex has no report of it", "", open, "c b a"},
+		{"it rests", "idle", idle, "a"},
+		{"Rex has no report of it, which only the open ones have", "", open, "c b a"},
 		{"it works again", "working", open, "c b a"},
 	} {
 		if m = update(m, at(step.state, "working")); m.filter != step.filter || m.selected().Name != "P-001 a" || order(m) != step.shows {
@@ -218,7 +219,7 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 // A filter that lets nothing through gives way to the nearest one on its left that has cards,
 // and to all cards at the end. The view that follows the selected card comes first.
 func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
-	board := func(states map[string]string) (model, func(states map[string]string) sessionsMsg) {
+	board := func(on filter, states map[string]string) (model, func(states map[string]string) sessionsMsg) {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active", "P-004 d": "active"}, Options{})
 		for i := range m.all {
 			m.all[i].Session = "s" + m.all[i].Name[4:5]
@@ -231,7 +232,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 			return sessionsMsg{sessions: sessions}
 		}
 		m = update(m, at(states))
-		m.setFilter(needsYou)
+		m.setFilter(on)
 		return m, at
 	}
 	pick := func(m model, name string) model {
@@ -245,10 +246,10 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		}
 		return m
 	}
-	// One session in each state, under the filter of the one that needs you. Each step
+	// One session in each state, under the filter of the one that is idle. Each step
 	// closes the session of the selected card, which no filter then has, so nothing follows.
-	m, at := board(map[string]string{"s1": "blocked", "s2": "done", "s3": "working", "s4": "idle"})
-	if m.filter != needsYou || m.selected().Name != "P-001 a" {
+	m, at := board(idle, map[string]string{"s1": "blocked", "s2": "done", "s3": "working", "s4": "idle"})
+	if m.filter != idle || m.selected().Name != "P-004 d" {
 		t.Fatalf("starts with filter %d, %s selected", m.filter, m.selected().Name)
 	}
 	for _, step := range []struct {
@@ -257,9 +258,10 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		filter   filter
 		selected string
 	}{
-		{"needs you empties", map[string]string{"s2": "done", "s3": "working", "s4": "idle"}, unread, "P-002 b"},
-		{"unread empties", map[string]string{"s3": "working", "s4": "idle"}, working, "P-003 c"},
-		{"working empties", map[string]string{"s4": "idle"}, open, "P-004 d"},
+		{"idle empties", map[string]string{"s1": "blocked", "s2": "done", "s3": "working"}, working, "P-003 c"},
+		{"working empties", map[string]string{"s1": "blocked", "s2": "done"}, unread, "P-002 b"},
+		{"unread empties", map[string]string{"s1": "blocked"}, needsYou, "P-001 a"},
+		{"needs you empties", map[string]string{"s4": "idle"}, open, "P-004 d"},
 		{"open empties", map[string]string{}, everything, "P-004 d"},
 	} {
 		if m = update(m, at(step.states)); m.filter != step.filter || m.selected().Name != step.selected {
@@ -267,28 +269,28 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		}
 	}
 	// It passes over a filter that has nothing either.
-	m, at = board(map[string]string{"s1": "blocked", "s4": "idle"})
-	if m = update(m, at(map[string]string{"s4": "idle"})); m.filter != open || m.selected().Name != "P-004 d" {
+	m, at = board(idle, map[string]string{"s1": "blocked", "s4": "idle"})
+	if m = update(m, at(map[string]string{"s1": "blocked"})); m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Errorf("with nothing unread or at work: filter %d with %s selected", m.filter, m.selected().Name)
 	}
 	// The selected card stays selected when the filter on the left has it: here one that
 	// was cleared, and is unread, when the last other one that needs you is answered.
-	m, at = board(map[string]string{"s1": "blocked", "s2": "blocked", "s3": "done"})
+	m, at = board(needsYou, map[string]string{"s1": "blocked", "s2": "blocked", "s3": "done"})
 	m = press(pick(m, "P-001 a"), clearKey)
 	if m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Fatalf("cleared with another left: filter %d, %s selected", m.filter, m.selected().Name)
 	}
-	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != unread || m.selected().Name != "P-001 a" || order(m) != "c a" {
+	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != open || m.selected().Name != "P-001 a" || order(m) != "c b a" {
 		t.Errorf("the other one was answered: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
 	}
 	// Following the selected card comes first: it goes to where the card is, past what is unread.
-	m, at = board(map[string]string{"s1": "blocked", "s2": "done", "s3": "working"})
+	m, at = board(needsYou, map[string]string{"s1": "blocked", "s2": "done", "s3": "working"})
 	if m = update(m, at(map[string]string{"s1": "working", "s2": "done", "s3": "working"})); m.filter != working || m.selected().Name != "P-001 a" {
 		t.Errorf("the selected card was answered: filter %d with %s selected", m.filter, m.selected().Name)
 	}
 	// A filter that the user picks while it has nothing gives way the same.
-	m, _ = board(map[string]string{"s1": "blocked", "s3": "working"})
-	if m.setFilter(unread); m.filter != working {
+	m, _ = board(working, map[string]string{"s1": "blocked", "s3": "working"})
+	if m.setFilter(unread); m.filter != needsYou {
 		t.Errorf("picking what is unread, with nothing unread: filter %d", m.filter)
 	}
 }
@@ -308,11 +310,10 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if len(lines) != 20 {
 		t.Fatalf("rendered %d lines in 20", len(lines))
 	}
-	// Nothing is unread, so that filter has no chip. The one of what needs you is on.
-	if got := strings.TrimRight(lines[0], " "); got != " All 3   Open 3   Working 2   1 needs you" {
+	if got := strings.TrimRight(lines[0], " "); got != " All 3  Open 3  ! 1  + 0  * 2  o 0" {
 		t.Errorf("the first line reads %q", got)
 	}
-	if !strings.HasPrefix(lines[1], "UNSORTED") || !strings.Contains(lines[1], "ACTIVE") || strings.Contains(lines[19], "only") {
+	if !strings.HasPrefix(lines[1], "BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || strings.Contains(lines[19], "only") {
 		t.Errorf("under the filters come the headings, and the footer names no filter:\n%s", strings.Join(lines, "\n"))
 	}
 	tap := func(m model, text string) model {
@@ -323,31 +324,26 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 		}
 		return update(m, tea.MouseClickMsg{X: x + 1, Y: 0, Button: tea.MouseLeft})
 	}
-	if m = tap(m, "Working"); m.filter != working || len(slices.Concat(m.cards...)) != 2 {
-		t.Errorf("a click on Working: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
+	if m = tap(m, "* 2"); m.filter != working || len(slices.Concat(m.cards...)) != 2 {
+		t.Errorf("a click on what works: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
 	}
-	if m = tap(m, "needs you"); m.filter != needsYou || len(slices.Concat(m.cards...)) != 1 {
+	if m = tap(m, "! 1"); m.filter != needsYou || len(slices.Concat(m.cards...)) != 1 {
 		t.Errorf("a click on needs you: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
 	}
 	// A card is where it is drawn, under the filters.
 	m = tap(m, "All")
-	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "P-002") })
-	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "P-002")
+	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "  b") })
+	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "  b")
 	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
 		t.Errorf("a click on P-002 selects %s", m.selected().Name)
 	}
-	// On a phone there is no room for all of them: what needs you stays, with the filter that is on.
+	// On a phone the filters without a mark go, but for the one that is on.
 	m = update(m, tea.WindowSizeMsg{Width: 30, Height: 20})
-	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3   1 needs you" {
+	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3  ! 1  + 0  * 2  o 0" {
 		t.Errorf("in 30 columns the first line reads %q", got)
 	}
-	if m = tap(m, "needs you"); m.filter != needsYou {
-		t.Errorf("a click on needs you in 30 columns: filter %d", m.filter)
-	}
-	// With a little more room, the chips nearest to those come back first.
-	m = update(m, tea.WindowSizeMsg{Width: 36, Height: 20})
-	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " All 3   Working 2   1 needs you" {
-		t.Errorf("in 36 columns the first line reads %q", got)
+	if m = tap(m, "* 2"); m.filter != working {
+		t.Errorf("a click on working in 30 columns: filter %d", m.filter)
 	}
 }
 
@@ -359,29 +355,21 @@ func TestLimits(t *testing.T) {
 		{Name: "Fable", Used: 35, Resets: resets, Window: 7 * day},
 	}}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+		Sessions:  func() (map[string]rex.OpenSession, error) { return nil, nil },
 		Providers: []Provider{{Read: func(time.Duration) claude.Limits { return limits }}},
 	})
+	m.view = sessionsView
 	top := func() string {
 		m = update(m, sessionsMsg{limits: []claude.Limits{m.opts.Providers[0].Read(oldLimits)}})
-		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:maxMeters], "\n")
-	}
-	bar := func(used, later int) string {
-		return strings.Repeat("\u2501", used) + strings.Repeat("\u2504", later) + strings.Repeat("\u2500", meterWidth-used-later)
+		return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[:m.headerHeight()], "\n")
 	}
 	out := top()
 	for i, want := range []string{
-		"PROJECTS",
-		"Weekly limit, resets " + resets.Format("Mon 3 PM") + "  ",
-		"All models  " + bar(4, 6) + "   20%  (~50% at reset)",
-		"Fable       " + bar(7, 11) + "   35%  (~87% at reset)",
+		"Week   " + usageBar(2) + " 20%  ~50% by " + resets.Format("Mon 3 PM"),
+		"Fable  " + usageBar(3) + " 35%  ~87% by " + resets.Format("Mon 3 PM"),
 	} {
-		if got := strings.Split(out, "\n")[i]; !strings.Contains(got, want) {
-			t.Errorf("no %q in line %d of:\n%s", want, i, out)
-		}
-	}
-	for i, end := range []string{"  4d 4h left", "(~50% at reset)", "(~87% at reset)"} {
-		if line := strings.Split(out, "\n")[i+1]; !strings.HasSuffix(line, end+metersMargin) || ansi.StringWidth(line) != 130 {
-			t.Errorf("line %d does not end at the margin with %q:\n%s", i+1, end, out)
+		if line := strings.Split(out, "\n")[i]; !strings.HasSuffix(line, "  "+want) || ansi.StringWidth(line) != 130 {
+			t.Errorf("line %d does not end in %q:\n%s", i, want, out)
 		}
 	}
 	if strings.Contains(out, "ago") {
@@ -389,7 +377,7 @@ func TestLimits(t *testing.T) {
 	}
 
 	limits.At = time.Now().Add(-25 * time.Minute)
-	if out := top(); strings.Count(out, "25m ago   Weekly") != 1 {
+	if out := top(); strings.Count(out, "25m ago   Fable") != 1 {
 		t.Errorf("no age in:\n%s", out)
 	}
 	limits.Each[1].Resets = time.Now().Add(-time.Second)
@@ -398,11 +386,11 @@ func TestLimits(t *testing.T) {
 	}
 	limits.Each[1].Resets = resets
 	limits.Each = append([]claude.Limit{{Name: "5h", Used: 95, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour}}, limits.Each...)
-	if lines := strings.Split(top(), "\n"); !strings.Contains(lines[0], "5h  ") || !strings.Contains(lines[0], "  resets ") || !strings.Contains(lines[1], "Weekly") {
-		t.Errorf("the limit of 5 hours does not come first, with its own reset:\n%s", strings.Join(lines, "\n"))
+	if lines := strings.Split(top(), "\n"); !strings.Contains(lines[0], "5h  ") || !strings.Contains(lines[1], "Week") {
+		t.Errorf("the limit of 5 hours does not come first:\n%s", strings.Join(lines, "\n"))
 	}
 	limits.Each = append(limits.Each, limits.Each...)
-	for _, width := range []int{200, minWordsWidth, minWordsWidth - 1, minMetersWidth, minMetersWidth - 1} {
+	for _, width := range []int{200, 130, minMetersWidth, minMetersWidth - 1} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
 		out := top()
 		for line := range strings.Lines(out) {
@@ -410,41 +398,13 @@ func TestLimits(t *testing.T) {
 				t.Errorf("wider than %d:\n%s", width, out)
 			}
 		}
-		if got := strings.Contains(out, "%"); got != (width >= minMetersWidth) || !strings.Contains(out, "All 1") {
-			t.Errorf("at %d, meters %v:\n%s", width, got, out)
-		}
-	}
-	m = update(m, tea.WindowSizeMsg{Width: 130, Height: minRoomyHeight})
-	for _, tt := range []struct {
-		each []claude.Limit
-		want []string // on every line above the bar
-	}{
-		{limits.Each[1:3], []string{"", "PROJECTS|Weekly", "0 sessions", "All models", "All 1|Fable", ""}},
-		{limits.Each[:3], []string{"5h", "PROJECTS|Weekly", "0 sessions", "All models", "All 1|Fable", ""}},
-		{limits.Each[1:2], []string{"", "PROJECTS|Weekly", "0 sessions", "All models", "All 1", ""}},
-		{nil, []string{"", "PROJECTS", "0 sessions", "", "All 1", ""}},
-	} {
-		limits.Each = tt.each
-		top()
-		lines := strings.Split(ansi.Strip(m.render()), "\n")
-		for i, want := range tt.want {
-			for part := range strings.SplitSeq(want, "|") {
-				if !strings.Contains(lines[i], part) || want == "" && strings.TrimSpace(lines[i]) != "" {
-					t.Errorf("roomy, line %d is %q, want %q", i, lines[i], want)
-				}
-			}
-		}
-		if !strings.Contains(lines[roomyLines], "\u2584") || !strings.Contains(lines[m.headerHeight()], "ACTIVE") {
-			t.Errorf("the bar or the headings are not where the header ends:\n%s", strings.Join(lines[:m.headerHeight()+1], "\n"))
-		}
-		clicked := update(m, tea.MouseClickMsg{X: m.chips()[0].x + 1, Y: m.chipRow(), Button: tea.MouseLeft})
-		if clicked.filter != m.chips()[0].filter {
-			t.Error("a click on a filter misses it")
+		if got := strings.Contains(out, "%"); got != (width >= minMetersWidth) || !strings.Contains(out, "0 sessions") {
+			t.Errorf("at %d, limits %v:\n%s", width, got, out)
 		}
 	}
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
 	limits = claude.Limits{}
-	if out := top(); strings.Contains(out, "%") || strings.Contains(out, "ago") || strings.Contains(out, "Weekly") {
+	if out := top(); strings.Contains(out, "%") || strings.Contains(out, "ago") || strings.Contains(out, "Week") {
 		t.Errorf("without limits:\n%s", out)
 	}
 }
@@ -452,39 +412,31 @@ func TestLimits(t *testing.T) {
 func TestOutlook(t *testing.T) {
 	const day = 24 * time.Hour
 	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.Local) // a Friday
-	m := model{background: color.Black}
 	for name, tt := range map[string]struct {
 		used   int
 		passed time.Duration
 		words  string
 		color  hue
 	}{
-		"will last":         {20, 2 * day, "  (~70% at reset)", green},
-		"will be close":     {25, 2 * day, "  (~87% at reset)", yellow},
-		"will run out":      {60, 3 * day, "  (runs out Sun 12 PM)", red},
-		"nearly used up":    {90, 6*day + 20*time.Hour, "  (~92% at reset)", red},
-		"used up":           {100, 6 * day, "  (used up)", red},
-		"too early to tell": {9, 12 * time.Hour, "", green},
-		"not used":          {0, 3 * day, "", green},
+		"will last":         {20, 2 * day, "~70% by Wed 12 PM", green},
+		"will be close":     {25, 2 * day, "~87% by Wed 12 PM", yellow},
+		"will run out":      {60, 3 * day, "runs out Sun 12 PM", red},
+		"nearly used up":    {90, 6*day + 20*time.Hour, "~92% by 4:00 PM", red},
+		"used up":           {100, 6 * day, "used up, resets Sat 12 PM", red},
+		"too early to tell": {9, 12 * time.Hour, "resets Fri 12 AM", green},
+		"not used":          {0, 3 * day, "resets Tue 12 PM", green},
 	} {
 		l := claude.Limit{Used: tt.used, Resets: now.Add(7*day - tt.passed), Window: 7 * day}
-		got := ""
-		for _, s := range m.outlook(l, now) {
-			got += s.text
-		}
-		if got != tt.words {
+		if got := outlook(l, now); got != tt.words {
 			t.Errorf("%s: %q, want %q", name, got, tt.words)
 		}
+		l.Resets = time.Time{}
+		if got := outlook(l, now); got != "" {
+			t.Errorf("%s, without a known reset: %q", name, got)
+		}
+		l.Resets = now.Add(7*day - tt.passed)
 		if got := verdict(l, now); got != tt.color {
 			t.Errorf("%s: color %v, want %v", name, got, tt.color)
-		}
-		// The number has the color of what is used, and the forecast only one that warns.
-		full := m.ink(tt.color)
-		if meter := m.meter(l, now); meter[0].style.GetForeground() != full || meter[3].style.GetForeground() != full {
-			t.Errorf("%s: the bar and the number are not both %v", name, full)
-		}
-		if warns := m.forecastStyle(l, now).GetForeground() == full; warns != (tt.color != green) {
-			t.Errorf("%s: the forecast is in full color: %v", name, warns)
 		}
 	}
 }
@@ -515,56 +467,21 @@ func TestLimitsRefresh(t *testing.T) {
 	}
 }
 
-// The categories are over the filters, with an empty line between the two. The empty line over
-// the categories is the one that the lowest full header goes without, so that no terminal has
-// fewer lines of cards than that one has without categories.
+// The categories are under the row of the filters, with an empty line over and under them.
 func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
-	resets := time.Now().Add(80 * time.Hour)
-	opts := openIn("a", "b")
-	opts.Providers = []Provider{{Read: func(time.Duration) claude.Limits {
-		return claude.Limits{At: time.Now(), Looked: time.Now(), Each: []claude.Limit{
-			{Name: "5h", Used: 35, Resets: time.Now().Add(time.Hour), Window: 5 * time.Hour},
-			{Name: "All models", Used: 40, Resets: resets, Window: 7 * 24 * time.Hour},
-			{Name: "Fable", Used: 20, Resets: resets, Window: 7 * 24 * time.Hour},
-		}}
-	}}}
-	one, _ := filedBoard(t, opts, "personal/P-001 a")
-	one = onProjects(update(one, tea.WindowSizeMsg{Width: 130, Height: minHeight}))
-	m, _ := filedBoard(t, opts, "personal/P-001 a", "work/P-001 b")
+	m, _ := filedBoard(t, openIn("a", "b"), "personal/P-001 a", "work/P-001 b")
 	m = update(m, m.loadSessions()())
 	for _, width := range []int{60, 100, 130} {
 		for height := minHeight; height <= 50; height++ {
 			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
-			// The limits of the plan are to the right of this.
-			left := func(y int) string { return strings.TrimSpace(ansi.Truncate(lines[y], 28, "")) }
-			at, filters := m.categoryRow(), m.chipRow()
-			if left(at) != "All 2   personal 1   work 1" || filters != at+2 || !strings.HasPrefix(left(filters), "All 1   Open 1") || left(at+1) != "" {
-				t.Errorf("%dx%d has the categories on line %d and the filters on %d:\n%s", width, height, at, filters, strings.Join(lines[:m.headerHeight()], "\n"))
+			at := categoryRow
+			if strings.TrimSpace(lines[at]) != "All 2  personal 1  work 1" || at != viewRow+2 || strings.TrimSpace(lines[at-1]+lines[at+1]) != "" || m.headerHeight() != at+2 {
+				t.Errorf("%dx%d has the categories on line %d:\n%s", width, height, at, strings.Join(lines[:m.headerHeight()], "\n"))
 			}
-			if spread := left(at-1) == ""; spread != (height > minHeight) {
-				t.Errorf("%dx%d has an empty line over the categories: %v", width, height, spread)
-			}
-			if m.bodyHeight() < one.bodyHeight() {
-				t.Errorf("%dx%d leaves the cards %d lines", width, height, m.bodyHeight())
-			}
-			if on := update(m, tea.MouseClickMsg{X: m.chips()[open].x + 1, Y: filters, Button: tea.MouseLeft}); on.filter != open {
+			if on := onChip(m, idle); on.filter != idle {
 				t.Errorf("%dx%d: a click on a filter misses it", width, height)
 			}
-			// The list of sessions has no such line, and the limits stay put when the view changes.
-			limit := func(line string) bool { return strings.Contains(line, "Fable") }
-			list := strings.Split(ansi.Strip(press(m, viewKey).render()), "\n")
-			if slices.IndexFunc(list, limit) != slices.IndexFunc(lines, limit) || strings.Contains(strings.Join(list, "\n"), "personal 1   work 1") {
-				t.Errorf("%dx%d has over the list of sessions:\n%s", width, height, strings.Join(list[:8], "\n"))
-			}
 		}
-	}
-
-	// On a line with a limit of the plan, the categories that have no room are counted.
-	m, _ = filedBoard(t, opts, "career/P-001 a", "learning/P-001 b", "personal", "research", "side projects")
-	m = onProjects(update(update(m, m.loadSessions()()), tea.WindowSizeMsg{Width: 100, Height: 30}))
-	line := ansi.Strip(strings.Split(m.render(), "\n")[m.categoryRow()])
-	if want := " All 2   career 1   learning 1   3 more >     "; !strings.HasPrefix(line, want) || !strings.Contains(line, " Fable ") || !strings.Contains(line, "20%") {
-		t.Errorf("beside a limit the categories are %q, want %q", line, want)
 	}
 }

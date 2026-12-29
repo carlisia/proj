@@ -27,7 +27,7 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	look := func(m model, state string, active bool, since time.Time) (model, string) {
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: state, Active: active, Since: since}}})
-		out := ansi.Strip(m.render())
+		out := ansi.Strip(m.renderCard(m.all[0], 40, false))
 		for _, badge := range []string{"+ unread", "o idle", "* working"} {
 			if strings.Contains(out, badge) {
 				return m, badge
@@ -74,7 +74,7 @@ func TestOpeningFromTheBoardSeesIt(t *testing.T) {
 	m = update(m, sessionsMsg{sessions: sessions})
 	m = update(m, openedMsg{key: key(m.all[0])})
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Active: true}}})
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "o idle") {
+	if out := ansi.Strip(m.renderCard(m.all[0], 40, false)); !strings.Contains(out, "o idle") {
 		t.Errorf("the session still has news after it was opened:\n%s", out)
 	}
 }
@@ -88,7 +88,7 @@ func TestFinishedFilter(t *testing.T) {
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done"}, "s2": {State: "idle"}}})
 	m.setFilter(unread)
 	out := ansi.Strip(m.render())
-	if !strings.Contains(out, " 1 unread ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
+	if !strings.Contains(out, " + unread 1 ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
 		t.Errorf("the filter shows:\n%s", out)
 	}
 }
@@ -105,7 +105,7 @@ func TestSessionIsIdleOnceItsCommitIsMade(t *testing.T) {
 		{"done", "o idle"},
 	} {
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: step.state, Since: at}}})
-		if out := ansi.Strip(m.render()); !strings.Contains(out, step.want) {
+		if out := ansi.Strip(m.renderCard(m.all[0], 40, false)); !strings.Contains(out, step.want) {
 			t.Errorf("as %s, the card lacks %q:\n%s", step.state, step.want, out)
 		}
 	}
@@ -153,7 +153,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	rests := func(what string, m model) {
 		t.Helper()
 		out := ansi.Strip(m.render())
-		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, " 1 needs you ", " 1 unread "} {
+		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, " ! needs you 1 ", " + unread 1 "} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: the board lacks %q:\n%s", what, want, out)
 			}
@@ -303,7 +303,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.looked["s1"].cleared, m.count(needsYou))
 	}
 	// Opening it from the board is a way to see it, as for any unread card.
-	if out := ansi.Strip(m.render()); !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
+	if out := ansi.Strip(m.renderCard(m.all[0], 40, false)); !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
 		t.Errorf("after it was opened, the card is not idle with what it asks:\n%s", out)
 	}
 	// What Claude says next is new.
@@ -327,7 +327,7 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 		}})
 	}
 	badge := func(m model) string {
-		out := ansi.Strip(m.render())
+		out := ansi.Strip(m.renderCard(m.all[0], 40, false))
 		for _, badge := range []string{"+ unread", "o idle", "! asks"} {
 			if strings.Contains(out, badge+" ") {
 				return badge

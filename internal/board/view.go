@@ -121,11 +121,11 @@ func (m model) footer(name string) string {
 	if len(lines) == 0 {
 		note := ""
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   only%s (%s)", strings.TrimRight(m.chips()[m.filter].text, " "), filterKey)
+			note = fmt.Sprintf("   only %s (%s)", m.chips(0, true)[m.filter].text, filterKey)
 		}
 		note = m.selectedIn() + note
 		line := name + dim.Render(note)
-		if m.selected() != nil {
+		if m.selected() != nil && m.view == sessionsView {
 			line = m.selection(name, note)
 		}
 		lines = []string{line}

@@ -60,9 +60,10 @@ func cards(m model) string {
 	return strings.Join(names, ", ")
 }
 
-// topLine returns the first line of the board as text.
+// topLine returns the first line of the board as text, as far as the filters.
 func topLine(m model) string {
 	line, _, _ := strings.Cut(ansi.Strip(m.render()), "\n")
+	line, _, _ = strings.Cut(line, rule)
 	return strings.TrimSpace(line)
 }
 
@@ -109,7 +110,7 @@ func TestTabGoesThroughTheCategories(t *testing.T) {
 			t.Errorf("%s: %q is up with filter %d, and the board says %q", step.key, m.category, m.filter, m.message)
 		}
 	}
-	for _, want := range []filter{open, everything} {
+	for _, want := range []filter{open, idle, everything} {
 		if m = press(m, "f"); m.filter != want || m.category != "personal" {
 			t.Errorf("f: filter %d in %q, want %d", m.filter, m.category, want)
 		}
@@ -171,7 +172,7 @@ func TestAFlatWorkspaceHasNoCategory(t *testing.T) {
 			t.Errorf("%s changes the board to\n%s", key, ansi.Strip(m.render()))
 		}
 	}
-	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") || strings.Contains(m.help(), "inactive") {
+	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS 2" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") || strings.Contains(m.help(), "inactive") {
 		t.Errorf("top %q, help %q, the file: %v", topLine(m), m.help(), err)
 	}
 }
@@ -180,7 +181,7 @@ func TestAFlatWorkspaceHasNoCategory(t *testing.T) {
 // board says so. It follows the last of them into the category that they went to.
 func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 	m, root := filedBoard(t, Options{}, "P-001 a", "P-002 b", "personal/P-003 c")
-	if m.category != "" || categoryLine(m) != " All 3   in no category 2   personal 1" || cards(m) != "P-001 a, P-002 b" {
+	if m.category != "" || categoryLine(m) != " All 3  in no category 2  personal 1" || cards(m) != "P-001 a, P-002 b" {
 		t.Fatalf("%q, under %q, has %q", m.category, categoryLine(m), cards(m))
 	}
 	if m := press(m, tabKey); m.category != "personal" || cards(m) != "P-003 c" {
@@ -195,7 +196,7 @@ func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 		}
 		m = reload(m)
 	}
-	if topLine(m) != "PROJECTS in personal" || cards(m) != "P-001 a, P-002 b, P-003 c" || m.card().Name != "P-001 a" {
+	if topLine(m) != "PROJECTS 3 in personal" || cards(m) != "P-001 a, P-002 b, P-003 c" || m.card().Name != "P-001 a" {
 		t.Errorf("moved, %q has %q with %q selected", topLine(m), cards(m), m.card().Name)
 	}
 	if m = press(m, tabKey); m.category != "personal" || m.message != "" || strings.Contains(m.help(), "category") {
@@ -228,7 +229,7 @@ func TestTheListHasEveryCategory(t *testing.T) {
 		t.Errorf("the footer says %q", footerText(m))
 	}
 	m = press(m, viewKey)
-	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3   PROJECTS 1" {
+	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3  PROJECTS 1" {
 		t.Errorf("its card is in %q, with %+v selected, under %q", m.category, m.card(), topLine(m))
 	}
 	if m = press(m, tabKey, tabKey); len(m.sessions) != 3 || m.count(open) != 1 {
@@ -504,10 +505,10 @@ func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
 		folders            []string
 		alone, cards, list string
 	}{
-		{[]string{"P-001 a", "P-002 b"}, "PROJECTS", "PROJECTS 2", "PROJECTS 2"},
-		{[]string{"personal/P-001 a"}, "PROJECTS in personal", "PROJECTS 1 in personal", "PROJECTS 1 in personal"},
-		{[]string{"personal/P-001 a", "work"}, "PROJECTS", "PROJECTS 1", "PROJECTS 1 in personal"},
-		{[]string{"P-001 a", "personal"}, "PROJECTS", "PROJECTS 1", "PROJECTS 1 in no category"},
+		{[]string{"P-001 a", "P-002 b"}, "PROJECTS 2", "PROJECTS 2", "PROJECTS 2"},
+		{[]string{"personal/P-001 a"}, "PROJECTS 1 in personal", "PROJECTS 1 in personal", "PROJECTS 1 in personal"},
+		{[]string{"personal/P-001 a", "work"}, "PROJECTS 1", "PROJECTS 1", "PROJECTS 1 in personal"},
+		{[]string{"P-001 a", "personal"}, "PROJECTS 1", "PROJECTS 1", "PROJECTS 1 in no category"},
 	} {
 		alone, _ := filedBoard(t, Options{}, tt.folders...)
 		if got := topLine(alone); got != tt.alone {
@@ -515,9 +516,9 @@ func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
 		}
 		m, _ := filedBoard(t, openIn("a"), tt.folders...)
 		m = update(m, m.loadSessions()())
-		for view, want := range map[view]string{sessionsView: tt.list, projectsView: tt.cards} {
+		for view, want := range map[view]string{sessionsView: "SESSIONS 1   " + tt.list, projectsView: "SESSIONS 1  " + tt.cards} {
 			m.show(view)
-			if got := topLine(m); got != "SESSIONS 1   "+want {
+			if got := topLine(m); got != want {
 				t.Errorf("%q in view %d: %q, want %q", tt.folders, view, got, want)
 			}
 		}
@@ -531,7 +532,7 @@ func TestTheCategoryIsNamedAtEveryHeight(t *testing.T) {
 	for height := 8; height <= 40; height++ {
 		m = update(m, tea.WindowSizeMsg{Width: 60, Height: height})
 		text := ansi.Strip(m.render())
-		if !strings.Contains(text, " in personal") && !strings.Contains(text, "personal 2   work 1") {
+		if !strings.Contains(text, " in personal") && !strings.Contains(text, " personal 2 ") {
 			t.Errorf("at height %d the board does not name the category:\n%s", height, text)
 		}
 		if lines := strings.Count(text, "\n") + 1; lines != height {
@@ -542,27 +543,22 @@ func TestTheCategoryIsNamedAtEveryHeight(t *testing.T) {
 
 // categoryLine returns the line of the header with the categories as text.
 func categoryLine(m model) string {
-	return strings.TrimRight(ansi.Strip(strings.Split(m.render(), "\n")[m.categoryRow()]), " ")
+	return strings.TrimRight(ansi.Strip(strings.Split(m.render(), "\n")[categoryRow]), " ")
 }
 
 func TestTheHeaderListsTheCategories(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "career/x_inActive/P-002 b", "empty", "side projects/P-001 c", "side projects/P-002 d", "P-009 e")
 	m = onProjects(update(m, m.loadSessions()()))
-	want := " All 4   in no category 1   career 1   empty 0   side projects 2"
-	counts := map[string]string{"All": " 4 ", "in no category": " 1 ", "career": " 1 ", "empty": " 0 ", "side projects": " 2 "}
+	want := " All 4  in no category 1  career 1  empty 0  side projects 2"
+	counts := map[string]string{"All": " 4", "in no category": " 1", "career": " 1", "empty": " 0", "side projects": " 2"}
 	for _, up := range []string{"in no category", "career", "empty", "side projects", "All", "in no category"} {
 		if got := categoryLine(m); got != want {
 			t.Errorf("with %s up the header has %q, want %q", up, got, want)
 		}
-		// The one that is up is a filled chip, and not one like that of the filter that is on.
-		line, filled := strings.Split(m.header(), "\n")[m.categoryRow()], bold.Reverse(true)
+		line, lit := strings.Split(m.header(), "\n")[categoryRow], normal.Foreground(m.ink(paper)).Background(m.deepGround())
 		for name, count := range counts {
-			chip := filled.Foreground(m.chipInk()).Render(" " + name + count)
-			if strings.Contains(line, chip) != (name == up) || strings.Contains(line, normal.Render(" "+name)+dim.Render(count)) != (name != up) {
+			if strings.Contains(line, lit.Render(name+count)) != (name == up) {
 				t.Errorf("with %s up, %s is not drawn so in\n%q", up, name, line)
-			}
-			if chip == filled.Render(" "+name+count) {
-				t.Errorf("the chip of %s looks like that of a filter", name)
 			}
 		}
 		m = press(m, tabKey)
@@ -573,7 +569,7 @@ func TestTheHeaderListsTheCategories(t *testing.T) {
 	}
 }
 
-// The chip of the category that is up has a color that no state has, on a terminal with fewer
+// The headings of the categories have a color that no state has, on a terminal with fewer
 // colors too.
 func TestTheChipHasAColorThatNoStateHas(t *testing.T) {
 	was := lipgloss.Writer.Profile
@@ -606,8 +602,8 @@ func TestTheChipHasAColorThatNoStateHas(t *testing.T) {
 	}
 }
 
-// Where the categories do not fit, the one that is up shows, and the others are counted on the
-// side that they are on.
+// Where the categories do not fit, all of them at once and the one that is up show, and those at
+// the end go first and are counted there.
 func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "learning/P-001 b", "personal/P-001 c", "research/P-001 d", "side projects/P-001 e")
 	m = onProjects(update(m, m.loadSessions()()))
@@ -616,15 +612,14 @@ func TestTheHeaderCountsTheCategoriesThatDoNotFit(t *testing.T) {
 		up    string
 		line  string
 	}{
-		{75, "career", " All 5   career 1   learning 1   personal 1   research 1   side projects 1"},
-		{74, "career", " All 5   career 1   learning 1   personal 1   research 1   1 more >"},
-		{68, "research", " All 5   career 1   learning 1   personal 1   research 1   1 more >"},
-		{66, "side projects", " < 3 more   personal 1   research 1   side projects 1"},
-		{67, "career", " All 5   career 1   learning 1   personal 1   2 more >"},
-		{52, "research", " < 3 more   personal 1   research 1   1 more >"},
-		{34, "personal", " < 3 more   personal 1   2 more >"},
-		{33, "personal", " personal 1"},
-		{28, "side projects", " < 5 more   side projects 1"},
+		{70, "career", " All 5  career 1  learning 1  personal 1  research 1  side projects 1"},
+		{69, "career", " All 5  career 1  learning 1  personal 1  research 1  1 more >"},
+		{62, "career", " All 5  career 1  learning 1  personal 1  2 more >"},
+		{69, "side projects", " All 5  career 1  learning 1  personal 1  side projects 1  1 more >"},
+		{67, "side projects", " All 5  career 1  learning 1  side projects 1  2 more >"},
+		{34, "personal", " All 5  personal 1  4 more >"},
+		{28, "personal", " All 5  personal 1"},
+		{18, "personal", " personal 1"},
 		{10, "side projects", " side p..."},
 	} {
 		for m.category != want.up {
@@ -667,7 +662,7 @@ func tap(t *testing.T, m model, text string) model {
 }
 
 // A tap on the name of a category goes to it, and one on the count of those that have no room
-// goes to the nearest of them. It does so wherever the header has the categories.
+// goes to the first of them. It does so wherever the header has the categories.
 func TestATapGoesToACategory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "category")
 	opts := openIn("a", "b")
@@ -681,10 +676,10 @@ func TestATapGoesToACategory(t *testing.T) {
 		{130, 30, "personal", "personal"},
 		{130, 30, "learning 1", "learning"},
 		{130, 24, "side projects", "side projects"},
-		{40, 30, "< 5 more", "research"},
-		{40, 30, "1 more >", "side projects"},
+		{40, 30, "4 more >", "career"},
+		{40, 30, "3 more >", "personal"},
 		{110, 20, "career", "career"},
-		{70, 20, "more >", "personal"},
+		{70, 20, "more >", "learning"},
 		{130, 30, "research", "research"},
 	} {
 		m = update(m, tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
@@ -694,10 +689,10 @@ func TestATapGoesToACategory(t *testing.T) {
 			t.Fatalf("%dx%d: a tap on %q goes to %q with %+v selected, and %q is kept, %v", tt.width, tt.height, tt.text, m.category, m.card(), last, err)
 		}
 	}
-	// The gap between two names is neither, and the filters on the line stay in reach.
+	// The room beside the names is none of them, and the filters on the line stay in reach.
 	m = update(m, tea.WindowSizeMsg{Width: 130, Height: 30})
-	if left := update(m, tea.MouseClickMsg{X: len(" All 5 "), Y: m.categoryRow(), Button: tea.MouseLeft}); left.category != "research" {
-		t.Errorf("a tap between two names goes to %q", left.category)
+	if left := update(m, tea.MouseClickMsg{X: len(categoryLine(m)) + 1, Y: categoryRow, Button: tea.MouseLeft}); left.category != "research" {
+		t.Errorf("a tap beside the names goes to %q", left.category)
 	}
 	m = update(press(m, tabKey, tabKey, tabKey), tea.WindowSizeMsg{Width: 110, Height: 20})
 	if m = tap(t, m, "Open"); m.filter != open || m.category != "career" {
@@ -711,10 +706,12 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 	m = onProjects(update(m, m.loadSessions()()))
 	m = press(m, tabKey)
 	for width, want := range map[int]string{
-		61: " All 1   Open 1   All 3   career 1   learning 1   personal 1 ",
-		60: " All 1   Open 1    All 3   career 1   learning 1   1 more > ",
-		59: " All 1   Open 1   All 3   career 1   learning 1   1 more > ",
-		40: " All 1   Open 1              in learning",
+		76: " All 1  Open 1  ! 0  + 0  * 0  o 1  All 3  career 1  learning 1  personal 1 ",
+		75: " All 1  Open 1  ! 0  + 0  * 0  o 1   All 3  career 1  learning 1  1 more > ",
+		64: " All 1  Open 1  ! 0  + 0  * 0  o 1  All 3  learning 1  2 more > ",
+		63: " All 1  Open 1  ! 0  + 0  * 0  o 1           All 3  learning 1 ",
+		50: " All 1  Open 1  ! 0  + 0  * 0  o 1     in learning",
+		40: " All 1  Open 1  ! 0  + 0  * 0  o 1  i...",
 	} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 20})
 		if got, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); got != want {
@@ -727,9 +724,9 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 func TestOneCategoryIsNoList(t *testing.T) {
 	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
 		m, _ := filedBoard(t, Options{}, folders...)
-		over := ansi.Strip(strings.Split(m.render(), "\n")[summaryLines-1])
-		if strings.TrimSpace(over) != "" || m.chipRow() != summaryLines-2 || m.headerHeight() != summaryLines+barLines {
-			t.Errorf("%q has %q over the bar, the filters on line %d and a header of %d", folders, over, m.chipRow(), m.headerHeight())
+		under := ansi.Strip(strings.Split(m.render(), "\n")[viewRow+1])
+		if strings.TrimSpace(under) != "" || m.headerHeight() != viewRow+2 {
+			t.Errorf("%q has %q under the filters and a header of %d", folders, under, m.headerHeight())
 		}
 	}
 }

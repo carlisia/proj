@@ -119,13 +119,12 @@ func TestSaid(t *testing.T) {
 	}
 	m.meet(map[string]rex.OpenSession{"s1": {State: "working", Message: "Which color?"}}, map[string]claude.Activity{"s1": m.looked["s1"].did})
 	out := ansi.Strip(m.render())
-	if strings.Contains(out, "Which color?") || !strings.Contains(out, "$ go test") {
+	if strings.Contains(out, "Which color?") || !strings.Contains(out, "All done.") {
 		t.Errorf("working:\n%s", out)
 	}
-	// What Claude said comes before what it does, and a command shows as what it is for.
-	said, does := strings.Index(out, "All done."), strings.Index(out, doingMark+"Run the linter")
-	if said < 0 || does < said || strings.Contains(out, "golangci-lint") {
-		t.Errorf("working, in words:\n%s", out)
+	// What it does step by step is in the list, and not on the card.
+	if strings.Contains(out, "Run the linter") || strings.Contains(out, "go test") {
+		t.Errorf("the card has a step:\n%s", out)
 	}
 	m.meet(nil, nil)
 	if out := ansi.Strip(m.render()); strings.Contains(out, "All done.") {
@@ -137,7 +136,7 @@ func TestEmptyColumnsFold(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{})
 	m = update(m, tea.WindowSizeMsg{Width: 90, Height: 20})
 	lanes := m.lanes()
-	if len(lanes) != len(columns) {
+	if len(lanes) != len(columns)-1 { // Unsorted has no card
 		t.Fatalf("%d columns fit in 90: %+v", len(lanes), lanes)
 	}
 	for _, l := range lanes {
@@ -147,11 +146,11 @@ func TestEmptyColumnsFold(t *testing.T) {
 	}
 }
 
-// TestClick clicks every visible card where the screen shows its number.
+// TestClick clicks every visible card where the screen shows its title.
 func TestClick(t *testing.T) {
 	statuses := map[string]string{}
 	for i := range 20 {
-		statuses[fmt.Sprintf("P-%03d a project", i+1)] = []string{"backlog", "active"}[i%2]
+		statuses[fmt.Sprintf("P-%03d no%03d", i+1, i+1)] = []string{"backlog", "active"}[i%2]
 	}
 	opened := ""
 	m, _ := newBoard(t, statuses, Options{Open: func(p project.Project, _ bool) (string, error) {
@@ -162,12 +161,12 @@ func TestClick(t *testing.T) {
 	clicked := 0
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		for x := range line {
-			if y < m.headerHeight() || y >= m.headerHeight()+m.bodyHeight() || !strings.HasPrefix(line[x:], "P-0") {
+			if y < m.headerHeight() || y >= m.headerHeight()+m.bodyHeight() || !strings.HasPrefix(line[x:], "no0") {
 				continue
 			}
 			clicked++
 			click := tea.MouseClickMsg{X: ansi.StringWidth(line[:x]), Y: y, Button: tea.MouseLeft}
-			number := line[x : x+5]
+			number := "P-" + line[x+2:x+5]
 			on := m
 			if on.selected().Name[:5] != number {
 				on = update(on, click)
@@ -200,7 +199,7 @@ func TestAnswerButton(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = m.all[i].Name
 	}
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"P-001 a": {State: "blocked", Message: "ok?"}}})
+	m = pick(t, update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"P-001 a": {State: "blocked", Message: "ok?"}}}), "a")
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		if x := strings.Index(line, answerButton); x >= 0 {
 			click := tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft}
@@ -249,22 +248,16 @@ func TestCardNamesItsFolder(t *testing.T) {
 	m = onProjects(m)
 	out := ansi.Strip(m.render())
 	lines := strings.Split(out, "\n")
-	// The folder has the line under the name, and starts under it.
-	for name, folder := range map[string]string{"P-001  open": "repo/ ", "P-002 closed": "tool/ "} {
-		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) })
-		if at < 0 || at+1 >= len(lines) {
+	// The folder has the last line of the card, and starts under the name.
+	for name, folder := range map[string]string{" open ": " repo/ ", " closed ": " tool/ "} {
+		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) && !strings.Contains(l, "Open") })
+		if at < 0 {
 			t.Errorf("the board lacks %q:\n%s", name, out)
 			continue
 		}
-		under := name
-		if _, title, cut := strings.Cut(name, "  "); cut {
-			under = title
-		}
-		column := strings.Index(lines[at], under)
-		if name == "P-002 closed" {
-			column = strings.Index(lines[at], name)
-		}
-		if got := strings.Index(lines[at+1], folder); got != column {
+		column := strings.Index(lines[at], name)
+		last := at + slices.IndexFunc(lines[at:], func(l string) bool { return strings.Contains(l, folder) })
+		if got := strings.Index(lines[last], folder); got != column || last-at > 3 {
 			t.Errorf("under %q, %q starts at %d, want %d:\n%s", name, folder, got, column, out)
 		}
 	}
@@ -295,18 +288,15 @@ func TestCardNamesItsFolder(t *testing.T) {
 
 func TestProjectCardNamesItsPosition(t *testing.T) {
 	for _, c := range []struct{ name, label, want string }{
-		{"P-001 a plan", "K1 - Something else", " K1  P-001  a plan "},
-		{"P-001 a plan", "Something else", " P-001  a plan "},
+		{"P-001 a plan", "K1 - Something else", "  K1  repo/ "},
+		{"P-001 a plan", "Something else", "  repo/ "},
 	} {
 		m, _ := newBoard(t, map[string]string{c.name: "active"}, Options{})
 		m.all[0].Session, m.all[0].Cwd = "s1", "/work/repo"
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Label: c.label}}})
 		lines := strings.Split(ansi.Strip(m.renderCard(*m.selected(), 40, false)), "\n")
-		if !strings.HasPrefix(lines[0], c.want) {
-			t.Errorf("under the label %q the bar is %q, want %q", c.label, lines[0], c.want)
-		}
-		if got, want := strings.Index(lines[1], "repo/"), strings.Index(lines[0], "a plan"); got != want {
-			t.Errorf("under the label %q the folder starts at %d, want %d", c.label, got, want)
+		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[0], "  a plan ") || !strings.HasPrefix(last, c.want) {
+			t.Errorf("under the label %q the card goes from %q to %q, want %q", c.label, lines[0], last, c.want)
 		}
 	}
 }
@@ -393,7 +383,7 @@ func TestColumnsKeepTheirPlace(t *testing.T) {
 func TestWheelScrollsUnderThePointer(t *testing.T) {
 	statuses := map[string]string{"P-100 z": "active"}
 	for i := range 20 {
-		statuses[fmt.Sprintf("P-%03d a project", i+1)] = "backlog"
+		statuses[fmt.Sprintf("P-%03d no%03d", i+1, i+1)] = "backlog"
 	}
 	m, _ := newBoard(t, statuses, Options{})
 	at := func(text string) (x, y int) {
@@ -405,7 +395,7 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 		t.Fatalf("no %q on screen", text)
 		return 0, 0
 	}
-	x, y := at("P-019")
+	x, y := at("no019")
 	wheel := func(b tea.MouseButton) { m = update(m, tea.MouseWheelMsg{X: x, Y: y, Button: b}) }
 	wheel(tea.MouseWheelDown)
 	wheel(tea.MouseWheelDown)
@@ -416,9 +406,9 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 		x, y := at(text)
 		m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}
-	click("P-018")
+	click("no018")
 	wheel(tea.MouseWheelDown)
-	if m.selected().Name != "P-017 a project" {
+	if m.selected().Name != "P-017 no017" {
 		t.Errorf("the selection left the screen: %s", m.selected().Name)
 	}
 	before := m.first[backlog]
@@ -435,8 +425,8 @@ func TestWheelScrollsUnderThePointer(t *testing.T) {
 	if m.first[backlog] != 0 {
 		t.Errorf("clicks on \"more above\" end at %d", m.first[backlog])
 	}
-	click("P-100")
-	x, y = at("P-100")
+	click("  z")
+	x, y = at("  z")
 	m = update(m, tea.MouseClickMsg{X: x, Y: m.height - 4, Button: tea.MouseLeft})
 	if m.selected().Name != "P-100 z" {
 		t.Errorf("a click on nothing selects %s", m.selected().Name)
@@ -470,7 +460,7 @@ func TestDraggingACard(t *testing.T) {
 		t.Helper()
 		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 			if x := strings.Index(line, text); x >= 0 && y >= m.headerHeight() {
-				return ansi.StringWidth(line[:x]), y
+				return ansi.StringWidth(line[:x]) + 2, y
 			}
 		}
 		t.Fatalf("%s is not on the board", text)
@@ -495,21 +485,21 @@ func TestDraggingACard(t *testing.T) {
 		}
 		return strings.Join(all, "")
 	}
-	drag("P-003", "P-001")
+	drag("  c ", "  a ")
 	if names(backlog) != "213" {
 		t.Errorf("down: %s", names(backlog))
 	}
-	drag("P-003", "P-002")
+	drag("  c ", "  b ")
 	if names(backlog) != "321" {
 		t.Errorf("up: %s", names(backlog))
 	}
-	drag("P-003", "P-004")
+	drag("  c ", "  d ")
 	if p, err := project.Load(filepath.Join(root, "P-003 c")); err != nil || p.Status != "active" {
 		t.Errorf("to another column: %q, %v", p.Status, err)
 	}
-	drag("P-001", "P-001")
+	drag("  a ", "  a ")
 	// The project that was done last is the first of those that are done.
-	drag("P-003", "P-005")
+	drag("  c ", "  e ")
 	if names(backlog) != "21" || names(len(columns)-1) != "35" {
 		t.Errorf("at the end: %s, %s", names(backlog), names(len(columns)-1))
 	}
@@ -605,7 +595,7 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 		for i := range m.all {
 			m.all[i].Session = m.all[i].Name
 		}
-		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"P-001 a": {State: "blocked", Kind: kind, Message: "approve Bash: ls"}}})
+		m = pick(t, update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"P-001 a": {State: "blocked", Kind: kind, Message: "approve Bash: ls"}}}), "a")
 		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 			if x := strings.Index(line, want); x >= 0 {
 				click := tea.MouseClickMsg{X: x + lipgloss.Width(want) - 1, Y: y, Button: tea.MouseLeft}
