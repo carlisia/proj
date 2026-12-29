@@ -493,6 +493,35 @@ func TestOneBoardGivesTheNotices(t *testing.T) {
 	}
 }
 
+// The boards still give each notice once after the folder of their lock was emptied.
+func TestOneBoardGivesTheNoticesAfterTheLockIsGone(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
+	given := 0
+	give := func(board.Notice) error { given++; return nil }
+	board1, board2 := oneNotifier(give), oneNotifier(give)
+	both := func() {
+		for _, give := range []func(board.Notice) error{board1, board2} {
+			if err := give(board.Notice{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	both()
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(cache, "proj")); err != nil {
+		t.Fatal(err)
+	}
+	both()
+	both()
+	if given != 3 {
+		t.Errorf("two boards gave %d notices of 3", given)
+	}
+}
+
 // workersOn says what the board is given: each session's workers as "session: name state note".
 func workersOn(store worker.Store, sessions map[string]rex.OpenSession) string {
 	var all []string
@@ -631,6 +660,27 @@ func TestBoardKeepsTheSessionOfWorkersInAPaneWithoutAName(t *testing.T) {
 		if got := workersOn(store, step.sessions); got != step.want {
 			t.Errorf("the board has %q, want %q", got, step.want)
 		}
+	}
+}
+
+// A worker whose record cannot follow its session is lost once that is closed, so the look
+// says why, beside the sessions with their workers.
+func TestBoardTellsWhenARecordCannotFollow(t *testing.T) {
+	store := workersOf(t, "")
+	if err := store.Put(worker.Worker{ID: "w", State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b1", PID: nobody}}); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes every folder")
+	}
+	folder := filepath.Dir(recorded(t)[0])
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	got, err := withWorkers(store, map[string]rex.OpenSession{"s2": {Pane: "block:b1", PID: nobody, Claude: "s2"}})
+	if err == nil || len(got["s2"].Workers) != 1 {
+		t.Errorf("the look gives %+v and says %v", got, err)
 	}
 }
 

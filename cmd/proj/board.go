@@ -185,7 +185,7 @@ func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) (map[s
 			unmoved = store.Rehome(w.ID, w.Parent, w.Parent.Moved(now, on.Pane, on.PID))
 		}
 	}
-	return sessions, unread
+	return sessions, errors.Join(unread, unmoved)
 }
 
 // sessionOf returns the session that is on the pane of a worker's parent.
@@ -209,6 +209,12 @@ func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 	)
 	return func(n board.Notice) error {
 		mu.Lock()
+		// The lock is on a file. Once that is gone, as from a cache folder that was emptied,
+		// another board can have the lock on the file that takes its place.
+		if turn != nil && !inPlace(turn) {
+			turn.Close()
+			turn = nil
+		}
 		if turn == nil {
 			held, err := lock.Try("notify")
 			if err != nil {
@@ -226,6 +232,16 @@ func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 	}
 }
 
+// inPlace reports whether an open file is still the one at its path.
+func inPlace(f *os.File) bool {
+	held, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	now, err := os.Stat(f.Name())
+	return err == nil && os.SameFile(held, now)
+}
+
 // notifyLimit is how long the command of a notice may run.
 const notifyLimit = 20 * time.Second
 
@@ -237,6 +253,10 @@ func runNotify(command string, n board.Notice) error { return notifyWithin(notif
 // seconds are over, also when the board that started it is gone by then.
 const watched = `(sleep "$1" & s=$!; trap 'kill $s' TERM; wait $s && kill -KILL 0) >/dev/null 2>&1 &
 sh -c "$2"; code=$?; kill $!; exit $code`
+
+// noticeText is how many bytes of what a session asks a notice's command gets at most. Linux
+// starts no command with a variable of 128 KiB.
+const noticeText = 100 << 10
 
 func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -254,7 +274,7 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 	cmd.Env = append(os.Environ(),
 		"PROJ_NOTIFY_NAME="+n.Name,
 		"PROJ_NOTIFY_STATE="+n.State,
-		"PROJ_NOTIFY_TEXT="+n.Text,
+		"PROJ_NOTIFY_TEXT="+strings.ToValidUTF8(n.Text[:min(len(n.Text), noticeText)], ""),
 		"PROJ_NOTIFY_COUNT="+strconv.Itoa(n.Count),
 	)
 	err := cmd.Run()

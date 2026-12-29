@@ -122,13 +122,14 @@ func Run(opts Options) (*Choice, error) {
 type model struct {
 	opts          Options
 	width, height int
-	background    color.Color        // nil until the terminal reports it
-	reported      string             // the status that the terminal was last sent, see statusReport
-	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
-	seen          *seen              // what the user has looked at, and what they cleared
-	drawn         *drawn             // the board as View last returned it
-	padding       int                // the room for a pill beside a name of the header, see spaced
-	retries       map[string]attempt // the notices whose command failed, by their key in told
+	background    color.Color          // nil until the terminal reports it
+	reported      string               // the status that the terminal was last sent, see statusReport
+	told          map[string]bool      // what needed the user at the last look, see notify; nil before it
+	since         map[string]time.Time // when each need that was in told was reported, by its key there
+	seen          *seen                // what the user has looked at, and what they cleared
+	drawn         *drawn               // the board as View last returned it
+	padding       int                  // the room for a pill beside a name of the header, see spaced
+	retries       map[string]*attempt  // the notices whose command runs or failed, by their key in told
 
 	all    []project.Project // those of every category
 	filter filter
@@ -223,7 +224,9 @@ type model struct {
 	hiding bool
 
 	// opening is the key of the card that is being opened, until that has succeeded or failed.
+	// The user can open another one meanwhile: opens is how many are under way.
 	opening string
+	opens   int
 
 	choice *Choice
 }
@@ -240,6 +243,7 @@ type (
 		sessions map[string]rex.OpenSession // as in Options.Sessions
 		did      map[string]claude.Activity // by Claude Code session ID
 		limits   []usage.Limits             // in the order of Options.Providers
+		began    time.Time                  // when Options.Sessions was called
 		at       time.Time                  // when Options.Sessions returned
 		used     time.Time                  // as in Options.Used, or zero when it was not asked
 		err      error
@@ -313,6 +317,7 @@ func (m model) loadSessions() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
+		began := time.Now()
 		sessions, err := find()
 		at := time.Now()
 		did := map[string]claude.Activity{}
@@ -358,7 +363,7 @@ func (m model) loadSessions() tea.Cmd {
 		for i, p := range providers {
 			limits[i] = p.Read(oldLimits)
 		}
-		return sessionsMsg{sessions, did, limits, at, used, err}
+		return sessionsMsg{sessions, did, limits, began, at, used, err}
 	}
 }
 
@@ -436,7 +441,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			if p := m.card(); p != nil {
 				was, wasOpen = m.session(*p)
 			}
-			m.seen.latest = use{msg.at, msg.used}
+			m.seen.latest, m.seen.began = use{msg.at, msg.used}, msg.began
 			m.meet(msg.sessions, msg.did)
 			m.follow(was.state, wasOpen)
 		}
@@ -467,6 +472,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.cover(msg.err)
 		}
 	case openedMsg:
+		m.opens = max(0, m.opens-1)
 		if msg.key == m.opening {
 			m.opening = ""
 		}
@@ -474,7 +480,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if s, isOpen := m.sessionAt(msg.key); isOpen && msg.err == nil {
 			m.seen.opened(s.id)
 		}
-		if msg.err == nil && m.opts.Once {
+		// The end of the board would cut off what is still being opened.
+		if msg.err == nil && m.opts.Once && m.opens == 0 {
 			if msg.replaced && m.opts.Hide != nil {
 				return m.hide()
 			}
@@ -805,6 +812,7 @@ func (m model) start(p project.Project, fresh bool) (model, tea.Cmd) {
 	}
 	m.report("opening "+m.name(p)+"...", nil)
 	m.opening = key(p)
+	m.opens++
 	open := m.opts.Open
 	return m, func() tea.Msg {
 		text, err := open(choice.Project, choice.Fresh)

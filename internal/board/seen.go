@@ -54,7 +54,8 @@ type seen struct {
 	sights map[string]sight
 	unmet  sight
 
-	latest use // of the look that is being taken in, and the zero one between two looks
+	latest use       // of the look that is being taken in, and the zero one between two looks
+	began  time.Time // when the board asked Rex for that look, or zero as well
 }
 
 // sight is when the pane of a session was in sight: when it showed in a tab in front.
@@ -149,7 +150,10 @@ func (s *seen) look(sessions map[string]session) {
 	if s == nil {
 		return
 	}
-	defer func() { s.latest = use{} }()
+	defer func() { s.latest, s.began = use{}, time.Time{} }()
+	// A look can take a while to come in, and the user can clear a wait on another board
+	// meanwhile. What such a look found can be from before that wait, so it settles nothing.
+	late := func(was lastTurn) bool { return !s.began.IsZero() && s.began.Before(was.ClearedAt) }
 	s.change(func(all map[string]lastTurn) (changed bool) {
 		for id, was := range all {
 			now, open := sessions[id]
@@ -168,6 +172,9 @@ func (s *seen) look(sessions map[string]session) {
 				if now.state.clearable() && waitOf(now) == was.Cleared {
 					now.state, now.cleared = stateUnread, true
 					sessions[id] = now
+					continue
+				}
+				if late(was) {
 					continue
 				}
 				delete(all, id)
@@ -189,6 +196,9 @@ func (s *seen) look(sessions map[string]session) {
 				continue
 			}
 			was, known := all[id]
+			if late(was) {
+				continue
+			}
 			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active || read, Cleared: was.Cleared, ClearedAt: was.ClearedAt}
 			// Whoever makes the commit that a session offers has read the offer.
 			if one.state == stateCommit {

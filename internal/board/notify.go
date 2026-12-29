@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,6 +17,7 @@ type Notice struct {
 
 type notifiedMsg struct {
 	key string // of the notice, as in needing
+	of  *attempt
 	err error
 }
 
@@ -25,7 +27,7 @@ var retryAfter = 10 * time.Second
 
 const notifyTries = 8
 
-// attempt is where a notice stands whose command failed.
+// attempt is where a notice stands whose command runs or failed.
 type attempt struct {
 	tries  int       // how often the command has failed
 	due    time.Time // when to run it again
@@ -39,7 +41,7 @@ type attempt struct {
 // a session share: they go by the name of the first tab, unless that one waits for something
 // else. What a tab reports itself, such as an approval that it waits for, is its own.
 func (m model) need(s session) string {
-	id := s.id
+	id := cmp.Or(s.pane, s.id)
 	if first := m.looked[s.claude]; s.offers() && (!first.reported.needsYou() || first.message == s.message) {
 		id = s.claude
 	}
@@ -77,41 +79,44 @@ func (m *model) notify() tea.Cmd {
 	now, before := m.needing(), m.told
 	// The user looks at a session whose tab is in front, so it is no news to them. It gets
 	// its notice when it leaves the front and still needs them, unless it had one before.
-	front := map[string]bool{}
+	front, since := map[string]bool{}, map[string]time.Time{}
 	for _, s := range m.sessions {
-		front[m.need(s)] = front[m.need(s)] || s.front
+		key := m.need(s)
+		front[key], since[key] = front[key] || s.front, s.since
 	}
 	m.told = map[string]bool{}
 	if m.retries == nil {
-		m.retries = map[string]attempt{}
-	}
-	for key := range m.retries {
-		if _, waits := now[key]; !waits {
-			delete(m.retries, key)
-		}
+		m.retries, m.since = map[string]*attempt{}, map[string]time.Time{}
 	}
 	var cmds []tea.Cmd
 	for key, notice := range now {
-		if front[key] && !before[key] {
+		// A look can miss a session, or what it said. Once that is back, a need that was
+		// reported at the same time as before is no new one.
+		known := before[key] || !since[key].IsZero() && since[key].Equal(m.since[key])
+		if front[key] && !known {
 			continue
 		}
-		m.told[key] = true
-		again, failed := m.retries[key]
-		due := failed && !again.flying && again.tries < notifyTries && !time.Now().Before(again.due)
-		if before != nil && !before[key] || due {
-			again.flying = true
+		m.told[key], m.since[key] = true, since[key]
+		again := m.retries[key]
+		due := known && again != nil && !again.flying && again.tries < notifyTries && !time.Now().Before(again.due)
+		if before != nil && !known {
+			again, due = &attempt{}, true
 			m.retries[key] = again
+		}
+		if due {
+			again.flying = true
 			give := m.opts.Notify
-			cmds = append(cmds, func() tea.Msg { return notifiedMsg{key, give(notice)} })
+			cmds = append(cmds, func() tea.Msg { return notifiedMsg{key, again, give(notice)} })
 		}
 	}
 	return tea.Batch(cmds...)
 }
 
-// notified takes the answer of a notice's command. One that failed is due again later.
+// notified takes the answer of a notice's command. One that failed is due again later. An answer
+// that comes once the session needs the user for something else says nothing of that notice.
 func (m *model) notified(msg notifiedMsg) {
-	again, known := m.retries[msg.key]
-	if !known {
+	again := m.retries[msg.key]
+	if again == nil || again != msg.of {
 		return
 	}
 	if msg.err == nil {
@@ -120,5 +125,4 @@ func (m *model) notified(msg notifiedMsg) {
 	}
 	again.tries++
 	again.flying, again.due = false, time.Now().Add(retryAfter<<(again.tries-1))
-	m.retries[msg.key] = again
 }

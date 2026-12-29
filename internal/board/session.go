@@ -21,6 +21,7 @@ type session struct {
 	// the pane where none is known and for every tab but the first of one session.
 	id     string
 	claude string // the ID of the Claude Code session, which two tabs can share
+	pane   string // the pane that it is on, by its ID in Rex
 
 	reported state // as the look found it
 	state    state // the same, but for what the user has seen and cleared, see seen
@@ -59,7 +60,7 @@ func claudeSession(id string, session rex.OpenSession) string { return cmp.Or(se
 // newSession returns the open session that a look has under an ID.
 func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 	return session{
-		id: id, claude: claudeSession(id, open),
+		id: id, claude: claudeSession(id, open), pane: open.Pane,
 		reported: state(open.State), state: state(open.State), kind: open.Kind, message: open.Message,
 		since: open.Since, active: open.Active, front: open.Front, hidden: open.Hidden, onBoard: open.OnBoard, label: open.Label, dir: open.Dir,
 		workers: open.Workers, running: open.Count(string(stateWorking)), waiting: open.Count(string(stateAsks)),
