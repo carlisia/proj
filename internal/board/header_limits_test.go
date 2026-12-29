@@ -305,6 +305,31 @@ func usageTable(t *testing.T) {
 	}
 }
 
+// With room for fewer limits than there are, one that will run out is never left out for one that is
+// only close, whatever their order.
+func TestTheUsageTableKeepsTheLimitThatRunsOut(t *testing.T) {
+	close, out := ofWindow("Close", 45, 7*aDay, 3*aDay+12*time.Hour), ofWindow("Out", 95, 7*aDay, aDay)
+	for _, tt := range []struct {
+		what   string
+		limits []usage.Limit
+		most   int
+		want   []string
+	}{
+		{"one line", []usage.Limit{close, out}, 1, []string{"Out"}},
+		{"four lines", []usage.Limit{close, close, close, close, out}, 4, []string{"Out", "Close", "Close", "Close"}},
+		{"room for all", []usage.Limit{close, out}, 4, []string{"Close", "Out"}},
+	} {
+		rows, more := model{}.usageRows(toldNow(tt.limits...), time.Now(), tt.most)
+		var got []string
+		for _, r := range rows {
+			got = append(got, r.name)
+		}
+		if !slices.Equal(got, tt.want) || more != len(tt.limits)-len(tt.want) {
+			t.Errorf("%s: the table has %q and leaves out %d, want %q", tt.what, got, more, tt.want)
+		}
+	}
+}
+
 // A fourth limit is on the empty line under the header, and moves nothing. What the table leaves out
 // is counted at its right, in muted text also when it warns: past the fourth line, and past the only
 // one where the terminal has no room for more. A balance counts as a limit does.

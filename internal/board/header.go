@@ -392,19 +392,23 @@ func current(limits usage.Limits, now time.Time) []usage.Limit {
 type usageRow struct {
 	name, share, next string
 	used              int
-	warns             bool // whether it is close or will run out
+	warns             int // 1 when it is close, 2 when it will run out or nearly has, and else 0
 	style             lipgloss.Style
 	words             string
 }
 
 // usageRows is what the table shows for a provider, in this many lines at most: its limits, but
 // for those that have been reset since they were read, and then its balance. Where there are
-// more, those that warn come first, and the last ones are left out and counted.
+// more, those that will run out come first and then those that are close, and the last ones are
+// left out and counted.
 func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []usageRow, more int) {
 	for _, l := range current(limits, now) {
 		r := usageRow{name: limitName(l), share: fmt.Sprintf("%d%%", l.Used), next: outlook(l, now), used: l.Used, style: normal}
 		if h := verdict(l, now); h != green {
-			r.warns, r.style = true, normal.Foreground(m.strong(h))
+			r.warns, r.style = 1, normal.Foreground(m.strong(h))
+			if h == red {
+				r.warns = 2
+			}
 		}
 		rows = append(rows, r)
 	}
@@ -415,15 +419,7 @@ func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []u
 		return []usageRow{{words: unknownWords(limits)}}, 0
 	}
 	if len(rows) > most {
-		slices.SortStableFunc(rows, func(a, b usageRow) int {
-			switch {
-			case a.warns == b.warns:
-				return 0
-			case a.warns:
-				return -1
-			}
-			return 1
-		})
+		slices.SortStableFunc(rows, func(a, b usageRow) int { return b.warns - a.warns })
 		rows, more = rows[:most], len(rows)-most
 	}
 	return rows, more
@@ -554,9 +550,9 @@ func (m model) usageLines(rows []usageRow, side []string, width int, form usageF
 				span{strings.Repeat("\u2500", meterWidth-used), normal.Foreground(m.ink(rail))}, span{" ", normal})
 		}
 		lines[i] = append(lines[i], span{pad(r.share, shares), r.style})
-		if r.next != "" && (form <= withNext || form == withWarnings && r.warns) {
+		if r.next != "" && (form <= withNext || form == withWarnings && r.warns > 0) {
 			style := r.style
-			if !r.warns {
+			if r.warns == 0 {
 				style = m.muted()
 			}
 			lines[i] = append(lines[i], span{"  ", normal}, span{r.next, style})
