@@ -30,6 +30,10 @@ var (
 	queries = regexp.MustCompile(`[ \t]-(?:\w*q\w*|-query)`)
 	adds    = regexp.MustCompile(`[ \t]-(?:\w*[ap]\w*|-append|-prepend)`)
 
+	// aside matches what the shell does not run, with what stands before it: a comment, and
+	// text in quotes, such as the message of a commit.
+	aside = regexp.MustCompile(`(?s)(?:^|[\s;&|(=])(?:#[^\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')`)
+
 	pieces = regexp.MustCompile(`(?s)"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^"'\\]+`)
 	filled = regexp.MustCompile(`(?s)\\.|\$` + variable + `|\$\{` + variable + `\}`)
 )
@@ -62,7 +66,8 @@ func appendDir(dirs []string, dir, cwd string) []string {
 // dirsIn lists the directories that a command in cwd goes to. A variable stands for the plain
 // value that the command gave it before, as sh or fish writes that. A directory that only a
 // shell could work out is left out: one with a glob, with the output of a command, or with a
-// variable that has a list or a value that is not known.
+// variable that has a list or a value that is not known, a relative one after a cd to any of
+// those or to "-", and a relative one in quotes, where "cd" is most often a word.
 func dirsIn(command, cwd string) []string {
 	var dirs []string
 	values := map[string]string{}
@@ -78,8 +83,26 @@ func dirsIn(command, cwd string) []string {
 		}
 		values[name] = value
 	}
-	command = continued.ReplaceAllString(command, " ")
+	command = aside.ReplaceAllStringFunc(continued.ReplaceAllString(command, " "), func(part string) string {
+		if strings.HasPrefix(strings.TrimLeft(part, "\t\r\n ;&|(="), "#") {
+			return "\n"
+		}
+		return part
+	})
+	// bare is the command with quotation marks for all that is in quotes.
+	bare := aside.ReplaceAllStringFunc(command, func(part string) string { return strings.Repeat("\"", len(part)) })
+	// here is where a cd has led, or empty when that is not known, and outside is where each
+	// open bracket was reached: a cd in brackets holds up to the end of them.
+	here, outside, done := cwd, []string(nil), 0
 	for _, at := range naming.FindAllStringSubmatchIndex(command, -1) {
+		for _, c := range bare[done:max(at[2], at[0])] {
+			if c == '(' {
+				outside = append(outside, here)
+			} else if n := len(outside); c == ')' && n > 0 {
+				here, outside = outside[n-1], outside[:n-1]
+			}
+		}
+		done = max(at[2], at[0])
 		group := func(n int) string {
 			if at[2*n] < 0 {
 				return ""
@@ -95,8 +118,15 @@ func dirsIn(command, cwd string) []string {
 			if rest, ok := strings.CutPrefix(dir, "~"); ok && (rest == "" || rest[0] == '/') {
 				dir, known = home+rest, known && home != ""
 			}
-			if known && dir != "" {
-				dirs = appendDir(dirs, dir, cwd)
+			from, before, runs := here, len(dirs), bare[at[0]] != '"'
+			if !runs {
+				from = ""
+			}
+			if known && dir != "" && dir != "-" {
+				dirs = appendDir(dirs, dir, from)
+			}
+			if runs && strings.HasSuffix(strings.TrimSpace(command[at[0]:at[2]]), "cd") {
+				here = strings.Join(dirs[before:], "")
 			}
 		case loop != "":
 			delete(values, loop)

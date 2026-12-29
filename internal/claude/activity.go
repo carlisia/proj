@@ -145,7 +145,7 @@ const Untitled = "git commit"
 
 // Commit is a commit that Claude left for the user to make.
 type Commit struct {
-	Title string    // the first line of its message, or Untitled
+	Title string    // of its message as git log has it, on one line, or Untitled
 	Dir   string    // where the session was when Claude offered it
 	At    time.Time // when Claude offered it
 
@@ -515,8 +515,10 @@ var (
 	continued = regexp.MustCompile(`\\\r?\n`)
 	commits   = regexp.MustCompile(`(?:^|[\s;&|(])git\s+(?:-C\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)\s+)?commit(?:\s|$)`)
 	titled    = regexp.MustCompile(`(?:^|\s)(?:-m|--message)[\s=]*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')([^\s;&|)]?)`)
-	escaped   = regexp.MustCompile(`\\(.)`)
-	quoted    = regexp.MustCompile(`\\([\\'])`) // what a backslash stands before in single quotes
+	escaped   = regexp.MustCompile("\\\\([\\\\\"$`])") // what a backslash stands before in double quotes
+	quoted    = regexp.MustCompile(`\\([\\'])`)        // and in single quotes
+	filledIn  = regexp.MustCompile(`(?:^|[^\\])(?:\\\\)*\$[\w({]`)
+	paragraph = regexp.MustCompile(`\n\s*\n`)
 )
 
 // commitTitle finds the command that commits in the fenced blocks of a message, the last
@@ -525,7 +527,8 @@ var (
 //
 // A title in single quotes is read as the fish shell reads it, where \' is a quote. One
 // that only a shell could work out is not read, and the commit is Untitled: a title that
-// goes on after its quotes, as 'Don'"'"'t' does, and one that a command prints.
+// goes on after its quotes, as 'Don'"'"'t' does, and one with a variable or with what a
+// command prints.
 func commitTitle(message string) string {
 	title := ""
 	for _, block := range blocks(message) {
@@ -536,12 +539,16 @@ func commitTitle(message string) string {
 		}
 		title = Untitled
 		// The title in double quotes, the one in single quotes, and what follows its quotes.
-		parts := titled.FindStringSubmatch(command[at[1]:])
-		if parts == nil || parts[3] != "" || strings.HasPrefix(parts[1], "$(") {
+		rest := command[at[1]-1:]
+		parts := titled.FindStringSubmatch(rest)
+		if parts == nil || parts[3] != "" || filledIn.MatchString(parts[1]) {
 			continue
 		}
-		first, _, _ := strings.Cut(escaped.ReplaceAllString(parts[1], "$1")+quoted.ReplaceAllString(parts[2], "$1"), "\n")
-		title = cmp.Or(printable(first), title)
+		if before, _, _ := strings.Cut(rest, parts[0]); strings.ContainsAny(before, ";&|\n") {
+			continue // the title is that of a later command, such as a git tag
+		}
+		text := escaped.ReplaceAllString(parts[1], "$1") + quoted.ReplaceAllString(parts[2], "$1")
+		title = cmp.Or(printable(paragraph.Split(strings.TrimSpace(text), 2)[0]), title)
 	}
 	return title
 }

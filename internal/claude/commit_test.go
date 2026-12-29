@@ -48,8 +48,16 @@ func TestActivityCommit(t *testing.T) {
 		"an apostrophe, sh's other way":   {[]string{say(block(`git commit -m 'Don'\''t crash on an empty file'`))}, Untitled},
 		"a message from a heredoc":        {[]string{say(block("git commit -m \"$(cat <<'EOF'\nFix the parser\n\nBody.\nEOF\n)\""))}, Untitled},
 		"a title after -am":               {[]string{say(block(`git commit -am "Fix the parser"`))}, Untitled},
+		"a title from a variable":         {[]string{say(block(`git commit -m "fix: $what"`))}, Untitled},
+		"a dollar sign":                   {[]string{say(block(`git commit -m "fix: Cost \$5"`))}, "fix: Cost $5"},
 		"a command right after the title": {[]string{say(block(`git commit -m "fix: It"; git push`))}, "fix: It"},
-		"in a subshell":                   {[]string{say(block(`(cd ../x && git commit -m 'fix: It')`))}, "fix: It"},
+		// The title is what git log has for it, or the commit would seem to wait for ever.
+		"a backslash in double quotes": {[]string{say(block(`git commit -m "fix: Match \d+, \"x\" and \\"`))}, `fix: Match \d+, "x" and \`},
+		"two lines before the body":    {[]string{say(block("git commit -m 'fix: It\nand that\n\nbody'"))}, "fix: It and that"},
+		"an empty line first":          {[]string{say(block("git commit -m '\nfix: It'"))}, "fix: It"},
+		"the title of a tag after it":  {[]string{say(block("git commit -F a.txt && git tag -a v1 -m 'Release v1'"))}, Untitled},
+		"that on the next line":        {[]string{say(block("git commit\ngit tag -a v1 -m 'Release v1'"))}, Untitled},
+		"in a subshell":                {[]string{say(block(`(cd ../x && git commit -m 'fix: It')`))}, "fix: It"},
 		"a directory in single quotes": {[]string{say(block("git -C '01 Projects/P-026 Gaps skill' add a.md \\\n" +
 			"  && git -C '01 Projects/P-026 Gaps skill' \\\n    commit -m 'Add the notes'"))}, "Add the notes"},
 		"a directory in double quotes":   {[]string{say(block(`git -C "01 Projects/P-026 Gaps skill" commit -m "Add the notes"`))}, "Add the notes"},

@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -231,29 +233,49 @@ const notifyLimit = 20 * time.Second
 // environment, and not in its text, so that no word of a session reaches the shell as code.
 func runNotify(command string, n board.Notice) error { return notifyWithin(notifyLimit, command, n) }
 
+// watched runs a command, $2, in a shell of its own, and ends their process group once $1
+// seconds are over, also when the board that started it is gone by then.
+const watched = `(sleep "$1" & s=$!; trap 'kill $s' TERM; wait $s && kill -KILL 0) >/dev/null 2>&1 &
+sh -c "$2"; code=$?; kill $!; exit $code`
+
 func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	// What the shell started, such as curl, holds the output open after the shell is gone.
-	// It is in a process group with the shell, and ends with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
+	cmd := exec.CommandContext(ctx, "sh", "-c", watched, "sh", strconv.Itoa(int(limit.Seconds())+1), command)
+	endsWhole(cmd)
+	// What the command says goes to a file. A pipe would break when the board quits, and end a
+	// command that still has its notice to give.
+	out, unsaid := os.CreateTemp("", "proj-notify-")
+	if unsaid == nil {
+		defer out.Close()
+		_ = os.Remove(out.Name())
+		cmd.Stdout, cmd.Stderr = out, out
+	}
 	cmd.Env = append(os.Environ(),
 		"PROJ_NOTIFY_NAME="+n.Name,
 		"PROJ_NOTIFY_STATE="+n.State,
 		"PROJ_NOTIFY_TEXT="+n.Text,
 		"PROJ_NOTIFY_COUNT="+strconv.Itoa(n.Count),
 	)
-	out, err := cmd.CombinedOutput()
+	err := cmd.Run()
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("notify: no answer in %s", limit)
+	case err != nil && unsaid != nil:
+		return fmt.Errorf("notify: %w", err)
 	case err != nil:
-		return fmt.Errorf("notify: %w: %s", err, strings.TrimSpace(string(out)))
+		said, _ := io.ReadAll(io.NewSectionReader(out, 0, 4096))
+		return fmt.Errorf("notify: %w: %s", err, strings.TrimSpace(string(said)))
 	}
 	return nil
+}
+
+// endsWhole puts a command in a process group of its own, which ends as a whole with the
+// command's context: what the command started can outlive it and hold its output open.
+func endsWhole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 }
 
 // committedBy reports whether a repository that Claude worked in has had a commit of the
@@ -304,18 +326,25 @@ func repository(dir string) string {
 	return ""
 }
 
-// isMainFolder reports whether a repository is a main folder. In a linked worktree .git is a file.
+// isMainFolder reports whether a repository is a main folder, as a submodule is too. The git
+// folder of a linked worktree names the one that it shares.
 func isMainFolder(repo string) bool {
-	info, err := os.Stat(filepath.Join(repo, ".git"))
-	return err == nil && info.IsDir()
+	git := gitFolder(repo)
+	if git == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(git, "commondir"))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // commits answers committedBy for the same offers again and again. It asks git about a
 // repository when the history of what is checked out there has changed since its last answer,
 // and when that answer is older than keepAnswer, for what changes a branch from elsewhere.
 type commits struct {
-	known map[offer]answer
-	ask   func(repo string, c claude.Commit) bool // committedIn when nil
+	asking sync.Mutex // held while a question is out, for known
+	known  map[offer]answer
+	made   sync.Map                                // the offers that were taken, each under the folder of its session
+	ask    func(repo string, c claude.Commit) bool // committedIn when nil
 }
 
 type offer struct {
@@ -332,7 +361,38 @@ type answer struct {
 // keepAnswer is how long an answer of git holds while the repository's history is as it was.
 const keepAnswer = time.Minute
 
-func (k *commits) committed(c claude.Commit) bool { return committedBy(k.committedIn, c) }
+// gitLimit is how long git may take for one repository, and how long a look waits for the
+// answer about all those of an offer.
+const gitLimit = 2 * time.Second
+
+// committed is committedBy for the board. An offer that was taken stays so, whatever becomes
+// of the commit's branch, of its folder or of git. When a disk or git does not answer within
+// gitLimit, the question stays out and the look goes on. Until it is answered, committed is
+// false for every offer that is not known to be taken.
+func (k *commits) committed(c claude.Commit) bool {
+	taken := offer{c.Dir, c.Title, c.At}
+	if _, known := k.made.Load(taken); known {
+		return true
+	}
+	if !k.asking.TryLock() {
+		return false
+	}
+	answered := make(chan bool, 1)
+	go func() {
+		made := committedBy(k.committedIn, c)
+		if made {
+			k.made.Store(taken, true)
+		}
+		k.asking.Unlock()
+		answered <- made
+	}()
+	select {
+	case made := <-answered:
+		return made
+	case <-time.After(gitLimit):
+		return false
+	}
+}
 
 func (k *commits) committedIn(repo string, c claude.Commit) bool {
 	asked := offer{repo, c.Title, c.At}
@@ -342,8 +402,11 @@ func (k *commits) committedIn(repo string, c claude.Commit) bool {
 		moved.Size() == last.moved.Size() && moved.ModTime().Equal(last.moved.ModTime()) {
 		return last.made
 	}
-	if k.known == nil || len(k.known) >= 256 {
+	if k.known == nil {
 		k.known = map[offer]answer{}
+	}
+	if len(k.known) >= 256 {
+		maps.DeleteFunc(k.known, func(_ offer, old answer) bool { return time.Since(old.when) >= keepAnswer })
 	}
 	ask := k.ask
 	if ask == nil {
@@ -354,19 +417,31 @@ func (k *commits) committedIn(repo string, c claude.Commit) bool {
 	return made
 }
 
-// headLog returns the file where git notes every commit, checkout and reset of what is checked
-// out in a repository, or nil when there is none.
-func headLog(repo string) fs.FileInfo {
+// gitFolder returns the folder where git keeps what is checked out in a repository, and is
+// empty when there is none. In a worktree and in a submodule, .git is a file that names it.
+func gitFolder(repo string) string {
 	git := filepath.Join(repo, ".git")
-	// In a worktree, .git is a file that names the folder.
 	if link, err := os.ReadFile(git); err == nil {
 		dir, ok := strings.CutPrefix(strings.TrimSpace(string(link)), "gitdir: ")
 		if !ok {
-			return nil
+			return ""
 		}
 		if git = dir; !filepath.IsAbs(git) {
 			git = filepath.Join(repo, git)
 		}
+	}
+	if info, err := os.Stat(git); err != nil || !info.IsDir() {
+		return ""
+	}
+	return git
+}
+
+// headLog returns the file where git notes every commit, checkout and reset of what is checked
+// out in a repository, or nil when there is none.
+func headLog(repo string) fs.FileInfo {
+	git := gitFolder(repo)
+	if git == "" {
+		return nil
 	}
 	info, err := os.Stat(filepath.Join(git, "logs", "HEAD"))
 	if err != nil {
@@ -375,18 +450,35 @@ func headLog(repo string) fs.FileInfo {
 	return info
 }
 
-// committedIn asks git about one repository, and is false when git cannot tell.
+// committedIn asks git about one repository, and is false when git cannot tell. A commit counts
+// when what is checked out has it, and when it was made there since the offer, as git's log of
+// HEAD says: another branch can have it by now, or an amended commit its place.
 func committedIn(repo string, c claude.Commit) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
 	defer cancel()
-	since := "--since=" + c.At.Format(time.RFC3339)
-	subjects, err := exec.CommandContext(ctx, "git", "-C", repo, "log", since, "--format=%s").Output()
-	if err != nil {
-		return false
-	}
-	for subject := range strings.Lines(string(subjects)) {
-		if c.Title == claude.Untitled || strings.Join(strings.Fields(subject), " ") == c.Title {
-			return true
+	title := claude.Plain(c.Title)
+	for _, from := range [][]string{{"--format=%s"}, {"--walk-reflogs", "--format=%gs"}} {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo, "log", "--since=" + c.At.Format(time.RFC3339),
+			"--no-show-signature", "--encoding=UTF-8"}, from...)...)
+		endsWhole(cmd)
+		// A git command that runs the board can name its own repository, which -C does not undo.
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_DIR=") })
+		subjects, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		for subject := range strings.Lines(string(subjects)) {
+			if len(from) > 1 {
+				// The log of HEAD has "commit: TITLE" and "commit (amend): TITLE".
+				how, title, _ := strings.Cut(subject, ": ")
+				if !strings.HasPrefix(how, "commit") {
+					continue
+				}
+				subject = title
+			}
+			if c.Title == claude.Untitled || claude.Plain(subject) == title {
+				return true
+			}
 		}
 	}
 	return false
