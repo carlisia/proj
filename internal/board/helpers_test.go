@@ -87,13 +87,6 @@ func update(m model, msg tea.Msg) model {
 	return next.(model)
 }
 
-// onItsOwn returns a board for a part of a test that runs beside others. Copies of a board share
-// what was drawn last, which each update of any of them clears.
-func onItsOwn(m model) model {
-	m.drawn = &drawn{}
-	return m
-}
-
 func press(m model, keys ...string) model {
 	for _, k := range keys {
 		m, _ = m.press(k)
@@ -152,7 +145,7 @@ func detailText(m model) []string {
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	var detail []string
 	for _, line := range lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()] {
-		_, text, _ := strings.Cut(line, rule)
+		_, text, _ := strings.Cut(ansi.TruncateLeft(line, m.listWidth(), ""), rule)
 		detail = append(detail, strings.TrimRight(text, " "))
 	}
 	return detail

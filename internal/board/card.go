@@ -22,47 +22,51 @@ const (
 	commitButton  = " Commit "
 	openButton    = " Open " // of a session that failed, and in the detail of one that waits for nothing
 	workerMark    = "& "     // goes before what a session runs in the background
+	minTitleWidth = 12       // that the state leaves to the title of a card on the same line
 	cardEdge      = 2        // columns on each side of the text of a card or a line: its outline, and a space
 	folderMark    = "/"      // ends the name of a folder on a card, which tells it from a title
 	branchMark    = "@ "     // goes before the name of a branch on a card
 	nextLead      = "Next: "
-	clearedNote   = "cleared" // goes after the state of a session that the user cleared
+	clearedNote   = "cleared" // goes beside the state of a session that the user cleared
 	waitsNote     = " waits"  // goes after the name of a worker that waits
 )
 
 // asked has the button of a card whose session asks, by what it waits for.
 var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 
-var spinner = []string{"|", "/", "-", "\\"}
-
 // renderCard draws a project in its column: a card for one whose session is open, and a line for
-// any other. The picked one is on the ground of what is selected, which takes the place of the
-// outline of a card. That has the button of a session that needs the user under its text. A card
-// that needs the user or is unread has a stripe for its left side, picked or not.
+// any other. A card has its state at the right of the title, with the time since the last report,
+// or under the title where that is too narrow for both. The picked one is on the ground of what is
+// selected, which takes the place of the outline of a card. That has the button of a session that
+// needs the user under its text. A card that needs the user or is unread has a stripe, picked or
+// not: the left side of its outline, in the color of its state.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
 	s, isOpen := m.session(p)
 	if !isOpen {
 		return m.renderClosed(p, width, picked)
 	}
 	title, muted := titleOf(p), m.muted()
-	var right []span
+	badge := s.state.traits()
+	word := span{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}
+	status := []span{word}
+	if s.cleared { // before the state, which stays where it is on every card
+		status = append([]span{{clearedNote + "  ", muted}}, status...)
+	}
 	if !s.since.IsZero() {
-		right = []span{{" " + age(time.Since(s.since)), muted}}
+		status = append(status, span{" " + age(time.Since(s.since)), muted})
 	}
 	edge, ground := m.lineStyle(), color.Color(nil)
 	top, end, bottom := "\u2500\u256e", "\u2502", "\u2500\u256f"
-	side, left := edge, [3]string{"\u256d", "\u2502", "\u2570"} // above, beside and below the text
-	half := [3]string{"\u2597", "\u2590", "\u259d"}
+	outline := [3]string{"\u256d", "\u2502", "\u2570"} // above, beside and below the text
+	side, left := edge, outline
 	if picked {
 		ground = m.deepGround()
 		edge = normal.Foreground(ground)
 		top, end, bottom = "\u2584\u2596", "\u258c", "\u2580\u2598"
-		side, left = edge, half
+		side, left = edge, [3]string{"\u2597", "\u2590", "\u259d"}
 	}
 	if s.state.needsYou() || s.state == stateUnread {
-		// It is half a column wide, and starts and ends in the middle of a row, so it touches the
-		// outline and the ground, and not the stripe of the next card.
-		side, left = normal.Foreground(m.strong(s.state.traits().hue)), half
+		side, left = normal.Foreground(m.strong(s.state.traits().hue)), outline
 	}
 	across := func(line string) string {
 		ends := []rune(line)
@@ -76,18 +80,22 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 
 	inner := max(1, width-2*cardEdge)
-	for i, text := range wrap(title, max(1, inner-spanWidth(right)), maxTitleLines) {
+	room, beside := inner-rowGap-spanWidth(status), status
+	if room < minTitleWidth {
+		room, beside = inner, nil
+	}
+	for i, text := range wrap(title, room, maxTitleLines) {
 		if i > 0 {
-			right = nil
+			beside = nil
 		}
-		line(right, span{text, bold})
+		line(beside, span{text, bold})
 	}
-	badge := s.state.traits()
-	status := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
-	if s.cleared {
-		status = append(status, span{"  " + clearedNote, muted})
+	if room == inner {
+		if spanWidth(status) > inner { // the state alone, for which there is always a line
+			status = []span{{ansi.Truncate(word.text, inner, cutMark), word.style}}
+		}
+		line(status)
 	}
-	line(nil, status...)
 	for _, spans := range m.sessionLines(s, inner) {
 		line(nil, spans...)
 	}
@@ -106,53 +114,70 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 }
 
 // renderClosed draws a project whose session is not open: its title, and at the right what there
-// is of a session, or in its place a status that no column has. The title goes first in a narrow
-// column. The footer has what is left out, see closedNote.
+// is of a session, with a dash for nothing, or in its place a status that no column has. A long
+// title is cut to leave room for that. Only a column too narrow for it and the start of the title
+// has the title alone. The footer has what is left out, see withClosedNote.
 func (m model) renderClosed(p project.Project, width int, picked bool) string {
 	var ground color.Color
 	if picked {
 		ground = m.deepGround()
 	}
-	note := ""
+	edge, inner := strings.Repeat(" ", cardEdge), max(1, width-2*cardEdge)
+	title := titleOf(p)
+	room := inner - rowGap - min(lipgloss.Width(title), len("Tid"+cutMark))
+	note := "-"
 	switch {
 	case hasOddStatus(p):
-		note = p.Status
+		note = ansi.Truncate(p.Status, max(0, room), cutMark)
 	case p.Session != "":
-		note = "saved"
+		note = "closed"
 	case p.Checkpoint != "":
 		note = "checkpoint"
 	}
-	edge, inner := strings.Repeat(" ", cardEdge), max(1, width-2*cardEdge)
-	title := ansi.Truncate(titleOf(p), inner, cutMark)
-	if lipgloss.Width(title)+2+lipgloss.Width(note) > inner {
+	if taken := lipgloss.Width(note); taken == 0 || taken > room {
 		note = ""
+	} else {
+		inner -= rowGap + taken
 	}
+	title = ansi.Truncate(title, inner, cutMark)
 	return row(width, ground, []span{{edge + title, normal}}, []span{{note, m.muted()}, {edge, normal}})
 }
 
-// closedNote is what the footer says about a selected project whose session is not open: what there
-// is of a session, a status that no column has, and the folder. It is empty for any other.
-func (m model) closedNote() string {
+// withClosedNote adds to the name of what is selected, in the footer, what there is to say about a
+// project whose session is not open: what there is of a session and what openKey does with it, a
+// status that no column has, and the folder. In a room too small for that, what there is of a
+// session goes first, which the project's line has too, and then the name is cut, to no less than
+// minNameWidth. The line has a dash for noSession, so that goes only after the name is cut.
+func (m model) withClosedNote(name string, room int) string {
 	p := m.selected()
 	if p == nil || m.view != projectsView {
-		return ""
+		return name
 	}
 	if _, isOpen := m.session(*p); isOpen {
-		return ""
+		return name
 	}
-	told := []string{"", noSession}
+	is, does := noSession+", ", openKey+" starts one"
 	if p.Session != "" {
-		told[1] = "session saved"
+		is, does = "session closed, ", openKey+" resumes it"
 	} else if p.Checkpoint != "" {
-		told[1] = "checkpoint only"
+		is, does = "checkpoint only, ", openKey+" starts a session from it"
 	}
+	if lipgloss.Width(name+keyGap+is+does) > room {
+		if p.Session != "" || p.Checkpoint != "" || room-len(keyGap+is+does) < minNameWidth {
+			is = ""
+		}
+	}
+	if left := room - len(keyGap+is+does); left >= minNameWidth {
+		name = ansi.Truncate(name, left, cutMark)
+	}
+	told := []string{"", is + does}
 	if hasOddStatus(*p) {
 		told = append(told, p.Status)
 	}
 	if place := locationOf(*p, claude.Activity{}, titleOf(*p)); place != "" {
 		told = append(told, place)
 	}
-	return strings.Join(told, keyGap)
+	return name + dim.Render(strings.Join(told, keyGap))
 }
 
 // hasOddStatus reports whether a project has a status that is not that of a column.

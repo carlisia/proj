@@ -163,33 +163,50 @@ func (m model) header() string {
 		lines[at-1], lines[at+1] = pillEdges(lines[at])
 	}
 	lines[viewRow-1], lines[viewRow+1] = pillEdges(lines[viewRow])
-	room := func(height int) int {
+	beside := func(height int) int {
 		left := spanWidth(lines[viewRow])
 		if height >= categoryRow && m.listsCategories() {
 			left = max(left, spanWidth(lines[categoryRow]))
 		}
 		return m.width - usageGap - left
 	}
-	table := m.usageTable(room)
+	table := m.usageTable(beside)
+	// The table starts beside the names where an empty line is left under it, and else over them.
+	start, under := 0, len(lines)
+	if m.listsCategories() {
+		under = categoryRow
+	}
+	if viewRow+len(table) < under {
+		start = viewRow
+	}
+	// The age of old limits goes before the first one, with the reason why no newer ones came. Where
+	// the names leave no room for both, the table starts over them: there only the pill of a lit one
+	// can be in the way. The reason goes before any of the table does, and the age stays.
 	limits := m.provider().limits
-	// The age goes before the first limit, over the names, where only the pill of a lit one can be
-	// in its way. The table gives way to it: limits that are old do not show without it.
-	aged := []span{{m.howOld(limits, time.Now()), m.muted()}, {"   ", normal}}
-	beside := m.width - usageGap - spanWidth(lines[0])
-	if aged[0].text == "" {
-		aged = nil
-	} else if table != nil && spanWidth(table[0])+spanWidth(aged) > beside {
-		table = m.usageTable(func(height int) int { return min(room(height), beside-spanWidth(aged)) })
+	if age := m.howOld(limits, time.Now()); age != "" && table != nil {
+		const gap = "   "
+		room := func(text string) int {
+			return m.width - usageGap - spanWidth(lines[start]) - lipgloss.Width(text+gap)
+		}
+		both := age
+		if limits.Unknown != "" {
+			both = limits.Unknown + ", " + age
+		}
+		if spanWidth(table[0]) > room(both) {
+			start = 0
+		}
+		if spanWidth(table[0]) > room(age) {
+			table = m.usageTable(func(height int) int { return min(beside(height), room(age)) })
+		}
+		if table != nil {
+			if spanWidth(table[0]) <= room(both) {
+				age = both
+			}
+			table[0] = append([]span{{age, m.muted()}, {gap, normal}}, table[0]...)
+		}
 	}
 	ends := make([][]span, len(lines))
-	copy(ends, table)
-	if aged != nil && table != nil {
-		// The reason comes last, into room that the rest of its line leaves, so it moves nothing.
-		if reason := limits.Unknown + ", "; limits.Unknown != "" && lipgloss.Width(reason)+spanWidth(aged)+spanWidth(ends[0]) <= beside {
-			aged[0].text = reason + aged[0].text
-		}
-		ends[0] = append(aged, ends[0]...)
-	}
+	copy(ends[start:], table)
 	drawn := make([]string, len(lines))
 	for i := range lines {
 		if lines[i] != nil || ends[i] != nil {
@@ -375,7 +392,7 @@ const (
 	withShare
 )
 
-// usageTable is what the header has at its right, from its first line on: the limits of the
+// usageTable is what the header has at its right, on lines of its own: the limits of the
 // provider that is up. Its lines are of one width. With more than one provider its last column has
 // the name, and the place among them under it. Under those is how many limits the table leaves out,
 // if any.

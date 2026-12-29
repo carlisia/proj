@@ -119,7 +119,7 @@ func TestFrameDetailOfTheSelectedSession(t *testing.T) {
 // board with no room for a body, which has none.
 func TestFrameDetailTakesTheRoomThereIs(t *testing.T) {
 	m, _ := listBoard(t)
-	for width, want := range map[int]int{80: 0, 117: 0, 118: 50, 130: 62, 169: 82, 300: 204} {
+	for width, want := range map[int]int{80: 0, 117: 0, 118: 50, 130: 62, 169: 93, 300: 204} {
 		sized := update(m, tea.WindowSizeMsg{Width: width, Height: 30})
 		if got := sized.detailWidth(); got != want || sized.listWidth() != width-want {
 			t.Errorf("at %d columns the detail has %d and the list %d, want %d", width, got, sized.listWidth(), want)

@@ -332,8 +332,8 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	}
 	// A card is where it is drawn, under the filters.
 	m = press(tap(m, "All"), "g")
-	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "\u2590 b ") })
-	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "\u2590 b ")
+	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "\u2502 b ") })
+	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "\u2502 b ")
 	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
 		t.Errorf("a click on P-002 selects %s", m.selected().Name)
 	}
@@ -370,8 +370,8 @@ func limitsInTheHeader(t *testing.T) {
 		"Week   " + usageBar(2) + " 20%  ~50% by " + resets.Format("Mon 3 PM"),
 		"Fable  " + usageBar(3) + " 35%  ~87% by " + resets.Format("Mon 3 PM"),
 	} {
-		if line := strings.Split(out, "\n")[i]; !strings.HasSuffix(line, "  "+want) || ansi.StringWidth(line) != 130 {
-			t.Errorf("line %d does not end in %q:\n%s", i, want, out)
+		if line := strings.Split(out, "\n")[viewRow+i]; !strings.HasSuffix(line, "  "+want) || ansi.StringWidth(line) != 130 {
+			t.Errorf("line %d does not end in %q:\n%s", viewRow+i, want, out)
 		}
 	}
 	if strings.Contains(out, "ago") {

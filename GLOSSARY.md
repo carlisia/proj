@@ -28,6 +28,10 @@ _Avoid_: pane, tab
 A session that is on a pane in Rex right now.
 _Avoid_: live session, running session
 
+**Closed session**:
+A session that is on no pane in Rex right now, and that can be resumed. An open session that does nothing is idle.
+_Avoid_: saved session, ended session
+
 **Resume**:
 To go on with a session: the same conversation, as it was left.
 _Avoid_: reopen, restart, continue

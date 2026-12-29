@@ -20,10 +20,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-const (
-	lookEvery = 3 * time.Second
-	spinEvery = 150 * time.Millisecond
-)
+const lookEvery = 3 * time.Second
 
 // Options connects the board to the projects and to Rex.
 type Options struct {
@@ -126,7 +123,6 @@ type model struct {
 	reported      string             // the status that the terminal was last sent, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
 	seen          *seen              // what the user has looked at, and what they cleared
-	drawn         *drawn             // the board as View last returned it
 	padding       int                // the room for a pill beside a name of the header, see spaced
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
@@ -208,9 +204,6 @@ type model struct {
 	// edits counts changes to cards. A load that began before the latest one is out of date.
 	edits int
 
-	frame    int // of the spinner
-	spinning bool
-
 	message string
 	failed  bool
 	covered string // the message that an error stands in place of, see cover
@@ -254,11 +247,10 @@ type (
 	loadProjectsMsg struct{}
 	loadSessionsMsg struct{}
 	refreshedMsg    struct{ provider int } // its place in Options.Providers
-	spinMsg         struct{}
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -359,38 +351,12 @@ func (m model) loadSessions() tea.Cmd {
 	}
 }
 
-func spin() tea.Cmd {
-	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
-}
-
-// moves reports whether a mark of the board moves: the spinner of a session in a turn.
-func (m model) moves() bool {
-	for _, s := range m.looked {
-		if m.loaded && s.busy() {
-			return true
-		}
-	}
-	return false
-}
-
 func after(msg tea.Msg) tea.Cmd {
 	return tea.Tick(lookEvery, func(time.Time) tea.Msg { return msg })
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.handle(msg)
-	switch msg.(type) {
-	case spinMsg:
-		// A turn of the spinner moves no column and changes nothing that the board reports.
-		cmd = tea.Batch(cmd, next.notify())
-		return next, cmd
-	case loadProjectsMsg, loadSessionsMsg:
-		// These start a look, and leave what the board shows as it is.
-	default:
-		if next.drawn != nil {
-			next.drawn.changed()
-		}
-	}
 	next.settle()
 	// The terminal hears of it only when what the board reports changes.
 	if report := next.statusReport(); next.loaded && report != next.reported {
@@ -440,17 +406,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if m.loaded {
 			m.place(m.all)
 		}
-		next := tea.Batch(after(loadSessionsMsg{}), m.refreshLimits())
-		if !m.spinning && m.moves() {
-			m.spinning = true
-			next = tea.Batch(next, spin())
-		}
-		return m, next
-	case spinMsg:
-		m.frame++
-		if m.spinning = m.moves(); m.spinning {
-			return m, spin()
-		}
+		return m, tea.Batch(after(loadSessionsMsg{}), m.refreshLimits())
 	case refreshedMsg:
 		m.refreshed(msg)
 	case notifiedMsg:

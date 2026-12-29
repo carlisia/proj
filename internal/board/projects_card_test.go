@@ -143,7 +143,7 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 		for y := m.headerHeight() + 1; y < m.headerHeight()+m.bodyHeight(); y++ {
 			t.Run(fmt.Sprintf("line %d", y), func(t *testing.T) {
 				t.Parallel()
-				m := onItsOwn(m)
+				m := m
 				for x := range m.width {
 					clicked, _ := m.click(x, y)
 					if clicked.picked == m.picked {
@@ -218,11 +218,10 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 func striped(s session) bool { return s.state.needsYou() || s.state == stateUnread }
 
 // A card has a stripe in the color of its state when it needs the user or is unread, cleared or not.
-// It is the right half of the first column of the card, next to the outline and to the ground of a
-// selected one, and one line without a gap: from the middle of the top row, where those two start, to
-// the middle of the last one. So the stripes of two cards never meet. Any other card has its outline
-// there, and a line of the list has nothing. The stripe takes no room: the text is where it is
-// without one.
+// It is the left side of the outline, as thin as the rest of it, and is there on a selected card too,
+// next to the ground. It is one line without a gap, from the corner at the top to the one at the
+// bottom, so the stripes of two cards never meet. Any other card has its outline or its ground there,
+// and a line of the list has nothing. The stripe takes no room: the text is where it is without one.
 func TestACardHasTheStripeOfItsState(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
@@ -240,12 +239,12 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 					cells := screenCells(m.renderCard(p, 40, picked))
 					hue := m.strong(s.state.traits().hue)
 					for y, line := range cells {
-						want := cell{text: "\u2590", ink: inkOf(hue)}
+						want := cell{text: "\u2502", ink: inkOf(hue)}
 						switch y {
 						case 0:
-							want.text = "\u2597"
+							want.text = "\u256d"
 						case len(cells) - 1:
-							want.text = "\u259d"
+							want.text = "\u2570"
 						}
 						if got := line[0]; isOpen && striped(s) != (got == want) || !isOpen && got.text != " " {
 							t.Errorf("on %v, %s in state %q, selected %v: line %d starts with %+v, a stripe is %+v", background, p.Name, s.state, picked, y, got, want)
@@ -287,7 +286,7 @@ func yellowOnTheProjects(t *testing.T) {
 				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
 					word := ""
 					for _, c := range line {
-						isStripe := c.text == "\u2597" || c.text == "\u2590" || c.text == "\u259d"
+						isStripe := c.text == "\u256d" || c.text == "\u2502" || c.text == "\u2570"
 						if c.ground == groundOf(amber) || c.ground == groundOf(alarm) {
 							t.Errorf("on %v, %q is on the color of a state", background, c.text)
 						}
@@ -312,11 +311,11 @@ func yellowOnTheProjects(t *testing.T) {
 				if want := []string{"!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
 					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
 				}
-				// Each card has a line for its title, its state, what it asks for and its tab, and
+				// Each card has a line for its title and its state, what it asks for and its tab, and
 				// one above and below them. One names a worker, and the selected one has two more
 				// for its button.
-				if stripes != 3*6+1+2 || failed != 6 {
-					t.Errorf("on %v, with %s selected: %d cells of the yellow stripes and %d of the red one, want %d and 6", background, name, stripes, failed, 3*6+1+2)
+				if stripes != 3*5+1+2 || failed != 5 {
+					t.Errorf("on %v, with %s selected: %d cells of the yellow stripes and %d of the red one, want %d and 5", background, name, stripes, failed, 3*5+1+2)
 				}
 			}
 		}
@@ -339,8 +338,68 @@ func TestAFailureHasALighterWord(t *testing.T) {
 				t.Errorf("the state of %s is in %s, want %s", p.Name, word, want)
 			}
 			cells := screenCells(m.renderCard(p, 40, picked))
-			if at := cells[2][cardEdge]; at.text != s.state.traits().mark || at.ink != word {
+			badge, right := s.state.traits(), ""
+			if !s.since.IsZero() {
+				right = " " + age(time.Since(s.since))
+			}
+			if at := cells[1][40-cardEdge-len(badge.mark+" "+badge.word+right)]; at.text != badge.mark || at.ink != word {
 				t.Errorf("%s, selected %v, has %+v for its mark, want it in %s", p.Name, picked, at, word)
+			}
+		}
+	}
+}
+
+// The state of every card, with the time after it where there is one, ends in the column where the
+// word of a project without an open session does. It is on the line of the title, which is cut for
+// it, or on the next one where that would leave the title less than 12 columns. On a cleared card
+// it is there too.
+func TestTheStateOfACardIsAtItsRight(t *testing.T) {
+	m, _ := everyState(t)
+	m.all = append(m.all, project.Project{Name: "P-099 Shut", Session: "gone"})
+	for i := range m.all[:len(m.all)-1] {
+		m.all[i].Name += strings.Repeat(" long", 30)
+	}
+	for _, after := range []string{" 4h", ""} {
+		for id, s := range m.sessions {
+			s.cleared = s.state == stateUnread
+			if s.since = (time.Time{}); after != "" {
+				s.since = time.Now().Add(-4*time.Hour - time.Minute)
+			}
+			m.sessions[id] = s
+		}
+		for _, p := range m.all {
+			s, isOpen := m.session(p)
+			badge := s.state.traits()
+			for width := 20; width <= 60; width++ {
+				for _, picked := range []bool{false, true} {
+					lines := strings.Split(ansi.Strip(m.renderCard(p, width, picked)), "\n")
+					ends := func(line, with string) bool { return strings.HasSuffix(string([]rune(line)[:width-cardEdge]), with) }
+					if !isOpen {
+						if !ends(lines[0], "  closed") {
+							t.Fatalf("in %d columns, the line of %s is %q", width, p.Name, lines[0])
+						}
+						continue
+					}
+					at, word, all := 1, badge.mark+" "+badge.word+after, badge.mark+" "+badge.word+after
+					if s.cleared {
+						all = clearedNote + "  " + word
+					}
+					if len(all) > width-2*cardEdge { // the state never goes
+						word = badge.mark + " " + badge.word
+					}
+					if width-2*cardEdge-rowGap-len(all) < 12 {
+						at = 1 + slices.IndexFunc(lines[1:], func(l string) bool { return strings.Contains(l, badge.mark+" ") })
+						if at < 2 || strings.Contains(lines[at], "long") {
+							t.Fatalf("in %d columns, %s has no line for its state:\n%s", width, p.Name[:5], strings.Join(lines, "\n"))
+						}
+					}
+					if again := strings.Count(strings.Join(lines, ""), badge.mark+" "+badge.word); again != 1 {
+						t.Fatalf("in %d columns, %s has its state %d times", width, p.Name[:5], again)
+					}
+					if !ends(lines[at], " "+word) {
+						t.Fatalf("in %d columns, line %d of %s is %q, want %q at its end", width, at, p.Name[:5], lines[at], word)
+					}
+				}
 			}
 		}
 	}
@@ -483,7 +542,7 @@ func TestDraggingToAnEmptyUnsorted(t *testing.T) {
 			for first := 0; first < width; first += 20 {
 				t.Run(fmt.Sprintf("from %d", first), func(t *testing.T) {
 					t.Parallel()
-					m := onItsOwn(m)
+					m := m
 					for from := first; from < min(first+20, width); from++ {
 						clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
 						for to := 1; to < width; to += 3 {
@@ -530,7 +589,7 @@ func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
 		for _, size := range [][2]int{{160, 40}, {100, 30}, {80, 24}, {60, 12}} {
 			t.Run(fmt.Sprintf("%v on %v", size, background), func(t *testing.T) {
 				t.Parallel()
-				m, round := onItsOwn(m), onItsOwn(round)
+				m, round := m, round
 				m.background, round.background = background, background
 				for on := range filters {
 					m, round := update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]}), update(round, tea.WindowSizeMsg{Width: size[0], Height: size[1]})

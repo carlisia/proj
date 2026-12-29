@@ -261,7 +261,7 @@ func TestAColumnHasOneLeftEdge(t *testing.T) {
 }
 
 // A project without an open session is one line: its title, and at the right what there is to go
-// on with. The title goes first where there is no room for both.
+// on with. A long title is cut to leave room for that, down to three letters and the mark.
 func TestAClosedProjectIsALine(t *testing.T) {
 	m := model{background: color.Black}
 	for _, tt := range []struct {
@@ -269,16 +269,27 @@ func TestAClosedProjectIsALine(t *testing.T) {
 		width                             int
 		want                              string
 	}{
-		{"P-001 Tides", "active", "s", "c", 30, "  Tides                saved  "},
+		{"P-001 Tides", "active", "s", "c", 30, "  Tides               closed  "},
 		{"P-001 Tides", "active", "", "c", 30, "  Tides           checkpoint  "},
-		{"P-001 Tides", "active", "", "", 30, "  Tides                       "},
+		{"P-001 Tides", "active", "", "", 30, "  Tides                    -  "},
 		{"P-001 Tides", "paused", "s", "c", 30, "  Tides               paused  "},
 		{"P-001 Tides", "paused", "", "", 30, "  Tides               paused  "},
-		{"P-001 Tides", "", "s", "", 16, "  Tides  saved  "},
-		{"P-001 Tides", "", "s", "", 15, "  Tides        "},
+		{"P-001 Tides", "", "s", "", 17, "  Tides  closed  "},
+		{"P-001 Tides", "", "s", "", 16, "  Tides         "},
 		{"P-001 Tide tables", "", "s", "", 15, "  Tide tables  "},
 		{"P-001 Tide tables", "", "s", "", 14, "  Tide ta...  "},
-		{"P-001", "", "s", "", 30, "  P-001                saved  "},
+		{"P-001", "", "s", "", 30, "  P-001               closed  "},
+		{"P-001 Tide tables", "", "s", "", 22, "  Tide ta...  closed  "},
+		{"P-001 Tide tables", "", "", "c", 22, "  Tid...  checkpoint  "},
+		{"P-001 Tide tables", "", "", "", 26, "  Tide tables          -  "},
+		{"P-001 Tide tables", "", "", "", 18, "  Tide tables  -  "},
+		{"P-001 Tide tables", "", "", "", 17, "  Tide ta...  -  "},
+		{"P-001 Tide tables", "", "", "", 13, "  Tid...  -  "},
+		{"P-001 Tide tables", "", "", "", 12, "  Tide ...  "},
+		{"P-001 Tide tables", "", "s", "", 18, "  Tid...  closed  "},
+		{"P-001 Tide tables", "", "s", "", 17, "  Tide tables    "},
+		{"P-001 Tide tables", "", "", "c", 21, "  Tide tables        "},
+		{"P-001 Tide tables", "resting until spring", "", "", 22, "  Tid...  resting...  "},
 	} {
 		p := project.Project{Name: tt.name, Status: tt.status, Session: tt.session, Checkpoint: tt.checkpoint}
 		for _, picked := range []bool{false, true} {
@@ -295,16 +306,70 @@ func TestAClosedProjectIsALine(t *testing.T) {
 	}
 }
 
+// Two projects of one long title do not look alike when one has a session, a checkpoint or neither,
+// in every column of a terminal of 80 columns and more. The footer has the title whole where it
+// fits beside what enter does, which is always there. The words that a dash stands for are too.
+func TestALongTitleKeepsItsWord(t *testing.T) {
+	const title = "Course 0 queue worker design review of the spring"
+	m, _ := newBoard(t, map[string]string{
+		"P-001 " + title: "active", "P-002 " + title: "active", "P-003 " + title: "active",
+		"P-004 a": "backlog", "P-005 b": "waiting", "P-006 c": "done", "P-007 d": "",
+	}, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
+	words := map[string][2]string{
+		"P-001 " + title: {"closed", "enter resumes it"},
+		"P-002 " + title: {"checkpoint", "enter starts a session from it"},
+		"P-003 " + title: {"-", "no session, enter starts one"},
+	}
+	for i, p := range m.all {
+		switch p.Name[:5] {
+		case "P-001":
+			m.all[i].Session = "gone"
+		case "P-002":
+			m.all[i].Checkpoint = "c"
+		}
+	}
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{}}))
+	for _, width := range []int{78, 80, 100, 126, 168, 200, 300} {
+		for name, want := range words {
+			on := update(m, tea.WindowSizeMsg{Width: width, Height: 40})
+			on.column = slices.IndexFunc(on.cards, func(cards []project.Project) bool { return len(cards) == len(words) })
+			on.selectCard(slices.IndexFunc(on.cards[on.column], func(p project.Project) bool { return p.Name == name }))
+			on.settle()
+			lines := strings.Split(ansi.Strip(on.render()), "\n")
+			line := slices.IndexFunc(lines, func(line string) bool {
+				return strings.Contains(line, "Cou") && strings.Contains(line, "  "+want[0]+"  ")
+			})
+			if line < 0 {
+				t.Errorf("at %d columns no line of a long title says %q:\n%s", width, want[0], strings.Join(lines, "\n"))
+			}
+			footer := strings.TrimRight(lines[on.headerHeight()+on.bodyHeight()+1], " ")
+			whole := len(name)+len(keyGap)+len(want[1]) <= width
+			if !strings.HasSuffix(footer, want[1]) || strings.HasPrefix(footer, name+keyGap) != whole {
+				t.Errorf("at %d columns the footer is %q, want what enter does, and the whole title: %v", width, footer, whole)
+			}
+		}
+	}
+	// Where the name would have less than minNameWidth beside the words for a dash, they go.
+	on := update(m, tea.WindowSizeMsg{Width: 40, Height: 40})
+	on.column = slices.IndexFunc(on.cards, func(cards []project.Project) bool { return len(cards) == len(words) })
+	on.selectCard(slices.IndexFunc(on.cards[on.column], func(p project.Project) bool { return p.Name == "P-003 "+title }))
+	on.settle()
+	lines := strings.Split(ansi.Strip(on.render()), "\n")
+	if footer := lines[on.headerHeight()+on.bodyHeight()+1]; footer != "P-003 Course 0 que..."+keyGap+"enter starts one" {
+		t.Errorf("at 40 columns the footer is %q", footer)
+	}
+}
+
 // The footer has what the line of a selected project leaves out, during a search too, and nothing
 // more for one with an open session.
 func TestTheFooterTellsWhatALineLeavesOut(t *testing.T) {
 	for _, tt := range []struct {
 		status, session, checkpoint, cwd, want string
 	}{
-		{"active", "gone", "c", "", "P-001 Tides   session saved"},
-		{"active", "", "c", "", "P-001 Tides   checkpoint only"},
-		{"active", "", "", "", "P-001 Tides   no session"},
-		{"paused", "gone", "", "/code/harbor", "P-001 Tides   session saved   paused   harbor/"},
+		{"active", "gone", "c", "", "P-001 Tides   session closed, enter resumes it"},
+		{"active", "", "c", "", "P-001 Tides   checkpoint only, enter starts a session from it"},
+		{"active", "", "", "", "P-001 Tides   no session, enter starts one"},
+		{"paused", "gone", "", "/code/harbor", "P-001 Tides   session closed, enter resumes it   paused   harbor/"},
 		{"active", "s1", "", "/code/harbor", "P-001 Tides"},
 	} {
 		m, _ := newBoard(t, map[string]string{"P-001 Tides": tt.status}, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})

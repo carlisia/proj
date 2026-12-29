@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"slices"
@@ -105,8 +106,8 @@ func TestLimitWithoutAKnownReset(t *testing.T) {
 	for _, width := range []int{160, 100} {
 		lines := headerText(update(providersBoard(t, "Codex", toldNow(hours, ended, month)), tea.WindowSizeMsg{Width: width, Height: 30}))
 		for i, want := range []string{"  5h   " + usageBar(8) + " 95%", "  30d  " + usageBar(3) + " 40%"} {
-			if !strings.HasSuffix(lines[i], want) {
-				t.Errorf("at %d, line %d does not end in %q:\n%s", width, i, want, strings.Join(lines, "\n"))
+			if !strings.HasSuffix(lines[viewRow+i], want) {
+				t.Errorf("at %d, line %d does not end in %q:\n%s", width, viewRow+i, want, strings.Join(lines, "\n"))
 			}
 		}
 		if text := strings.Join(lines, "\n"); len(lines) != 4 || strings.Contains(text, "Ended") || strings.Contains(text, "resets") {
@@ -156,7 +157,7 @@ func TestProviderWithoutLimits(t *testing.T) {
 }
 
 // Among several providers the usage table has the name of the one that is up at the right end of its
-// first line, and the place among them under it, in both views. Both start at one column, whichever
+// first line, and the place among them under it, in both views. Both have one column, whichever
 // provider is up and whatever it says. No provider makes the header another height or moves what is
 // beside the table or under it. A table that has room for one limit alone says under the name how
 // many it leaves out, and not the place.
@@ -195,14 +196,15 @@ func providersTakeTurns(t *testing.T) {
 					lines := headerText(m)
 					place := fmt.Sprintf("%d/%d", i+1, len(names))
 					// The column has room for the widest of the names and for how many are left out.
-					side := func(line int) string { return ansi.Cut(lines[line], size[0]-usageGap-len("+1 more"), size[0]) }
+					top := max(0, slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) }))
+					side := func(line int) string { return ansi.Cut(lines[top+line], size[0]-usageGap-len("+1 more"), size[0]) }
 					if got := side(0); got != fmt.Sprintf("  %-7s", name) || strings.Count(strings.Join(lines, ""), name) != 1 {
 						t.Errorf("%s, %v, view %d: the first line ends in %q, want %s there alone:\n%s", tt.what, size, view, got, name, strings.Join(lines, "\n"))
 					}
 					if got := strings.TrimRight(side(1), " "); got != "  "+place && got != "" && !strings.HasPrefix(got, "  +") || strings.Count(strings.Join(lines, ""), "/4") > 1 {
 						t.Errorf("%s, %v, view %d: %q is under %s, want %s:\n%s", tt.what, size, view, got, name, place, strings.Join(lines, "\n"))
 					}
-					if size[0] >= 150 && !strings.Contains(lines[1], place) {
+					if size[0] >= 150 && !strings.Contains(lines[top+1], place) {
 						t.Errorf("%s, %v, view %d: gave way to one limit:\n%s", tt.what, size, view, strings.Join(lines, "\n"))
 					}
 					if m.headerHeight() != height || under(m) != below || view == projectsView && chipsText(m) != filters {
@@ -471,11 +473,9 @@ func oneProviderHeader(t *testing.T) {
 			widest = max(widest, ansi.StringWidth(right))
 		}
 		var want []string
-		for i, right := range tt.right {
-			want = append(want, left[i]+strings.Repeat(" ", tt.width-ansi.StringWidth(left[i])-widest)+right+strings.Repeat(" ", widest-ansi.StringWidth(right)))
-		}
-		if len(want) < 3 {
-			want = append(want, left[2]+strings.Repeat(" ", tt.width-ansi.StringWidth(left[2])))
+		right := slices.Concat(make([]string, len(left)-len(tt.right)), tt.right) // two start beside the names
+		for i, left := range left {
+			want = append(want, left+strings.Repeat(" ", tt.width-ansi.StringWidth(left)-widest)+right[i]+strings.Repeat(" ", widest-ansi.StringWidth(right[i])))
 		}
 		want = append(want, "")
 		if got := headerText(m); !slices.Equal(got, want) {
@@ -558,8 +558,9 @@ func usageApart(t *testing.T, m model, narrower bool) bool {
 	t.Helper()
 	chips := m.headRow().chips
 	lines := headerText(m)
-	rest := ansi.Cut(lines[viewRow], chips[len(chips)-1].end(), m.width)
-	told := strings.TrimSpace(ansi.Cut(lines[0], chips[len(chips)-1].end(), m.width)) != ""
+	beside := func(line int) string { return ansi.Cut(lines[line], chips[len(chips)-1].end(), m.width) }
+	rest := beside(viewRow)
+	told := strings.TrimSpace(beside(0)+rest) != ""
 	if told != narrower && (narrower || m.width >= 140) || told && !strings.HasPrefix(rest, "  ") {
 		t.Errorf("%d columns: there are limits: %v, and in a narrower board: %v:\n%s", m.width, told, narrower, strings.Join(lines, "\n"))
 	}
@@ -667,7 +668,7 @@ func TestTheFiltersStayAtEveryWidth(t *testing.T) {
 	for what, board := range map[string]model{"no category": plain, "a category": inCategories(plain, "personal"), "more of them": inCategories(plain, "personal", "work")} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			board := onItsOwn(board)
+			board := board
 			named, told := false, false
 			for width := ansi.StringWidth("All 4  "+least) + 2*pillPad; width <= 200; width++ {
 				if width == minMetersWidth {
@@ -711,8 +712,8 @@ func TestTheFiltersStayAtEveryWidth(t *testing.T) {
 }
 
 // The age of limits stands left of the usage table on its first line, and moves no column of it. A
-// provider whose last look failed has the reason before it, whole, where the line has room for both.
-// Nothing else in the header is other than with the age alone.
+// provider whose last look failed has the reason before it, whole, where a line has room for both.
+// The table starts over the names when it has no room beside them, and is else as with the age alone.
 func TestTheReasonIsBesideTheAge(t *testing.T) { atHours(t, reasonBesideTheAge, 10) }
 
 func reasonBesideTheAge(t *testing.T) {
@@ -751,22 +752,38 @@ func reasonBesideTheAge(t *testing.T) {
 						if at < 0 && slices.Equal(with, without) && !strings.ContainsAny(strings.Join(with, ""), "%$") {
 							continue // no room for limits
 						}
-						if at != 0 || len(with) != len(without) {
+						to := slices.IndexFunc(with, func(line string) bool { return strings.Contains(line, age) })
+						if at < 0 || at > viewRow || to < 0 || to > at || len(with) != len(without) {
 							t.Fatalf("%s, %s, %dx%d: no age, or another height:\n%s", what, view, width, height, strings.Join(with, "\n"))
 						}
-						before, after, _ := strings.Cut(without[at], age)
-						blank := len(before) - len(strings.TrimRight(before, " "))
-						whole := strings.TrimSuffix(before, strings.Repeat(" ", min(blank, len(reason)))) + reason + age + after
-						switch {
-						case with[at] == whole && blank >= len(reason)+usageGap:
-							shown = true
-						case with[at] == without[at] && blank < len(reason)+usageGap:
-						default:
-							t.Errorf("%s, %s, %dx%d:\n%q, and with the age alone\n%q", what, view, width, height, with[at], without[at])
+						// blank is the room left of the age, less what a pill needs of it.
+						blank := func(before string, line int) int {
+							return len(before) - len(strings.TrimRight(before, " ")) - usageGap - line*m.spaced().padding
 						}
-						with[at] = without[at]
-						if !slices.Equal(with, without) {
-							t.Errorf("%s, %s, %dx%d: another line changes:\n%s", what, view, width, height, strings.Join(with, "\n"))
+						alone, after, _ := strings.Cut(without[at], age)
+						before, table, _ := strings.Cut(with[to], age)
+						cut, says := strings.CutSuffix(before, reason)
+						shown = shown || says
+						if says && blank(cut, to) < 0 || !says && (to != 0 || blank(before, to) >= len(reason)) || says && to < at && blank(alone, at) >= len(reason) {
+							t.Errorf("%s, %s, %dx%d: the reason is there: %v, on line %d:\n%s", what, view, width, height, says, to, strings.Join(with, "\n"))
+						}
+						// What is left of the table, and the table itself, are the same.
+						from := width - ansi.StringWidth(after)
+						for i := range with {
+							left := strings.TrimRight(ansi.Cut(with[i], 0, from), " ")
+							if i == to {
+								left = strings.TrimRight(cut, " ")
+							}
+							was := strings.TrimRight(ansi.Cut(without[i], 0, from), " ")
+							if i == at {
+								was = strings.TrimRight(alone, " ")
+							}
+							if left != was {
+								t.Errorf("%s, %s, %dx%d: line %d has %q, and with the age alone %q", what, view, width, height, i, left, was)
+							}
+							if i > 0 && at+i < len(with) && strings.TrimSpace(ansi.Cut(with[to+i], from, width)) != strings.TrimSpace(ansi.Cut(without[at+i], from, width)) || table != after {
+								t.Errorf("%s, %s, %dx%d: the table is another:\n%s", what, view, width, height, strings.Join(with, "\n"))
+							}
 						}
 					}
 				}
@@ -814,6 +831,62 @@ func TestTheReasonNeedsAnAge(t *testing.T) {
 				}
 				m = press(m, usageKey)
 			}
+		}
+	}
+}
+
+// The usage table starts on the line of the names, over an empty line, where it is low enough for
+// that, and else on the first line. It touches nothing that is under it, and what is beside and
+// under it is the same for each number of limits that leaves the header as high.
+func TestTheUsageTableStartsBesideTheNames(t *testing.T) {
+	limits := func(n int) usage.Limits {
+		var each []usage.Limit
+		for i := range n {
+			each = append(each, ofWindow(fmt.Sprint("Calm", i), 1, 7*aDay, aDay))
+		}
+		return toldNow(each...)
+	}
+	for _, tt := range []struct {
+		what      string
+		providers string
+		on        func(m model) model
+		under     int    // the line that the table must not touch; 0 for the first under the header
+		starts    [4]int // the first line of a table of one limit, two, three and four
+	}{
+		{"sessions", "Claude", func(m model) model { return m }, 0, [4]int{1, 1, 0, 0}},
+		{"projects", "Claude", onProjects, 0, [4]int{1, 0, 0, 0}},
+		{"projects beside a provider with three", "Claude Codex", onProjects, 0, [4]int{1, 1, 0, 0}},
+		{"categories", "Claude", func(m model) model { return inCategories(onProjects(m), "personal", "work") }, categoryRow, [4]int{1, 1, 0, 0}},
+	} {
+		was := map[int]string{} // by the height of the header
+		for i, start := range tt.starts {
+			n := i + 1
+			names := strings.Fields(tt.providers)
+			m := tt.on(update(providersBoard(t, tt.providers, []usage.Limits{limits(n), limits(3)}[:len(names)]...), tea.WindowSizeMsg{Width: 190, Height: 40}))
+			chips := m.headRow().chips
+			from, first, last := chips[len(chips)-1].end(), -1, -1
+			lines := strings.Split(ansi.Strip(m.render()), "\n")
+			for line := range m.headerHeight() {
+				if table := ansi.Cut(lines[line], from, 190); strings.TrimSpace(table) != "" {
+					if first < 0 {
+						first = line
+					}
+					last = line
+				}
+				lines[line] = strings.TrimRight(ansi.Cut(lines[line], 0, from), " ")
+			}
+			if first != start || last-first+1 != max(n, len(names)) {
+				t.Errorf("%s, %d limits: the table has lines %d to %d, want it from %d on", tt.what, n, first, last, start)
+			}
+			under := cmp.Or(tt.under, m.headerHeight())
+			if last+1 >= under && n < maxMeters {
+				t.Errorf("%s, %d limits: the table ends on line %d, right over line %d", tt.what, n, last, under)
+			}
+			rest := strings.Join(lines, "\n")
+			if other, seen := was[m.headerHeight()]; seen && other != rest {
+				t.Errorf("%s, %d limits: more than the table changes:\n%s\nwas\n%s", tt.what, n, rest, other)
+			}
+			was[m.headerHeight()] = rest
 		}
 	}
 }

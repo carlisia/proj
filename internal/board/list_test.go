@@ -62,15 +62,15 @@ func TestListRows(t *testing.T) {
 	body := strings.Split(listText(m), "\n")[m.headerHeight():]
 	want := []string{
 		"NEEDS YOU 3",
-		"\u258c Garden shed B1", "\u258c ! asks  Paint it green?", "",
-		"\u258c fence quote C1", "\u258c x failed  API Error: 529", "",
-		"\u258c recipe book D1", "\u258c $ commit ready  feat: Add the index", "",
+		"\u2502 Garden shed B1", "\u2502 ! asks  Paint it green?", "",
+		"\u2502 fence quote C1", "\u2502 x failed  API Error: 529", "",
+		"\u2502 recipe book D1", "\u2502 $ commit ready  feat: Add the index", "",
 		"UNREAD 2",
-		"\u258c Kiln A10", "\u258c The kiln is booked for Friday.", "",
-		"\u258c choir notes F1", "\u258c + unread", "",
+		"\u2502 Kiln A10", "\u2502 The kiln is booked for Friday.", "",
+		"\u2502 choir notes F1", "\u2502 + unread", "",
 		"WORKING 2",
-		spinner[0] + " Bread A2",
-		spinner[0] + " seed list  3 workers, 1 waits seeds/ @ main AA1", "",
+		"| Bread A2",
+		"| seed list  3 workers, 1 waits seeds/ @ main AA1", "",
 		"IDLE 1",
 		"o tax forms A1", "",
 		"UNKNOWN 1",
@@ -137,7 +137,7 @@ func TestListRowCountsWorkers(t *testing.T) {
 	// In a list too narrow for the count beside the name it is that of the waiting ones alone.
 	for _, s := range m.rows {
 		if s.id == "s6" {
-			if got := ansi.Strip(m.rowLines(s, 36, m.widths(36), false)[0]); !strings.HasPrefix(got, spinner[0]+" seed list  1 waits   ") {
+			if got := ansi.Strip(m.rowLines(s, 36, m.widths(36), false)[0]); !strings.HasPrefix(got, "| seed list  1 waits   ") {
 				t.Errorf("the row of the seed list in 36 columns: %q", got)
 			}
 		}
@@ -173,9 +173,9 @@ func TestPreviewsHaveNoMarkdown(t *testing.T) {
 	}
 }
 
-// Bold is for the names of the sessions that need the user, or are unread and were not cleared. No
-// other text of the list has it. A color shows a state, and only the selected row has a ground, which
-// is behind its stripe too. A stripe is the left half of the first column, on both lines of a row.
+// Every name is in the usual weight, whatever its session does, and so is all other text of the list.
+// A color shows a state, and only the selected row has a ground, which is behind its stripe too. A
+// stripe is a thin line in the first column, on both lines of a row.
 func TestListHasOneColorAndOneGround(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
@@ -184,7 +184,7 @@ func TestListHasOneColorAndOneGround(t *testing.T) {
 		look.did[session] = did
 	}
 	m = update(update(m, look), tea.WindowSizeMsg{Width: 130, Height: 40})
-	// One that was cleared is unread too, and its name is not in bold.
+	// One that was cleared is unread too.
 	cleared := withCleared(m, "s4").rows[slices.IndexFunc(m.rows, func(s session) bool { return s.id == "s4" })]
 	if cleared.state != stateUnread || !cleared.cleared {
 		t.Fatalf("s4 is %q, cleared %v", cleared.state, cleared.cleared)
@@ -209,14 +209,14 @@ func TestListHasOneColorAndOneGround(t *testing.T) {
 						if c.ground != want {
 							t.Fatalf("on %v, row %d, selected %v: %+v at %d of line %d, want the ground %q", ground, i, picked, c, x, y, want)
 						}
-						if stripe != (c.text == "\u258c") || stripe && c.ink != inkOf(m.strong(s.state.traits().hue)) {
+						if stripe != (c.text == "\u2502") || stripe && c.ink != inkOf(m.strong(s.state.traits().hue)) {
 							t.Fatalf("on %v, row %d, selected %v: %+v at %d of line %d, want a stripe there: %v", ground, i, picked, c, x, y, stripe)
 						}
 						if c.text == " " || stripe {
 							continue
 						}
-						if isBold := strings.HasPrefix(c.attributes, "1 "); isBold != (isName && (s.state.needsYou() || s.state == stateUnread && !s.cleared)) {
-							t.Fatalf("on %v, row %d: %+v at %d of line %d is bold, or its name is not", ground, i, c, x, y)
+						if strings.HasPrefix(c.attributes, "1 ") {
+							t.Fatalf("on %v, row %d: %+v at %d of line %d is bold", ground, i, c, x, y)
 						}
 						isState := x == 0 || y == 1 && s.state.needsYou() && x < cardEdge+len(s.state.traits().mark+" "+s.state.traits().word)
 						waits := s.waiting > 0 && y == 0 && c.ink == inkOf(m.strong(yellow))
@@ -275,13 +275,13 @@ func listRowColumns(t *testing.T) {
 		100: {
 			"s3": "o a long name of a session that runs on           taxes/ @ 2026                          F1      3d ",
 			"s5": "o tax forms                                       taxes/ @ 2026                          A1      5m ",
-			"s6": spinner[0] + " seed list  3 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
+			"s6": "| seed list  3 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
 			"s9": "? old notes  no report                                                                   E1         ",
 		},
 		// The widest folder just fits, and the longest name is cut.
 		60: {
 			"s3": "o a long name of a session th...  taxes/ @ 2026  F1      3d ",
-			"s2": spinner[0] + " Bread                                          A2     14h ",
+			"s2": "| Bread                                          A2     14h ",
 		},
 		54: {"s3": "o a long name of a session...  taxes/ ...  F1      3d "},
 		53: {"s3": "o a long name of a session that runs on   F1      3d "},
@@ -872,7 +872,7 @@ func TestASessionWithoutALabel(t *testing.T) {
 			}
 			narrow := update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 			lines := strings.Split(ansi.Strip(narrow.render()), "\n")
-			if row := lines[narrow.headerHeight()+1]; !strings.HasPrefix(row, "\u258c "+tt.call+"  ") {
+			if row := lines[narrow.headerHeight()+1]; !strings.HasPrefix(row, "\u2502 "+tt.call+"  ") {
 				t.Errorf("the row is %q, want %q", row, tt.call)
 			}
 			if footer := lines[narrow.headerHeight()+narrow.bodyHeight()+1]; !strings.HasPrefix(footer, tt.name) {

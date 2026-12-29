@@ -26,7 +26,7 @@ const (
 )
 
 func (m model) View() tea.View {
-	v := tea.NewView(m.draw())
+	v := tea.NewView(m.render())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "Projects"
@@ -75,19 +75,20 @@ func (m model) floorLine() string { return dim.Render(strings.Repeat(floor, m.wi
 // the name of what is selected, it has the first and the last of those lines alone.
 func (m model) footer(name string) string {
 	if m.finding {
-		found := name
+		asked := bold.Render("search: "+m.query) + "_" + keyGap
+		var found string
 		if strings.TrimSpace(m.query) == "" {
 			found = findPrompts[m.view]
 		} else if m.selected() == nil {
 			found = "no match"
 		} else {
-			found += dim.Render(m.closedNote())
+			found = m.withClosedNote(name, m.width-lipgloss.Width(asked))
 		}
 		var help []string
 		for _, h := range m.hints() {
 			help = append(help, h.press+" "+h.does)
 		}
-		return m.floorLine() + "\n" + bold.Render("search: "+m.query) + "_   " + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
+		return m.floorLine() + "\n" + asked + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
 	}
 	lines := m.footerLines()
 	if len(lines) == 0 {
@@ -95,7 +96,7 @@ func (m model) footer(name string) string {
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   only %s (%s)", strings.TrimSpace(m.layChips(m.chips(), 0, true)[m.filter].text), filterKey)
 		}
-		lines = []string{name + dim.Render(m.selectedIn()+m.closedNote()+note)}
+		lines = []string{m.withClosedNote(name+dim.Render(m.selectedIn()), m.width) + dim.Render(note)}
 	}
 	help, end := "", 0
 	for _, k := range m.hints() {

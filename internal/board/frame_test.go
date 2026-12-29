@@ -502,7 +502,7 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 92) {
 		t.Errorf("the line above the footer is %q, want a line across", floorLine)
 	}
-	if strings.TrimRight(lines[27], " ") != "P-001 a   no session" {
+	if strings.TrimRight(lines[27], " ") != "P-001 a   no session, enter starts one" {
 		t.Errorf("the selection reads %q", lines[27])
 	}
 	if lines[28] != "" {
@@ -757,7 +757,7 @@ func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
 	for name, board := range boards {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			board := onItsOwn(board)
+			board := board
 			for width := len("q quit"); width <= 200; width++ {
 				m := update(board, tea.WindowSizeMsg{Width: width, Height: 30})
 				if got := places(m); got != want[width] {
@@ -1307,20 +1307,5 @@ func TestNeedsYouKeyLeadsToTheList(t *testing.T) {
 	alone, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	if alone = press(alone, "n"); alone.view != projectsView || alone.message != "nothing needs you" {
 		t.Errorf("without sessions to look at: view %d, message %q", alone.view, alone.message)
-	}
-}
-
-// The spinner of the rows turns in place, as the one of the cards does.
-func TestSpinnerTurnsOnTheList(t *testing.T) {
-	m, _ := listBoard(t)
-	m.drawn.changed()
-	for turn := range 9 {
-		if got, want := m.View().Content, m.render(); got != want {
-			t.Fatalf("turn %d: the list that is shown is not the list as it is", turn)
-		}
-		if turn >= 2 && (!m.drawn.known || len(m.drawn.spots) != 2) {
-			t.Errorf("turn %d: the spinner is at %v, known %v, and 2 sessions work", turn, m.drawn.spots, m.drawn.known)
-		}
-		m = update(m, spinMsg{})
 	}
 }
