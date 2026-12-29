@@ -44,7 +44,8 @@ func litOver(t *testing.T, m model) (entry, ink, chip string) {
 }
 
 // The entry over the footer of the group that is lit in the header is lit too, in both views, on any
-// ground and with 16 colors. The others are faint, and none is lit where no chip is.
+// ground and with 16 colors. The others are faint. On the projects without a filter no chip is lit,
+// and the entry is that of the selected card, if its session is open.
 func TestTheLegendLightsUpTheSelectedGroup(t *testing.T) {
 	was := lipgloss.Writer.Profile
 	t.Cleanup(func() { lipgloss.Writer.Profile = was })
@@ -77,18 +78,32 @@ func TestTheLegendLightsUpTheSelectedGroup(t *testing.T) {
 				}
 			}
 			m.show(projectsView)
-			for f := everything; f < filters; f++ {
+			for f := needsYou; f < filters; f++ {
 				m.setFilter(f)
-				want := ""
-				if f != everything {
-					want = filterGroups[f].inWords()
-				}
-				check(m, want)
+				check(m, filterGroups[f].inWords())
 			}
 			if len(seen) != 4 {
 				t.Errorf("the filters light %v", seen)
 			}
 			m.setFilter(everything)
+			ofCards := map[string]bool{}
+			for column, cards := range m.cards {
+				for i, p := range cards {
+					m.column = column
+					m.selectCard(i)
+					want := ""
+					if s, isOpen := m.session(p); isOpen && s.state.traits().group != groupUnknown {
+						want = s.state.traits().group.inWords()
+					}
+					if entry, _, chip := litOver(t, m); entry != want || chip != "" {
+						t.Errorf("on %v: with the card of %s, %q is lit over the footer and %q in the header, want %q and none", ground, titleOf(p), entry, chip, want)
+					}
+					ofCards[want] = true
+				}
+			}
+			if len(ofCards) != 5 {
+				t.Errorf("the cards light %v, want each group, and none for a closed session", ofCards)
+			}
 			m.show(sessionsView)
 			failed := false
 			for i, s := range m.rows {
@@ -123,7 +138,7 @@ func TestTheLegendInANarrowBoard(t *testing.T) {
 			if got := ansi.Strip(line); got != want {
 				t.Errorf("filter %d in %d columns: %q, want %q", f, width, got, want)
 			}
-			if isLit := strings.Contains(line, "48;"); isLit != (f != everything && width == len(words)+4) {
+			if isLit := strings.Contains(line, "48;"); isLit != (width == len(words)+4) {
 				t.Errorf("filter %d in %d columns: an entry is lit: %v", f, width, isLit)
 			}
 		}

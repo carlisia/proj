@@ -69,8 +69,8 @@ func (m model) render() string {
 }
 
 // floorLine closes the columns off from the footer, across the whole width. At its right it says
-// what the marks of the header mean, where the board is wide enough for that. The one that is lit
-// there is lit here, on a ground that takes a column of the gap on each side of it.
+// what the marks of the header mean, where the board is wide enough for that. The one of legendGroup
+// is lit, on a ground that takes a column of the gap on each side of it.
 func (m model) floorLine() string {
 	const after = 2
 	marks := marksInWords()
@@ -80,7 +80,7 @@ func (m model) floorLine() string {
 		return dim.Render(strings.Repeat(floor, m.width))
 	}
 	line := strings.Repeat(floor, before) + words + strings.Repeat(floor, after)
-	lit, isLit := m.litGroup()
+	lit, isLit := m.legendGroup()
 	if !isLit || int(lit) >= len(marks) {
 		return dim.Render(line)
 	}

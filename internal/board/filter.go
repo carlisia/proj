@@ -156,14 +156,28 @@ func (m model) layChips(chips []chip, x int) int {
 	return x
 }
 
-// litGroup returns the group that is lit in the header and over the footer: that of the selected
-// session, or on the projects that of the filter that is on.
+// litGroup returns the group that is lit in the header: that of the selected session, or on the
+// projects that of the filter that is on.
 func (m model) litGroup() (g group, isLit bool) {
 	if m.view == sessionsView {
 		s, isUp := m.chosenRow()
 		return s.state.traits().group, isUp
 	}
 	return filterGroups[m.filter], m.filter != everything
+}
+
+// legendGroup returns the group that is lit over the footer: that of the header, or on the projects
+// without a filter that of the selected card, if its session is open.
+func (m model) legendGroup() (g group, isLit bool) {
+	if g, isLit = m.litGroup(); isLit || m.view != projectsView {
+		return g, isLit
+	}
+	p := m.selected()
+	if p == nil {
+		return g, false
+	}
+	s, isOpen := m.session(*p)
+	return s.state.traits().group, isOpen
 }
 
 // inWords is a group as its mark and its name, for a place that says what the marks mean.
