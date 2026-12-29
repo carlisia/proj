@@ -45,8 +45,7 @@ const (
 	maxDoingRows = 4 // rows that the latest step takes at most
 
 	saidHeading = "Last message"
-	restsNote   = " rests" // goes after the name of a worker that rests
-	shellNote   = "shell"  // is where the model of a worker stands, for a shell command
+	shellNote   = "shell" // is where the model of a worker stands, for a shell command
 
 	// The labels of what a recap tells of a session: what its work is, the step to take
 	// next, and what it waits on.
@@ -298,21 +297,21 @@ func doing(did claude.Activity) string {
 	return ""
 }
 
-// workerRank orders what a session started in its detail: what waits, what works, what rests.
-func workerRank(worker rex.Worker) int {
-	switch state(worker.State) {
-	case stateAsks:
-		return 0
-	case stateWorking:
-		return 1
+// workerState is the state that the detail shows of a worker. One that neither waits nor works is
+// idle.
+func workerState(worker rex.Worker) state {
+	switch s := state(worker.State); s {
+	case stateAsks, stateWorking:
+		return s
 	}
-	return 2
+	return stateIdle
 }
 
-// byRank orders two workers in the detail: by their rank, with a shell command after the agents
-// of its rank.
-func byRank(a, b rex.Worker) int {
-	if order := cmp.Compare(workerRank(a), workerRank(b)); order != 0 || a.Shell == b.Shell {
+// byState orders two workers in the detail: what waits, what works, what is idle, and in each a
+// shell command after the agents.
+func byState(a, b rex.Worker) int {
+	order := cmp.Compare(workerState(a).traits().group, workerState(b).traits().group)
+	if order != 0 || a.Shell == b.Shell {
 		return order
 	}
 	if a.Shell {
@@ -332,16 +331,18 @@ func workerSince(worker rex.Worker) time.Time {
 }
 
 // workerDetail has what a session started and that runs apart from its own turn, as rows of a
-// width: how many are at work, wait and rest, in words, and then each worker by name with its
+// width: how many are at work, wait and are idle, in words, and then each worker by name with its
 // note. Those that wait come first and say why.
 //
-// Before its name a worker has the time of workerSince, where its record tells: in a column as
+// Before all else a worker has the mark of its state, in the color of that. Before its name it has
+// the time of workerSince, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
 // worker tells has no such column. The model that a worker runs on is at the right end of its
 // first row, where a shell command has shellNote.
 //
 // It takes no more rows than most. Each worker has one before any has a second for its note,
-// and where not every worker has one, the last row says how many are left out.
+// and where not every worker has one, the last row says how many are left out. An empty row is
+// before the first that is idle where all the others leave room for it.
 func (m model) workerDetail(s session, width, most int) [][]span {
 	if most <= 0 {
 		return nil
@@ -355,7 +356,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 	}{
 		{s.running, "running", "running", normal},
 		{s.waiting, "waits", "wait", calls},
-		{len(s.workers) - s.running - s.waiting, "rests", "rest", muted},
+		{len(s.workers) - s.running - s.waiting, "idle", "idle", muted},
 	} {
 		if of.n == 0 {
 			continue
@@ -370,7 +371,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		count = append(count, span{strconv.Itoa(of.n) + " " + word, of.style})
 	}
 	workers := slices.Clone(s.workers)
-	slices.SortStableFunc(workers, byRank)
+	slices.SortStableFunc(workers, byState)
 	lines := [][]span{count}
 	now, times, column := time.Now(), make([]string, len(workers)), 0
 	models, named := make([]string, len(workers)), 0
@@ -385,45 +386,54 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		named = max(named, lipgloss.Width(models[i]))
 	}
-	// led puts a time before the first of a worker's rows and a model after it, and the width
-	// of the time before the others.
-	text := width - apart(column) - apart(named)
-	led := func(at, model string, rows [][]span) [][]span {
+	// led puts a mark and a time before the first of a worker's rows and a model after it, and the
+	// width of the first two before the others.
+	text := width - apart(1) - apart(column) - apart(named)
+	led := func(mark span, at, model string, rows [][]span) [][]span {
 		for i, row := range rows {
 			if column > 0 {
 				row = append([]span{{fmt.Sprintf("%*s  ", column, at), muted}}, row...)
 			}
+			row = append([]span{mark, {"  ", normal}}, row...)
 			if model != "" {
 				row = append(row, span{strings.Repeat(" ", max(0, width-spanWidth(row)-lipgloss.Width(model))), normal}, span{model, muted})
 			}
 			rows[i] = row
-			at, model = "", ""
+			mark, at, model = span{" ", normal}, "", ""
 		}
 		return rows
 	}
+	idle := 0 // the row of the first that is idle, unless that is the first of all
 	for i, worker := range workers {
 		rest, left := len(workers)-i, most-len(lines)
 		if rest > left && left <= 1 {
 			if left == 1 {
-				lines = append(lines, led("", "", [][]span{{{fmt.Sprintf("%d more", rest), muted}}})...)
+				lines = append(lines, led(span{" ", normal}, "", "", [][]span{{{fmt.Sprintf("%d more", rest), muted}}})...)
 			}
 			break
 		}
-		spans, ink := []span{{worker.Name, normal}}, normal
-		switch workerRank(worker) {
-		case 0:
+		badge := workerState(worker).traits()
+		name, ink := normal, normal
+		switch workerState(worker) {
+		case stateAsks:
 			ink = calls
-			spans = append(spans, span{" " + waitsNote, ink})
-		case 2:
-			ink = muted
-			spans = []span{{worker.Name + " " + restsNote, ink}}
+		case stateIdle:
+			name, ink = muted, muted
+			if i > 0 && workerState(workers[i-1]) != stateIdle {
+				idle = len(lines)
+			}
 		}
+		spans := []span{{worker.Name, name}}
 		if worker.Note != "" {
 			spans = append(spans, span{": " + worker.Note, ink})
 		}
 		// The workers under this one have a row each before it has a second.
 		rows := min(maxWorkerRows, max(1, left-rest+1))
-		lines = append(lines, led(times[i], models[i], capped(wrapSpans(spans, text), rows, text))...)
+		mark := span{badge.mark, normal.Foreground(m.strong(badge.hue))}
+		lines = append(lines, led(mark, times[i], models[i], capped(wrapSpans(spans, text), rows, text))...)
+	}
+	if idle > 0 && len(lines) < most {
+		lines = slices.Insert(lines, idle, nil)
 	}
 	return lines
 }

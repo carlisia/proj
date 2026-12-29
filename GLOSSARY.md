@@ -101,8 +101,8 @@ What a session's recap says the session waits on.
 _Avoid_: waiting, by itself
 
 **Worker**:
-Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj worker`.
-_Avoid_: task, background task, background (as a noun)
+Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj worker`. It works, waits or is idle.
+_Avoid_: rests (it is idle), task, background task, background (as a noun)
 
 **Shell**:
 A worker that is a shell command, which no model runs: a command that a session runs in the background, or a monitor that runs one. The detail says "shell" where the model of another worker stands.

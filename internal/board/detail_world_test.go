@@ -129,8 +129,13 @@ func under(detail []string, label string) []string {
 	// The text starts where that of the first row does.
 	column := len(detail[at]) - len(strings.TrimLeft(detail[at][detailEdge+len(label):], " "))
 	var rows []string
-	for _, line := range detail[at:] {
-		if line == "" || len(line) < column {
+	indent := strings.Repeat(" ", column)
+	for i, line := range detail[at:] {
+		if line == "" && at+i+1 < len(detail) && strings.HasPrefix(detail[at+i+1], indent) {
+			rows = append(rows, "")
+			continue
+		}
+		if len(line) < column {
 			break
 		}
 		rows = append(rows, line[column:])

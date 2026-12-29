@@ -44,9 +44,9 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R", "", saidHeading, "", "The kiln is booked for Friday."},
 		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list", "* working", "AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 rests",
-			"          count the seeds  waits: approve Bash: ls", "          watch the tray", "          npm run dev",
-			"          sort the packets  rests",
+			"seed list", "* working", "AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle",
+			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev", "",
+			"          o  sort the packets",
 		},
 		"A1": {"tax forms", "o idle", "A1", "", openButton + "  enter", "", "Goal      We filed the forms."},
 		"E1": {"old notes", "? no report", "E1", "", openButton + "  enter"},
@@ -88,8 +88,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	}
 }
 
-// The state of a session is in its color, and what it asks is as the terminal's own text: a color
-// tells a state and nothing else. The name alone is in bold, and the labels are muted.
+// The state of a session is in its color, and so is the mark of a worker. What it asks is as the
+// terminal's own text: a color tells a state and nothing else. The name alone is in bold, and the labels are muted.
 func TestDetailHasOneColor(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
@@ -130,6 +130,9 @@ func TestDetailHasOneColor(t *testing.T) {
 						if !strings.HasPrefix(text, tt.mark) || c.ink != state {
 							t.Fatalf("%s on %v: %+v in %q, want %q in %s", tab, ground, c, text, tt.mark, state)
 						}
+						continue
+					}
+					if x == detailEdge+labelColumn && strings.HasPrefix(text, "*  ") && c.ink == inkOf(on.strong(cyan)) {
 						continue
 					}
 					if c.ink != "" && c.ink != muted {
@@ -225,7 +228,7 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 }
 
 // The detail names what a session started, also for a session that is quiet itself: first
-// what waits and for what, then what works, and last what rests, which no count of a row has.
+// what waits and for what, then what works, and last what is idle, which no count of a row has.
 func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
@@ -241,22 +244,22 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		rex.Worker{Name: "bind", State: "working", Note: "page 3 of 9"}, rex.Worker{Name: "file them", State: "blocked"})
 	// The count is in words beside the label, and the names are under it, where its text starts.
 	if got, want := under(detail, workersLabel), []string{
-		"1 running, 2 wait, 1 rests", "sort the receipts  waits: approve Bash: mv", "file them  waits", "bind: page 3 of 9", "scan  rests: between two batches",
+		"1 running, 2 wait, 1 idle", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(detail, "\n"))
 	}
 	for want, workers := range map[string][]rex.Worker{
 		"1 waits":            {{Name: "a", State: "blocked"}},
-		"1 rests":            {resting},
-		"2 rest":             {resting, {Name: "b", State: "idle"}},
-		"1 waits, 2 rest":    {resting, {Name: "a", State: "blocked"}, {Name: "b", State: "idle"}},
+		"1 idle":             {resting},
+		"2 idle":             {resting, {Name: "b", State: "idle"}},
+		"1 waits, 2 idle":    {resting, {Name: "a", State: "blocked"}, {Name: "b", State: "idle"}},
 		"1 running":          atWork("a"),
 		"2 running":          atWork("a", "b"),
 		"1 running, 1 waits": {{Name: "a", State: "working"}, {Name: "b", State: "blocked"}},
 		"3 running, 2 wait":  append(atWork("a", "b", "c"), rex.Worker{Name: "d", State: "blocked"}, rex.Worker{Name: "e", State: "blocked"}),
-		"1 running, 1 rests": {resting, {Name: "a", State: "working"}},
+		"1 running, 1 idle":  {resting, {Name: "a", State: "working"}},
 	} {
-		if got := under(show(workers...), workersLabel); len(got) != len(workers)+1 || got[0] != want {
+		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || got[0] != want {
 			t.Errorf("the count of %d workers reads %q, want %q", len(workers), got, want)
 		}
 	}
@@ -265,8 +268,8 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	}
 	// A name and a note too long for a row go on under the name, on a row more at most.
 	long := under(show(rex.Worker{Name: "paint the shed", State: "blocked", Note: "approve Bash: " + strings.Repeat("paint --coat ", 12)}, resting), workersLabel)
-	if len(long) != 2+maxWorkerRows || !strings.HasPrefix(long[1], "paint the shed  waits: approve Bash: paint") ||
-		!strings.HasPrefix(long[2], "paint --coat") || !strings.HasSuffix(long[2], "...") || long[3] != "scan  rests: between two batches" {
+	if len(long) != 3+maxWorkerRows || !strings.HasPrefix(long[1], "!  paint the shed: approve Bash: paint") ||
+		!strings.HasPrefix(long[2], "   paint --coat") || !strings.HasSuffix(long[2], "...") || long[3] != "" || long[4] != "o  scan: between two batches" {
 		t.Errorf("a worker with a long note has %q", long)
 	}
 	// Past the lines there are for them, the last one counts the rest.
@@ -274,7 +277,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	for i := range detailHigh {
 		many = append(many, rex.Worker{Name: "worker " + string(rune('a'+i)), State: "working"})
 	}
-	if got := under(show(many...), workersLabel); len(got) != 15 || got[1] != "worker a" || got[13] != "worker m" || got[14] != "10 more" {
+	if got := under(show(many...), workersLabel); len(got) != 15 || got[1] != "*  worker a" || got[13] != "*  worker m" || got[14] != "   10 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
 	}
 }
@@ -353,12 +356,13 @@ func workerTimes(t *testing.T) {
 		rex.Worker{Name: "press", State: "working", Since: ago(50 * time.Hour)},
 	)
 	if want := []string{
-		"2 running, 2 wait, 1 rests",
-		" 9m  sort the receipts  waits: approve Bash: mv",
-		"     file them  waits",
-		" 3h  bind: page 3 of 9",
-		" 2d  press",
-		"40s  scan  rests: between two batches",
+		"2 running, 2 wait, 1 idle",
+		"!   9m  sort the receipts: approve Bash: mv",
+		"!       file them",
+		"*   3h  bind: page 3 of 9",
+		"*   2d  press",
+		"",
+		"o  40s  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -371,16 +375,16 @@ func workerTimes(t *testing.T) {
 	note := "approve Bash: " + strings.Repeat("paint --coat ", 12)
 	_, long := show(rex.Worker{Name: "paint the shed", State: "blocked", Note: note, Since: ago(12 * time.Minute)}, rex.Worker{Name: "scan", State: "idle"})
 	_, bare := show(rex.Worker{Name: "paint the shed", State: "blocked", Note: note}, rex.Worker{Name: "scan", State: "idle"})
-	if len(long) != 2+maxWorkerRows || !strings.HasPrefix(long[1], "12m  paint the shed  waits: approve Bash: paint") ||
-		!strings.HasPrefix(long[2], "     ") || strings.TrimLeft(long[2], " ") != long[2][5:] || !strings.HasSuffix(long[2], "...") || long[3] != "     scan  rests" {
+	if len(long) != 3+maxWorkerRows || !strings.HasPrefix(long[1], "!  12m  paint the shed: approve Bash: paint") ||
+		!strings.HasPrefix(long[2], "        ") || strings.TrimLeft(long[2], " ") != long[2][8:] || !strings.HasSuffix(long[2], "...") || long[4] != "o       scan" {
 		t.Errorf("a worker with a time and a long note has %q", long)
 	}
 	// Without a time the same rows start at the names, and are as wide at most.
-	if len(bare) != len(long) || !strings.HasPrefix(bare[1], "paint the shed  waits") || bare[3] != "scan  rests" || len(long[1]) > max(len(bare[1]), len(bare[2])) {
+	if len(bare) != len(long) || !strings.HasPrefix(bare[1], "!  paint the shed: approve") || bare[4] != "o  scan" || len(long[1]) > max(len(bare[1]), len(bare[2])) {
 		t.Errorf("without a time the worker has %q, and with one %q", bare, long)
 	}
 	// The column is as wide as the longest time, wherever in the list that one is.
-	if _, got := show(rex.Worker{Name: "glue", State: "working", Since: ago(12 * time.Minute)}, rex.Worker{Name: "trim", State: "working", Since: ago(5 * time.Minute)}); !slices.Equal(got[1:], []string{"12m  glue", " 5m  trim"}) {
+	if _, got := show(rex.Worker{Name: "glue", State: "working", Since: ago(12 * time.Minute)}, rex.Worker{Name: "trim", State: "working", Since: ago(5 * time.Minute)}); !slices.Equal(got[1:], []string{"*  12m  glue", "*   5m  trim"}) {
 		t.Errorf("two workers with times of two widths have %q", got)
 	}
 	// The line that counts the workers past those that are named is under the names.
@@ -388,12 +392,54 @@ func workerTimes(t *testing.T) {
 	for i := range detailHigh {
 		many = append(many, rex.Worker{Name: "worker " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Second)})
 	}
-	if _, got := show(many...); len(got) != 15 || got[1] != " 1s  worker a" || got[13] != "13s  worker m" || got[14] != "     10 more" {
+	if _, got := show(many...); len(got) != 15 || got[1] != "*   1s  worker a" || got[13] != "*  13s  worker m" || got[14] != "        10 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
 	}
 }
 
-// The time of a worker that waits or rests counts from when it came to that state, and from
+// The empty row before the workers that are idle is the first to go in a detail that gets lower. No
+// word of a worker goes for it, and none is there without a worker above it.
+func TestTheIdleWorkersStandApart(t *testing.T) {
+	m := detailBoard(t)
+	waits, works := rex.Worker{Name: "sort", State: "blocked", Note: "approve"}, rex.Worker{Name: "bind", State: "working", Note: strings.Repeat("page ", 12) + "9"}
+	idle, other := rex.Worker{Name: "scan", State: "idle"}, rex.Worker{Name: "file", State: "idle"}
+	for name, tt := range map[string]struct {
+		workers []rex.Worker
+		apart   int // the row of the first one that is idle, or 0
+	}{
+		"of each":        {[]rex.Worker{idle, works, other, waits}, 5},
+		"none that work": {[]rex.Worker{idle, waits, other}, 3},
+		"idle alone":     {[]rex.Worker{idle, other}, 0},
+		"none idle":      {[]rex.Worker{works, waits}, 0},
+	} {
+		s := newSession("s1", rex.OpenSession{State: "idle", Workers: tt.workers}, claude.Activity{})
+		text := func(most int) (rows []string) {
+			for _, row := range m.workerDetail(s, 50, most) {
+				var line strings.Builder
+				for _, s := range row {
+					line.WriteString(s.text)
+				}
+				rows = append(rows, strings.TrimRight(line.String(), " "))
+			}
+			return rows
+		}
+		whole := text(detailTall)
+		if at := slices.Index(whole, ""); at != tt.apart-1 && (at >= 0 || tt.apart > 0) {
+			t.Errorf("%s: the empty row is at %d:\n%s", name, at, strings.Join(whole, "\n"))
+		}
+		full := slices.DeleteFunc(slices.Clone(whole), func(row string) bool { return row == "" })
+		if got := text(len(full)); !slices.Equal(got, full) {
+			t.Errorf("%s: in %d rows, want all but the empty one:\n%s", name, len(full), strings.Join(got, "\n"))
+		}
+		for most := range full {
+			if got := text(most); len(got) > most || slices.Contains(got, "") {
+				t.Errorf("%s: in %d rows:\n%s", name, most, strings.Join(got, "\n"))
+			}
+		}
+	}
+}
+
+// The time of a worker that waits or is idle counts from when it came to that state, and from
 // when it began where no record tells. That of a worker at work counts from when it began.
 func TestDetailTimesAWorkerInItsState(t *testing.T) {
 	m := detailBoard(t)
@@ -403,13 +449,13 @@ func TestDetailTimesAWorkerInItsState(t *testing.T) {
 		worker rex.Worker
 		want   string
 	}{
-		"at work":                 {rex.Worker{State: "working", Since: began, Changed: came}, "9h  w"},
-		"rests":                   {rex.Worker{State: "idle", Since: began, Changed: came}, "5m  w  rests"},
-		"waits":                   {rex.Worker{State: "blocked", Since: began, Changed: came}, "5m  w  waits"},
-		"rests, no change known":  {rex.Worker{State: "idle", Since: began}, "9h  w  rests"},
-		"waits, no change known":  {rex.Worker{State: "blocked", Since: began}, "9h  w  waits"},
-		"rests, no start known":   {rex.Worker{State: "idle", Changed: came}, "5m  w  rests"},
-		"at work, no start known": {rex.Worker{State: "working", Changed: came}, "w"},
+		"at work":                  {rex.Worker{State: "working", Since: began, Changed: came}, "*  9h  w"},
+		"is idle":                  {rex.Worker{State: "idle", Since: began, Changed: came}, "o  5m  w"},
+		"waits":                    {rex.Worker{State: "blocked", Since: began, Changed: came}, "!  5m  w"},
+		"is idle, no change known": {rex.Worker{State: "idle", Since: began}, "o  9h  w"},
+		"waits, no change known":   {rex.Worker{State: "blocked", Since: began}, "!  9h  w"},
+		"is idle, no start known":  {rex.Worker{State: "idle", Changed: came}, "o  5m  w"},
+		"at work, no start known":  {rex.Worker{State: "working", Changed: came}, "*  w"},
 	} {
 		tt.worker.Name = "w"
 		look := detailLook()
@@ -422,9 +468,10 @@ func TestDetailTimesAWorkerInItsState(t *testing.T) {
 	}
 }
 
-// A worker has no color for its work: its time, its model and its rest are muted, and its name is
-// as any text. One that waits is in yellow from there on.
-func TestDetailHasPlainWorkers(t *testing.T) {
+// A worker has the mark of its state in the color of that, as the row of a session has. Its time and
+// its model are muted. The rest is as any text at work and muted when idle, and what one waits for is
+// in yellow.
+func TestDetailMarksTheWorkers(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
 	session := look.sessions["s5"]
@@ -442,10 +489,11 @@ func TestDetailHasPlainWorkers(t *testing.T) {
 		}
 		drawn := detailDrawn(on, detailWide, detailHigh)
 		muted, calls := on.muted(), normal.Foreground(on.strong(yellow))
+		mark := func(text string, h hue) string { return normal.Foreground(on.strong(h)).Render(text) }
 		for _, want := range []string{
-			muted.Render("9h  ") + normal.Render("bind") + normal.Render(": page 3 of 9"),
-			muted.Render("9h  ") + muted.Render("scan "+restsNote) + muted.Render(": between two batches"),
-			muted.Render("9h  ") + normal.Render("sort") + calls.Render(" "+waitsNote) + calls.Render(": approve Bash: mv"),
+			mark("*", cyan) + "  " + muted.Render("9h  ") + "bind: page 3 of 9",
+			mark("o", slate) + "  " + muted.Render("9h  ") + muted.Render("scan") + muted.Render(": between two batches"),
+			mark("!", yellow) + "  " + muted.Render("9h  ") + "sort" + calls.Render(": approve Bash: mv"),
 			muted.Render("opus 5.6"),
 		} {
 			if !strings.Contains(drawn, want) {
@@ -551,7 +599,7 @@ func TestDetailSpareRows(t *testing.T) {
 						fail("the count of the workers is not there")
 					}
 					for _, row := range rows {
-						if strings.HasPrefix(row, "crewmate: lane ") {
+						if strings.HasPrefix(row, "*  crewmate: lane ") {
 							named++
 						}
 						if strings.HasSuffix(row, " more") {
@@ -592,7 +640,7 @@ func TestDetailSpareRows(t *testing.T) {
 	// Seven workers show with room for them, over the least of a long message.
 	seven := update(m, spareLook(7, 40, 0))
 	detail := detailLines(seven, detailWide, 24)
-	if got := under(detail, workersLabel); len(got) != 8 || got[7] != "crewmate: lane 7" {
+	if got := under(detail, workersLabel); len(got) != 8 || got[7] != "*  crewmate: lane 7" {
 		t.Errorf("under %s the detail has %q", workersLabel, got)
 	}
 	if got, before := saidText(t, detail); before != 37 || !slices.Equal(got, []string{"Line 38 of it.", "Line 39 of it.", "Line 40 of it."}) {
@@ -636,11 +684,11 @@ func TestDetailSpareRows(t *testing.T) {
 		got := under(detailLines(noted, detailWide, height), workersLabel)
 		names := 0
 		for _, row := range got {
-			if strings.HasPrefix(row, "crewmate: lane ") {
+			if strings.HasPrefix(row, "*  crewmate: lane ") {
 				names++
 			}
 		}
-		if len(got) != want || height > 14 && names != 4 || height == 14 && got[3] != "2 more" {
+		if len(got) != want || height > 14 && names != 4 || height == 14 && got[3] != "   2 more" {
 			t.Errorf("in %d rows the workers with notes have %q, want %d rows", height, got, want)
 		}
 	}
@@ -675,10 +723,10 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	on, got := show(m, reader, waits, bare)
 	if want := []string{
 		"2 running, 1 waits",
-		atEnd(" 6m  sort  waits: approve Bash: mv mv", "sonnet 5.6"),
-		"     mv mv mv mv mv mv mv mv now",
-		atEnd("15m  reader fixes", "opus 5.6"),
-		" 3h  npm run dev",
+		atEnd("!   6m  sort: approve Bash: mv mv mv", "sonnet 5.6"),
+		"        mv mv mv mv mv mv mv now",
+		atEnd("*  15m  reader fixes", "opus 5.6"),
+		"*   3h  npm run dev",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -692,18 +740,18 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 		}
 	}
 	// Without a model a list is as it is without the column.
-	if _, got := show(m, bare); !slices.Equal(got[1:], []string{"3h  npm run dev"}) {
+	if _, got := show(m, bare); !slices.Equal(got[1:], []string{"*  3h  npm run dev"}) {
 		t.Errorf("a worker without a model has %q", got)
 	}
 	// A model of any length leaves room for the names.
 	long := rex.Worker{Name: "scan", State: "working", Model: strings.Repeat("a long name ", 9)}
-	if _, got := show(m, long); len(got) != 2 || got[1] != atEnd("scan", "a long name a lon...") {
+	if _, got := show(m, long); len(got) != 2 || got[1] != atEnd("*  scan", "a long name a lon...") {
 		t.Errorf("a worker with a long model has %q", got)
 	}
 }
 
 // A shell command has "shell" where the model of another worker stands, and comes after the agents
-// that work, wait or rest as it does. Alone they are there only where the session is at work for them,
+// that work, wait or are idle as it does. Alone they are there only where the session is at work for them,
 // see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	m := detailBoard(t)
@@ -724,11 +772,11 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	on, got := show(builder, shell, bare, waits)
 	if want := []string{
 		"3 running, 1 waits",
-		atEnd(" 1m  pour  waits: approve cup cup cup", "shell"),
-		"     cup cup cup cup cup cup now",
-		atEnd("12m  brew the tea", "opus 5.6"),
-		" 2h  count the cups",
-		atEnd(" 4m  watch the kettle", "shell"),
+		atEnd("!   1m  pour: approve cup cup cup cup", "shell"),
+		"        cup cup cup cup cup now",
+		atEnd("*  12m  brew the tea", "opus 5.6"),
+		"*   2h  count the cups",
+		atEnd("*   4m  watch the kettle", "shell"),
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -740,11 +788,11 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 			t.Errorf("%s alone has %q", name, got)
 		}
 	}
-	// An agent that rests is one that the session gave work to.
-	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 rests", atEnd("4m  watch the kettle", "shell"), "    taste  rests"}) {
-		t.Errorf("a shell beside an agent that rests has %q", got)
+	// An agent that is idle is one that the session gave work to.
+	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
+		t.Errorf("a shell beside an agent that is idle has %q", got)
 	}
-	if _, got := show(bare); !slices.Equal(got[1:], []string{"2h  count the cups"}) {
+	if _, got := show(bare); !slices.Equal(got[1:], []string{"*  2h  count the cups"}) {
 		t.Errorf("a worker of no known model alone has %q", got)
 	}
 }
@@ -917,21 +965,24 @@ func TestDetailTextStartsAtOneColumn(t *testing.T) {
 		"a goal alone":    {rex.OpenSession{State: "idle"}, claude.Activity{Goal: "=We bake."}, []string{goalLabel}},
 		"a step alone":    {rex.OpenSession{State: "working"}, claude.Activity{Steps: recap.Steps}, []string{doingLabel}},
 		"a whole recap":   {rex.OpenSession{State: "idle"}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel}},
-		"workers as well": {rex.OpenSession{State: "working", Workers: atWork("=bake")}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel, workersLabel}},
+		"workers as well": {rex.OpenSession{State: "working", Workers: atWork("bake")}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel, workersLabel}},
 	} {
 		look := detailLook()
 		tt.open.Label = "A2 - P-002 Bread"
 		look.sessions["s2"], look.did["s2"] = tt.open, tt.did
 		var labels []string
 		for _, line := range detailLines(detailOn(t, update(m, look), "A2"), detailWide, detailHigh) {
-			at := strings.Index(line, "=")
+			if strings.Contains(line, "* working") {
+				continue // the state of the session
+			}
+			at := strings.IndexAny(line, "=*")
 			if at < 0 {
 				continue
 			}
 			if label := strings.TrimSpace(line[:at]); label != "" {
 				labels = append(labels, label)
 			} else {
-				labels = append(labels, workersLabel) // whose names are under the count
+				labels = append(labels, workersLabel) // whose marks are under the count
 			}
 			if want := detailEdge + 10; at != want {
 				t.Errorf("%s: the text of %q starts at %d, want %d", name, line, at, want)
