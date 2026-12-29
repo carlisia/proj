@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"image/color"
 	"path/filepath"
+	"slices"
 	"strings"
-	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -36,16 +36,22 @@ var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 var spinner = []string{"|", "/", "-", "\\"}
 
 // renderCard draws a project in its column: a card for one whose session is open, and a line for
-// any other. A card has its state at the right of the title, with the time that stateSince has,
-// or under the title where that is too narrow for both. The left side of its outline is a stripe in
-// the color of its state. That of the picked one is heavier, and its other sides are bright. It has
-// the button of a session that needs the user under its text. A line that is picked is on the ground
-// of what is selected.
+// any other. A line that is picked is on the ground of what is selected.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
 	s, isOpen := m.session(p)
 	if !isOpen {
 		return m.renderClosed(p, width, picked)
 	}
+	lines, _ := m.drawCard(p, s, width, picked)
+	return strings.Join(lines, "\n")
+}
+
+// drawCard draws the card of a project with its session, and returns its text beside it, a row for
+// each line, to copy from. A card has its state at the right of the title, with the time that
+// stateSince has, or under the title where that is too narrow for both. The left side of its outline
+// is a stripe in the color of its state. That of the picked one is heavier, and its other sides are
+// bright. Under its text it has the button of a session that needs the user, see hasButton.
+func (m model) drawCard(p project.Project, s session, width int, picked bool) (lines []string, texts [][]span) {
 	title, muted := titleOf(p), m.muted()
 	badge := s.state.traits()
 	word := span{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}
@@ -54,7 +60,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		status = append([]span{{clearedNote + "  ", muted}}, status...)
 	}
 	if at := s.stateSince(); !at.IsZero() {
-		status = append(status, span{" " + age(time.Since(at)), muted})
+		status = append(status, span{" " + age(m.sinceShown(at)), muted})
 	}
 	side, edge := normal.Foreground(m.strong(badge.hue)), m.lineStyle()
 	top, stripe, bottom := "\u256d", "\u2502", "\u2570"
@@ -63,19 +69,20 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		top, stripe, bottom = "\u250e", "\u2503", "\u2516"
 	}
 	across := strings.Repeat("\u2500", max(0, width-2))
-	lines := []string{side.Render(top) + edge.Render(across+"\u256e")}
+	lines = []string{side.Render(top) + edge.Render(across+"\u256e")}
 	from, to := side.Render(stripe), edge.Render("\u2502") // the sides of every line of text
+	inner := max(1, width-2*cardEdge)
 	line := func(right []span, text ...span) {
+		texts = append(texts, asideOf(inner, text, right))
 		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
 		lines = append(lines, from+row(max(0, width-2), nil, text, right)+to)
 	}
 
-	inner := max(1, width-2*cardEdge)
 	room, beside := inner-rowGap-spanWidth(status), status
 	if room < minTitleWidth {
 		room, beside = inner, nil
 	}
-	for i, text := range wrap(title, room, maxTitleLines) {
+	for i, text := range wrapOn(title, room, maxTitleLines) {
 		if i > 0 {
 			beside = nil
 		}
@@ -97,11 +104,35 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	if place != "" {
 		line(nil, span{place, muted})
 	}
-	if label := s.button(); picked && label != "" {
+	said := len(texts)
+	if label := s.button(); m.hasButton(p, picked) && label != "" {
 		line(nil)
 		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
 	}
-	return strings.Join(append(lines, side.Render(bottom)+edge.Render(across+"\u256f")), "\n")
+	texts = texts[:said] // the button is no text
+	if m.copying != nil && m.copying.card != nil && picked {
+		m.showSelected(detailDrawing{lines: lines[1:], over: texts}, cardEdge)
+	}
+	return append(lines, side.Render(bottom)+edge.Render(across+"\u256f")), texts
+}
+
+// hasButton reports whether the card of a project has the button of its session: the picked one has,
+// and while the user selects text on a card, the one that was picked before the press.
+func (m model) hasButton(p project.Project, picked bool) bool {
+	if m.copying != nil && m.copying.card != nil {
+		return key(p) == m.copying.card.before
+	}
+	return picked
+}
+
+// asideOf is a line of a card in the form that readRow reads: its text, and at the right end of the
+// width what is aside.
+func asideOf(width int, text, right []span) []span {
+	if len(right) == 0 {
+		return text
+	}
+	gap := strings.Repeat(" ", max(0, width-spanWidth(text)-spanWidth(right)))
+	return slices.Concat(text, []span{{gap + asideMark, normal}}, right)
 }
 
 // renderClosed draws a project whose session is not open: its title, and at the right what there
@@ -223,12 +254,12 @@ func (m model) sessionLines(s session, width int) [][]span {
 	switch {
 	case s.state.needsYou(), s.cleared:
 		// What a cleared session asks stays on its card, for the user to answer later.
-		for _, text := range wrap(s.preview(), width, maxAskLines) {
+		for _, text := range wrapOn(s.preview(), width, maxAskLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
 		lines = append(lines, m.workerLines(s, width)...)
 	case s.state == stateWorking:
-		for _, text := range wrap(did.Text, width, maxSaidLines) {
+		for _, text := range wrapOn(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
 		lines = append(lines, m.workerLines(s, width)...)
@@ -246,12 +277,12 @@ func (m model) sessionLines(s session, width int) [][]span {
 			return append(lines, recapLines(nextLabel, next, m.muted(), width, maxNextLines)...)
 		}
 		if did.Text != "" {
-			for _, text := range wrap(did.Text, width, maxNextLines) {
+			for _, text := range wrapOn(did.Text, width, maxNextLines) {
 				lines = append(lines, []span{{text, m.muted()}})
 			}
 		}
 	case did.Text != "":
-		for _, text := range wrap(did.Text, width, maxSaidLines) {
+		for _, text := range wrapOn(did.Text, width, maxSaidLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
 	}
@@ -263,9 +294,9 @@ func (m model) sessionLines(s session, width int) [][]span {
 func recapLines(label, text string, style lipgloss.Style, width, most int) [][]span {
 	label += ":"
 	var lines [][]span
-	for i, line := range wrap(label+" "+text, width, most) {
+	for i, line := range wrapOn(label+" "+text, width, most) {
 		if rest, found := strings.CutPrefix(line, label); i == 0 && found {
-			lines = append(lines, []span{{label, bold}, {rest, style}})
+			lines = append(lines, []span{{label, bold}, {labelMark + rest, style}})
 			continue
 		}
 		lines = append(lines, []span{{line, style}})

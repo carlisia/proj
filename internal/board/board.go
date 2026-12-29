@@ -201,8 +201,8 @@ type model struct {
 	// the zero value at the end of the message, where every message comes up.
 	scrolled scrolled
 
-	// copying is the text of the detail that the user selects with the pointer, from the press of
-	// the mouse button to its release, else nil. What it points to does not change.
+	// copying is the text of the detail or of a card that the user selects with the pointer, from
+	// the press of the mouse button to its release, else nil. What it points to does not change.
 	copying *selection
 	pulling bool // whether a pullMsg is on its way
 
@@ -626,7 +626,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		return m.release(msg.X, msg.Y)
 	case tea.MouseWheelMsg:
-		m.started = true
+		if m.started = true; m.copying != nil && m.copying.card != nil {
+			return m, nil // the cards stay where they are
+		}
 		wheel := m.wheel
 		if m.helping {
 			wheel = func(_, _, by int) { m.scrollHelp(by) }
@@ -683,7 +685,7 @@ func (m *model) clickViews(x int) bool {
 // click selects what is under the pointer. A card selected before opens on the release, and so do
 // the buttons of the detail what they do, since a press there can begin a selection of its text.
 func (m model) click(x, y int) (model, tea.Cmd) {
-	if m.grab(x, y) {
+	if m.grab(x, y) || m.grabCard(x, y) {
 		return m, nil
 	}
 	shown := m // what is under the pointer, before the footer gives up the lines of its message
@@ -744,7 +746,14 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 
 // strayed notes that the pointer has left the cell that the button was pressed on: the release is no
 // click then, wherever it is.
-func (m *model) strayed() { m.held.key = "" }
+func (m *model) strayed() {
+	m.held.key = ""
+	if m.copying != nil {
+		next := *m.copying
+		next.moved = true
+		m.copying = &next
+	}
+}
 
 // release ends what click and grab have begun.
 func (m model) release(x, y int) (model, tea.Cmd) {

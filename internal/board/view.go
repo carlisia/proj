@@ -50,8 +50,9 @@ func (m model) render() string {
 		body = m.renderSessions()
 	} else {
 		var views []string
-		for _, l := range m.lanes() {
-			views = append(views, m.renderLane(l))
+		shown := m.atPress()
+		for _, l := range shown.lanes() {
+			views = append(views, shown.renderLane(l))
 		}
 		body = lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).
 			Render(lipgloss.JoinHorizontal(lipgloss.Top, views...))

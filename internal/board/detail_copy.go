@@ -44,8 +44,8 @@ func unmarked(text string) string {
 	return unmark.Replace(text)
 }
 
-// spot is a place in the text of the detail: a row, and a column of it. The rows of the last message
-// count from its start, whichever of them show, and those over the message from the top.
+// spot is a place in the text of the detail or of a card: a row, and a column of it. The rows of the
+// last message count from its start, whichever of them show, and all others from the top.
 type spot struct {
 	said   bool
 	row, x int
@@ -58,10 +58,12 @@ func (a spot) before(b spot) bool {
 	return cmp.Or(cmp.Compare(a.row, b.row), cmp.Compare(a.x, b.x)) < 0
 }
 
-// selection is what the user selects in the detail with the pointer. While it lasts, the detail
-// shows its session as it was at the press, whatever a look finds: the text stays under the pointer.
+// selection is what the user selects in the detail or on a card with the pointer. While it lasts, the
+// detail shows its session as it was at the press, and the projects show their cards so, whatever a
+// look finds: the text stays under the pointer.
 type selection struct {
-	session  session
+	card     *heldCard // nil in the detail
+	session  session   // of the detail
 	at       time.Time
 	key      string // of the button or the count that was pressed, see detailKey
 	from, to spot   // of the press and of the pointer, both in the selection
@@ -73,6 +75,27 @@ type selection struct {
 	reached int
 
 	pull int // by how many rows the message scrolls at a time, for a pointer past an end of it
+}
+
+// heldCard is a card that the user selects text on.
+type heldCard struct {
+	opens  bool   // whether a click opens it, since it was selected before
+	before string // the key of the card that was selected before
+	board  model  // the projects as they were at the press, but with this card selected
+
+	x, y        int                // the first cell of its text on the board
+	rows, width int                // how much of its text shows
+	pressed     struct{ x, y int } // the cell of the press
+}
+
+// atPress returns the projects as they show while the user selects text on a card, or else as they are.
+func (m model) atPress() model {
+	if m.copying == nil || m.copying.card == nil {
+		return m
+	}
+	b := m.copying.card.board
+	b.copying = m.copying
+	return b
 }
 
 // detailed returns the session that the detail shows: the selected one, or that of the text which the
@@ -107,9 +130,58 @@ func (m *model) grab(x, y int) bool {
 	return true
 }
 
-// reach takes the selection to the pointer. Past an end of the message it goes to the row there, and
+// grabCard begins a selection where the button is pressed, and reports whether that is on the card of
+// an open session. The press selects the card, as any other does. The button of a card is none of its
+// text.
+func (m *model) grabCard(x, y int) bool {
+	if m.view != projectsView {
+		return false
+	}
+	l, i, top := m.cardAt(x, y)
+	if i < 0 {
+		return false
+	}
+	p := m.cards[l.column][i]
+	s, isOpen := m.session(p)
+	if !isOpen {
+		return false
+	}
+	isPicked := key(p) == m.picked && l.column == m.column
+	width := l.width - columnGap
+	lines, texts := m.drawCard(p, s, width, isPicked)
+	if button := top + len(lines) - 2; y == button && button > top+len(texts) {
+		return false
+	}
+	c := &heldCard{opens: isPicked, before: m.picked, board: *m, x: l.x + cardEdge, y: top + 1, width: max(1, width-2*cardEdge)}
+	c.rows = max(1, min(len(texts), m.headerHeight()+m.bodyHeight()-c.y))
+	c.pressed.x, c.pressed.y = x, y
+	c.board.column, c.board.picked = l.column, key(p)
+	m.hush()
+	m.held.key, m.aimed = "", aim{}
+	m.column, m.picked = l.column, key(p)
+	m.copying = &selection{card: c, at: time.Now()}
+	m.reach(x, y)
+	m.copying.from = m.copying.to
+	return true
+}
+
+// isNone reports whether nothing is selected: the pointer has not moved, or is back on the cell of a
+// card where the button was pressed.
+func (s *selection) isNone() bool {
+	return !s.moved || s.card != nil && s.x == s.card.pressed.x && s.y == s.card.pressed.y
+}
+
+// reach takes the selection to the pointer, on a card to the nearest cell of its text. Past an end of the message it goes to the row there, and
 // the message is to scroll while it can: up only for a selection that began in it.
 func (m *model) reach(x, y int) {
+	if c := m.copying.card; c != nil {
+		next := *m.copying
+		next.moved = next.moved || x != c.pressed.x || y != c.pressed.y
+		next.x, next.y = x, y
+		next.to = spot{row: min(max(0, y-c.y), c.rows-1), x: min(max(0, x-c.x), c.width-1)}
+		m.copying = &next
+		return
+	}
 	if m.detailWidth() == 0 { // every session was closed meanwhile
 		return
 	}
@@ -156,22 +228,31 @@ func (m model) pull() (model, tea.Cmd) {
 }
 
 // letGo ends the selection. What was selected is copied. A press that is let go on the same button
-// does what the key of that does.
+// does what the key of that does, and a click on a card that was selected before opens it.
 func (m model) letGo(x, y int) (model, tea.Cmd) {
-	if m.detailWidth() == 0 {
+	c := m.copying.card
+	if c == nil && m.detailWidth() == 0 {
 		m.copying = nil
 		return m, nil
 	}
 	m.reach(x, y)
-	was, on := m.copying, m.detailKey(x, y)
-	d := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	was, on := m.copying, ""
+	var d detailDrawing
+	if c == nil {
+		on, d = m.detailKey(x, y), m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	} else if b := m.atPress(); b.selected() != nil {
+		s, _ := b.session(*b.selected())
+		_, d.over = b.drawCard(*b.selected(), s, c.width+2*cardEdge, true)
+	}
 	m.copying = nil
 	m.hush()
 	m.aimed = aim{}
 	switch {
 	case on != "" && on == was.key:
 		return m.press(on)
-	case was.moved:
+	case c != nil && c.opens && !was.moved && c.board.picked == m.current():
+		return m.open(false)
+	case !was.isNone():
 		text, isCut := was.text(d)
 		if text == "" {
 			break
@@ -228,7 +309,7 @@ func (m model) copy(text, says string) tea.Cmd {
 	return tea.Batch(tea.SetClipboard(text), func() tea.Msg { return copiedMsg{text: says} })
 }
 
-// textRow is a row of the detail as it is read for copying.
+// textRow is a row of the detail or of a card as it is read for copying.
 type textRow struct {
 	text  string // without the marks
 	own   int    // the column that its own text starts in, after a label or an indent
@@ -454,15 +535,16 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 	return strings.Trim(strings.Join(lines, "\n"), "\n"), isCut
 }
 
-// showSelected marks what the user selects in the lines of the detail.
-func (m model) showSelected(d detailDrawing) {
-	if m.copying == nil || !m.copying.moved {
+// showSelected marks what the user selects in the lines of the detail or of a card, which have so many
+// columns before their text.
+func (m model) showSelected(d detailDrawing, edge int) {
+	if m.copying == nil || m.copying.isNone() {
 		return
 	}
 	_, _, left := m.copying.ends()
 	mark := func(y, from, to int) {
 		line := d.lines[y]
-		text, starts, ends := between(ansi.Strip(line), from+detailEdge, min(to, math.MaxInt-detailEdge)+detailEdge)
+		text, starts, ends := between(ansi.Strip(line), from+edge, min(to, math.MaxInt-edge)+edge)
 		if to > from && text != "" {
 			d.lines[y] = ansi.Truncate(line, starts, "") + lipgloss.NewStyle().Reverse(true).Render(text) + ansi.TruncateLeft(line, ends, "")
 		}

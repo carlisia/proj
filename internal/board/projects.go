@@ -641,9 +641,16 @@ func (m model) renderLane(l lane) string {
 
 // at returns the column and the card at a point of the screen, or -1 for either.
 func (m model) at(x, y int) (column, card int) {
+	l, card, _ := m.cardAt(x, y)
+	return l.column, card
+}
+
+// cardAt is at with the lane of the column, and with the first line of the board that the card is on.
+func (m model) cardAt(x, y int) (l lane, card, line int) {
 	y -= m.headerHeight()
+	none := lane{column: -1}
 	if !m.loaded || y < 0 || y >= m.bodyHeight() {
-		return -1, -1
+		return none, -1, 0
 	}
 	for _, l := range m.lanes() {
 		if x < l.x || x >= l.x+l.width {
@@ -661,12 +668,12 @@ func (m model) at(x, y int) (column, card int) {
 				break // on the heading of a category
 			}
 			if y < bottom {
-				return l.column, i
+				return l, i, top + m.headerHeight()
 			}
 		}
-		return l.column, -1
+		return l, -1, 0
 	}
-	return -1, -1
+	return none, -1, 0
 }
 
 // hidden returns how far to scroll for the cards that the line at a point counts, such as

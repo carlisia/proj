@@ -208,6 +208,22 @@ func wrap(text string, width, most int) []string {
 	return lines
 }
 
+// wrapOn is wrap with the marks of goesOn, for text that can be copied. A line that is not in the text
+// as it is there goes on after a space.
+func wrapOn(text string, width, most int) []string {
+	lines := wrap(text, width, most)
+	for i, line := range lines {
+		rest := strings.TrimLeft(text, " ")
+		if spaces := len(text) - len(rest); i > 0 && (i == len(lines)-1 || strings.HasPrefix(rest, line)) {
+			lines[i] = goesOn(spaces) + line
+		} else if i > 0 {
+			lines[i] = goesOn(1) + line
+		}
+		text = strings.TrimPrefix(rest, line)
+	}
+	return lines
+}
+
 // wrapWhole is wrap for text with an ID in it, such as that of a session: it does not break a
 // word at a hyphen, unless the word is wider than a line.
 func wrapWhole(text string, width, most int) []string {

@@ -254,7 +254,7 @@ var explained = []struct {
 	{"Move", []explainer{
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
 		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
-		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text"},
+		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text", projects: "copy text of a card, with a drag alone"},
 		{keys: []string{moveToKey}, projects: "to another category, once you say yes"},
 		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
 	}},

@@ -20,12 +20,12 @@ func pointed(b inMargins, places ...[2]int) (inMargins, bool) {
 	for _, at := range places[1:] {
 		b, last = send(b, tea.MouseMotionMsg{X: at[0], Y: at[1], Button: tea.MouseLeft}), at
 	}
-	next, cmd := b.Update(tea.MouseReleaseMsg{X: last[0], Y: last[1], Button: tea.MouseLeft})
-	return next.(inMargins), cmd != nil
+	next, _ := b.Update(tea.MouseReleaseMsg{X: last[0], Y: last[1], Button: tea.MouseLeft})
+	return next.(inMargins), next.(inMargins).opens > b.opens
 }
 
 // Only a click opens a session: the button is let go on the cell where it was pressed, and the
-// pointer never left that. Anything else selects what the press was on, and does no more.
+// pointer never left that. Anything else selects what the press was on.
 func TestOnlyAClickOpens(t *testing.T) {
 	cards, opened := everyState(t)
 	rows, inList := listBoard(t)
@@ -79,7 +79,7 @@ func TestOnlyAClickOpens(t *testing.T) {
 		}
 		// The release alone is somewhere else, as when the terminal reports no movement.
 		on := send(b, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		if _, cmd := on.Update(tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft}); cmd != nil {
+		if on = send(on, tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft}); on.opens > b.opens {
 			t.Errorf("%s: a release beside the press opens it", name)
 		}
 		// Another one is selected by a press alone.
