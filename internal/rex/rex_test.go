@@ -230,6 +230,46 @@ func TestFrontTakesAnApp(t *testing.T) {
 	}
 }
 
+// A pane is hidden when something of its own tab is over it, or its own layer is minimized. The
+// focus of its tab is on a board when the pane there reports as one.
+func TestAPaneUnderAnother(t *testing.T) {
+	startServer(t)
+	const view = `return {active_window_id = "w1"}`
+	const reports = `if a.block_id == "shell" then return {records = {}} end`
+	if !strings.Contains(stub, view) || !strings.Contains(stub, reports) {
+		t.Fatal("the stub has changed")
+	}
+	layer := func(kind, state, pane string) string {
+		return fmt.Sprintf(`{kind = %q, state = %s, blocks = {{block_id = %q}}}`, kind, state, pane)
+	}
+	tiled, tiledToo := layer("tiled", "nil", "claude"), `{kind = "tiled", blocks = {{block_id = "claude"}, {block_id = "shell"}}}`
+	over, away := layer("floating", "nil", "shell"), layer("floating", `"minimized"`, "shell")
+	for what, tt := range map[string]struct {
+		window          string
+		hidden, onBoard bool
+	}{
+		"alone":                       {`focused_block_id = "claude", layers = {` + tiled + `}`, false, false},
+		"under a floating board":      {`focused_block_id = "shell", layers = {` + tiled + `, ` + over + `}`, true, true},
+		"with a board that is hidden": {`focused_block_id = "claude", layers = {` + tiled + `, ` + away + `}`, false, false},
+		"beside a board":              {`focused_block_id = "shell", layers = {` + tiledToo + `}`, false, true},
+		"beside one without focus":    {`focused_block_id = "claude", layers = {` + tiledToo + `}`, false, false},
+		"beside a zoomed one":         {`focused_block_id = "shell", tiled_zoomed_block_id = "shell", layers = {` + tiledToo + `}`, true, true},
+		"zoomed":                      {`focused_block_id = "claude", tiled_zoomed_block_id = "claude", layers = {` + tiledToo + `}`, false, false},
+		"zoomed, under a board":       {`focused_block_id = "shell", tiled_zoomed_block_id = "claude", layers = {` + tiled + `, ` + over + `}`, true, true},
+		"floating itself":             {`focused_block_id = "claude", layers = {` + layer("tiled", "nil", "shell") + `, ` + layer("floating", "nil", "claude") + `}`, false, false},
+		"floating, over another":      {`focused_block_id = "claude", layers = {{kind = "tiled"}, ` + over + `, ` + layer("floating", "nil", "claude") + `}`, false, false},
+		"floating itself, minimized":  {`focused_block_id = "ended", layers = {` + layer("tiled", "nil", "ended") + `, ` + layer("floating", `"minimized"`, "claude") + `}`, true, false},
+	} {
+		script := strings.Replace(stub, "%", "", 1)
+		script = strings.Replace(script, view, `return {active_window_id = "w1", windows = {{window_id = "w0", layers = {}}, {window_id = "w1", `+tt.window+`}}}`, 1)
+		script = strings.Replace(script, reports, `if a.block_id == "shell" then return {records = {{effective_app = "proj", state = "idle"}}} end`, 1)
+		got, err := findSessions(script + panesScript)
+		if one := got["id1"]; err != nil || len(got) != 1 || !one.Front || one.Hidden != tt.hidden || one.OnBoard != tt.onBoard {
+			t.Errorf("%s: %v, hidden %v and on a board %v; want %v and %v", what, err, one.Hidden, one.OnBoard, tt.hidden, tt.onBoard)
+		}
+	}
+}
+
 // A Watcher finds what findSessions finds, look after look and through one rex command, and makes
 // a look with a command of its own when the script fails or its command has ended.
 func TestWatcher(t *testing.T) {

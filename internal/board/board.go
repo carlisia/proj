@@ -43,6 +43,12 @@ type Options struct {
 	// and there is no list of sessions.
 	Sessions func() (map[string]rex.OpenSession, error)
 
+	// Used returns when the user last used a key or the mouse while the Rex app was in front,
+	// and the zero time when it was not or that cannot be told. A look waits for it, and
+	// asks only when it can show that an unread session was read. When it is nil, or tells
+	// nothing, a session is seen by the other signs alone. It is never called concurrently.
+	Used func() time.Time
+
 	// Activity returns what Claude did last in a session. Cards do not show it when it is
 	// nil. It is never called concurrently.
 	Activity func(session string) claude.Activity
@@ -230,6 +236,8 @@ type (
 		sessions map[string]rex.OpenSession // as in Options.Sessions
 		did      map[string]claude.Activity // by Claude Code session ID
 		limits   []usage.Limits             // in the order of Options.Providers
+		at       time.Time                  // when Options.Sessions returned
+		used     time.Time                  // as in Options.Used, or zero when it was not asked
 		err      error
 	}
 	openedMsg struct {
@@ -245,7 +253,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: &seen{file: opts.SeenFile}, drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: new(sync.Mutex), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -295,11 +303,13 @@ func (m model) reader() func(session string) claude.Activity {
 
 func (m model) loadSessions() tea.Cmd {
 	find, read, committed, providers := m.opts.Sessions, m.reader(), m.opts.Committed, m.providers
+	lastUse, known := m.opts.Used, m.looked
 	if find == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		sessions, err := find()
+		at := time.Now()
 		did := map[string]claude.Activity{}
 		if read != nil {
 			for id, open := range sessions {
@@ -329,11 +339,18 @@ func (m model) loadSessions() tea.Cmd {
 				sessions[id] = open
 			}
 		}
+		var used time.Time
+		for id, open := range sessions {
+			if lastUse != nil && mayBeRead(open, known[id]) {
+				used = lastUse()
+				break
+			}
+		}
 		limits := make([]usage.Limits, len(providers))
 		for i, p := range providers {
 			limits[i] = p.Read(oldLimits)
 		}
-		return sessionsMsg{sessions, did, limits, err}
+		return sessionsMsg{sessions, did, limits, at, used, err}
 	}
 }
 
@@ -411,6 +428,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			if p := m.card(); p != nil {
 				was, wasOpen = m.session(*p)
 			}
+			m.seen.latest = use{msg.at, msg.used}
 			m.meet(msg.sessions, msg.did)
 			m.follow(was.state, wasOpen)
 		}

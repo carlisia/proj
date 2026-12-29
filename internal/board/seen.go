@@ -12,18 +12,23 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 // lastTurn is what the board knows of the end of a session's last turn.
 type lastTurn struct {
 	Since time.Time `json:"since"`          // when it ended
 	Left  bool      `json:"left,omitempty"` // its tab was not the one that is up, at a look since
-	Seen  bool      `json:"seen,omitempty"` // the user has been to its tab since
+	Seen  bool      `json:"seen,omitempty"` // the user has seen that, see look
 
 	// Cleared is the wait that the user cleared from the board, as waitOf names it. It is
 	// empty when there is none. The record then stands for that wait, and Since is when
 	// the session reported it.
 	Cleared string `json:"cleared,omitempty"`
+
+	// ClearedAt is when the user did that. It is zero in a record of a board that does not
+	// keep it.
+	ClearedAt time.Time `json:"cleared_at,omitzero"`
 }
 
 // waitOf names what a session waits for, so that a later wait of the same session has
@@ -43,6 +48,88 @@ type seen struct {
 	// owed are the changes that the user made and that the file lacks, since it could not be
 	// read or written then. They are made again at every change until the file has them.
 	owed []func(all map[string]lastTurn) bool
+
+	// sights has what the looks of this board tell of the panes, by session. One of a session
+	// that no look had before starts as unmet.
+	sights map[string]sight
+	unmet  sight
+
+	latest use // of the look that is being taken in, and the zero one between two looks
+}
+
+// sight is when the pane of a session was in sight: when it showed in a tab in front.
+type sight struct {
+	from time.Time // the first look that found it so after it was not, or zero
+	last time.Time // the last look that found it so, or zero
+	lost bool      // it was not so at the last look
+}
+
+// use is when a look was made, and when the user last used Rex, as in Options.Used. The zero one
+// tells nothing.
+type use struct{ at, last time.Time }
+
+// readAfter is how long what a session said has to be in sight before a key or the mouse is a
+// sign that the user read it. One that comes sooner can be from before they saw it.
+const readAfter = 3 * time.Second
+
+func newSeen(opts Options) *seen {
+	s := &seen{file: opts.SeenFile, sights: map[string]sight{}}
+	// The key that opens a floating board is pressed in the tab that the board then covers.
+	if opts.Hide != nil {
+		s.unmet.last = time.Now()
+	}
+	return s
+}
+
+// mayBeRead reports whether when the user last used Rex can show that they read a session that
+// a look found. The other value is that session as the board knows it from the look before.
+func mayBeRead(open rex.OpenSession, known session) bool {
+	switch now := state(open.State); {
+	case !open.Front:
+		return false
+	case now == stateUnread:
+		return known.state != stateIdle || known.reported != now || !known.since.Equal(open.Since)
+	default:
+		return now.clearable() && known.cleared && known.state == stateUnread
+	}
+}
+
+// read reports whether the user used Rex with a session in sight, readAfter or more after its
+// turn ended or they cleared it, which is the end. It takes in whether the session is in sight
+// now. An end that is not known is zero, and nothing is after it.
+//
+// Under a floating pane, such as a board, or a zoomed one, a session is out of sight, and keys
+// that go there tell nothing of it. But a key or the mouse brought that pane up, with the session
+// still in sight. So a use after the last look that found it in sight counts as one at that look.
+//
+// The keys on a board beside a session that was cleared tell nothing of it either: the user
+// goes on with the board there.
+func (s *seen) read(one session, end time.Time) bool {
+	now := s.latest
+	if now.at.IsZero() {
+		return false
+	}
+	was, met := s.sights[one.id]
+	if !met {
+		was = s.unmet
+	}
+	if one.front && !one.hidden && (!one.cleared || !one.onBoard) {
+		if was.lost {
+			was.from = now.at
+		}
+		was.last, was.lost = now.at, false
+	} else {
+		was.lost = true
+	}
+	s.sights[one.id] = was
+	if !one.front || end.IsZero() {
+		return false
+	}
+	if was.from.After(end) {
+		end = was.from
+	}
+	due := end.Add(readAfter)
+	return !now.last.Before(due) && !was.last.Before(due)
 }
 
 // keepClosed is how long the record of a session outlasts it, counted from the record's Since.
@@ -51,16 +138,18 @@ const keepClosed = 30 * 24 * time.Hour
 
 // look takes in the open sessions, and turns each unread session that the user has seen
 // into an idle one. A session is seen when its tab is the one that is up after it was not:
-// one whose turn ends in front of the user may do so while they are away. One that offered a
-// commit is seen as well, by the time that commit is made.
+// one whose turn ends in front of the user may do so while they are away. It is seen there too
+// once they use Rex, see read. One that offered a commit is seen as well, by the time that
+// commit is made.
 //
 // A session whose wait the user cleared gets the state unread, for as long as it waits for
-// that same thing, and is marked as cleared. It is seen like any unread one, from when
-// it was cleared: not while its tab has been the one that is up ever since.
+// that same thing, and is marked as cleared. It is seen like any unread one, by what the user
+// did since it was cleared.
 func (s *seen) look(sessions map[string]session) {
 	if s == nil {
 		return
 	}
+	defer func() { s.latest = use{} }()
 	s.change(func(all map[string]lastTurn) (changed bool) {
 		for id, was := range all {
 			now, open := sessions[id]
@@ -91,11 +180,16 @@ func (s *seen) look(sessions map[string]session) {
 			}
 		}
 		for id, one := range sessions {
+			end := one.since
+			if one.cleared {
+				end = all[id].ClearedAt
+			}
+			read := s.read(one, end)
 			if one.state != stateUnread && one.state != stateCommit {
 				continue
 			}
 			was, known := all[id]
-			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active, Cleared: was.Cleared}
+			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active || read, Cleared: was.Cleared, ClearedAt: was.ClearedAt}
 			// Whoever makes the commit that a session offers has read the offer.
 			if one.state == stateCommit {
 				now.Seen = true
@@ -117,8 +211,9 @@ func (s *seen) clear(what session) {
 	if s == nil {
 		return
 	}
+	at := time.Now()
 	s.act(func(all map[string]lastTurn) bool {
-		all[what.id] = lastTurn{Since: what.since, Cleared: waitOf(what)}
+		all[what.id] = lastTurn{Since: what.since, Cleared: waitOf(what), ClearedAt: at}
 		return true
 	})
 }

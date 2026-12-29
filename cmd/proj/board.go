@@ -76,6 +76,7 @@ func boardCmd() *cobra.Command {
 			defer watcher.Close()
 			if rex.Available() {
 				opts.Sessions = watcher.OpenSessions
+				opts.Used = rex.LastUse
 				if store, err := worker.Open(); err == nil {
 					opts.Sessions = func() (map[string]rex.OpenSession, error) {
 						found, err := watcher.OpenSessions()

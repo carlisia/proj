@@ -29,6 +29,8 @@ type session struct {
 	kind, message string // go with the state, as in rex.OpenSession, see onlyWorkers
 	since         time.Time
 	active, front bool // whether its tab is up, as in rex.OpenSession
+	hidden        bool // whether its pane does not show in that tab, as there
+	onBoard       bool // whether a board has the focus in that tab, as there
 
 	workers          []rex.Worker // what it started and that runs apart from its own turn
 	running, waiting int          // how many of those are at work, and how many wait
@@ -58,7 +60,7 @@ func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 	return session{
 		id: id, claude: claudeSession(id, open),
 		reported: state(open.State), state: state(open.State), kind: open.Kind, message: open.Message,
-		since: open.Since, active: open.Active, front: open.Front, label: open.Label,
+		since: open.Since, active: open.Active, front: open.Front, hidden: open.Hidden, onBoard: open.OnBoard, label: open.Label,
 		workers: open.Workers, running: open.Count(string(stateWorking)), waiting: open.Count(string(stateAsks)),
 		did: did,
 	}

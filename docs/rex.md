@@ -11,6 +11,14 @@ The server has an active tab, and the app has a tab on its screen. They can diff
 
 So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/rex` do. In `cmd/proj/main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
 
+## Who is looking
+
+Rex tells neither which app is in front on the Mac nor when a key or the mouse was used: no method and no event has it. `LastUse` in `internal/rex` asks macOS.
+
+- The app attaches to every Rex session that it has open, a quick terminal too. The active tab of each of them counts as in front, though the screen may show one alone.
+- The layers of a tab in `session.view` go from the back to the front. A floating layer that is hidden has the state `minimized`, and one that shows has no state.
+- A pane has the folder of Rex's own `rex` command on its `PATH` before what the server was given, so a stand-in for `rex` on the server's `PATH` is not found there.
+
 ## Names of tabs
 
 `rex window new LABEL` refuses a label over 128 characters or with a control character, and reads a leading dash as an option: `--help` prints help, exits 0 and makes no tab. `tabLabel` handles all three.

@@ -40,6 +40,8 @@ type OpenSession struct {
 	Here       bool   // whether that is the Rex session this process runs in
 	Active     bool   // whether its tab is the one that is up in its Rex session
 	Front      bool   // whether that tab is up in a Rex app that shows the Rex session, see panesScript
+	Hidden     bool   // whether the pane does not show in that tab, see hidden in panesScript
+	OnBoard    bool   // whether a board has the focus in that tab, and so gets the keys
 	Label      string // the pane's label
 	PID        int    // the Claude Code process, or zero when Rex does not tell
 
@@ -142,6 +144,26 @@ local function reporting(records)
   return found, pid
 end
 
+-- hidden tells whether a pane does not show in its tab: it is in a floating layer that is
+-- minimized, or another floating layer or a zoomed pane is over it. The layers of a tab go from
+-- the back to the front.
+local function hidden(view, pane)
+  for _, w in ipairs(view.windows or {}) do
+    local zoomed, found, over = w.tiled_zoomed_block_id, false, false
+    for _, layer in ipairs(w.layers or {}) do
+      over = over or found and layer.state ~= "minimized"
+      for _, b in ipairs(layer.blocks or {}) do
+        if b.block_id == pane then
+          found = true
+          over = layer.state == "minimized" or layer.kind == "tiled" and zoomed ~= nil and zoomed ~= pane
+        end
+      end
+    end
+    if found then return over end
+  end
+  return false
+end
+
 local listed = ask("session.list")
 local sessions, panes = listed and listed.sessions or {}, {}
 for _, s in ipairs(sessions) do
@@ -157,6 +179,8 @@ for _, s in ipairs(sessions) do
     local kind = c.info and c.info.kind
     shown = shown or (kind ~= "cli" and kind ~= "agent" and c.connection_state ~= "lost")
   end
+  local focused, boards = {}, {}
+  for _, w in ipairs(view and view.windows or {}) do focused[w.window_id] = w.focused_block_id end
   for _, b in ipairs(list and list.blocks or {}) do
     here = here or b.block_id == rex.args.here
     if b.creator_name == "com.superlogical.terminal" then
@@ -174,12 +198,18 @@ for _, s in ipairs(sessions) do
           claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
           label = b.label, active = view ~= nil and b.window_id == view.active_window_id,
           front = shown and view ~= nil and b.window_id == view.active_window_id,
+          hidden = view ~= nil and hidden(view, b.block_id),
           records = records, pid = pid or reporter,
         }
+      else
+        for _, r in ipairs(records or {}) do boards[b.block_id] = boards[b.block_id] or r.effective_app == "proj" end
       end
     end
   end
-  for i = first, #panes do panes[i].here = here end
+  for i = first, #panes do
+    panes[i].here = here
+    panes[i].on_board = boards[focused[panes[i].window_id]] or false
+  end
 end
 -- An empty table would become {} instead of [].
 return {sessions = #sessions, panes = #panes > 0 and panes or nil}
@@ -231,6 +261,8 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 			Here    bool   `json:"here"`
 			Active  bool   `json:"active"`
 			Front   bool   `json:"front"`
+			Hidden  bool   `json:"hidden"`
+			OnBoard bool   `json:"on_board"`
 			PID     int    `json:"pid"`
 			Records []struct {
 				ID      string    `json:"id"`
@@ -255,7 +287,7 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Label: oneLine(f.Label), PID: f.PID}
+		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: oneLine(f.Label), PID: f.PID}
 		// The record without an ID is the session's own. One with an ID is of something that
 		// the session started, and has the session's app as well, so the app alone does not
 		// tell the two apart.
