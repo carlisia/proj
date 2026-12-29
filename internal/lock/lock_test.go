@@ -12,6 +12,7 @@ import (
 
 func TestClaim(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	const hold = time.Minute
 	must := func(err error) {
 		t.Helper()
@@ -79,6 +80,7 @@ func TestNoteOnAFullDisk(t *testing.T) {
 
 func TestTry(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	first, err := Try("x")
 	if err != nil || first == nil {
 		t.Fatalf("the first try: %v, %v", first, err)
@@ -98,6 +100,7 @@ func TestTry(t *testing.T) {
 // A file that holds something else than a claim, as after damage to the disk, claims nothing.
 func TestDamagedFileIsNoClaim(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	f, err := named("x")
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +140,7 @@ func TestWaitEnds(t *testing.T) {
 // A caller that a person waits for gives up on a held lock within the second.
 func TestBrieflyGivesUpSoon(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	dir := t.TempDir()
 	first, err := On(dir)
 	if err != nil {

@@ -83,6 +83,7 @@ func TestReadLimits(t *testing.T) {
 // The real command is replaced by one that notes how it was called.
 func TestRefreshLimits(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"$1 $2 [$REX_BLOCK$CLAUDECODE]\" > '" + bin + "/called'\nexit \"$STATUS\"\n"
@@ -110,6 +111,7 @@ func TestRefreshLimits(t *testing.T) {
 // Boards that find the limits old at the same time have Claude Code look at them once.
 func TestRefreshLimitsAsksOnce(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	config, bin := t.TempDir(), t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	state, calls := filepath.Join(config, ".claude.json"), filepath.Join(bin, "calls")

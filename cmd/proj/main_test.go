@@ -135,6 +135,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("FAKE_REX", w.fake)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // or every call of the fake takes a second with -race
 	t.Setenv("REX_BLOCK", "here")

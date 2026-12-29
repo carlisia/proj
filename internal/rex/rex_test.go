@@ -473,6 +473,7 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("REX_BLOCK", "here")
 	t.Setenv("HOME", t.TempDir()) // Float keeps a lock there
+	t.Setenv("XDG_CACHE_HOME", "")
 	was := callLimit
 	callLimit = 300 * time.Millisecond
 	t.Cleanup(func() { callLimit = was })
