@@ -775,6 +775,53 @@ func TestFindInList(t *testing.T) {
 	}
 }
 
+// Pasted text goes into a search as typed text does, and nowhere else.
+func TestPasteInASearch(t *testing.T) {
+	m, _ := listBoard(t)
+	if out := update(m, tea.PasteMsg{Content: "q"}); out.finding || chosenTab(out) != chosenTab(m) {
+		t.Errorf("outside a search: finding %v, %s selected", out.finding, chosenTab(out))
+	}
+	m = press(m, findKey)
+	for pasted, want := range map[string]string{
+		"recipe book": "recipe book", "recipe\r\nbook\n": "recipe book", "\x1brecipe\tbook": "recipe book", "P-004\n": "P-004", "": "",
+	} {
+		if got := update(m, tea.PasteMsg{Content: pasted}); got.query != want {
+			t.Errorf("%q pastes %q, want %q", pasted, got.query, want)
+		}
+	}
+	if m = update(typed(m, "recipe"), tea.PasteMsg{Content: " book"}); tabs(m) != "D1" || chosenTab(m) != "D1" {
+		t.Errorf("%q finds %s, with %s selected", m.query, tabs(m), chosenTab(m))
+	}
+}
+
+// A search that found nothing leaves the selection where it was, in both views, whether esc ends
+// it or its letters are taken off again.
+func TestASearchThatFindsNothingKeepsTheSelection(t *testing.T) {
+	list, _ := listBoard(t)
+	list = press(list, lastKey)
+	projects := onProjects(list)
+	projects = press(projects, leftKey, rightKey, downKey)
+	for name, m := range map[string]model{"list": list, "projects": projects} {
+		was := m.current()
+		if at := press(m, firstKey).current(); name == "list" && at == was {
+			t.Fatal("the first row is selected")
+		}
+		lost := typed(press(m, findKey), "qqq")
+		if lost.selected() != nil {
+			t.Fatalf("%s: qqq finds %s", name, lost.selected().Name)
+		}
+		if got := update(lost, tea.KeyPressMsg{Code: tea.KeyEscape}); got.current() != was {
+			t.Errorf("%s: after esc %q is selected, want %q", name, got.current(), was)
+		}
+		for range "qqq" {
+			lost = update(lost, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		}
+		if got := update(lost, tea.KeyPressMsg{Code: tea.KeyEscape}); got.current() != was {
+			t.Errorf("%s: with its letters taken off %q is selected, want %q", name, got.current(), was)
+		}
+	}
+}
+
 // A folder that a transcript names, and an error that names one, reach the terminal without
 // what it would act on.
 func TestFolderHasNothingForATerminal(t *testing.T) {

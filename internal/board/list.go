@@ -222,9 +222,17 @@ func (m *model) goToGroup(g group) {
 // groupAt returns the group of a row of the list.
 func (m model) groupAt(row int) group { return m.rows[row].state.traits().group }
 
+// nothingNeedsYou is what the board says when no session needs the user.
+const nothingNeedsYou = "nothing needs you"
+
 // nextNeedsYou selects the next session that needs the user: down the list from the
 // selected one, and on from the top. The list stays as it is.
 func (m *model) nextNeedsYou() {
+	if m.opts.Sessions != nil && m.looked == nil {
+		// Nobody knows yet. The first look puts the list up with the first of them selected.
+		m.started, m.wanted = false, true
+		return
+	}
 	from := m.row() + 1
 	// From the projects it is the first of them, with the list put up: only the list has the
 	// sessions of no project.
@@ -239,7 +247,24 @@ func (m *model) nextNeedsYou() {
 			return
 		}
 	}
-	m.report("nothing needs you", nil)
+	m.report(nothingNeedsYou, nil)
+}
+
+// anyNeedsYou reports whether an open session needs the user.
+func (m model) anyNeedsYou() bool {
+	return slices.ContainsFunc(m.sessions, func(s session) bool { return s.passes(needsYou) })
+}
+
+// needed takes down nothingNeedsYou, also from under an error, once a session needs the user.
+func (m *model) needed() {
+	if !m.anyNeedsYou() {
+		return
+	}
+	for _, said := range []*string{&m.message, &m.covered} {
+		if *said == nothingNeedsYou {
+			*said = ""
+		}
+	}
 }
 
 // listWidth is how wide the list of sessions is.

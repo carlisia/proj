@@ -139,6 +139,9 @@ func (m *model) place(projects []project.Project) {
 			m.view = sessionsView
 			m.choose(0)
 		}
+		if m.wanted && !m.anyNeedsYou() && m.message == "" {
+			m.report(nothingNeedsYou, nil)
+		}
 	}
 	// A filter that lets nothing through in any category gives way to the nearest one before it
 	// that does, in the order of the chips. All cards come first, so the way ends there.

@@ -323,7 +323,7 @@ func (m model) press(key string) (model, tea.Cmd) {
 		// A card that the pointer holds is let go, for the listing takes the release.
 		m.helping, m.helpTop, m.held.key = true, 0, ""
 	case findKey:
-		m.finding, m.query = true, ""
+		m.finding, m.query, m.before = true, "", m.current()
 	case needsYouKey:
 		m.nextNeedsYou()
 	case clearKey:

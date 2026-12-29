@@ -1352,6 +1352,63 @@ func TestNeedsYouKeyLeadsToTheList(t *testing.T) {
 	}
 }
 
+// Before a look has an answer the board does not know who needs the user, and does not say that
+// nobody does. The first look then selects the first of them, as the key asks for.
+func TestNeedsYouKeyBeforeTheFirstLook(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 Garden shed": "active", "P-002 Bread": "active"}, Options{
+		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+	})
+	m = update(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if m = update(m, tea.KeyPressMsg{Code: 'n', Text: "n"}); m.message != "" {
+		t.Errorf("before the first look n says %q", m.message)
+	}
+	failed := update(m, sessionsMsg{err: errors.New("no server")})
+	if failed = update(failed, tea.KeyPressMsg{Code: 'n', Text: "n"}); failed.message == nothingNeedsYou {
+		t.Errorf("after a look that failed n says %q", failed.message)
+	}
+	for name, before := range map[string]model{"n": m, "a failed look, then n": failed} {
+		if got := update(before, listLook()); got.view != sessionsView || chosenTab(got) != "B1" || got.message != "" {
+			t.Errorf("%s: the first look leaves view %d with %q selected and says %q", name, got.view, chosenTab(got), got.message)
+		}
+	}
+	for name, look := range map[string]sessionsMsg{
+		"no session":       {sessions: map[string]rex.OpenSession{}},
+		"one that is idle": {sessions: map[string]rex.OpenSession{"s": {State: "idle", Label: "A1 - tax forms"}}},
+	} {
+		if got := update(m, look); got.message != nothingNeedsYou {
+			t.Errorf("%s: the first look has the board say %q", name, got.message)
+		}
+	}
+	if got := update(update(m, tea.KeyPressMsg{Code: 'j', Text: "j"}), listLook()); got.view != projectsView {
+		t.Error("the first look takes the user away from the projects, where they went on")
+	}
+}
+
+// What the board says of nobody needing the user goes once a session does, also from under an
+// error that stood in its place.
+func TestNothingNeedsYouIsTakenDown(t *testing.T) {
+	m, _ := listBoard(t)
+	rest, asks := listLook(), listLook()
+	for id, open := range rest.sessions {
+		open.State = "idle"
+		rest.sessions[id] = open
+	}
+	m = press(update(m, rest), needsYouKey)
+	if m = update(m, rest); m.message != nothingNeedsYou {
+		t.Fatalf("while nobody needs the user the board says %q", m.message)
+	}
+	if got := update(m, asks); got.message != "" {
+		t.Errorf("once a session asks the board says %q", got.message)
+	}
+	failed := update(m, sessionsMsg{err: errors.New("no server")})
+	if got := update(failed, asks); got.message != "" {
+		t.Errorf("once a session asks after an error the board says %q", got.message)
+	}
+	if got := update(update(m, notifiedMsg{err: errors.New("no notice")}), asks); got.message != "no notice" || got.covered != "" {
+		t.Errorf("under another error the board keeps %q", got.covered)
+	}
+}
+
 // The spinner of the rows turns in place, and the rest of the board stays as it was drawn.
 func TestSpinnerTurnsOnTheList(t *testing.T) {
 	m, _ := listBoard(t)

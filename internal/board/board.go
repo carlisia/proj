@@ -195,6 +195,7 @@ type model struct {
 	// finding means that keys go into query, which then picks the cards in place of the filter.
 	finding bool
 	query   string
+	before  string // key of what was selected when the search began
 
 	// helping means that the listing of the keys is over the board, which then takes no key
 	// itself. helpTop is the topmost line of the listing that shows.
@@ -205,6 +206,9 @@ type model struct {
 	// sessions or by the user. It is the list of the sessions when any of them is open, or
 	// else the projects.
 	started bool
+
+	// wanted means that the user asked who needs them before the first look could tell.
+	wanted bool
 
 	// edits counts changes to cards. A load that began before the latest one is out of date.
 	edits int
@@ -448,6 +452,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if m.loaded {
 			m.place(m.all)
 		}
+		m.needed()
 		next := tea.Batch(after(loadSessionsMsg{}), m.refreshLimits())
 		if !m.spinning && m.moves() {
 			m.spinning = true
@@ -496,6 +501,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m.find(msg)
 		}
 		return m.press(msg.String())
+	case tea.PasteMsg:
+		if m.finding {
+			m.paste(msg.Content)
+		}
 	case tea.MouseClickMsg:
 		m.started = true
 		if msg.Button == tea.MouseLeft {
@@ -743,7 +752,11 @@ func (m *model) clear() {
 		}
 		m.report(m.name(*p)+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
-		m.report("only a session that asks can be cleared", nil)
+		says := "only a session that asks can be cleared"
+		if isOpen && s.state == stateCommit {
+			says += "; a commit goes once it is made, or at the next turn of its session"
+		}
+		m.report(says, nil)
 		return
 	}
 	m.look()

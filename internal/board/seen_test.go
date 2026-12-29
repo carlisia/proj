@@ -282,6 +282,9 @@ func TestOnlyAWaitForTheUserCanBeCleared(t *testing.T) {
 		if got := m.looked["s1"].state; got != state || m.looked["s1"].cleared || !strings.Contains(m.message, "only a session that asks can be cleared") {
 			t.Errorf("as %q, the key leaves %q and says %q", state, got, m.message)
 		}
+		if says := strings.Contains(m.message, "a commit goes once it is made"); says != (state == stateCommit) {
+			t.Errorf("as %q, the key says %q", state, m.message)
+		}
 	}
 	// A card without a session has nothing to clear either.
 	m, pick := clearBoard(t, Options{})

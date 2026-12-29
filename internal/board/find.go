@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
@@ -43,6 +44,13 @@ func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	return m, nil
 }
 
+// paste adds pasted text to the query, on one line and without what a terminal would act on.
+func (m *model) paste(text string) {
+	m.report("", nil)
+	lines := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\r\n\t", r) })
+	m.search(m.query + claude.Shown(strings.Join(lines, " ")))
+}
+
 // search shows the cards that a query names, and selects the one whose number it is, or else
 // the first.
 func (m *model) search(query string) {
@@ -50,6 +58,9 @@ func (m *model) search(query string) {
 		return
 	}
 	m.query = query
+	if m.selected() == nil || strings.TrimSpace(query) == "" {
+		m.unfind()
+	}
 	m.place(m.all)
 	if strings.TrimSpace(query) == "" {
 		return
@@ -73,9 +84,21 @@ func (m *model) search(query string) {
 	m.selectCard(0)
 }
 
+// unfind selects what was selected before the search, for one that found nothing.
+func (m *model) unfind() {
+	if m.view == sessionsView {
+		m.chosen = m.before
+		return
+	}
+	m.picked = m.before
+}
+
 // endFind goes back to the board, with the found card still selected.
 func (m *model) endFind() {
 	m.finding, m.query = false, ""
+	if m.selected() == nil {
+		m.unfind()
+	}
 	if p := m.selected(); p != nil && m.view == projectsView && !m.passes(*p, m.filter) {
 		m.filter = everything
 	}
