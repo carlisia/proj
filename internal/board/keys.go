@@ -264,7 +264,7 @@ var explained = []struct {
 		{shown: "marks", does: strings.Join(marksInWords(), ", ")},
 	}},
 	{"View", []explainer{
-		{keys: []string{viewKey}, sessions: "the projects", projects: "the sessions"},
+		{keys: []string{viewKey}, sessions: "the projects, at the card of this session", projects: "the sessions, at the session of this card"},
 		{keys: []string{idleKey}, sessions: "idle workers in the detail, or not"},
 		{keys: []string{usageKey}, does: "next provider's limits, if there are several"},
 		{keys: []string{escKey}, floating: true, does: "hide the board as it is; its key brings it back"},

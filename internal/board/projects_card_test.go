@@ -174,10 +174,10 @@ func TestSelectionChangesTheOutlineAlone(t *testing.T) {
 		ground := screenCells(over(m.deepGround())(normal).Render("x"))[0][0].ground
 		for _, p := range m.all {
 			plain, picked := screenCells(m.renderCard(p, 40, false)), screenCells(m.renderCard(p, 40, true))
-			s, isOpen := m.session(p)
+			_, isOpen := m.session(p)
 			more := 0
-			if s.state.needsYou() {
-				more = 2 // an empty line, and the button
+			if isOpen {
+				more = 2 // an empty line, and what the keys do
 			}
 			if len(picked) != len(plain)+more {
 				t.Fatalf("on %v, %s has %d lines, and %d when it is selected", background, p.Name, len(plain), len(picked))

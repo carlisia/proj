@@ -157,6 +157,20 @@ func (m *model) show(v view) {
 	m.came = m.current()
 }
 
+// leadsToDetail reports whether viewKey leads from the card of a project, once it is selected, to the
+// detail of the project's session. It leads to another session from a card that was selected as the
+// projects came up, where the list then had that one selected. In a search it is a letter.
+func (m model) leadsToDetail(p project.Project) bool {
+	chosen, _ := m.sessionAt(m.chosen)
+	return !m.finding && m.detailWidth() > 0 && (key(p) != m.came || key(p) == key(chosen.project))
+}
+
+// leadsToCard is the same the other way: from a session, once it is selected, to the card of its
+// project.
+func (m model) leadsToCard(s session) bool {
+	return !m.finding && !isNoProject(s.project) && (key(s.target) != m.came || key(s.project) == m.picked)
+}
+
 // other returns the view that is not up.
 func (m model) other() view {
 	if m.view == sessionsView {

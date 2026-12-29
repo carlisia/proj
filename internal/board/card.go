@@ -50,7 +50,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 // each line, to copy from. A card has its state at the right of the title, with the time that
 // stateSince has, or under the title where that is too narrow for both. The left side of its outline
 // is a stripe in the color of its state. That of the picked one is heavier, and its other sides are
-// bright. Under its text it has the button of a session that needs the user, see hasButton.
+// bright. Under its text it has its cardActions, see hasButton.
 func (m model) drawCard(p project.Project, s session, width int, picked bool) (lines []string, texts [][]span) {
 	title, muted := titleOf(p), m.muted()
 	badge := s.state.traits()
@@ -105,19 +105,51 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 		line(nil, span{place, muted})
 	}
 	said := len(texts)
-	if label := s.button(); m.hasButton(p, picked) && label != "" {
+	if on := m.cardActions(p, s, inner); m.hasButton(p, picked) && len(on) > 0 {
 		line(nil)
-		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
+		line(nil, on.line()...)
 	}
-	texts = texts[:said] // the button is no text
+	texts = texts[:said] // the actions are no text
 	if m.copying != nil && m.copying.card != nil && picked {
 		m.showSelected(detailDrawing{lines: lines[1:], over: texts}, cardEdge)
 	}
 	return append(lines, side.Render(bottom)+edge.Render(across+"\u256f")), texts
 }
 
-// hasButton reports whether the card of a project has the button of its session: the picked one has,
-// and while the user selects text on a card, the one that was picked before the press.
+// cardActions are the actions of the selected card, in a line of a width: the button of a session that
+// needs the user, and the key that leads to the detail of the session.
+func (m model) cardActions(p project.Project, s session, width int) actions {
+	var on actions
+	if label := s.button(); label != "" {
+		on = actions{m.openAction(label)}
+	}
+	if m.leadsToDetail(p) {
+		on = m.withView(on, "Details", width)
+	}
+	return on
+}
+
+// cardKey returns the key of the action of a card under the pointer, or "" beside them. isLine says
+// whether the pointer is on their line.
+func (m model) cardKey(x, y int) (key string, isLine bool) {
+	l, i, top := m.cardAt(x, y)
+	if i < 0 {
+		return "", false
+	}
+	p, width := m.cards[l.column][i], l.width-columnGap
+	s, isOpen := m.session(p)
+	if !isOpen {
+		return "", false
+	}
+	lines, texts := m.drawCard(p, s, width, l.column == m.column && i == m.index())
+	if at := top + len(lines) - 2; y != at || at == top+len(texts) {
+		return "", false
+	}
+	return m.cardActions(p, s, max(1, width-2*cardEdge)).at(x - l.x - cardEdge), true
+}
+
+// hasButton reports whether the card of a project has its cardActions: the picked one has, and
+// while the user selects text on a card, the one that was picked before the press.
 func (m model) hasButton(p project.Project, picked bool) bool {
 	if m.copying != nil && m.copying.card != nil {
 		return key(p) == m.copying.card.before

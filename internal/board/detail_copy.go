@@ -67,7 +67,7 @@ type selection struct {
 	card     *heldCard // nil in the detail
 	session  session   // of the detail
 	at       time.Time
-	key      string // of the button or the count that was pressed, see detailKey
+	key      string // of the button or the count that was pressed, see detailKey and cardKey
 	from, to spot   // of the press and of the pointer, both in the selection
 	x, y     int    // where the pointer is on the board
 	moved    bool   // whether it left the cell of the press
@@ -133,8 +133,8 @@ func (m *model) grab(x, y int) bool {
 }
 
 // grabCard begins a selection where the button is pressed, and reports whether that is on the card of
-// an open session. The press selects the card, as any other does. The button of a card is none of its
-// text.
+// an open session. The press selects the card, as any other does. The actions of a card are none of its
+// text, and of them viewKey alone begins one.
 func (m *model) grabCard(x, y int) bool {
 	if m.view != projectsView {
 		return false
@@ -150,10 +150,11 @@ func (m *model) grabCard(x, y int) bool {
 	}
 	isPicked := key(p) == m.picked && l.column == m.column
 	width := l.width - columnGap
-	lines, texts := m.drawCard(p, s, width, isPicked)
-	if button := top + len(lines) - 2; y == button && button > top+len(texts) {
+	on, onActions := m.cardKey(x, y)
+	if onActions && on != viewKey {
 		return false
 	}
+	_, texts := m.drawCard(p, s, width, isPicked)
 	c := &heldCard{opens: isPicked, before: m.picked, board: *m, x: l.x + cardEdge, y: top + 1, width: max(1, width-2*cardEdge)}
 	c.rows = max(1, min(len(texts), m.headerHeight()+m.bodyHeight()-c.y))
 	c.pressed.x, c.pressed.y = x, y
@@ -161,7 +162,7 @@ func (m *model) grabCard(x, y int) bool {
 	m.hush()
 	m.held.key, m.aimed = "", aim{}
 	m.column, m.picked = l.column, key(p)
-	m.copying = &selection{card: c, at: time.Now()}
+	m.copying = &selection{card: c, at: time.Now(), key: on}
 	m.reach(x, y)
 	m.copying.from = m.copying.to
 	return true
@@ -246,6 +247,7 @@ func (m model) letGo(x, y int) (model, tea.Cmd) {
 	} else if b := m.atPress(); b.selected() != nil {
 		s, _ := b.session(*b.selected())
 		_, d.over = b.drawCard(*b.selected(), s, c.width+2*cardEdge, true)
+		on, _ = b.cardKey(x, y)
 	}
 	m.copying = nil
 	m.hush()

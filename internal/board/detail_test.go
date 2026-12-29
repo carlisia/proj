@@ -42,8 +42,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	for tab, want := range map[string][]string{
 		"C1":  {"fence quote", "x failed", "C1", "", "API Error: 529", "", openButton + "  enter"},
 		"D1":  {"recipe book", "$ commit ready", "D1", "", "feat: Add the index", "", commitButton + "  enter   Clear c"},
-		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R", "", saidHeading, "", "The kiln is booked for Friday."},
-		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
+		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R   Project p", "", saidHeading, "", "The kiln is booked for Friday."},
+		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R   Project p", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
 			"seed list", "* working", "AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle   Show w",
 			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev",
@@ -65,7 +65,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if want := []string{
-		"  + unread", "  P-001   B1", "", "  " + openButton + "  enter   Fresh R   Needs you again c", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
+		"  + unread", "  P-001   B1", "", "  " + openButton + "  enter   Fresh R   Needs you again c   Project p", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
 	}; !slices.Equal(cleared[1:1+len(want)], want) {
 		t.Errorf("the detail of a cleared session reads:\n%s", strings.Join(cleared, "\n"))
 	}

@@ -715,6 +715,11 @@ func (m *model) scroll(x, y, by int) {
 		if l.column == column {
 			_, from, to := m.visibleWith(l, -1)
 			m.selectCard(min(max(m.index(), from), to-1))
+			// A card is taller once it is selected, and one that then has no room at the lower end would
+			// push the column back down.
+			for _, top, _ := m.visible(l); top > from && m.index() > from; _, top, _ = m.visible(l) {
+				m.selectCard(m.index() - 1)
+			}
 		}
 	}
 }

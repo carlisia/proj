@@ -230,36 +230,93 @@ func (m model) saidHead(earlier, below int, at time.Time, width int) []span {
 	return append([]span{{saidHeading + gap + asideMark, m.muted()}}, right...)
 }
 
-// detailButton is a button of the detail: the key that a click on it presses, and where it is on
-// the line of the buttons.
-type detailButton struct {
+// action is one of the actions on a line of the detail or of a card: the key that a click on it
+// presses, and where it is on that line.
+type action struct {
 	key   string
 	x     int
 	spans []span
 }
 
-// detailButtons are the keys that act on the session of the detail, in a line under its name.
-// The first is that of its card, or one that opens a session which waits for nothing.
-func (m model) detailButtons(s session) []detailButton {
-	buttons := []detailButton{{key: openKey, spans: []span{
-		{cmp.Or(s.button(), openButton), normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, {"  " + openKey, m.muted()},
-	}}}
-	add := func(key, does string) {
-		last := buttons[len(buttons)-1]
-		buttons = append(buttons, detailButton{key, last.x + spanWidth(last.spans) + len(keyGap), []span{{does, normal}, {" " + key, m.muted()}}})
+// actions are the actions on a line, from its left, keyGap apart.
+type actions []action
+
+// openAction is the button that opens a session, with its label.
+func (m model) openAction(label string) action {
+	return action{key: openKey, spans: []span{{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, {"  " + openKey, m.muted()}}}
+}
+
+// withAction returns the actions with one more at their end: what it does, and its key.
+func (m model) withAction(on actions, key, does string) actions {
+	x := 0
+	if len(on) > 0 {
+		x = on.width() + len(keyGap)
 	}
+	return append(slices.Clip(on), action{key, x, []span{{does, normal}, {" " + key, m.muted()}}})
+}
+
+// withView returns the actions with viewKey at their end, named after where it leads, or as they are
+// on a line without room for it.
+func (m model) withView(on actions, to string, width int) actions {
+	if more := m.withAction(on, viewKey, to); more.width() <= width {
+		return more
+	}
+	return on
+}
+
+func (on actions) width() int {
+	if len(on) == 0 {
+		return 0
+	}
+	last := on[len(on)-1]
+	return last.x + spanWidth(last.spans)
+}
+
+// at returns the key of the action in a column of the line, or "" beside them.
+func (on actions) at(x int) string {
+	for _, a := range on {
+		if x >= a.x && x < a.x+spanWidth(a.spans) {
+			return a.key
+		}
+	}
+	return ""
+}
+
+// line is the actions as they are drawn.
+func (on actions) line() []span {
+	var spans []span
+	for i, a := range on {
+		if i > 0 {
+			spans = append(spans, span{keyGap, normal})
+		}
+		spans = append(spans, a.spans...)
+	}
+	return spans
+}
+
+// detailButtons are the keys that act on the session of the detail, in a line of a width under its
+// name. The first is that of its card, or one that opens a session which waits for nothing. The last
+// leads to the card of its project.
+func (m model) detailButtons(s session, width int) actions {
+	buttons := actions{m.openAction(cmp.Or(s.button(), openButton))}
 	// R starts the project of a session fresh. A session of no project has nothing to start.
 	if !isNoProject(s.project) {
-		add(freshKey, "Fresh")
+		buttons = m.withAction(buttons, freshKey, "Fresh")
 	}
 	switch {
 	case s.cleared:
-		add(clearKey, "Needs you again")
+		buttons = m.withAction(buttons, clearKey, "Needs you again")
 	case s.state.clearable():
-		add(clearKey, "Clear")
+		buttons = m.withAction(buttons, clearKey, "Clear")
+	}
+	if m.leadsToCard(s) {
+		buttons = m.withView(buttons, "Project", width)
 	}
 	return buttons
 }
+
+// detailRoom is how wide the text of the detail is in a width of the detail.
+func detailRoom(width int) int { return max(1, min(width-detailEdge, maxDetailText)) }
 
 // detailKey returns the key of the button or of the count under the pointer, or "" beside them.
 func (m model) detailKey(x, y int) string {
@@ -272,11 +329,7 @@ func (m model) detailKey(x, y int) string {
 	switch {
 	case y < 0:
 	case y == at.buttons:
-		for _, b := range m.detailButtons(s) {
-			if x >= b.x && x < b.x+spanWidth(b.spans) {
-				return b.key
-			}
-		}
+		return m.detailButtons(s, detailRoom(m.detailWidth()-ruleWidth)).at(x)
 	case y == at.count && x >= labelColumn && x < labelColumn+spanWidth(m.workerCount(s)) && s.idle() > 0:
 		return idleKey
 	}
@@ -576,7 +629,7 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	var lines [][]span
 	drawn := detailDrawing{count: -1}
 	did, badge, muted := s.did, s.state.traits(), m.muted()
-	text := max(1, min(width-detailEdge, maxDetailText))
+	text := detailRoom(width)
 	add := func(spans ...span) { lines = append(lines, spans) }
 
 	lines = append(lines, capped(wrapSpans([]span{{s.called(), bold}}, text), maxTitleLines, text)...)
@@ -618,14 +671,7 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	}
 	lines = append(lines, make([][]span, gap)...)
 	drawn.buttons = len(lines)
-	var keys []span
-	for i, b := range m.detailButtons(s) {
-		if i > 0 {
-			keys = append(keys, span{keyGap, normal})
-		}
-		keys = append(keys, b.spans...)
-	}
-	add(keys...)
+	add(m.detailButtons(s, text).line()...)
 
 	// What its work is, what it did last, and what it runs beside that.
 	next, wait := claude.SplitNext(cmp.Or(did.Next, did.StaleNext))
