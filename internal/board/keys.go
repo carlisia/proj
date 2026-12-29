@@ -47,12 +47,14 @@ const (
 	needsYouKey = "n"         // selects the next session that waits for the user
 	clearKey    = "c"         // clears what the selected session waits for
 	viewKey     = "p"         // goes from one view to the other
+	newKey      = "P"         // makes a project from a session of no project, once the user gave it a title
 	usageKey    = "u"         // shows the limits of the next provider
 	quitKey     = "q"         // quits the board
 	helpKey     = "?"         // puts the listing of the keys over the board, and takes it away
 	escKey      = "esc"       // hides a floating board, ends a search
 	stopKey     = "ctrl+c"    // quits the board, in a search as well
-	eraseKey    = "backspace" // takes the last letter off a search
+	eraseKey    = "backspace" // takes the last letter off a search or a title
+	emptyKey    = "ctrl+u"    // takes all of a title off
 
 	// The arrows, and the keys beside them. A search selects with the arrows, since a
 	// letter there is part of what it looks for.
@@ -83,6 +85,7 @@ var keyNames = map[string]string{
 	shift + upKey:      moveUpKey,
 	shift + rightKey:   moveRightKey,
 	shift + "r":        freshKey,
+	shift + "p":        newKey,
 	shift + "f":        backCategoryKey,
 	shift + findKey:    helpKey,
 	shift + leftArrow:  moveLeftKey,
@@ -197,6 +200,15 @@ var freshKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
+// newKeys is the help line while the board asks for the title of a new project. stateKey is in it only
+// where there is another category.
+var newKeys = []shortcut{
+	{openKey, "make it", 0},
+	{escKey, "leave it", 0},
+	{stateKey, "another category", 0},
+	{emptyKey, "empty it", 0},
+}
+
 // helpKeys is the help line while the listing of the keys is up. scrollKeys is in it only where
 // the listing is longer than its room.
 var helpKeys = []shortcut{
@@ -246,6 +258,7 @@ var explained = []struct {
 	{"Open", []explainer{
 		{keys: []string{openKey}, sessions: "resume the session, or go to its tab", projects: "resume the project's session, or go to its tab"},
 		{keys: []string{freshKey}, does: "a fresh session that reads the checkpoint first"},
+		{keys: []string{newKey}, does: "a new project, from a session of no project"},
 	}},
 	{"Needs you", []explainer{
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
@@ -272,7 +285,7 @@ var explained = []struct {
 	{"Search", []explainer{
 		{keys: []string{findKey}, sessions: "find sessions by tab, number or words", projects: "find cards by number or words"},
 		{keys: []string{upArrow, downArrow, leftArrow, rightArrow}, shown: "arrows", does: "select another one that was found"},
-		{keys: []string{eraseKey}, does: "take the last letter off"},
+		{keys: []string{eraseKey, emptyKey}, does: "take a letter off, or all of a project's title"},
 		{keys: []string{escKey}, does: "leave the search, and keep what is selected"},
 	}},
 	{"Quit", []explainer{
@@ -299,6 +312,8 @@ var taps = map[string]tea.KeyPressMsg{
 	helpKey:     {Code: rune(helpKey[0]), Text: helpKey},
 	clearKey:    {Code: rune(clearKey[0]), Text: clearKey},
 	viewKey:     {Code: rune(viewKey[0]), Text: viewKey},
+	newKey:      {Code: rune(newKey[0]), Text: newKey},
+	emptyKey:    {Code: 'u', Mod: tea.ModCtrl},
 	usageKey:    {Code: rune(usageKey[0]), Text: usageKey},
 	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
@@ -333,6 +348,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		m.clear()
 	case viewKey:
 		m.show(m.other())
+	case newKey:
+		m.ask()
 	case usageKey:
 		m.nextProvider()
 	case copyKey:

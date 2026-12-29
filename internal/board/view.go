@@ -172,6 +172,9 @@ func (m model) selectedIn() string {
 // the latest message. A question goes first, since openKey answers it whatever else is said.
 // There are none while the board has neither.
 func (m model) footerLines() []string {
+	if m.naming.key != "" {
+		return m.naming.lines(m)
+	}
 	if asked := m.asking(); asked != nil || m.message == "" {
 		return asked
 	}
@@ -234,6 +237,11 @@ func (m model) hints() []hint {
 		}
 	} else if m.finding {
 		keys, gap = findKeys, findKeyGap
+	} else if m.naming.key != "" {
+		keys = newKeys
+		if len(m.newIn()) < 2 {
+			keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == stateKey })
+		}
 	} else if m.aimed.key != "" {
 		keys = aimKeys
 		if m.aimed.fresh {
@@ -248,7 +256,7 @@ func (m model) hints() []hint {
 		hints = append(hints, hint{k, x, lipgloss.Width(k.press + " " + k.does)})
 		x += k.room() + len(gap)
 	}
-	if spare := m.width - (x - len(gap)); spare > 0 {
+	if spare := m.width - (x - len(gap)); spare > 0 && m.naming.key == "" {
 		for i := range hints {
 			if slices.Contains(rightKeys, hints[i].press) {
 				hints[i].x += spare

@@ -44,11 +44,16 @@ func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	return m, nil
 }
 
-// paste adds pasted text to the query, on one line and without what a terminal would act on.
+// paste adds pasted text to the query.
 func (m *model) paste(text string) {
 	m.report("", nil)
+	m.search(m.query + pasted(text))
+}
+
+// pasted is pasted text on one line, without what a terminal would act on.
+func pasted(text string) string {
 	lines := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\r\n\t", r) })
-	m.search(m.query + claude.Shown(strings.Join(lines, " ")))
+	return claude.Shown(strings.Join(lines, " "))
 }
 
 // search shows the cards that a query names, and selects the one whose number it is, or else

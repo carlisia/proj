@@ -124,7 +124,7 @@ func (m model) cardActions(p project.Project, s session, width int) actions {
 		on = actions{m.openAction(label)}
 	}
 	if m.leadsToDetail(p) {
-		on = m.withView(on, "Details", width)
+		on = m.withLast(on, viewKey, "Details", width)
 	}
 	return on
 }

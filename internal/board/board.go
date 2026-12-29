@@ -77,6 +77,12 @@ type Options struct {
 	// footer wherever it fits, and the others give way to it.
 	Open func(p project.Project, fresh bool) (string, error)
 
+	// Create makes a project and links a session to it, and returns that project with lines to show,
+	// of which the last is whole as that of Open. An error without a project means that nothing was
+	// made, and one with a project that it is there without its session: the lines then say how to
+	// link it. It is nil for a board that cannot make one. It is never called concurrently.
+	Create func(New) (p project.Project, said string, err error)
+
 	// Hide hides the floating pane that the board is in, while the board goes on. It is nil for
 	// a board that is in none: escKey then does nothing, and the listing of the keys does not
 	// offer it for that. It is never called concurrently.
@@ -172,6 +178,7 @@ type model struct {
 	category   string            // the one that the projects view shows, or project.All
 	picks      map[string]string // the picked of each category that was left
 	aimed      aim
+	naming     naming
 
 	// The open sessions as the last look found them, by their IDs, and with their projects, see
 	// joined. The first are nil before that look, and the second while no project is loaded.
@@ -582,17 +589,26 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			}
 			return m, tea.Quit
 		}
+	case createdMsg:
+		m.created(msg)
 	case tea.KeyPressMsg:
 		m.started, m.copying = true, nil
 		if m.helping {
 			return m.helpPress(msg.String())
+		}
+		if m.naming.key != "" {
+			return m.nameKey(msg)
 		}
 		if m.finding {
 			return m.find(msg)
 		}
 		return m.press(msg.String())
 	case tea.PasteMsg:
-		if m.finding {
+		switch {
+		case m.naming.making:
+		case m.naming.key != "":
+			m.naming.title, m.naming.refused = m.naming.title+pasted(msg.Content), ""
+		case m.finding:
 			m.paste(msg.Content)
 		}
 	case tea.MouseClickMsg:
@@ -605,13 +621,16 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 				if m.helping {
 					return m.helpPress(key.String())
 				}
+				if m.naming.key != "" {
+					return m.nameKey(key)
+				}
 				if m.finding {
 					return m.find(key)
 				}
 				return m.press(key.String())
 			}
-			if m.helping {
-				return m, nil
+			if m.helping || m.naming.key != "" {
+				return m, nil // what the user typed stays
 			}
 			return m.click(msg.X, msg.Y)
 		}
@@ -628,6 +647,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		if m.started = true; m.copying != nil && m.copying.card != nil {
 			return m, nil // the cards stay where they are
+		}
+		if m.naming.key != "" {
+			return m, nil
 		}
 		wheel := m.wheel
 		if m.helping {

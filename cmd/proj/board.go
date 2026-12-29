@@ -82,6 +82,7 @@ func boardCmd() *cobra.Command {
 			if rex.Available() {
 				opts.Sessions = watcher.OpenSessions
 				opts.Used = rex.LastUse
+				opts.Create = func(n board.New) (project.Project, string, error) { return createFrom(root, n) }
 				if store, err := worker.Open(); err == nil {
 					opts.Sessions = func() (map[string]rex.OpenSession, error) {
 						found, err := watcher.OpenSessions()

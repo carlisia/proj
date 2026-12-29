@@ -61,6 +61,9 @@ const onlyWorkers = "background"
 // ID. One that has no such ID goes by that one.
 func claudeSession(id string, session rex.OpenSession) string { return cmp.Or(session.Claude, id) }
 
+// isNamed reports whether the Claude Code session ID is known. One without goes by its pane.
+func (s session) isNamed() bool { return s.claude != s.pane }
+
 // newSession returns the open session that a look has under an ID.
 func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 	return session{

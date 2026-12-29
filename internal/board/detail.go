@@ -255,10 +255,9 @@ func (m model) withAction(on actions, key, does string) actions {
 	return append(slices.Clip(on), action{key, x, []span{{does, normal}, {" " + key, m.muted()}}})
 }
 
-// withView returns the actions with viewKey at their end, named after where it leads, or as they are
-// on a line without room for it.
-func (m model) withView(on actions, to string, width int) actions {
-	if more := m.withAction(on, viewKey, to); more.width() <= width {
+// withLast is withAction for the one that goes first where a line is too narrow for all of them.
+func (m model) withLast(on actions, key, does string, width int) actions {
+	if more := m.withAction(on, key, does); more.width() <= width {
 		return more
 	}
 	return on
@@ -296,7 +295,7 @@ func (on actions) line() []span {
 
 // detailButtons are the keys that act on the session of the detail, in a line of a width under its
 // name. The first is that of its card, or one that opens a session which waits for nothing. The last
-// leads to the card of its project.
+// leads to the card of its project, or makes one for a session of no project.
 func (m model) detailButtons(s session, width int) actions {
 	buttons := actions{m.openAction(cmp.Or(s.button(), openButton))}
 	// R starts the project of a session fresh. A session of no project has nothing to start.
@@ -309,8 +308,11 @@ func (m model) detailButtons(s session, width int) actions {
 	case s.state.clearable():
 		buttons = m.withAction(buttons, clearKey, "Clear")
 	}
-	if m.leadsToCard(s) {
-		buttons = m.withView(buttons, "Project", width)
+	switch {
+	case m.leadsToCard(s):
+		buttons = m.withLast(buttons, viewKey, "Project", width)
+	case m.canName(s):
+		buttons = m.withLast(buttons, newKey, "New project", width)
 	}
 	return buttons
 }
