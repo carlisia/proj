@@ -194,7 +194,7 @@ func (m model) mix(with color.RGBA, share float64) color.Color {
 
 // wrap breaks text into lines, and cuts it off after the most there may be.
 func wrap(text string, width, most int) []string {
-	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	lines := wrapText(text, width)
 	if len(lines) > most {
 		lines = lines[:most]
 		lines[most-1] = ansi.Truncate(lines[most-1]+"...", width, "...")

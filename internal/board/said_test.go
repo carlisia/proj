@@ -231,6 +231,48 @@ func TestSaidHangingIndent(t *testing.T) {
 	}
 }
 
+// A dash with a space on each side can fall just past the end of a row. The row is as wide as the
+// others all the same, or the detail would cut words off it.
+func TestSaidDashAtTheEndOfARow(t *testing.T) {
+	const said = "The kiln is hot, the door is shut and the glaze is dry - shall I fire it - or wait?"
+	for width := 16; width <= len(said); width++ {
+		var got []string
+		for _, line := range (model{}).saidLines([]string{said}, width) {
+			if spanWidth(line) > width {
+				t.Errorf("a row of %d is %d wide: %q", width, spanWidth(line), marked(line))
+			}
+			got = append(got, marked(line))
+		}
+		if whole := strings.Join(got, " "); whole != said {
+			t.Errorf("in rows of %d it says %q", width, whole)
+		}
+	}
+
+	m, look := detailBoard(t), detailLook()
+	did := look.did["s1"]
+	did.Said = []string{strings.Repeat("a", maxDetailText-7) + " kilns - and more."}
+	look.did["s1"] = did
+	if drawn := ansi.Strip(detailDrawn(update(m, look), 2*maxDetailText, detailTall)); !strings.Contains(drawn, " kilns") || !strings.Contains(drawn, "- and more.") {
+		t.Errorf("the detail draws:\n%s", drawn)
+	}
+}
+
+// The titles and the questions of the cards are broken by the same rule.
+func TestWrapDashAtTheEndOfALine(t *testing.T) {
+	const text = "The kiln is hot and the glaze is dry - shall I fire it - or wait?"
+	for width := 16; width <= len(text); width++ {
+		lines := wrap(text, width, len(text))
+		if whole := strings.Join(lines, " "); whole != text {
+			t.Errorf("in lines of %d it says %q", width, whole)
+		}
+		for _, line := range lines {
+			if len(line) > width {
+				t.Errorf("a line of %d is %d wide: %q", width, len(line), line)
+			}
+		}
+	}
+}
+
 // undressed is a line without the marks that dress its words.
 func undressed(line string) string {
 	var text strings.Builder

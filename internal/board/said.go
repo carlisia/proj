@@ -3,6 +3,7 @@ package board
 import (
 	"image/color"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -107,7 +108,18 @@ func dressed(line string, style lipgloss.Style, band color.Color) []span {
 	return spans
 }
 
-// wrapSpans breaks a line of spans into lines of a width, at the places where ansi.Wrap
+// wrapText breaks text into lines of a width, as ansi.Wrap does. That lets a dash at an end of a
+// word go past the width, where the end of the line would be cut off, and then gets less room.
+func wrapText(text string, width int) []string {
+	for room := width; ; room-- {
+		lines := strings.Split(ansi.Wrap(text, room, ""), "\n")
+		if room <= 1 || !slices.ContainsFunc(lines, func(line string) bool { return ansi.StringWidth(line) > width }) {
+			return lines
+		}
+	}
+}
+
+// wrapSpans breaks a line of spans into lines of a width, at the places where wrapText
 // breaks its text.
 func wrapSpans(spans []span, width int) [][]span {
 	var whole strings.Builder
@@ -115,7 +127,7 @@ func wrapSpans(spans []span, width int) [][]span {
 		whole.WriteString(s.text)
 	}
 	text := whole.String()
-	wrapped := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	wrapped := wrapText(text, width)
 	plain := func() [][]span {
 		// The text is not what the spans hold, so it has the style of the first one.
 		style := normal
