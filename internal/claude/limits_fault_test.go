@@ -205,12 +205,23 @@ func TestAFailedLookKeepsItsReason(t *testing.T) {
 				calls = 0
 			}
 			refreshLimit = was
-			if strings.Contains(tt.script, "sleep") {
+			hangs := strings.Contains(tt.script, "sleep")
+			if hangs {
 				refreshLimit = 2 * time.Second
 			}
 			hourAgo := time.UnixMilli(time.Now().Add(-time.Hour).UnixMilli())
 			keep(hourAgo, week22)
-			if err := RefreshLimits(t.Context()); (err != nil) != tt.fails {
+			err := RefreshLimits(t.Context())
+			// On a busy computer the command can be ended before it has started, which is no
+			// hang. It is asked again then, with more time.
+			for hangs && called() == 0 && refreshLimit < time.Minute {
+				if err := os.Remove(failure(t)); err != nil {
+					t.Fatal(err)
+				}
+				refreshLimit *= 2
+				err = RefreshLimits(t.Context())
+			}
+			if (err != nil) != tt.fails {
 				t.Errorf("the error is %v", err)
 			}
 			refreshLimit = was

@@ -196,7 +196,9 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 // the stripe and the state of such a card, on the mark of their filter, and on the line of the
 // limit. A limit that will last has none, and neither has a failure, which is as red as it is in
 // the list.
-func TestYellowIsForWhatNeedsTheUser(t *testing.T) {
+func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProjects, widestHours...) }
+
+func yellowOnTheProjects(t *testing.T) {
 	m, _ := everyState(t)
 	near := ofWindow("5h", 65, 5*time.Hour, time.Hour)
 	m.providers = []provider{{Provider: Provider{Name: "Claude"}, given: true, limits: toldNow(near, ofWindow("All models", 20, 7*aDay, 2*aDay))}}
@@ -227,6 +229,9 @@ func TestYellowIsForWhatNeedsTheUser(t *testing.T) {
 						} else if word != "" {
 							words, word = append(words, strings.TrimSpace(word)), ""
 						}
+					}
+					if word != "" { // which goes to the edge of the terminal
+						words = append(words, strings.TrimSpace(word))
 					}
 				}
 				slices.Sort(words)

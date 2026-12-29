@@ -1,11 +1,13 @@
 package board
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -15,6 +17,35 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
 )
+
+// atOneMoment runs a test at half past nine in the morning, see atHours.
+func atOneMoment(t *testing.T, test func(*testing.T)) {
+	t.Helper()
+	atHours(t, test, 9)
+}
+
+// widestHours are hours to run a test at that depends on how wide the times are that the board
+// draws. The hours from 10 to 12 take a column more than the others, of which 9 is one.
+var widestHours = []int{9, 10, 11, 12, 22, 23, 0}
+
+// atHours runs a test once at half past each of these hours of Monday 28 December 2026, in a zone
+// of its own. The clock stands still, so what the test is given and what the board says of it are
+// of one moment. Neither the time, the date and the zone of the computer nor how busy it is matter
+// then. The test can have no subtests.
+func atHours(t *testing.T, test func(*testing.T), hours ...int) {
+	t.Helper()
+	was := time.Local
+	time.Local = time.FixedZone("test", -8*60*60)
+	defer func() { time.Local = was }()
+	for _, hour := range hours {
+		t.Run(fmt.Sprintf("%02d:30", hour), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				time.Sleep(time.Until(time.Date(2026, 12, 28, hour, 30, 0, 0, time.Local)))
+				test(t)
+			})
+		})
+	}
+}
 
 // newBoard returns a loaded board over real folders, given as name to status.
 func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, string) {

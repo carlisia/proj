@@ -241,7 +241,9 @@ func TestListHasOneColorAndOneGround(t *testing.T) {
 // The folders are at the middle of a row or before it. In a narrow list they move to the left, then
 // they are cut, then they go, and then the tabs do. The names are cut to minNameWidth at most, and
 // the times stay.
-func TestListRowColumns(t *testing.T) {
+func TestListRowColumns(t *testing.T) { atOneMoment(t, listRowColumns) }
+
+func listRowColumns(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
 	now := time.Now()

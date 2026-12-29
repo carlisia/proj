@@ -331,7 +331,9 @@ func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 // Before its name, a worker of the detail has how long ago it began: in a column as wide as
 // the longest of the times, and in dim for each of them. A worker whose record tells
 // no time leaves its place empty, and a list in which none tells has no column.
-func TestDetailTimesTheWorkersOfASession(t *testing.T) {
+func TestDetailTimesTheWorkersOfASession(t *testing.T) { atOneMoment(t, workerTimes) }
+
+func workerTimes(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
 	show := func(workers ...rex.Worker) (model, []string) {

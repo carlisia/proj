@@ -157,8 +157,16 @@ func TestProviderWithoutLimits(t *testing.T) {
 
 // Among several providers the usage table has the name of the one that is up on its first line, and
 // the place among them under it, in both views. No provider makes the header another height or
-// moves what is beside the table or under it.
+// moves what is beside the table or under it. A table that has room for one limit alone says under
+// the name how many it leaves out, and not the place.
 func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
+	atHours(t, providersTakeTurns, widestHours...)
+}
+
+func providersTakeTurns(t *testing.T) {
+	// The times of the limits take a column more at these hours. The filters leave no room for it in
+	// a terminal of 130 columns.
+	isWide := time.Now().Hour()%12 < 1 || time.Now().Hour()%12 > 9
 	week, month := ofWindow("All models", 59, 7*aDay, 2*aDay), ofWindow("All models", 9, 30*aDay, 15*aDay)
 	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
 	fable.Name = "Fable"
@@ -183,7 +191,7 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 				under := func(m model) string {
 					return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight():], "\n")
 				}
-				rest, filters := under(m), chipsText(m)
+				below, filters := under(m), chipsText(m)
 				for i, name := range names {
 					lines := headerText(m)
 					place := fmt.Sprintf("%d/%d", i+1, len(names))
@@ -193,10 +201,15 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 						break
 					}
 					column := ansi.StringWidth(lines[0][:at])
-					if got := ansi.Cut(lines[1], column, column+5); got != "  "+place && strings.Contains(lines[1], "/4") || size[0] >= 130 && !strings.Contains(lines[1], place) {
+					if got := ansi.Cut(lines[1], column, column+5); got != "  "+place && strings.Contains(lines[1], "/4") {
 						t.Errorf("%s, %v, view %d: %s is not under %s:\n%s", tt.what, size, view, place, name, strings.Join(lines, "\n"))
 					}
-					if m.headerHeight() != tt.height || under(m) != rest || view == projectsView && chipsText(m) != filters {
+					rest := len(tt.claude.Each) - 1
+					gaveWay := size[0] == 130 && isWide && view == projectsView && i == 0 && rest > 0
+					if size[0] >= 130 && (strings.Contains(lines[1], place) == gaveWay || strings.Contains(lines[1], fmt.Sprintf("  +%d more", rest)) != gaveWay) {
+						t.Errorf("%s, %v, view %d: gave way to one limit, want %v:\n%s", tt.what, size, view, gaveWay, strings.Join(lines, "\n"))
+					}
+					if m.headerHeight() != tt.height || under(m) != below || view == projectsView && chipsText(m) != filters {
 						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is beside or under it", tt.what, size, view, name, m.headerHeight(), tt.height)
 					}
 					for _, line := range lines {
@@ -213,7 +226,9 @@ func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 
 // The usage table is one table in both views: every column of it starts at one place, its last one
 // ends at the right end, and what a limit is about to do has the color of the limit.
-func TestTheUsageTable(t *testing.T) {
+func TestTheUsageTable(t *testing.T) { atHours(t, usageTable, widestHours...) }
+
+func usageTable(t *testing.T) {
 	now := time.Now()
 	hours, week, fable := ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second), ofWindow("All models", 41, 7*aDay, 3*aDay), ofWindow("Fable", 5, 7*aDay, 3*aDay)
 	short := func(l usage.Limit) string { return clock(l.Resets, now) }
@@ -365,9 +380,21 @@ func TestTheUsageTableCountsWhatItLeavesOut(t *testing.T) {
 }
 
 // What has no room beside the views and the filters leaves the usage table a column at a time: the
-// bars, then what is to come of the limits that do not warn, and then every line but the first.
+// bars, then what is to come of the limits that do not warn, and then every line but the first. The
+// second makes no table narrower whose widest line is that of a limit that warns, which is so at
+// some hours of the day, and then no width has it.
 func TestTheUsageTableGivesWay(t *testing.T) {
-	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second), ofWindow("All models", 41, 7*aDay, 3*aDay), ofWindow("Fable", 22, 7*aDay, 3*aDay))
+	var hours []int
+	for hour := range 24 {
+		hours = append(hours, hour)
+	}
+	atHours(t, usageTableGivesWay, hours...)
+}
+
+func usageTableGivesWay(t *testing.T) {
+	warns, lasts := ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second), ofWindow("All models", 41, 7*aDay, 3*aDay)
+	limits := toldNow(warns, lasts, ofWindow("Fable", 22, 7*aDay, 3*aDay))
+	narrows := len(clock(lasts.Resets, time.Now())) > len(clock(warns.Resets, time.Now()))
 	m := providersBoard(t, "Claude Codex", limits, limits)
 	was := -1
 	seen := map[int]bool{}
@@ -392,8 +419,8 @@ func TestTheUsageTableGivesWay(t *testing.T) {
 		was, seen[form] = form, true
 	}
 	for form := range 6 {
-		if form != 3 && !seen[form] {
-			t.Errorf("no width has form %d", form)
+		if want := form != 2 || narrows; form != 3 && seen[form] != want {
+			t.Errorf("a width has form %d: %v, want %v", form, seen[form], want)
 		}
 	}
 }
@@ -401,6 +428,10 @@ func TestTheUsageTableGivesWay(t *testing.T) {
 // With one provider the header has its limits and nothing that tells it from another: these are
 // all the cells of it.
 func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
+	atHours(t, oneProviderHeader, widestHours...)
+}
+
+func oneProviderHeader(t *testing.T) {
 	week := ofWindow("All models", 41, 7*aDay, 3*aDay)
 	fable, hours := week, ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second)
 	fable.Name, fable.Used = "Fable", 22
@@ -642,7 +673,9 @@ func TestTheFiltersStayAtEveryWidth(t *testing.T) {
 // The age of limits stands left of the usage table on its second line, and moves no column of it. A
 // provider whose last look failed has the reason before it, whole, where the line has room for both.
 // Nothing else in the header is other than with the age alone.
-func TestTheReasonIsBesideTheAge(t *testing.T) {
+func TestTheReasonIsBesideTheAge(t *testing.T) { atHours(t, reasonBesideTheAge, 10) }
+
+func reasonBesideTheAge(t *testing.T) {
 	const age = "3h ago"
 	week := ofWindow("All models", 59, 7*aDay, 2*aDay)
 	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)

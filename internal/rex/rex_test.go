@@ -38,7 +38,8 @@ func startServer(t *testing.T) {
 		_ = server.Process.Signal(os.Interrupt)
 		_ = server.Wait()
 	})
-	for range 100 {
+	// A busy computer can take seconds to start it.
+	for range 600 {
 		if _, err := os.Stat(socket); err == nil {
 			return
 		}

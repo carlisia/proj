@@ -347,7 +347,9 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	}
 }
 
-func TestLimits(t *testing.T) {
+func TestLimits(t *testing.T) { atHours(t, limitsInTheHeader, widestHours...) }
+
+func limitsInTheHeader(t *testing.T) {
 	const day = 24 * time.Hour
 	resets := time.Now().Add(4*day + 4*time.Hour + 48*time.Minute + 30*time.Second) // 40% of the week is over
 	limits := claude.Limits{At: time.Now(), Each: []claude.Limit{

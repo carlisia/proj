@@ -241,11 +241,15 @@ func TestWorkerEndsUnreported(t *testing.T) {
 	if out, err := projWorker("start", "w", "--pid", strconv.Itoa(process.Pid)); err != nil {
 		t.Fatal(err, out)
 	}
-	if out, err := projWorker("start", "remote", "--ttl", "300ms"); err != nil {
+	if out, err := projWorker("start", "remote", "--ttl", "1h"); err != nil {
 		t.Fatal(err, out)
 	}
 	if got := listed(t, store); got != "w working, remote working" {
 		t.Fatalf("on record: %s", got)
+	}
+	// Its time is cut short only now, so that it cannot run out before the list above is read.
+	if out, err := projWorker("start", "remote", "--ttl", "1ms"); err != nil {
+		t.Fatal(err, out)
 	}
 	if err := process.Kill(); err != nil {
 		t.Fatal(err)
@@ -379,7 +383,8 @@ func running(t *testing.T, script string, flags ...string) (proj *os.Process, to
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		<-done
 	})
-	for range 500 {
+	// A busy computer can take seconds to start it.
+	for range 3000 {
 		if data, readErr := os.ReadFile(filepath.Join(dir, "told")); readErr == nil {
 			told = strings.Fields(string(data))
 			break
@@ -557,7 +562,7 @@ func TestWorkerRunGetsOneCtrlC(t *testing.T) {
 		data, _ := os.ReadFile(os.Getenv("TOLD") + name)
 		return string(data)
 	}
-	for range 500 {
+	for range 3000 {
 		if _, err := os.Stat(os.Getenv("TOLD") + ".trapped"); err == nil {
 			break
 		}
