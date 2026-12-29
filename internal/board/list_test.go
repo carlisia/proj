@@ -69,8 +69,8 @@ func TestListRows(t *testing.T) {
 		"\u2502 Kiln A10", "\u2502 The kiln is booked for Friday.", "",
 		"\u2502 choir notes F1", "\u2502 + unread", "",
 		"WORKING 2",
-		"| Bread A2",
-		"| seed list  3 workers, 1 waits seeds/ @ main AA1", "",
+		spinner[0] + " Bread A2",
+		spinner[0] + " seed list  3 workers, 1 waits seeds/ @ main AA1", "",
 		"IDLE 1",
 		"o tax forms A1", "",
 		"UNKNOWN 1",
@@ -137,7 +137,7 @@ func TestListRowCountsWorkers(t *testing.T) {
 	// In a list too narrow for the count beside the name it is that of the waiting ones alone.
 	for _, s := range m.rows {
 		if s.id == "s6" {
-			if got := ansi.Strip(m.rowLines(s, 36, m.widths(36), false)[0]); !strings.HasPrefix(got, "| seed list  1 waits   ") {
+			if got := ansi.Strip(m.rowLines(s, 36, m.widths(36), false)[0]); !strings.HasPrefix(got, spinner[0]+" seed list  1 waits   ") {
 				t.Errorf("the row of the seed list in 36 columns: %q", got)
 			}
 		}
@@ -275,13 +275,13 @@ func listRowColumns(t *testing.T) {
 		100: {
 			"s3": "o a long name of a session that runs on           taxes/ @ 2026                          F1      3d ",
 			"s5": "o tax forms                                       taxes/ @ 2026                          A1      5m ",
-			"s6": "| seed list  3 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
+			"s6": spinner[0] + " seed list  3 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
 			"s9": "? old notes  no report                                                                   E1         ",
 		},
 		// The widest folder just fits, and the longest name is cut.
 		60: {
 			"s3": "o a long name of a session th...  taxes/ @ 2026  F1      3d ",
-			"s2": "| Bread                                          A2     14h ",
+			"s2": spinner[0] + " Bread                                          A2     14h ",
 		},
 		54: {"s3": "o a long name of a session...  taxes/ ...  F1      3d "},
 		53: {"s3": "o a long name of a session that runs on   F1      3d "},

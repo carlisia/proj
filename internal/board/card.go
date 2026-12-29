@@ -34,6 +34,8 @@ const (
 // asked has the button of a card whose session asks, by what it waits for.
 var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 
+var spinner = []string{"|", "/", "-", "\\"}
+
 // renderCard draws a project in its column: a card for one whose session is open, and a line for
 // any other. A card has its state at the right of the title, with the time since the last report,
 // or under the title where that is too narrow for both. The picked one is on the ground of what is

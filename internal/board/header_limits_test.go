@@ -668,7 +668,7 @@ func TestTheFiltersStayAtEveryWidth(t *testing.T) {
 	for what, board := range map[string]model{"no category": plain, "a category": inCategories(plain, "personal"), "more of them": inCategories(plain, "personal", "work")} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			board := board
+			board := onItsOwn(board)
 			named, told := false, false
 			for width := ansi.StringWidth("All 4  "+least) + 2*pillPad; width <= 200; width++ {
 				if width == minMetersWidth {

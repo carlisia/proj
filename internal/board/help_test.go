@@ -270,6 +270,18 @@ func TestTheBoardGoesOnUnderTheListing(t *testing.T) {
 	if out := ansi.Strip(m.render()); !m.helping || !strings.Contains(out, " SESSIONS 1 ") || !strings.Contains(out, "Keys of the sessions") {
 		t.Errorf("after a look the board is\n%s", out)
 	}
+	// The marks that move go on beside it, and are drawn as in a board that is drawn whole.
+	m = update(update(m, listLook()), tea.WindowSizeMsg{Width: 200, Height: 40})
+	first := m.draw()
+	for range 2 * len(spinner) {
+		m = update(m, spinMsg{})
+		if m.draw() != m.render() {
+			t.Fatalf("at frame %d the board is not drawn as it is", m.frame)
+		}
+	}
+	if m = update(m, spinMsg{}); m.draw() == first {
+		t.Error("no mark moves beside the listing")
+	}
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "idle"}}})
 	if m = update(m, escPress); len(m.rows) != 1 {
 		t.Errorf("%d rows after the listing closed, want 1", len(m.rows))
@@ -356,7 +368,7 @@ func TestTheListingScrolls(t *testing.T) {
 		for _, size := range [][2]int{{80, 24}, {62, 18}, {61, 18}, {30, 12}, {27, 5}} {
 			t.Run(fmt.Sprintf("%s at %v", name, size), func(t *testing.T) {
 				t.Parallel()
-				m := openedHelp(t, update(board, tea.WindowSizeMsg{Width: size[0], Height: size[1]}))
+				m := openedHelp(t, update(onItsOwn(board), tea.WindowSizeMsg{Width: size[0], Height: size[1]}))
 				all := m.helpLines()
 				top := m.render()
 				seen := map[string]bool{}

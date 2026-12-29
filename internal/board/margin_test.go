@@ -86,7 +86,7 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			for _, ground := range []color.Color{nil, color.Black} {
-				m.background = ground
+				m.background, m.drawn = ground, nil
 				for _, width := range []int{30, 60, 92, 120, 220} {
 					for _, height := range []int{12, 25, 26} {
 						b := inTerminal(m, width, height)
@@ -232,6 +232,7 @@ func TestTheHeaderStaysAndTheListIsApart(t *testing.T) {
 	week := ofWindow("All models", 41, 7*aDay, 3*aDay)
 	for _, limits := range [][]usage.Limit{nil, {week}, {week, week}, {week, week, week}, {week, week, week, week}} {
 		m := providersBoard(t, "Claude", toldNow(limits...))
+		m.drawn = nil
 		for _, width := range []int{78, 120, 160} {
 			for _, height := range []int{23, 24, 25, 26, 40} {
 				b := inTerminal(m, width, height)

@@ -26,7 +26,7 @@ const (
 )
 
 func (m model) View() tea.View {
-	v := tea.NewView(m.render())
+	v := tea.NewView(m.draw())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "Projects"

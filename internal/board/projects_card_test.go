@@ -143,7 +143,7 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 		for y := m.headerHeight() + 1; y < m.headerHeight()+m.bodyHeight(); y++ {
 			t.Run(fmt.Sprintf("line %d", y), func(t *testing.T) {
 				t.Parallel()
-				m := m
+				m := onItsOwn(m)
 				for x := range m.width {
 					clicked, _ := m.click(x, y)
 					if clicked.picked == m.picked {
@@ -542,7 +542,7 @@ func TestDraggingToAnEmptyUnsorted(t *testing.T) {
 			for first := 0; first < width; first += 20 {
 				t.Run(fmt.Sprintf("from %d", first), func(t *testing.T) {
 					t.Parallel()
-					m := m
+					m := onItsOwn(m)
 					for from := first; from < min(first+20, width); from++ {
 						clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
 						for to := 1; to < width; to += 3 {
@@ -589,7 +589,7 @@ func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
 		for _, size := range [][2]int{{160, 40}, {100, 30}, {80, 24}, {60, 12}} {
 			t.Run(fmt.Sprintf("%v on %v", size, background), func(t *testing.T) {
 				t.Parallel()
-				m, round := m, round
+				m, round := onItsOwn(m), onItsOwn(round)
 				m.background, round.background = background, background
 				for on := range filters {
 					m, round := update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]}), update(round, tea.WindowSizeMsg{Width: size[0], Height: size[1]})

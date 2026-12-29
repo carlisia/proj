@@ -87,6 +87,13 @@ func update(m model, msg tea.Msg) model {
 	return next.(model)
 }
 
+// onItsOwn returns a board for a part of a test that runs beside others. Copies of a board share
+// what was drawn last, which each update of any of them clears.
+func onItsOwn(m model) model {
+	m.drawn = &drawn{}
+	return m
+}
+
 func press(m model, keys ...string) model {
 	for _, k := range keys {
 		m, _ = m.press(k)

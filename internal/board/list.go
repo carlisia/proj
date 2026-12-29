@@ -259,9 +259,8 @@ func (s session) isTall() bool {
 
 // rowLines draws the row of a session in the list. In columns it has its name, its folder and
 // branch, the position of its tab, and its time in its state. One that isTall has a stripe in the
-// color of that state, and a line of what it asks or of what it said last. One that works has a
-// "|" there, which leaves a gap between two such rows, and any other the mark of its state. The
-// selected row has a ground of its own.
+// color of that state, and a line of what it asks or of what it said last. Any other has the mark
+// of its state where the stripe would be. The selected row has a ground of its own.
 func (m model) rowLines(s session, width int, cols widths, picked bool) []string {
 	badge, muted := s.state.traits(), m.muted()
 	var ground color.Color
@@ -274,7 +273,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	case s.isTall():
 		edge = span{"\u2502", normal.Foreground(m.strong(badge.hue))}
 	case s.state == stateWorking:
-		edge.text = "|"
+		edge.text = spinner[m.frame%len(spinner)]
 	}
 	end := width - 1 - cols.age // where the time starts
 	since := ""
