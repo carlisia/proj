@@ -63,7 +63,7 @@ One of the board's two screens: the sessions and the projects.
 _Avoid_: tab, mode
 
 **Card**:
-A project as it shows on the projects view.
+A project as it shows on the projects view: with an open session a box that tells of it, and else one line.
 _Avoid_: row
 
 **All**:
