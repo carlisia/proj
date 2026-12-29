@@ -316,7 +316,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Errorf("R on a session of no project: %q", m.message)
 	}
 	// It has no card to move, and the board says how it gets one.
-	for _, k := range []string{"H", "L", "J", "K"} {
+	for _, k := range []string{"H", "L"} {
 		if m = press(m, k); m.selected().Session != "s2" || !strings.Contains(m.message, "proj record NUMBER") {
 			t.Errorf("%s: %+v selected, and %q does not say how to link the session", k, m.selected(), m.message)
 		}

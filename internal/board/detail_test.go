@@ -799,46 +799,6 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	}
 }
 
-// The end of a message shows, with how many lines come before that.
-func TestLastLines(t *testing.T) {
-	lines := func(texts ...string) [][]span {
-		var lines [][]span
-		for _, text := range texts {
-			if text == "" {
-				lines = append(lines, nil)
-				continue
-			}
-			lines = append(lines, []span{{text, normal}})
-		}
-		return lines
-	}
-	for name, tt := range map[string]struct {
-		lines   [][]span
-		earlier int
-		height  int
-		before  int
-		want    []string
-	}{
-		"all of it fits":             {lines("a", "b", "c"), 0, 3, 0, []string{"a", "b", "c"}},
-		"one line too many":          {lines("a", "b", "c", "d"), 0, 3, 1, []string{"b", "c", "d"}},
-		"far too many":               {lines("a", "b", "c", "d", "e", "f"), 0, 3, 3, []string{"d", "e", "f"}},
-		"an empty line at the cut":   {lines("a", "b", "", "d", "e"), 0, 4, 1, []string{"b", "", "d", "e"}},
-		"lines that are not read":    {lines("a", "b", "c"), 7, 3, 7, []string{"a", "b", "c"}},
-		"one line that is not read":  {lines("a", "b"), 1, 3, 1, []string{"a", "b"}},
-		"no room":                    {lines("a", "b"), 0, 0, 2, nil},
-		"nothing but the lines read": {nil, 0, 3, 0, nil},
-	} {
-		var got []string
-		rows, before := lastLines(tt.lines, tt.earlier, tt.height)
-		for _, line := range rows {
-			got = append(got, marked(line))
-		}
-		if !slices.Equal(got, tt.want) || before != tt.before {
-			t.Errorf("%s: got %q after %d earlier lines, want %q after %d", name, got, before, tt.want, tt.before)
-		}
-	}
-}
-
 // What a recap says about a session is under three muted labels, each with its text wrapped
 // beside it and none cut off.
 func TestDetailLabels(t *testing.T) {
@@ -1269,25 +1229,31 @@ func TestDetailSpareRowsUnderAPastStep(t *testing.T) {
 	}
 }
 
-// The heading of the message is muted, and has at its right end how many lines come earlier and how
-// long ago the message came. In a line too short for both, the age goes.
+// The heading of the message is muted, and has at its right end how many lines come earlier, how
+// many are below, and how long ago the message came. In a line too short for all, the age goes.
 func TestDetailMessageHeading(t *testing.T) {
 	ago := time.Now().Add(-5*time.Minute - time.Second)
 	for name, tt := range map[string]struct {
 		earlier int
+		below   int
 		at      time.Time
 		width   int
 		want    string
 	}{
-		"both":               {6, ago, 40, saidHeading + "    6 earlier lines   5m ago"},
-		"one line earlier":   {1, ago, 40, saidHeading + "     1 earlier line   5m ago"},
-		"none earlier":       {0, ago, 40, saidHeading + strings.Repeat(" ", 22) + "5m ago"},
-		"no age":             {6, time.Time{}, 40, saidHeading + strings.Repeat(" ", 13) + "6 earlier lines"},
-		"neither":            {0, time.Time{}, 40, saidHeading + strings.Repeat(" ", 28)},
-		"as much as fits":    {6, ago, 38, saidHeading + "  6 earlier lines   5m ago"},
-		"no room for an age": {6, ago, 37, saidHeading + strings.Repeat(" ", 10) + "6 earlier lines"},
+		"both":               {6, 0, ago, 40, saidHeading + "    6 earlier lines   5m ago"},
+		"one line earlier":   {1, 0, ago, 40, saidHeading + "     1 earlier line   5m ago"},
+		"none earlier":       {0, 0, ago, 40, saidHeading + strings.Repeat(" ", 22) + "5m ago"},
+		"no age":             {6, 0, time.Time{}, 40, saidHeading + strings.Repeat(" ", 13) + "6 earlier lines"},
+		"neither":            {0, 0, time.Time{}, 40, saidHeading + strings.Repeat(" ", 28)},
+		"as much as fits":    {6, 0, ago, 38, saidHeading + "  6 earlier lines   5m ago"},
+		"no room for an age": {6, 0, ago, 37, saidHeading + strings.Repeat(" ", 10) + "6 earlier lines"},
+		"some below":         {6, 12, ago, 50, saidHeading + "    6 earlier lines, 12 below   5m ago"},
+		"one of each":        {1, 1, ago, 50, saidHeading + "      1 earlier line, 1 below   5m ago"},
+		"all of it below":    {0, 12, ago, 50, saidHeading + strings.Repeat(" ", 15) + "12 lines below   5m ago"},
+		"one line below":     {0, 1, ago, 50, saidHeading + strings.Repeat(" ", 17) + "1 line below   5m ago"},
+		"the counts alone":   {6, 12, ago, 47, saidHeading + strings.Repeat(" ", 10) + "6 earlier lines, 12 below"},
 	} {
-		drawn := (model{}).saidHead(tt.earlier, tt.at, tt.width)
+		drawn := (model{}).saidHead(tt.earlier, tt.below, tt.at, tt.width)
 		if got := ansi.Strip(drawn); got != tt.want {
 			t.Errorf("%s: got %q, want %q", name, got, tt.want)
 		}

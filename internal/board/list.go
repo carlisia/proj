@@ -182,7 +182,11 @@ func (m *model) listKey(key string) bool {
 	case backStateKey:
 		m.nextGroup(-1)
 	case leftKey, rightKey:
-	case moveLeftKey, moveRightKey, moveUpKey, moveDownKey:
+	case moveUpKey:
+		m.scrollSaid(-1)
+	case moveDownKey:
+		m.scrollSaid(1)
+	case moveLeftKey, moveRightKey:
 		if s, isUp := m.chosenRow(); isUp && isNoProject(s.project) {
 			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
 			break
@@ -631,15 +635,21 @@ func (m *model) scrollList(by int) {
 	m.choose(min(max(m.row(), from), to-1))
 }
 
-// wheel scrolls what is under the pointer: the list of sessions, or a column of projects.
+// wheel scrolls what is under the pointer: the list of sessions, the last message in the detail
+// beside it, or a column of projects.
 func (m *model) wheel(x, y, by int) {
 	if m.view == projectsView {
 		m.scroll(x, y, by)
 		return
 	}
-	if y -= m.headerHeight(); y >= 0 && y < m.bodyHeight() && x < m.listWidth() {
-		m.scrollList(by)
+	if y -= m.headerHeight(); y < 0 || y >= m.bodyHeight() {
+		return
 	}
+	if x < m.listWidth() {
+		m.scrollList(by)
+		return
+	}
+	m.scrollSaid(by)
 }
 
 // viewName is the name of a view in the header, with how many it has and the room for a pill on

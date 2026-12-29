@@ -22,7 +22,8 @@ const (
 	firstKey = "g"
 	lastKey  = "G"
 
-	// The keys that move the selected card: to the column beside its own, or along its own.
+	// The keys that move the selected card: to the column beside its own, or along its own. In the
+	// list of sessions, which has no cards, the last two scroll the last message of the session.
 	moveLeftKey  = "H"
 	moveDownKey  = "J"
 	moveUpKey    = "K"
@@ -237,7 +238,7 @@ var explained = []struct {
 		{keys: []string{leftKey, rightKey, leftArrow, rightArrow}, projects: "the column to the left or right"},
 		{keys: []string{firstKey, lastKey, homeKey, endKey}, sessions: "the first session, or the last", projects: "the first card of the column, or the last"},
 		{shown: "tap or click", sessions: "a session, to select it; again, to open it", projects: "a card, to select it; again, to open it"},
-		{shown: "wheel", sessions: "scroll the list", projects: "scroll a column"},
+		{shown: "wheel", sessions: "scroll the list, or the last message", projects: "scroll a column"},
 	}},
 	{"Open", []explainer{
 		{keys: []string{openKey}, sessions: "resume the session, or go to its tab", projects: "resume the project's session, or go to its tab"},
@@ -249,7 +250,7 @@ var explained = []struct {
 	}},
 	{"Move", []explainer{
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
-		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", projects: "down or up, in Unsorted and Backlog"},
+		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
 		{shown: "drag", projects: "a card to another column or place"},
 		{keys: []string{moveToKey}, projects: "to another category, once you say yes"},
 		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},

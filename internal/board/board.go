@@ -169,6 +169,10 @@ type model struct {
 	chosen string    // key of the selected row of the list, empty in an empty list
 	top    int       // topmost visible row of the list
 
+	// scrolled is where in the last message of the selected session the user scrolled to. It is
+	// the zero value at the end of the message, where every message comes up.
+	scrolled scrolled
+
 	// was holds the status of each card that was moved out of Unsorted, by its key, for when
 	// it is moved back.
 	was map[string]string

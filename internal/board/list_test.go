@@ -382,7 +382,7 @@ func TestListKeys(t *testing.T) {
 	if m.filter != filter || m.view != sessionsView {
 		t.Errorf("the keys of the list left filter %d and view %d", m.filter, m.view)
 	}
-	for _, key := range []string{"H", "L", "J", "K", "shift+left"} {
+	for _, key := range []string{"H", "L", "shift+left"} {
 		before := tabs(m)
 		if m = press(m, key); !strings.Contains(m.message, "only projects move") || tabs(m) != before || chosenTab(m) != "B1" {
 			t.Errorf("%s: the board says %q, with rows %s", key, m.message, tabs(m))

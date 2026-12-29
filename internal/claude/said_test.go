@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // The whole of the latest message is there line by line, with the Markdown that shows what
@@ -49,6 +50,19 @@ func TestActivitySaid(t *testing.T) {
 	writeTranscript(t, entry("early\n\n"+strings.Repeat("late\n", maxSaid)))
 	if got := new(Reader).Activity("s1"); len(got.Said) != maxSaid || got.Said[0] != "late" || got.Earlier != 2 {
 		t.Errorf("after an empty line the end starts with %q after %d lines, with %d lines", got.Said[0], got.Earlier, len(got.Said))
+	}
+	// A line of any length is no way round that: it has its start and its end, in whole characters.
+	huge := "- start " + strings.Repeat("\u00e9", 1<<20) + " and the end."
+	writeTranscript(t, entry("early\n"+huge+"\n"+fence+"json\n"+huge+"\n"+fence+"\nWell?"))
+	if got := new(Reader).Activity("s1"); len(got.Said) != 6 || got.Earlier != 0 {
+		t.Errorf("a message with huge lines has %d lines after %d", len(got.Said), got.Earlier)
+	} else {
+		for _, i := range []int{1, 3} {
+			line := got.Said[i]
+			if n := len(line); n > maxLine+5 || n < maxLine-5 || !utf8.ValidString(line) || !strings.HasPrefix(line, "- start \u00e9") || !strings.Contains(line, "\u00e9 ... \u00e9") || !strings.HasSuffix(line, "\u00e9 and the end.") {
+				t.Errorf("a huge line has %d bytes, from %.20q", n, line)
+			}
+		}
 	}
 	short := new(Reader)
 	writeTranscript(t, entry("one\ntwo"))

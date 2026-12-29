@@ -25,7 +25,8 @@ const History = 40 * time.Minute
 const (
 	maxSteps = 8
 	maxTail  = 1 << 23
-	maxSaid  = 200 // lines of the latest message
+	maxSaid  = 1000 // lines of the latest message
+	maxLine  = 4000 // bytes of one of them
 )
 
 // Activity is what Claude did last in a session.
@@ -38,6 +39,7 @@ type Activity struct {
 	// Said is that message line by line, the last maxSaid of them. A line keeps its indent
 	// and its Markdown, such as the mark of a list, the bars of a table and what Inline
 	// reads, and has nothing that a terminal would act on. An empty line is an empty string.
+	// One longer than maxLine has its start and its end, with dots between them.
 	Said []string
 
 	// SaidAt is when Claude said that message. It is zero when the transcript does not say.
@@ -581,6 +583,12 @@ func commitTitle(message string) string {
 // Of a message longer than maxSaid lines it returns the last ones, and how many come earlier.
 func said(message string) (lines []string, earlier int) {
 	whole := slices.Collect(strings.Lines(message))
+	for i, line := range whole {
+		if len(line) > maxLine {
+			start, end := line[:maxLine/2], line[len(line)-maxLine/2:]
+			whole[i] = strings.ToValidUTF8(start, "") + " ... " + strings.ToValidUTF8(end, "")
+		}
+	}
 	for i, at := range Fences(whole) {
 		line := whole[i]
 		text := printable(line)

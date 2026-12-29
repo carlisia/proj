@@ -196,14 +196,23 @@ func capped(rows [][]span, most, width int) [][]span {
 }
 
 // saidHead is the line over the latest message, in a width: its name, and at the right how many
-// lines of it come before those that show and how long ago it came, where that is known. In a
-// line without room for all of that, the age goes first.
-func (m model) saidHead(earlier int, at time.Time, width int) string {
+// lines of it come before those that show, how many are below them, and how long ago it came,
+// where that is known. In a line without room for all of that, the age goes first.
+func (m model) saidHead(earlier, below int, at time.Time, width int) string {
+	lines := func(n int, kind string) string {
+		if n == 1 {
+			return "1 " + kind + "line"
+		}
+		return fmt.Sprintf("%d %slines", n, kind)
+	}
 	var right []span
-	if earlier == 1 {
-		right = []span{{"1 earlier line", m.muted()}}
-	} else if earlier > 1 {
-		right = []span{{fmt.Sprintf("%d earlier lines", earlier), m.muted()}}
+	switch {
+	case earlier > 0 && below > 0:
+		right = []span{{fmt.Sprintf("%s, %d below", lines(earlier, "earlier "), below), m.muted()}}
+	case earlier > 0:
+		right = []span{{lines(earlier, "earlier "), m.muted()}}
+	case below > 0:
+		right = []span{{lines(below, "") + " below", m.muted()}}
 	}
 	if !at.IsZero() {
 		ago := age(time.Since(at)) + " ago"
@@ -215,13 +224,6 @@ func (m model) saidHead(earlier int, at time.Time, width int) string {
 		}
 	}
 	return row(width, nil, []span{{saidHeading, m.muted()}}, right)
-}
-
-// lastLines returns the end of a message that is laid out in lines, as much of it as fits in a
-// height, and how many come earlier, with those that the message has before the ones laid out.
-func lastLines(lines [][]span, earlier, height int) (rows [][]span, before int) {
-	from := max(0, len(lines)-height)
-	return lines[from:], earlier + from
 }
 
 // detailButton is a button of the detail: the key that a click on it presses, and where it is on
@@ -485,14 +487,22 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 // renderDetail draws the detail of the selected session in a width, as lines of a height, and
 // says which of them has its buttons. From the top it has the session's name, its state, where it
 // is, what it asks, and the keys that act on it. Under those comes what there is to say about it,
-// each part under a label, and the end of its latest message, in the rows that the rest leaves.
+// each part under a label, and its latest message, in the rows that the rest leaves: the end of
+// it, or the part that the user scrolled to.
 //
 // A detail too low for all of it gives up its latest message first, then the names of what it
 // runs, then what the work is, and then the lines under its name. The buttons stay.
 func (m model) renderDetail(width, height int) (lines []string, buttons int) {
+	lines, buttons, _, _ = m.drawDetail(width, height)
+	return lines, buttons
+}
+
+// drawDetail is renderDetail, and says which line of the message shows first and which one does
+// at its end. Both are 0 where all of the message shows, or none.
+func (m model) drawDetail(width, height int) (lines []string, buttons, top, end int) {
 	s, isUp := m.chosenRow()
 	if !isUp || height <= 0 {
-		return nil, -1
+		return nil, -1, 0, 0
 	}
 	did, badge, muted := s.did, s.state.traits(), m.muted()
 	text := max(1, min(width-detailEdge, maxDetailText))
@@ -600,7 +610,7 @@ func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 	// What it runs and its message share the rows that the rest leaves. None of the message is
 	// there before each worker has a row for its name, under the count of them.
 	free := height - len(lines) - parted(texts)
-	all := m.saidLines(message, text)
+	all := m.laidOut(message, text)
 	least := saidHeadRows + min(len(all), minDetailSaid)
 	isSaid := len(message) > 0 && free >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
 	if len(workers) > 0 {
@@ -630,18 +640,22 @@ func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 		}
 	}
 	if isSaid {
-		rows, before := lastLines(all, did.Earlier, free-saidHeadRows)
+		room := min(len(all), free-saidHeadRows)
+		end = len(all) - room
+		if top = end; m.scrolled.in(s) {
+			top = min(top, m.scrolled.top)
+		}
 		add()
-		lines = append(lines, strings.Repeat(" ", detailEdge)+m.saidHead(before, did.SaidAt, text))
+		lines = append(lines, strings.Repeat(" ", detailEdge)+m.saidHead(did.Earlier+top, end-top, did.SaidAt, text))
 		add()
-		for _, spans := range rows {
+		for _, spans := range all[top : top+room] {
 			add(spans...)
 		}
 	}
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
-	return lines[:height], buttons
+	return lines[:height], buttons, top, end
 }
 
 // apart is the width of something that is set apart from what is before it, and 0 for

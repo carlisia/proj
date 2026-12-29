@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
@@ -33,6 +34,58 @@ const (
 // lineLead matches what a line of a message has before its text: its indent, and the mark
 // of a list item where it is one, be it a bullet or a number.
 var lineLead = regexp.MustCompile(`^\s*(?:(?:[-*+]|\d+[.)])\s+)?`)
+
+// scrolled is a place in the last message of a session. It is of that message alone: another one,
+// or the same words said at another time, has a place of its own.
+type scrolled struct {
+	key  string // of the session's row
+	said []string
+	at   time.Time
+	top  int // which of the lines that the message is laid out in shows first
+}
+
+// in reports whether the place is in the last message of a session.
+func (p scrolled) in(s session) bool {
+	return p.key == key(s.target) && p.at.Equal(s.did.SaidAt) && slices.Equal(p.said, s.did.Said)
+}
+
+// scrollSaid scrolls the last message in the detail by some lines, as far as it goes. A message
+// that shows whole stays as it is.
+func (m *model) scrollSaid(by int) {
+	s, isUp := m.chosenRow()
+	if !isUp || m.detailWidth() == 0 {
+		return
+	}
+	_, _, top, end := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	if end == 0 {
+		return
+	}
+	m.scrolled = scrolled{}
+	if top = max(0, top+by); top < end {
+		m.scrolled = scrolled{key(s.target), s.did.Said, s.did.SaidAt, top}
+	}
+}
+
+// laid is the message that was laid out last. The board draws one message again and again, and
+// laying out a long one can take longer than all else in a draw.
+type laid struct {
+	said  []string
+	width int
+	band  color.Color
+	lines [][]span
+}
+
+// laidOut returns the lines of saidLines, which it keeps for the next draw.
+func (m model) laidOut(said []string, width int) [][]span {
+	if m.drawn == nil {
+		return m.saidLines(said, width)
+	}
+	band := m.mix(m.ink(gray), codeShare)
+	if was := m.drawn.laid; was.width != width || was.band != band || !slices.Equal(was.said, said) {
+		m.drawn.laid = laid{said, width, band, m.saidLines(said, width)}
+	}
+	return m.drawn.laid.lines
+}
 
 // saidLines lays a message out in a width. A heading is in bold. The lines of a fenced block
 // and of a table stay whole, cut off where they are too long, and other text is wrapped.

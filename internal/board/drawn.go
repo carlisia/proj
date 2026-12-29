@@ -9,10 +9,11 @@ type drawn struct {
 	spots []int  // where the spinner's character is in text
 	known bool   // whether spots have been found, by comparing two frames
 	tried bool   // whether they were looked for in text
+	laid  laid   // which the board keeps when it changes
 }
 
 // changed makes the next draw a whole one.
-func (d *drawn) changed() { *d = drawn{} }
+func (d *drawn) changed() { *d = drawn{laid: d.laid} }
 
 // draw returns the board for the model's frame of the spinner. The board is rendered whole
 // after a change and at the first turn after it, which is where the spinner is found.
@@ -39,7 +40,8 @@ func (m model) draw() string {
 		d.text, d.frame = string(text), m.frame
 		return d.text
 	}
-	*d = drawn{text: m.render(), frame: m.frame}
+	text := m.render() // which can lay a message out
+	*d = drawn{text: text, frame: m.frame, laid: d.laid}
 	return d.text
 }
 

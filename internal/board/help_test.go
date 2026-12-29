@@ -161,7 +161,7 @@ func TestMarkedKeysDoNothingInTheList(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(marked, " "); got != "h l left right H L J K m x f F" {
+	if got := strings.Join(marked, " "); got != "h l left right H L m x f F" {
 		t.Errorf("the marked keys are %s", got)
 	}
 }
