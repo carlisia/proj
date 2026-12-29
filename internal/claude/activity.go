@@ -70,6 +70,10 @@ type Activity struct {
 	// a reader that says so. Next is empty then.
 	StaleNext string
 
+	// Title is what Claude Code calls the session: the name that the user gave it there, or else the
+	// title that Claude Code made up. It is empty when the end of the transcript has neither.
+	Title string
+
 	// Began is when the session began: the time of the first entry of its transcript that
 	// has one. It is zero when the transcript has none.
 	Began time.Time
@@ -203,8 +207,9 @@ func (r *Reader) Activity(session string) Activity {
 	}
 	if info.Size() < last.size {
 		// A transcript only grows. A shorter one is another, with recaps of its own.
-		last.recaps, last.began = searched{}, time.Time{}
+		last.recaps, last.began, last.activity.Title = searched{}, time.Time{}, ""
 	}
+	title := last.activity.Title
 	read := false
 	if last.activity, last.recaps, read = readActivity(last.path, info.Size(), last.recaps); !read {
 		delete(r.seen, session)
@@ -216,6 +221,7 @@ func (r *Reader) Activity(session string) Activity {
 		last.began = began(last.path)
 	}
 	last.activity.Began = last.began
+	last.activity.Title = cmp.Or(last.activity.Title, title)
 	last.size, last.modified = info.Size(), info.ModTime()
 	if r.seen == nil {
 		r.seen = map[string]reading{}
@@ -294,6 +300,7 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 			}
 			activity.recapped(now.newest)
 		}
+		activity.Title = lastTitle(tail)
 		return activity, now, true
 	}
 }
@@ -350,6 +357,29 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	}
 	slices.Reverse(activity.Steps)
 	return activity, newest, reached
+}
+
+// lastTitle returns the newest title in the lines of a transcript. One that the user gave goes before
+// one that Claude Code made up, whichever is newer.
+func lastTitle(lines []byte) string {
+	for _, kind := range []string{"custom-title", "ai-title"} {
+		mark := []byte(`"type":"` + kind + `"`)
+		for end := bytes.LastIndex(lines, mark); end >= 0; end = bytes.LastIndex(lines[:end], mark) {
+			line, _, _ := bytes.Cut(lines[bytes.LastIndexByte(lines[:end], '\n')+1:], []byte("\n"))
+			var entry struct {
+				Type   string `json:"type"`
+				Custom string `json:"customTitle"`
+				Made   string `json:"aiTitle"`
+			}
+			if json.Unmarshal(line, &entry) != nil || entry.Type != kind {
+				continue
+			}
+			if title := printable(cmp.Or(entry.Custom, entry.Made)); title != "" {
+				return title
+			}
+		}
+	}
+	return ""
 }
 
 // entry is a line of a transcript that records what Claude said or did in the session itself.

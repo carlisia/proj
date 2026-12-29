@@ -73,6 +73,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 - **Why limits are old:** when Claude, Codex or Amp fails to report its limits, the header says why beside the age of the last ones, as in `signed out, 3h ago`. It said `3h ago` alone. Where there is no room for both, the age stays. Once there is no figure of Claude left, the board reads `limits not known: signed out`, as it did for Codex and Amp.
 - **One look at Claude's limits at a time:** while `claude` fails, only one of the open boards starts it every five minutes. Each of them did.
 - **Going back right after a fresh start:** once `proj record PROJECT --session ID` has named the old session, `proj open` and `enter` resume it. For 15 seconds after the start they went to the tab of the fresh one.
+- **Names of sessions without a label:** a session of no project whose tab nobody named goes by the title that Claude Code has for it, or else by the name of its folder. Its row, its detail, the search, the alerts and the footer had Rex's own label, such as `shell`.
 
 ## v0.2.0 - 2026-12-27
 

@@ -37,7 +37,8 @@ type session struct {
 
 	did claude.Activity
 
-	label            string // of its tab
+	label            string // of its tab, or empty when nobody gave it one
+	dir              string // where it runs, for one without a label, see rex.OpenSession
 	tab, name, title string // what it goes by, see of
 
 	project project.Project // that has it on record, or the zero one
@@ -60,7 +61,7 @@ func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 	return session{
 		id: id, claude: claudeSession(id, open),
 		reported: state(open.State), state: state(open.State), kind: open.Kind, message: open.Message,
-		since: open.Since, active: open.Active, front: open.Front, hidden: open.Hidden, onBoard: open.OnBoard, label: open.Label,
+		since: open.Since, active: open.Active, front: open.Front, hidden: open.Hidden, onBoard: open.OnBoard, label: open.Label, dir: open.Dir,
 		workers: open.Workers, running: open.Count(string(stateWorking)), waiting: open.Count(string(stateAsks)),
 		did: did,
 	}
@@ -69,16 +70,20 @@ func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 // of returns the session as one of a project, or of none when that is the zero one.
 //
 // It goes by the position of its tab, when it has one, its name, and the title that a folder
-// of the same name has no need to repeat. The name is that of its project, or else of its tab.
+// of the same name has no need to repeat. The name is that of its project, or else of its tab. For
+// a tab that nobody named it is the title that Claude Code has, or else the name of the folder.
 //
 // A project leads to the first tab of its session. For another tab, and for a session of no
 // project, the target is a stand-in: a project with a name and a session, but no folder.
 func (s session) of(p project.Project) session {
 	s.project, s.target = p, p
-	if p.Session != s.id {
-		s.target = project.Project{Name: cmp.Or(p.Name, s.label, "Claude session"), Category: p.Category, Session: s.id}
-	}
 	s.tab, s.name = tabOf(s.label)
+	if s.label == "" {
+		s.name = cmp.Or(s.did.Title, folderOf(project.Project{Cwd: s.dir}, s.did))
+	}
+	if p.Session != s.id {
+		s.target = project.Project{Name: cmp.Or(p.Name, s.label, s.name, "Claude session"), Category: p.Category, Session: s.id}
+	}
 	s.title = s.name
 	if !isNoProject(p) {
 		s.name, s.title = p.Name, p.Name

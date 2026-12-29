@@ -823,3 +823,72 @@ func TestFreshKeyIsACapital(t *testing.T) {
 		}
 	}
 }
+
+// A session goes by one name wherever the board has it: that of its project, or else the label that
+// somebody gave its tab, or else the title that Claude Code has, or else the name of its folder.
+func TestASessionWithoutALabel(t *testing.T) {
+	titled := claude.Activity{Title: "A1 - Water the garden", Dir: "/work/garden", Branch: "main", Text: "Done."}
+	for what, tt := range map[string]struct {
+		open       rex.OpenSession
+		did        claude.Activity
+		own        bool // whether a project has it on record
+		name, call string
+	}{
+		"a label":                {rex.OpenSession{Label: "C1 - tax forms"}, titled, false, "C1 - tax forms", "tax forms"},
+		"a title":                {rex.OpenSession{Dir: "/work/shed"}, titled, false, "A1 - Water the garden", "A1 - Water the garden"},
+		"a folder":               {rex.OpenSession{}, claude.Activity{Dir: "/work/garden", Branch: "main"}, false, "garden", "garden"},
+		"no message yet":         {rex.OpenSession{Dir: "/work/shed\u202e"}, claude.Activity{}, false, "shed", "shed"},
+		"nothing":                {rex.OpenSession{}, claude.Activity{}, false, "Claude session", "Claude session"},
+		"a project":              {rex.OpenSession{}, titled, true, "P-001 Tides", "Tides"},
+		"a project with a label": {rex.OpenSession{Label: "C1 - x"}, titled, true, "P-001 Tides", "Tides"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			var notices []Notice
+			m, _ := newBoard(t, map[string]string{"P-001 Tides": "active"}, Options{
+				Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+				Notify:   func(n Notice) error { notices = append(notices, n); return nil },
+			})
+			if tt.own {
+				m.all[0].Session, m.all[0].Dir = "s1", "/projects/tides"
+			}
+			m.show(sessionsView)
+			for _, state := range []string{"working", "blocked"} {
+				tt.open.State = state
+				m.meet(map[string]rex.OpenSession{"s1": tt.open}, map[string]claude.Activity{"s1": tt.did})
+				m.place(m.all)
+				cmd := m.notify()
+				if cmd == nil {
+					continue
+				}
+				if several, ok := cmd().(tea.BatchMsg); ok {
+					for _, cmd := range several {
+						cmd()
+					}
+				}
+			}
+			m = update(m, tea.WindowSizeMsg{Width: 168, Height: 30})
+			if len(m.rows) != 1 || m.rows[0].called() != tt.call || m.rows[0].target.Name != tt.name {
+				t.Fatalf("the rows are %+v, want one called %q", m.rows, tt.call)
+			}
+			narrow := update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+			lines := strings.Split(ansi.Strip(narrow.render()), "\n")
+			if row := lines[narrow.headerHeight()+1]; !strings.HasPrefix(row, "\u258c "+tt.call+"  ") {
+				t.Errorf("the row is %q, want %q", row, tt.call)
+			}
+			if footer := lines[narrow.headerHeight()+narrow.bodyHeight()+1]; !strings.HasPrefix(footer, tt.name) {
+				t.Errorf("the footer is %q, want %q", footer, tt.name)
+			}
+			if top := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()]; !strings.HasSuffix(strings.TrimRight(top, " "), "  "+tt.call) {
+				t.Errorf("the detail starts with %q, want %q", top, tt.call)
+			}
+			for query, want := range map[string]int{tt.call: 1, "nowhere": 0} {
+				if got := len(typed(m, "/"+query).rows); got != want {
+					t.Errorf("a search for %q finds %d rows, want %d", query, got, want)
+				}
+			}
+			if len(notices) != 1 || notices[0].Name != tt.name {
+				t.Errorf("the notices are %+v, want one of %q", notices, tt.name)
+			}
+		})
+	}
+}

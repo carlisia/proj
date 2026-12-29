@@ -620,6 +620,34 @@ func TestOneLine(t *testing.T) {
 	}
 }
 
+// A label that Rex gives a pane by itself is none, and the session then has the folder that Claude
+// Code runs in. Any other label stays, one with the name of another pane too.
+func TestLabelsThatNobodyGave(t *testing.T) {
+	const pane = "01a2b851-5a46-7f1b-a608-903953edc018"
+	config, me := t.TempDir(), os.Getpid()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	if err := os.Mkdir(filepath.Join(config, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := fmt.Appendf(nil, `{"pid":%d,"sessionId":"id1","cwd":"/work/tides"}`, me)
+	if err := os.WriteFile(filepath.Join(config, "sessions", fmt.Sprint(me)+".json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for label, want := range map[string]string{
+		"shell": "", "Block 53edc018": "", "": "",
+		"Block 89abcdef": "Block 89abcdef", "Shell": "Shell", "shell scripts": "shell scripts", "A1 - shell": "A1 - shell", "tides": "tides",
+	} {
+		sessions, err := readSessions(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","block_id":%q,"label":%q,"pid":%d}]}`, pane, label, me))
+		dir := ""
+		if want == "" {
+			dir = "/work/tides"
+		}
+		if got := sessions["id1"]; err != nil || got.Label != want || got.Dir != dir {
+			t.Errorf("the label %q is %q, in the folder %q, want %q in %q: %v", label, got.Label, got.Dir, want, dir, err)
+		}
+	}
+}
+
 func TestCount(t *testing.T) {
 	session := OpenSession{Workers: []Worker{{Name: "a", State: "working"}, {Name: "b", State: "blocked"}, {Name: "c", State: "working"}}}
 	for state, want := range map[string]int{"working": 2, "blocked": 1, "idle": 0} {

@@ -42,7 +42,8 @@ type OpenSession struct {
 	Front      bool   // whether that tab is up in a Rex app that shows the Rex session, see panesScript
 	Hidden     bool   // whether the pane does not show in that tab, see hidden in panesScript
 	OnBoard    bool   // whether a board has the focus in that tab, and so gets the keys
-	Label      string // the pane's label
+	Label      string // the pane's label, or empty when it is one that Rex gives by itself, see given
+	Dir        string // where Claude Code says it runs, for a session without a Label
 	PID        int    // the Claude Code process, or zero when Rex does not say
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
@@ -287,7 +288,10 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: oneLine(f.Label), PID: f.PID}
+		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: oneLine(given(f.Label, f.ID)), PID: f.PID}
+		if open.Label == "" {
+			open.Dir = claude.DirOf(f.PID)
+		}
 		// The record without an ID is the session's own. One with an ID is of something that
 		// the session started, and has the session's app as well, so the app alone does not
 		// tell the two apart.
@@ -322,6 +326,16 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 		sessions[session] = open
 	}
 	return sessions, nil
+}
+
+// given returns the label of a pane when somebody gave it, and nothing for one that Rex gives by
+// itself: the name of what the pane is, or a name made from the end of the pane's ID, as in "Block
+// 89abcdef", once a label was taken away.
+func given(label, pane string) string {
+	if label == "shell" || label == "Block "+pane[max(0, len(pane)-8):] {
+		return ""
+	}
+	return label
 }
 
 // oneLine makes one line of text that comes from outside, with nothing in it that a terminal
