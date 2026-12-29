@@ -26,7 +26,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		t.Errorf("rows %s, want %s", got, want)
 	}
 	out := listText(m)
-	if got, want := viewsText(m), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"; got != want {
+	if got, want := viewsText(m), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0"; got != want {
 		t.Errorf("the header has %q, want %q", got, want)
 	}
 	at := 0
@@ -45,7 +45,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	}
 
 	// The projects count the same sessions, and their filter the cards that wait.
-	if got, want := viewsText(press(m, viewKey)), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"; got != want {
+	if got, want := viewsText(press(m, viewKey)), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0"; got != want {
 		t.Errorf("the projects have %q, want %q", got, want)
 	}
 }
@@ -622,7 +622,7 @@ func TestListScrolls(t *testing.T) {
 		t.Errorf("at the top the list has %q above and %q below, and starts with %q", above, below, first)
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if got, want := closer(lines[0]), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"; got != want {
+	if got, want := closer(lines[0]), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0"; got != want {
 		t.Errorf("the one line of a short header is %q, want %q", got, want)
 	}
 

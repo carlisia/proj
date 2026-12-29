@@ -44,7 +44,7 @@ func bothKinds(t *testing.T) model {
 // half the distance of the names. The first name is in column 2 at both distances, and none moves when
 // another is lit. A click on any line of a name goes to it.
 func TestThePills(t *testing.T) {
-	for width, apart := range map[int]int{160: 4, 100: 2} {
+	for width, apart := range map[int]int{160: 4, 95: 2} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			t.Parallel()
 			thePills(t, width, strings.Repeat(" ", apart))
@@ -166,10 +166,10 @@ func oneDistance(t *testing.T) {
 		each  []usage.Limits
 		from  int // the narrowest board with names four columns apart
 	}{
-		{"", nil, 110},
-		{"Claude", []usage.Limits{toldNow(week, fable)}, 152},
-		{"Claude Codex Amp", []usage.Limits{toldNow(hours, week, fable), toldNow(month), {Balance: "$5.00 of credit left"}}, 161},
-		{"Claude Codex", []usage.Limits{toldNow(week, fable), long}, 161},
+		{"", nil, 99},
+		{"Claude", []usage.Limits{toldNow(week, fable)}, 141},
+		{"Claude Codex Amp", []usage.Limits{toldNow(hours, week, fable), toldNow(month), {Balance: "$5.00 of credit left"}}, 150},
+		{"Claude Codex", []usage.Limits{toldNow(week, fable), long}, 150},
 	} {
 		before := slices.Repeat([]usage.Limits{toldNow(week)}, len(tt.each)) // so that each has given some
 		plain := tell(providersBoard(t, tt.names, before...), tt.each...)
@@ -206,7 +206,7 @@ func oneDistance(t *testing.T) {
 						if m.listsCategories() && !strings.HasPrefix(lines[categoryRow], "  All 4"+strings.Repeat(" ", apart)+"personal 4") {
 							t.Fatalf("%d columns: the names are %d apart, and the categories %q", width, apart, lines[categoryRow])
 						}
-						if text := strings.Join(lines, "\n"); apart == 4 && (!strings.Contains(text, "Open 3") || len(tt.each) > 0 && len(tt.each[turn].Each) > 0 &&
+						if text := strings.Join(lines, "\n"); apart == 4 && (len(m.headRow().chips) != 2*4 || len(tt.each) > 0 && len(tt.each[turn].Each) > 0 &&
 							(!strings.Contains(text, "\u2501") || strings.Contains(text, " more"))) {
 							t.Fatalf("%d columns: the names are 4 apart, and something is gone:\n%s", width, text)
 						}

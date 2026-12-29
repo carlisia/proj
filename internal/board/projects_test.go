@@ -416,7 +416,7 @@ func TestColumnsKeepTheirPlace(t *testing.T) {
 		}
 	}
 	m.started = true // by the keys above, on a board that runs
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s4": {}}})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s4": {State: "idle"}}})
 	if m = press(m, stateKey); m.selected().Name != "P-004 d" {
 		t.Fatalf("the filter shows %s", m.selected().Name)
 	}

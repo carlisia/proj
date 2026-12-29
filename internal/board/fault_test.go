@@ -173,10 +173,13 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	}
 	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
 	out := aboveFloor(m)
-	for _, want := range []string{"? no report", "? paused for a ...", " Open 3 "} {
+	for _, want := range []string{"? no report", "? paused for a ..."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is not on the board", want)
 		}
+	}
+	if got, want := viewsText(m), "SESSIONS 3  ! 0  + 0  * 0  o 1  \u2502  PROJECTS 3  ! 0  + 0  * 0  o 1"; got != want {
+		t.Errorf("the counts are %q, want %q", got, want)
 	}
 	if n := strings.Count(out, "o idle"); n != 1 {
 		t.Errorf("idle is on the board %d times, want the card of the one that is", n)

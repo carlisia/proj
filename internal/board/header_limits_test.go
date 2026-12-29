@@ -145,7 +145,7 @@ func TestProviderWithoutLimits(t *testing.T) {
 			if !strings.Contains(text, tt.want) || strings.Contains(text, "%") != tt.bar || strings.Contains(text, "ago") != (tt.what == "an old balance") {
 				t.Errorf("%s, at %d: no %q, or more than it, in:\n%s", tt.what, width, tt.want, text)
 			}
-			if !strings.Contains(closer(text), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0") {
+			if !strings.Contains(closer(text), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0") {
 				t.Errorf("%s, at %d: the views are cut off:\n%s", tt.what, width, text)
 			}
 		}
@@ -453,11 +453,11 @@ func oneProviderHeader(t *testing.T) {
 		pad           int
 		right         []string
 	}{
-		{160, 40, []usage.Limit{week, fable}, "  SESSIONS 8      ! 3    + 1    * 2    o 1       \u2502   PROJECTS 4      Open 3    ! 1    + 1    * 1    o 0  ", pillPad, []string{
+		{160, 40, []usage.Limit{week, fable}, "  SESSIONS 8      ! 3    + 1    * 2    o 1       \u2502   PROJECTS 4      ! 1    + 1    * 1    o 0  ", pillPad, []string{
 			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
 			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
-		{130, 24, []usage.Limit{hours, week, fable}, "  SESSIONS 8    ! 3  + 1  * 2  o 1      \u2502  PROJECTS 4    Open 3  ! 1  + 1  * 1  o 0 ", tightPad, []string{
+		{130, 24, []usage.Limit{hours, week, fable}, "  SESSIONS 8    ! 3  + 1  * 2  o 1      \u2502  PROJECTS 4    ! 1  + 1  * 1  o 0 ", tightPad, []string{
 			"5h     " + usageBar(3) + " 38%  ~94% by " + clock(hours.Resets, now),
 			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
 			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
@@ -627,15 +627,15 @@ func TestWhatTheHeaderKeeps(t *testing.T) {
 		board.sessions = append(board.sessions, s)
 	}
 	board.show(projectsView)
-	board.setFilter(open)
+	board.setFilter(needsYou)
 	several := inCategories(board, "personal", "work")
 	for width := 24; width <= 200; width++ {
 		for _, height := range []int{12, 40} {
 			for _, m := range []model{board, several} {
 				m.width, m.height = width, height
 				row := m.headRow()
-				if !slices.ContainsFunc(row.chips, func(c chip) bool { return c.filter == open && c.lit }) {
-					t.Errorf("%dx%d: Open is on, and is not in the header: %+v", width, height, row.chips)
+				if !slices.ContainsFunc(row.chips, func(c chip) bool { return c.filter == needsYou && c.lit }) {
+					t.Errorf("%dx%d: the filter that is on is not in the header: %+v", width, height, row.chips)
 				}
 				if names, _, _ := m.categoryLine(); len(row.names) == 2 && m.listsCategories() && names == nil {
 					t.Errorf("%dx%d: the header has the other view and no categories", width, height)
@@ -669,20 +669,19 @@ func TestTheFooterHasTheWordsForTheMarks(t *testing.T) {
 }
 
 // The row of the views has the counts of the one that is up at every width, and two spaces before
-// the usage table. What goes, goes in one order: open, the counts of the other view, that view, and
-// the name of the one that is up. A click on either end of a count puts its view up with its group
+// the usage table. What goes, goes in one order: the counts of the other view, that view, and the
+// name of the one that is up. A click on either end of a count puts its view up with its group
 // or its filter, and one on a name puts that view up with every project.
 func TestTheCountsStayAtEveryWidth(t *testing.T) {
 	t.Parallel()
-	const sessions, projects = "SESSIONS 8  ! 3  + 1  * 2  o 1", "PROJECTS 4  Open 3  ! 1  + 1  * 1  o 0"
+	const sessions, projects = "SESSIONS 8  ! 3  + 1  * 2  o 1", "PROJECTS 4  ! 1  + 1  * 1  o 0"
 	forms := map[view][]string{}
 	for _, v := range []view{sessionsView, projectsView} {
-		short := strings.Replace(projects, "Open 3  ", "", 1)
-		forms[v] = []string{sessions + "  \u2502  " + projects, sessions + "  \u2502  " + short}
+		forms[v] = []string{sessions + "  \u2502  " + projects}
 		if v == sessionsView {
 			forms[v] = append(forms[v], sessions+"  \u2502  PROJECTS 4", sessions, strings.TrimPrefix(sessions, "SESSIONS 8  "))
 		} else {
-			forms[v] = append(forms[v], "SESSIONS 8  \u2502  "+short, short, strings.TrimPrefix(short, "PROJECTS 4  "))
+			forms[v] = append(forms[v], "SESSIONS 8  \u2502  "+projects, projects, strings.TrimPrefix(projects, "PROJECTS 4  "))
 		}
 	}
 	for _, f := range headerFrames() {
@@ -756,7 +755,7 @@ func TestTwoPillsNeverTouch(t *testing.T) {
 	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, time.Hour), ofWindow("All models", 41, 7*aDay, 2*aDay))
 	plain := onItsOwn(providersBoard(t, "Claude Codex", limits, toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))))
 	many := withMore(plain)
-	if got, want := viewsText(many), "SESSIONS 88  ! 23  + 21  * 22  o 21  \u2502  PROJECTS 84  Open 83  ! 21  + 21  * 21  o 20"; got != want {
+	if got, want := viewsText(many), "SESSIONS 88  ! 23  + 21  * 22  o 21  \u2502  PROJECTS 84  ! 21  + 21  * 21  o 20"; got != want {
 		t.Fatalf("the row is %q, want %q", got, want)
 	}
 	everyCategory := inCategories(plain, "personal", "work")

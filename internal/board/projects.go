@@ -281,9 +281,9 @@ func (m *model) projectsKey(key string) bool {
 	case moveDownKey:
 		m.reorder(1, m.index()+1)
 	case stateKey:
-		m.nextFilter(1)
+		m.setFilter(m.filterBeside(1))
 	case backStateKey:
-		m.nextFilter(-1)
+		m.setFilter(m.filterBeside(-1))
 	case categoryKey:
 		m.nextCategory(1)
 	case backCategoryKey:

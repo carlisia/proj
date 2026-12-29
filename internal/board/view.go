@@ -274,7 +274,7 @@ func (m model) shownKeys() []shortcut {
 			return k.press == categoryKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
 		})
 	}
-	if m.view == projectsView && !m.filtersHere() {
+	if m.view == projectsView && m.filterBeside(1) == m.filter {
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == stateKey })
 	}
 	if m.view == projectsView && sorted[m.column] != "" {

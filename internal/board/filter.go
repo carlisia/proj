@@ -1,7 +1,6 @@
 package board
 
 import (
-	"cmp"
 	"fmt"
 
 	"charm.land/lipgloss/v2"
@@ -16,7 +15,6 @@ type filter int
 // gives way to the nearest one before it that does.
 const (
 	everything filter = iota
-	open
 	needsYou
 	unread
 	working
@@ -66,7 +64,7 @@ func (m model) counts() (each [filters]int) {
 	for _, p := range m.all {
 		each[everything]++
 		if s, isOpen := m.session(p); isOpen {
-			for f := open; f < filters; f++ {
+			for f := needsYou; f < filters; f++ {
 				if s.passes(f) {
 					each[f]++
 				}
@@ -107,21 +105,15 @@ func (m *model) setFilter(f filter) {
 	}
 }
 
-// nextFilter goes to the filter after the one that is on (1) or before it (-1), of those that let
+// filterBeside returns the filter after the one that is on (1) or before it (-1), of those that let
 // something of the category through, and round by everything.
-func (m *model) nextFilter(by filter) {
-	f := m.filter
-	for range filters {
+func (m model) filterBeside(by filter) filter {
+	f := (m.filter + by + filters) % filters
+	for f != everything && m.countHere(f) == 0 {
 		f = (f + by + filters) % filters
-		if f == everything || m.countHere(f) > 0 {
-			break
-		}
 	}
-	m.setFilter(f)
+	return f
 }
-
-// filtersHere reports whether nextFilter has anywhere to go.
-func (m model) filtersHere() bool { return m.filter != everything || m.countHere(open) > 0 }
 
 // chip is a count in the header, and a button of it. One of the projects sets a filter, and that of
 // the one that is on is lit. One of the sessions goes to a group of the list, and that of the
@@ -130,7 +122,7 @@ type chip struct {
 	view   view
 	filter filter
 	group  group
-	mark   string // of its group; empty for open
+	mark   string // of its group
 	count  int
 	lit    bool
 	x      int
@@ -138,32 +130,26 @@ type chip struct {
 }
 
 // filterGroups has the group of the list that a filter lets through, whose mark and name are
-// those of its chip. It has none for everything and open, which are of several groups.
+// those of its chip. It has none for everything, which is of several groups.
 var filterGroups = [filters]group{needsYou: groupNeedsYou, unread: groupUnread, working: groupWorking, idle: groupIdle}
-
-// openLabel is the name of the filter that has no mark, which is of several groups.
-const openLabel = "Open"
 
 // filterChips has a chip for each filter but everything, which is what the projects show while
 // none of these is lit.
 func (m model) filterChips() []chip {
 	var chips []chip
-	for f, count := range m.counts() {
-		if filter(f) != everything {
-			chips = append(chips, chip{view: projectsView, filter: filter(f), group: filterGroups[f], count: count, lit: m.view == projectsView && filter(f) == m.filter})
-			if filter(f) != open {
-				chips[len(chips)-1].mark = groups[filterGroups[f]].mark
-			}
-		}
+	counts := m.counts()
+	for f := needsYou; f < filters; f++ {
+		g := filterGroups[f]
+		chips = append(chips, chip{view: projectsView, filter: f, group: g, mark: groups[g].mark, count: counts[f], lit: m.view == projectsView && f == m.filter})
 	}
 	return chips
 }
 
-// layChips lays out chips from left to right, from x on, each as its mark or its name with how many
-// cards or sessions it has. It returns where the next thing starts.
+// layChips lays out chips from left to right, from x on, each as its mark with how many cards or
+// sessions it has. It returns where the next thing starts.
 func (m model) layChips(chips []chip, x int) int {
 	for i := range chips {
-		chips[i].x, chips[i].text = x, m.pad(fmt.Sprintf("%s %d", cmp.Or(chips[i].mark, openLabel), chips[i].count))
+		chips[i].x, chips[i].text = x, m.pad(fmt.Sprintf("%s %d", chips[i].mark, chips[i].count))
 		x = chips[i].end()
 	}
 	return x
@@ -184,10 +170,7 @@ func marksInWords() []string {
 // filterInWords says which filter is on and how many projects of the category that is up it lets
 // through. Where it leaves no card, it says how many the other categories have.
 func (m model) filterInWords() string {
-	name, in, here := openLabel, "", m.countHere(m.filter)
-	if m.filter != open {
-		name = filterGroups[m.filter].inWords()
-	}
+	name, in, here := filterGroups[m.filter].inWords(), "", m.countHere(m.filter)
 	if !m.showsAll() {
 		in = m.in(m.category)
 	}

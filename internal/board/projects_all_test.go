@@ -301,8 +301,8 @@ func TestMoveToACategoryAmongAll(t *testing.T) {
 
 func TestFiltersAndSearchAreOfAllCategories(t *testing.T) {
 	m, _ := allBoard(t, openIn("n", "t"), three) // kiln, grant and salt
-	if m.count(open) != 3 {
-		t.Errorf("%d are open", m.count(open))
+	if m.count(idle) != 3 {
+		t.Errorf("%d are idle", m.count(idle))
 	}
 	if m = press(m, stateKey); cards(m) != "P-004 kiln, P-004 salt, P-006 grant" {
 		t.Errorf("the filter shows %q", cards(m))

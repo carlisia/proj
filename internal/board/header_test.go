@@ -27,11 +27,11 @@ func TestFilter(t *testing.T) {
 	}
 
 	m = press(m, stateKey)
-	if m.filter != open || shown() != 2 {
+	if m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
 		t.Fatalf("tab: filter %d shows %d", m.filter, shown())
 	}
 	m = press(m, "H") // moves a card while others are hidden
-	if m = press(m, stateKey); m.filter != needsYou || shown() != 1 || m.selected().Name != "P-001 a" {
+	if m = press(m, stateKey); m.filter != idle || shown() != 1 || m.selected().Name != "P-003 c" {
 		t.Fatalf("skipping an empty filter: %d shows %d", m.filter, shown())
 	}
 	if len(m.all) != 3 {
@@ -113,9 +113,9 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		{"it offers a commit, which the filter has too", string(stateCommit), needsYou, "c a"},
 		{"it fails, which the filter has too", "error", needsYou, "c a"},
 		{"it works", "working", working, "b a"},
+		{"Rex has no report of it, which no filter lets through", "", working, "b a"},
+		{"it asks while another works", "blocked", needsYou, "c a"},
 		{"it rests", "idle", idle, "a"},
-		{"Rex has no report of it, which only the open ones have", "", open, "c b a"},
-		{"it works again", "working", open, "c b a"},
 	} {
 		if m = update(m, at(step.state, "working")); m.filter != step.filter || m.selected().Name != "P-001 a" || order(m) != step.shows {
 			t.Errorf("%s: filter %d shows %q with %s selected, want filter %d and %q", step.what, m.filter, order(m), m.selected().Name, step.filter, step.shows)
@@ -261,8 +261,7 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		{"idle empties", map[string]string{"s1": "blocked", "s2": "done", "s3": "working"}, working, "P-003 c"},
 		{"working empties", map[string]string{"s1": "blocked", "s2": "done"}, unread, "P-002 b"},
 		{"unread empties", map[string]string{"s1": "blocked"}, needsYou, "P-001 a"},
-		{"needs you empties", map[string]string{"s4": "idle"}, open, "P-004 d"},
-		{"open empties", map[string]string{}, everything, "P-004 d"},
+		{"needs you empties", map[string]string{}, everything, "P-001 a"},
 	} {
 		if m = update(m, at(step.states)); m.filter != step.filter || m.selected().Name != step.selected {
 			t.Errorf("%s: filter %d with %s selected, want filter %d with %s", step.what, m.filter, m.selected().Name, step.filter, step.selected)
@@ -273,14 +272,14 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	if m = update(m, at(map[string]string{"s1": "blocked"})); m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Errorf("with nothing unread or at work: filter %d with %s selected", m.filter, m.selected().Name)
 	}
-	// The selected card stays selected when the filter on the left has it: here one that
-	// was cleared, and is unread, when the last other one that needs you is answered.
+	// The selected card stays selected when what is on the left has it: here one that was
+	// cleared, and is unread, when the last other one that needs you is answered.
 	m, at = board(needsYou, map[string]string{"s1": "blocked", "s2": "blocked", "s3": "done"})
 	m = press(pick(m, "P-001 a"), clearKey)
 	if m.filter != needsYou || m.selected().Name != "P-001 a" {
 		t.Fatalf("cleared with another left: filter %d, %s selected", m.filter, m.selected().Name)
 	}
-	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != open || m.selected().Name != "P-001 a" || order(m) != "c b a" {
+	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != everything || m.selected().Name != "P-001 a" || order(m) != "d c b a" {
 		t.Errorf("the other one was answered: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
 	}
 	// Following the selected card comes first: it goes to where the card is, past what is unread.

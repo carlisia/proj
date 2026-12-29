@@ -288,7 +288,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Fatalf("the projects have %d cards, %q in the selected column", len(slices.Concat(m.cards...)), got)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"SESSIONS 3  ! 1  + 1  * 1  o 0  \u2502  PROJECTS 2  Open 1  ! 0  + 1  * 0  o 0", "+ unread"} {
+	for _, want := range []string{"SESSIONS 3  ! 1  + 1  * 1  o 0  \u2502  PROJECTS 2  ! 0  + 1  * 0  o 0", "+ unread"} {
 		if !strings.Contains(viewsText(m)+out, want) {
 			t.Errorf("the projects lack %q:\n%s", want, out)
 		}
@@ -307,15 +307,15 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Errorf("rendered %dx%d in %dx%d", w, h, m.width, m.height)
 	}
 	// The filters go by the cards, and so pass by what only such a session is.
-	if m = press(m, stateKey, stateKey); m.filter != unread {
-		t.Errorf("two filters on from all cards is filter %d", m.filter)
+	if m = press(m, stateKey); m.filter != unread {
+		t.Errorf("the filter after all cards is %d", m.filter)
 	}
 	if m = press(m, stateKey); m.filter != everything {
 		t.Errorf("the filter after that of what is unread is %d", m.filter)
 	}
 	// The board still counts that session, and reports it to its tab.
-	if m.countOpen(needsYou) != 1 || m.countOpen(open) != 3 || !strings.Contains(m.statusReport(), "state=blocked") {
-		t.Errorf("%d of %d sessions need you, and the board reports %q", m.countOpen(needsYou), m.countOpen(open), m.statusReport())
+	if m.countOpen(needsYou) != 1 || len(m.sessions) != 3 || !strings.Contains(m.statusReport(), "state=blocked") {
+		t.Errorf("%d of %d sessions need you, and the board reports %q", m.countOpen(needsYou), len(m.sessions), m.statusReport())
 	}
 	// A card moves as it did, also to the first column.
 	m = press(m, "H", "H", "H", "H")
@@ -894,8 +894,8 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	if m, _ = tap(m, viewKey+" projects"); m.view != projectsView || m.selected().Name != "P-001 a" {
 		t.Errorf("%s: view %d, selected %s", viewKey, m.view, m.selected().Name)
 	}
-	if m, _ = tap(m, "tab filter"); m.filter != open {
-		t.Errorf("f: filter %d", m.filter)
+	if m, _ = tap(m, "tab filter"); m.filter != needsYou {
+		t.Errorf("tab: filter %d", m.filter)
 	}
 	m.setFilter(everything)
 	m = pick(m, "P-001 a")

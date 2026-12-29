@@ -234,7 +234,6 @@ const (
 	cutNothing headCut = iota
 	cutCategory
 	cutSpare  // the room that a count of one digit has for a second one
-	cutOpen   // unless that filter is on
 	cutCounts // of the view that is not up
 	cutOther  // that view
 	cutNames
@@ -301,9 +300,6 @@ func (m model) layRow(cut headCut) (row headRow) {
 		}
 		if chips = m.groupChips(); v == projectsView {
 			chips = m.filterChips()
-		}
-		if cut >= cutOpen {
-			chips = slices.DeleteFunc(chips, func(c chip) bool { return c.filter == open && !c.lit })
 		}
 		x = m.layChips(chips, x)
 		for _, c := range chips {

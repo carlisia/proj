@@ -674,14 +674,11 @@ func (m *model) look() {
 	}
 }
 
-// follows are the filters that the view goes to with the selected card, the narrowest first.
-var follows = []filter{working, unread, needsYou, idle, open}
-
 // follow keeps the selected card in view when a look finds its session in another state than
 // it was in, or open when it was not, and the filter no longer lets the card through: the
-// filter becomes the narrowest one that does, and the card stays selected. With no such
-// filter, as for a session that closed, the filter stays. So it does while all cards show,
-// and during a search, which goes by its words.
+// filter becomes the one that does, and the card stays selected. With no such filter, as for
+// a session that closed, the filter stays. So it does while all cards show, and during a
+// search, which goes by its words.
 func (m *model) follow(was state, wasOpen bool) {
 	p := m.card()
 	if p == nil || m.filter == everything || m.finding || m.query != "" {
@@ -694,13 +691,13 @@ func (m *model) follow(was state, wasOpen bool) {
 	m.goWith(*p)
 }
 
-// goWith puts the narrowest filter on that lets a card through, when the one in view does
-// not. With no such filter, and while all cards show or a search is on, the filter stays.
+// goWith puts the filter on that lets a card through, when the one in view does not. With no
+// such filter, and while all cards show or a search is on, the filter stays.
 func (m *model) goWith(p project.Project) {
 	if m.filter == everything || m.finding || m.query != "" || m.passes(p, m.filter) {
 		return
 	}
-	for _, f := range follows {
+	for f := needsYou; f < filters; f++ {
 		if m.passes(p, f) {
 			// The card is not the one that the filter was entered on, so it stays selected
 			// on the way back to all cards.
