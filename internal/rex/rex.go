@@ -229,11 +229,15 @@ return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 func OpenSessions() (map[string]OpenSession, error) { return findSessions(panesScript) }
 
 func findSessions(script string) (map[string]OpenSession, error) {
+	return findSessionsWithin(context.Background(), script)
+}
+
+func findSessionsWithin(ctx context.Context, script string) (map[string]OpenSession, error) {
 	args, env, err := lookingAtPanes()
 	if err != nil {
 		return nil, err
 	}
-	out, err := within(env, "do", "--json", "--args", args, "-e", script)
+	out, err := within(ctx, env, "do", "--json", "--args", args, "-e", script)
 	if err != nil {
 		return nil, err
 	}
@@ -603,11 +607,12 @@ const exitNotFound = 3
 // seconds, so only a rex command that hangs comes this far.
 var callLimit = 20 * time.Second
 
-func run(args ...string) ([]byte, error) { return within(nil, args...) }
+func run(args ...string) ([]byte, error) { return within(context.Background(), nil, args...) }
 
-// within runs the rex command and ends it at callLimit. A nil env is that of this process.
-func within(env []string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
+// within runs the rex command and ends it at callLimit, or with ctx. A nil env is that of this
+// process.
+func within(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, callLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "rex", args...)
 	cmd.Env = env

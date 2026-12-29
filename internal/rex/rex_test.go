@@ -322,7 +322,7 @@ func TestWatcher(t *testing.T) {
 			t.Errorf("look %d without a server: no error", look)
 		}
 	}
-	if !gone.unfit {
+	if !time.Now().Before(gone.again) {
 		t.Error("a command that never answered is started again at every look")
 	}
 }

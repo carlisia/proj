@@ -3,12 +3,14 @@ package rex
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,9 +24,19 @@ type Watcher struct {
 	cmd     *exec.Cmd
 	ask     io.WriteCloser
 	answers chan []byte // one line for each look, closed when the command has ended
-	served  bool        // whether the command has answered since it started
-	unfit   bool        // the command ended before its first answer, and is not started again
+	served  bool        // whether the command has found anything since it started
+
+	// A command that ends before it has found anything is not started again until a time, and
+	// each one after it that does so makes the wait twice as long.
+	again time.Time
+	rest  time.Duration
+
+	cancel atomic.Pointer[context.CancelFunc] // ends the last look
 }
+
+// leastRest is how long the Watcher goes without a command the first time that one ended
+// before it had found anything.
+var leastRest = time.Minute
 
 // watching wraps a script that returns what it found, so that it runs once for each line it
 // is sent and answers with one line: what it found, or how it failed.
@@ -44,15 +56,28 @@ end
 func (w *Watcher) OpenSessions() (map[string]OpenSession, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.cancel.Store(&cancel)
 	script := cmp.Or(w.script, panesScript)
-	if found, ok := w.look(script); ok {
+	if found, ok := w.look(ctx, script); ok {
 		return readSessions(found)
 	}
-	return findSessions(script)
+	sessions, err := findSessionsWithin(ctx, script)
+	if err == nil {
+		// The command failed where another one does not. One whose server has ended does so at
+		// every look, also when there is a server again.
+		w.stop()
+	}
+	return sessions, err
 }
 
-// Close ends the rex command. The Watcher starts another one at its next look.
+// Close ends the rex command, and a look that waits for an answer. The Watcher starts another
+// command at its next look.
 func (w *Watcher) Close() {
+	if cancel := w.cancel.Load(); cancel != nil {
+		(*cancel)()
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.served = true
@@ -61,8 +86,8 @@ func (w *Watcher) Close() {
 
 // look asks the command for one look. It is false when the command has no answer to give, or
 // the script failed.
-func (w *Watcher) look(script string) (found []byte, ok bool) {
-	if w.unfit || w.cmd == nil && !w.start(script) {
+func (w *Watcher) look(ctx context.Context, script string) (found []byte, ok bool) {
+	if w.cmd == nil && (time.Now().Before(w.again) || !w.start(script)) {
 		return nil, false
 	}
 	if _, err := io.WriteString(w.ask, "\n"); err != nil {
@@ -81,10 +106,12 @@ func (w *Watcher) look(script string) (found []byte, ok bool) {
 			w.stop()
 			return nil, false
 		}
-		w.served = true
+		w.served = w.served || answer.Found != nil
 		return answer.Found, answer.Found != nil
 	case <-limit.C:
 		w.stop()
+		return nil, false
+	case <-ctx.Done(): // Close stops the command
 		return nil, false
 	}
 }
@@ -133,7 +160,12 @@ func (w *Watcher) stop() {
 	if w.cmd == nil {
 		return
 	}
-	w.unfit = w.unfit || !w.served
+	if w.served {
+		w.rest = 0
+	} else {
+		w.rest = max(leastRest, 2*w.rest)
+		w.again = time.Now().Add(w.rest)
+	}
 	_ = w.ask.Close()
 	_ = w.cmd.Process.Kill()
 	_ = w.cmd.Wait()
