@@ -114,7 +114,7 @@ func TestATableLosesNothing(t *testing.T) {
 		for r, row := range table.Rows {
 			for c, cell := range row {
 				var want string
-				for _, s := range dressed(cell, normal, nil) {
+				for _, s := range dressed(cell, normal, nil, nil) {
 					want += s.text
 				}
 				if got := cells[[2]int{r, c}]; !strings.HasSuffix(got, want) && (r > 0 || got != "") {

@@ -62,7 +62,7 @@ func TestSaidEmphasis(t *testing.T) {
 		t.Errorf("got %q, want %q, with the breaks of %q", got, want, plain)
 	}
 	// A table is cut off at the width with its styles.
-	if got := marked(clip(dressed("| *slanted* | and a long cell |", normal, nil), 20)); got != "| /slanted/ | and a..." {
+	if got := marked(clip(dressed("| *slanted* | and a long cell |", normal, nil, nil), 20)); got != "| /slanted/ | and a..." {
 		t.Errorf("a row cut off reads %q", got)
 	}
 
@@ -185,7 +185,7 @@ func TestSaidHangingIndent(t *testing.T) {
 		"    More of the nested item, on a line of its own in the message.",
 		"1. A numbered item goes on past its number and the dot.",
 		"12) And a longer number takes its item further in still.",
-		"- [ ] A task goes on under its box, which is part of its text.",
+		"- [ ] A task goes on under its text, and has no mark of a list.",
 		"-not a list item, since nothing parts the dash from the text of it.",
 	}
 	var got []string
@@ -207,8 +207,8 @@ func TestSaidHangingIndent(t *testing.T) {
 		"   number and the dot.",
 		"12) And a longer number takes its item",
 		"    further in still.",
-		"- [ ] A task goes on under its box,",
-		"  which is part of its text.",
+		"[ ] A task goes on under its text, and",
+		"    has no mark of a list.",
 		"-not a list item, since nothing parts",
 		"the dash from the text of it.",
 	}
@@ -276,7 +276,7 @@ func TestWrapDashAtTheEndOfALine(t *testing.T) {
 // undressed is a line without the marks that dress its words.
 func undressed(line string) string {
 	var text strings.Builder
-	for _, run := range claude.Inline(line) {
+	for _, run := range claude.Inline(line, nil) {
 		text.WriteString(run.Text)
 	}
 	return text.String()

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -45,7 +46,7 @@ type cellRow struct {
 
 // layTable lays a table out in a width, from a column on. The columns are as wide as their widest
 // cells. Where that is too wide the widest give way, and an empty line parts the rows.
-func layTable(t claude.Table, edge, width int, band color.Color) (lines [][]span, rows []tableRow) {
+func layTable(t claude.Table, edge, width int, band color.Color, refs claude.Refs) (lines [][]span, rows []tableRow) {
 	drawn := &table{}
 	cells := make([][][]span, len(t.Rows))
 	natural := make([]int, len(t.Aligns))
@@ -56,12 +57,12 @@ func layTable(t claude.Table, edge, width int, band color.Color) (lines [][]span
 		}
 		texts := make([]string, len(row))
 		for c, cell := range row {
-			spans := dressed(cell, style, band)
-			for _, s := range spans {
-				texts[c] += s.text
-			}
+			spans := dressed(cell, style, band, refs)
+			texts[c] = textOf(oneLine(spans))
 			cells[r] = append(cells[r], spans)
-			natural[c] = max(natural[c], spanWidth(spans))
+			for _, part := range segments(spans) {
+				natural[c] = max(natural[c], spanWidth(part))
+			}
 		}
 		drawn.cells = append(drawn.cells, texts)
 	}
@@ -158,8 +159,8 @@ func layCells(drawn *table, cells [][][]span, edge, width int) (lines [][]span, 
 				if strings.HasSuffix(heading, ":") {
 					parts = " "
 				}
-				spans = slices.Concat(cells[0][c], []span{{parts, bold}}, spans)
-				label = spanWidth(cells[0][c]) + len(parts)
+				spans = slices.Concat(oneLine(cells[0][c]), []span{{parts, bold}}, spans)
+				label = lipgloss.Width(heading) + len(parts)
 			}
 			if len(spans) == 0 {
 				continue

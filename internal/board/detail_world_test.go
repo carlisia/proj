@@ -181,7 +181,8 @@ func saidText(t *testing.T, detail []string) (rows []string, earlier int) {
 }
 
 // marked writes spans as text, with marks for the styles that dress it: slanted between
-// slashes, bold between stars, and dim between tildes.
+// slashes, bold between stars, dim between tildes, underlined between underscores, and struck
+// through between equals signs.
 func marked(spans []span) string {
 	var text strings.Builder
 	for _, s := range spans {
@@ -189,7 +190,7 @@ func marked(spans []span) string {
 		for _, dress := range []struct {
 			on   bool
 			mark string
-		}{{s.style.GetItalic(), "/"}, {s.style.GetBold(), "*"}, {s.style.GetFaint(), "~"}} {
+		}{{s.style.GetItalic(), "/"}, {s.style.GetBold(), "*"}, {s.style.GetFaint(), "~"}, {s.style.GetUnderline(), "_"}, {s.style.GetStrikethrough(), "="}} {
 			if dress.on {
 				open, shut = open+dress.mark, dress.mark+shut
 			}

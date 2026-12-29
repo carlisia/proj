@@ -86,7 +86,7 @@ func TestClosing(t *testing.T) {
 	}{
 		"a closing question":             {"Built it.\n\nShall I open a PR?", "Shall I open a PR?", 1},
 		"with the Markdown of its words": {"Built it.\n\nShall I run `go test` on _all_ of **it**?", "Shall I run `go test` on _all_ of **it**?", 1},
-		"with a link, by its text":       {"Shall I open [the PR](https://example.com/pr/1)?", "Shall I open the PR?", 1},
+		"with a link, by its text":       {"Shall I open [the PR](https://example.com/pr/1)?", "Shall I open [the PR](https://example.com/pr/1)?", 1},
 		"an item of a list":              {"Two things are left.\n\n- Shall I open a PR?", "Shall I open a PR?", 1},
 		"a numbered item, indented":      {"Two things are left.\n\n  2. Shall I open a PR?", "Shall I open a PR?", 1},
 		"a heading":                      {"Built it.\n\n## Shall I open a PR?", "Shall I open a PR?", 1},

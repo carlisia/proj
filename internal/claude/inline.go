@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -12,37 +13,54 @@ type Run struct {
 	Strong bool // between two pairs of asterisks
 	Emph   bool // between two asterisks, or two underscores
 	Code   bool // a code span, whose text is as it was written
+	Struck bool // between two pairs of tildes
+	Link   bool // what a link shows
+	Break  bool // the line goes on in a new one; Text is a line end
 }
 
-// piece is a part of a line as Inline reads it: text, a code span, or a run of marks.
+// piece is a part of a line as Inline reads it: text, runs that marks around them can set off as they
+// are, such as a code span or a link, or a run of marks.
 type piece struct {
 	text          string
-	code          bool
-	mark          byte // '*' or '_' for a run of marks that can set text off
+	runs          []Run
+	mark          byte // one of marks for a run of marks that can set text off
 	opens, closes bool // whether text can start after the marks, and end before them
 	partner       int  // the piece with the marks at the other end of the text, or -1
 }
 
 const (
-	marks    = "*_"
+	marks    = "*_~"
 	maxMarks = 3 // asterisks in a row that still set text off: strong and emphasised
 
 	// A mark opens after one of openers, and text can end with one of closers.
 	openers = "([{\"'\u201c\u2018"
 	closers = ")]}\"'\u201d\u2019.,;:!?%\u2026"
+
+	// A backslash makes one of plainAfter plain text, and one of plainFirst at the start of the line.
+	plainAfter = marks + "`[]<>&!#"
+	plainFirst = "-+="
 )
 
-// Inline reads the Markdown within a line: its code spans, and the text that asterisks
-// and underscores set off. The runs it returns are the line without those marks.
+// entities are the characters that Inline reads by their names.
+var entities = map[string]string{
+	"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&nbsp;": "\u00a0",
+}
+
+var lineBreak = regexp.MustCompile(`^(?i:<br\s*/?>)`)
+
+// Inline reads the Markdown within a line: its code spans, its links, the text that asterisks,
+// underscores and tildes set off, the entities, and "<br>". The runs it returns are the line without
+// those marks. A link shows its text, or its address where it has none, see linkAt. The refs are
+// those of the message.
 //
 // A mark sets text off only where it touches that text on one side and stands free on the
 // other: after the start of the line, a space or an opening bracket or quote, and before
 // its end, a space or closing punctuation. So the underscores of a name, the asterisk of a
 // glob or of a product, and the mark of a list stay as they are, and so does a mark with
-// no partner in its line. Underscores in a row are never marks. A backslash before a mark
-// or a backtick makes it plain text.
-func Inline(line string) []Run {
-	pieces := readPieces(line)
+// no partner in its line. Underscores in a row are never marks, and neither is one tilde. A
+// backslash before a mark or a backtick makes it plain text.
+func Inline(line string, refs Refs) []Run {
+	pieces := readPieces(line, refs)
 	// A closing run of marks pairs with the nearest open one of its kind and length, and
 	// those that opened in between are plain text.
 	var open []int
@@ -63,23 +81,36 @@ func Inline(line string) []Run {
 	}
 
 	var runs []Run
-	strong, emph := 0, 0
-	add := func(text string, code bool) {
-		run := Run{Text: text, Strong: strong > 0, Emph: emph > 0, Code: code}
-		if n := len(runs); n > 0 && runs[n-1].Strong == run.Strong && runs[n-1].Emph == run.Emph && !runs[n-1].Code && !code {
-			runs[n-1].Text += text
-			return
+	strong, emph, struck := 0, 0, 0
+	add := func(run Run) {
+		if !run.Break {
+			run.Strong, run.Emph, run.Struck = run.Strong || strong > 0, run.Emph || emph > 0, run.Struck || struck > 0
+		}
+		if n := len(runs); n > 0 && !run.Code && !run.Break {
+			if last := runs[n-1]; last == (Run{last.Text, run.Strong, run.Emph, false, run.Struck, run.Link, false}) {
+				runs[n-1].Text += run.Text
+				return
+			}
 		}
 		runs = append(runs, run)
 	}
 	for i, p := range pieces {
 		if p.mark == 0 || p.partner < 0 {
-			add(p.text, p.code)
+			for _, run := range p.runs {
+				add(run)
+			}
+			if p.text != "" {
+				add(Run{Text: p.text})
+			}
 			continue
 		}
 		step := 1
 		if p.partner < i {
 			step = -1
+		}
+		if p.mark == '~' {
+			struck += step
+			continue
 		}
 		// One mark emphasises, two make strong, and three do both.
 		if len(p.text) != 2 {
@@ -92,8 +123,8 @@ func Inline(line string) []Run {
 	return runs
 }
 
-// readPieces splits a line into its text, its code spans and its runs of marks.
-func readPieces(line string) []piece {
+// readPieces splits a line into its text, its code spans and links, and its runs of marks.
+func readPieces(line string, refs Refs) []piece {
 	var found []piece
 	var text strings.Builder
 	flush := func() {
@@ -102,29 +133,59 @@ func readPieces(line string) []piece {
 			text.Reset()
 		}
 	}
+	whole := func(size int, runs ...Run) int {
+		flush()
+		found = append(found, piece{runs: runs, partner: -1})
+		return size
+	}
 	for i := 0; i < len(line); {
 		c := line[i]
 		n := 1
-		for i+n < len(line) && line[i+n] == c {
+		for i+n < len(line) && line[i+n] == c && c != '[' && c != 'h' && c != 'H' {
 			n++
 		}
+		if n == 1 && (strings.IndexByte("[!<", c) >= 0 || (c == 'h' || c == 'H') && scheme(line[i:]) > 0) {
+			if shown, size := linkAt(line, i, refs); size > 0 {
+				i += whole(size, shown...)
+				continue
+			}
+		}
 		switch {
-		case c == '\\' && i+1 < len(line) && strings.IndexByte(marks+"`", line[i+1]) >= 0:
+		case c == '&':
+			if name := entityAt(line[i:]); name != "" {
+				text.WriteString(entities[name])
+				i += len(name)
+				continue
+			}
+		case c == '<':
+			if size := len(lineBreak.FindString(line[i:])); size > 0 {
+				said := strings.TrimRight(text.String(), " ")
+				text.Reset()
+				text.WriteString(said)
+				i += whole(size, Run{Text: "\n", Break: true})
+				i += len(line[i:]) - len(strings.TrimLeft(line[i:], " "))
+				continue
+			}
+		case c == '\\' && i+1 < len(line) && (strings.IndexByte(plainAfter, line[i+1]) >= 0 || i == 0 && strings.IndexByte(plainFirst, line[1]) >= 0):
 			text.WriteByte(line[i+1])
 			i += 2
 			continue
 		case c == '`':
 			if span, size := spanOfCode(line[i:], n); size > 0 {
-				flush()
-				found = append(found, piece{text: span, code: true, partner: -1})
-				i += size
+				i += whole(size, Run{Text: span, Code: true})
 				continue
 			}
-		case strings.IndexByte(marks, c) >= 0 && n <= maxMarks && (c == '*' || n == 1):
+		case c == '*' && n <= maxMarks || c == '_' && n == 1 || c == '~' && n == 2:
 			before, _ := utf8.DecodeLastRuneInString(line[:i])
 			after, _ := utf8.DecodeRuneInString(line[i+n:])
-			opens := (i == 0 || unicode.IsSpace(before) || strings.ContainsRune(openers+marks, before)) && startsText(after)
-			closes := i > 0 && endsText(before) && standsFree(line[i+n:])
+			isWhole := text.Len() == 0 && len(found) > 0 && len(found[len(found)-1].runs) > 0 // what is before
+			opens := (i == 0 || unicode.IsSpace(before) || strings.ContainsRune(openers+marks, before)) && (startsText(after) || startsWhole(line, i+n, refs))
+			closes := i > 0 && (isWhole || endsText(before)) && standsFree(line[i+n:])
+			if c == '~' {
+				// Tildes set off a path as well, which starts and ends with neither.
+				opens = opens || (i == 0 || unicode.IsSpace(before) || strings.ContainsRune(openers+marks, before)) && i+n < len(line) && !unicode.IsSpace(after)
+				closes = closes || i > 0 && !unicode.IsSpace(before) && standsFree(line[i+n:])
+			}
 			if opens || closes {
 				flush()
 				found = append(found, piece{text: line[i : i+n], mark: c, opens: opens, closes: closes, partner: -1})
@@ -164,6 +225,24 @@ func spanOfCode(line string, n int) (code string, size int) {
 	return "", 0
 }
 
+// entityAt returns the name of the entity that a text starts with, if Inline reads it.
+func entityAt(text string) string {
+	if end := strings.IndexByte(text[:min(len(text), len("&quot;"))], ';'); end > 0 && entities[text[:end+1]] != "" {
+		return text[:end+1]
+	}
+	return ""
+}
+
+// startsWhole reports whether an entity, a picture or an address in angle brackets is at a place of a
+// line, which marks can set off as they can text.
+func startsWhole(line string, at int, refs Refs) bool {
+	if at == len(line) || strings.IndexByte("&!<", line[at]) < 0 {
+		return false
+	}
+	_, size := linkAt(line, at, refs)
+	return size > 0 || entityAt(line[at:]) != ""
+}
+
 // startsText reports whether text that marks set off can start with a rune: a letter, a
 // digit, an opening bracket or quote, a code span, or marks of the other kind.
 func startsText(r rune) bool {
@@ -184,10 +263,13 @@ func standsFree(rest string) bool {
 	return rest == "" || unicode.IsSpace(next) || strings.ContainsRune(marks, next)
 }
 
-// undressed is a line without the marks that Inline reads.
+// undressed is a line without the marks that Inline reads, and with a space for a break.
 func undressed(line string) string {
 	var text strings.Builder
-	for _, run := range Inline(line) {
+	for _, run := range Inline(line, nil) {
+		if run.Break {
+			run.Text = " "
+		}
 		text.WriteString(run.Text)
 	}
 	return text.String()

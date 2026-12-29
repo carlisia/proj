@@ -79,7 +79,8 @@ type laid struct {
 // saidRow is what a line that a message is laid out in shows: a line of the message, and what it has
 // of a table.
 type saidRow struct {
-	line int
+	line   int
+	source string // the text of a line that is cut off where it is too long: code as Claude wrote it
 	tableRow
 }
 
@@ -106,60 +107,160 @@ func (m model) laidOut(said []string, width int) laid {
 // unknown there is no band: a fenced block is indented, and a code span keeps its marks.
 //
 // A line that takes more than one row goes on under its own text: past its indent, and
-// past the mark of a list item.
+// past the mark of a list item. A quote has a line at the left of each of its rows, an item of
+// a task list has its box alone, and a rule goes across the text.
 func (m model) saidLines(said []string, width int) laid {
 	band := m.mix(m.ink(gray), codeShare)
-	var lines [][]span
-	var rows []saidRow
 	fences := claude.Fences(said)
+	lines, rows := m.layOut(said, fences, width, band, claude.RefsOf(said, fences))
+	return laid{said, width, band, lines, rows}
+}
+
+// layOut lays some lines of a message out, whose claude.Fences are given, and the refs of all of it.
+func (m model) layOut(said []string, fences []claude.Fenced, width int, band color.Color, refs claude.Refs) (lines [][]span, rows []saidRow) {
+	plain := 0      // the first line that can start a heading with a line under it
+	underlined := 0 // the line under the heading that the lines before it are
 	for i := 0; ; i++ {
-		// What the line before was laid out in has no rows yet, unless that was a table.
+		// What the line before was laid out in has no rows yet, unless it has some of its own.
 		for len(rows) < len(lines) {
 			rows = append(rows, saidRow{line: i - 1})
 		}
 		if i == len(said) {
-			return laid{said, width, band, lines, rows}
+			return lines, rows
 		}
 		text := said[i]
+		hung := func(lead, rest []span) {
+			hang := spanWidth(lead)
+			for i, part := range wrapSpans(rest, width-hang) {
+				if i > 0 {
+					lead = []span{{strings.Repeat(" ", hang), normal}}
+				}
+				lines = append(lines, append(slices.Clip(lead), part...))
+			}
+		}
 		if t := claude.TableAt(said, fences, i); t.Lines > 0 {
 			edge := len(text) - len(strings.TrimLeft(text, " "))
 			if width-edge < minHangingText {
 				edge = 0
 			}
-			drawn, shows := layTable(t, edge, width, band)
+			drawn, shows := layTable(t, edge, width, band, refs)
 			lines = append(lines, drawn...)
 			for _, row := range shows {
-				rows = append(rows, saidRow{i + min(row.row, 1) + row.row, row})
+				rows = append(rows, saidRow{line: i + min(row.row, 1) + row.row, tableRow: row})
 			}
 			i += t.Lines - 1
 			continue
+		}
+		if fences[i] == claude.Outside && i >= plain && text != "" {
+			count, isHeading := claude.UnderlinedAt(said, fences, i)
+			if plain = i + count; isHeading {
+				underlined = plain
+				plain++
+			}
 		}
 		trimmed := strings.TrimSpace(text)
 		switch at := fences[i]; {
 		case at == claude.Opens || at == claude.Closes:
 		case at == claude.Inside:
 			lines = append(lines, codeRow(strings.ReplaceAll(text, "\t", tabSpaces), width, band))
+			rows = append(rows, saidRow{line: i, source: text})
 		case text == "":
 			lines = append(lines, nil)
+		case i < underlined:
+			lines = append(lines, wrapSpans(dressed(trimmed, bold, band, refs), width)...)
+		case i == underlined && i > 0:
 		case strings.HasPrefix(trimmed, "|"):
-			lines = append(lines, clip(dressed(text, normal, band), width))
-		case strings.HasPrefix(trimmed, "#"):
-			lines = append(lines, wrapSpans(dressed(strings.TrimLeft(trimmed, "# "), bold, band), width)...)
+			row := oneLine(dressed(text, normal, band, refs))
+			lines = append(lines, clip(row, width))
+			rows = append(rows, saidRow{line: i, source: textOf(row)})
+		case claude.IsRule(text):
+			lines = append(lines, []span{{strings.Repeat("\u2500", width) + ruleMark, dim}})
 		default:
-			lead := lineLead.FindString(text)
-			hang := lipgloss.Width(lead)
-			if hang == 0 || width-hang < minHangingText {
-				lines = append(lines, wrapSpans(dressed(text, normal, band), width)...)
+			if heading, isHeading := claude.HeadingOf(text); isHeading {
+				lines = append(lines, wrapSpans(dressed(heading, bold, band, refs), width)...)
 				continue
 			}
-			for i, part := range wrapSpans(dressed(text[len(lead):], normal, band), width-hang) {
-				if i > 0 {
-					lead = strings.Repeat(" ", hang)
+			lead := lineLead.FindString(text)
+			if _, isQuoted := claude.Unquoted(text[len(lead):]); isQuoted {
+				var quoted []string
+				for j := i; j < len(said) && fences[j] == claude.Outside; j++ {
+					rest := said[j]
+					if j == i {
+						rest = rest[len(lead):]
+					}
+					if rest, isQuoted = claude.Unquoted(rest); !isQuoted {
+						break
+					}
+					quoted = append(quoted, rest)
 				}
-				lines = append(lines, append([]span{{lead, normal}}, part...))
+				drawn, shows := m.layQuote(quoted, lead, width, band, refs)
+				for _, row := range shows {
+					row.line += i
+					rows = append(rows, row)
+				}
+				lines = append(lines, drawn...)
+				i += len(quoted) - 1
+				continue
+			}
+			if task, isTask := claude.TaskOf(text); isTask {
+				box := normal
+				if task.Done() {
+					box = m.muted()
+				}
+				first := []span{{task.Lead, normal}, {task.Box, box}, {" ", normal}}
+				if width-spanWidth(first) >= minHangingText {
+					hung(first, dressed(task.Text, normal, band, refs))
+				} else {
+					lines = append(lines, wrapSpans(append(first, dressed(task.Text, normal, band, refs)...), width)...)
+				}
+				continue
+			}
+			hang := lipgloss.Width(lead)
+			if hang == 0 || width-hang < minHangingText {
+				lines = append(lines, wrapSpans(dressed(text, normal, band, refs), width)...)
+				continue
+			}
+			hung([]span{{lead, normal}}, dressed(text[len(lead):], normal, band, refs))
+		}
+	}
+}
+
+// quoteLine is at the left of each row of a quote.
+const quoteLine = "\u2502"
+
+// layQuote lays the lines of a quote out after what the first one has before it, such as the mark of a
+// list item. They have no more marks of this quote, and the line that shows it is there while the text
+// beside it has room.
+func (m model) layQuote(quoted []string, lead string, width int, band color.Color, refs claude.Refs) (lines [][]span, rows []saidRow) {
+	edge := lipgloss.Width(lead)
+	inner := width - edge - len(" ") - lipgloss.Width(quoteLine)
+	if inner < minHangingText {
+		for i, line := range quoted {
+			for isQuoted := true; isQuoted; {
+				line, isQuoted = claude.Unquoted(line)
+			}
+			quoted[i] = line
+		}
+		return m.layOut(quoted, claude.Fences(quoted), width, band, refs)
+	}
+	lines, rows = m.layOut(quoted, claude.Fences(quoted), inner, band, refs)
+	moved := map[*table]bool{}
+	for i, line := range lines {
+		if i > 0 {
+			lead = strings.Repeat(" ", edge)
+		}
+		lines[i] = append([]span{{lead, normal}, {quoteLine, dim}, {" " + quoteMark, normal}}, line...)
+		for c := range rows[i].cells {
+			rows[i].cells[c].at += width - inner
+		}
+		if t := rows[i].in; t != nil && !moved[t] {
+			moved[t] = true
+			for c := range t.starts {
+				t.starts[c] += width - inner
 			}
 		}
 	}
+	return lines, rows
 }
 
 // codeRow is a line of code as a row of a width, on a band where the board has one, and cut off
@@ -176,16 +277,24 @@ func codeRow(code string, width int, band color.Color) []span {
 }
 
 // dressed reads the Markdown within a line into spans of a style: bold for what the line
-// sets off as strong, and slanted for what it emphasises.
-func dressed(line string, style lipgloss.Style, band color.Color) []span {
-	var spans []span
-	for _, run := range claude.Inline(line) {
+// sets off as strong, slanted for what it emphasises, struck through for what it strikes, and
+// underlined for a link. A break in the line is a span of its own, see segments.
+func dressed(line string, style lipgloss.Style, band color.Color, refs claude.Refs) []span {
+	runs := claude.Inline(line, refs)
+	spans := make([]span, 0, len(runs))
+	for _, run := range runs {
 		as := style
 		if run.Strong {
 			as = as.Bold(true)
 		}
 		if run.Emph {
 			as = as.Italic(true)
+		}
+		if run.Struck {
+			as = as.Strikethrough(true)
+		}
+		if run.Link {
+			as = as.Underline(true)
 		}
 		// A code span is on the band. Where the board has none to draw, it keeps its marks.
 		text := run.Text
@@ -211,14 +320,53 @@ func wrapText(text string, width int) []string {
 	}
 }
 
-// wrapSpans breaks a line of spans into lines of a width, at the places where wrapText
-// breaks its text.
-func wrapSpans(spans []span, width int) [][]span {
-	var whole strings.Builder
-	for _, s := range spans {
-		whole.WriteString(s.text)
+// lineBreak is the text of a span that a line of a message breaks at.
+const lineBreak = "\n"
+
+// segments splits the spans of a line where it breaks.
+func segments(spans []span) (all [][]span) {
+	from := 0
+	for i, s := range spans {
+		if s.text == lineBreak {
+			all, from = append(all, spans[from:i]), i+1
+		}
 	}
-	text := whole.String()
+	return append(all, spans[from:])
+}
+
+// oneLine is a line of spans with a space for each break.
+func oneLine(spans []span) []span {
+	spans = slices.Clone(spans)
+	for i := range spans {
+		if spans[i].text == lineBreak {
+			spans[i].text = " "
+		}
+	}
+	return spans
+}
+
+// textOf is the text of a line of spans.
+func textOf(spans []span) string {
+	var text strings.Builder
+	for _, s := range spans {
+		text.WriteString(s.text)
+	}
+	return text.String()
+}
+
+// wrapSpans breaks a line of spans into lines of a width: where it breaks of itself, and at the places
+// where wrapText breaks its text.
+func wrapSpans(spans []span, width int) [][]span {
+	var lines [][]span
+	for _, part := range segments(spans) {
+		lines = append(lines, wrapLine(part, width)...)
+	}
+	return lines
+}
+
+// wrapLine is wrapSpans for a line without breaks.
+func wrapLine(spans []span, width int) [][]span {
+	text := textOf(spans)
 	wrapped := wrapText(text, width)
 	plain := func() [][]span {
 		// The text is not what the spans hold, so it has the style of the first one.

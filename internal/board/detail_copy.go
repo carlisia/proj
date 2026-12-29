@@ -22,6 +22,8 @@ const (
 	codeMarks = "\u2062" // what follows is code
 	labelMark = "\u2063" // what comes before is a label
 	asideMark = "\u2064" // what follows is at the right end of the row, and not part of its text
+	quoteMark = "\u2061" // what comes before is the line at the left of a quote
+	ruleMark  = "\u200c" // the row is a line across the text
 )
 
 // tabSpaces is what the board draws for a tab in code.
@@ -34,7 +36,7 @@ const pullEvery = 50 * time.Millisecond
 // of that text left out between the two.
 func goesOn(spaces int) string { return cmp.Or(strings.Repeat(spaceMark, spaces), joinMark) }
 
-var unmark = strings.NewReplacer(spaceMark, "", joinMark, "", codeMarks, "", labelMark, "", asideMark, "")
+var unmark = strings.NewReplacer(spaceMark, "", joinMark, "", codeMarks, "", labelMark, "", asideMark, "", quoteMark, "", ruleMark, "")
 
 // unmarked is the text of a row as it is drawn.
 func unmarked(text string) string {
@@ -171,8 +173,9 @@ func (s *selection) isNone() bool {
 	return !s.moved || s.card != nil && s.x == s.card.pressed.x && s.y == s.card.pressed.y
 }
 
-// reach takes the selection to the pointer, on a card to the nearest cell of its text. Past an end of the message it goes to the row there, and
-// the message is to scroll while it can: up only for a selection that began in it.
+// reach takes the selection to the pointer, on a card to the nearest cell of its text. Past an end of
+// the message it goes to the row there, and the message is to scroll while it can: up only for a
+// selection that began in it.
 func (m *model) reach(x, y int) {
 	if c := m.copying.card; c != nil {
 		next := *m.copying
@@ -315,7 +318,7 @@ type textRow struct {
 	own   int    // the column that its own text starts in, after a label or an indent
 	aside int    // the column that asideMark is in, or the end of the row
 
-	labelled, code bool
+	labelled, code, quoted, rule bool
 
 	goesOn bool   // whether it goes on with the text of the row above
 	after  string // what comes between the two then
@@ -347,6 +350,10 @@ func readRow(spans []span) textRow {
 				r.own, r.labelled = at(), true
 			case asideMark:
 				r.aside = at()
+			case quoteMark:
+				r.own, r.quoted = at(), true
+			case ruleMark:
+				r.rule = true
 			default:
 				text.WriteRune(c)
 			}
@@ -356,21 +363,14 @@ func readRow(spans []span) textRow {
 	return r
 }
 
-// of gives a row the text that it shows, when that is a line of the message in one row: code as
-// Claude wrote it, and a line of a table.
+// of gives a row the whole text that it shows a part of, see saidRow.
 func (r textRow) of(line string) textRow {
-	whole := line
-	switch {
-	case r.code:
-		whole = strings.ReplaceAll(line, "\t", tabSpaces)
-	case strings.HasPrefix(strings.TrimSpace(line), "|"):
-		line = ""
-		for _, s := range dressed(whole, normal, nil) {
-			line += s.text
-		}
-		whole = line
-	default:
+	if line == "" {
 		return r
+	}
+	whole := line
+	if r.code {
+		whole = strings.ReplaceAll(line, "\t", tabSpaces)
 	}
 	shown := ansi.StringWidth(strings.TrimRight(r.text, " "))
 	r.source = line
@@ -382,9 +382,13 @@ func (r textRow) of(line string) textRow {
 
 // bounds narrows the columns of a row that are selected to those with text. A label is among them
 // only when the pointer was as far left as that, and the indent of code and of a row that goes on is
-// not. That of any other line is, in the message alone.
+// not. That of any other line is, in the message alone. What the board draws for a quote or a rule is
+// no text.
 func (r textRow) bounds(from, to, left int, said bool) (int, int) {
-	if r.goesOn || r.code || r.labelled && left >= r.own {
+	if r.rule {
+		return from, from
+	}
+	if r.goesOn || r.code || r.quoted || r.labelled && left >= r.own {
 		from = max(from, r.own)
 	}
 	if r.code {
@@ -487,6 +491,9 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 	var lines, asides []string
 	_, _, left := s.ends()
 	add := func(r textRow, from, to int, said bool) {
+		if r.rule {
+			return
+		}
 		part, aside := r.part(r.bounds(from, to, left, said))
 		if !said && !r.code {
 			part, aside = strings.Join(strings.Fields(part), " "), strings.Join(strings.Fields(aside), " ")
@@ -506,7 +513,7 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 		isCut = isCut || claude.IsCut(d.message[of.line])
 		switch p, isLeft := tables[of.in]; {
 		case of.in == nil:
-			add(readRow(d.all[row]).of(d.message[of.line]), from, to, true)
+			add(readRow(d.all[row]).of(of.source), from, to, true)
 		case isLeft && !p.inCell():
 			lines = append(lines, p.text(of.in)...)
 			asides = append(asides, make([]string, len(lines)-len(asides))...)
@@ -518,7 +525,7 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 				}
 				starts, ends := of.bounds(p, from, to)
 				part, _, _ := between(c.text, starts-c.at, ends-c.at)
-				if begun == of.in {
+				if begun == of.in && c.goesOn {
 					lines[len(lines)-1] += c.after + part
 					continue
 				}

@@ -24,7 +24,7 @@ func TestActivitySaid(t *testing.T) {
 	message := "\n\n## **Done.** See [the log](x)\n\n\n- one\n  - `two`\n\n" + fence + "go\n\tx := `y` // **z**\n" + fence + "\n" +
 		"| a | b |\r\n\u001b[31mred\u001b[0m\n \n\nWant the *rest*?\n\n"
 	want := []string{
-		"## **Done.** See the log", "", "- one", "  - `two`", "", fence + "go", "\tx := `y` // **z**", fence,
+		"## **Done.** See [the log](x)", "", "- one", "  - `two`", "", fence + "go", "\tx := `y` // **z**", fence,
 		"| a | b |", "red", "", "Want the *rest*?",
 	}
 	writeTranscript(t, strings.Join([]string{entry("An older one."), entry(message), bash}, "\n"))

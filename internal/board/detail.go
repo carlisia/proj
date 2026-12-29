@@ -499,7 +499,11 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 		return nil, message
 	}
 	plain := func(text string) []span {
-		spans := dressed(text, normal, band)
+		var refs claude.Refs
+		if strings.Contains(text, "][") {
+			refs = claude.RefsOf(s.did.Said, claude.Fences(s.did.Said))
+		}
+		spans := dressed(text, normal, band, refs)
 		for i := range spans {
 			spans[i].style = spans[i].style.UnsetBold().UnsetItalic()
 		}

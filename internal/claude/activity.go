@@ -603,10 +603,6 @@ func said(message string) (lines []string, earlier int) {
 			continue
 		}
 		text := printable(line)
-		if at == Outside {
-			// Where a link leads goes. In a fenced block it is the block's own text.
-			text = link.ReplaceAllString(text, "$1")
-		}
 		if text == "" && (len(lines) == 0 || lines[len(lines)-1] == "") {
 			continue
 		}
