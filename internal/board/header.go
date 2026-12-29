@@ -21,8 +21,15 @@ const (
 	maxMeters      = 4  // the most lines of the usage table; the last one is the empty line under the header
 	meterWidth     = 8
 
-	viewRow     = 0 // the line of the names of the views
-	categoryRow = 2 // that of the categories, in a header that listsCategories
+	// The lines of the names in the header, each with the line above and below it for the pill of
+	// the one that is lit. A header that is short has all of them on its one line.
+	viewRow     = 1
+	categoryRow = 4 // in a header that listsCategories
+
+	// pillPad is how many columns a name has on each side, which the pill of a lit one covers. It is
+	// tightPad in a header that is short, or that has no room for all it can say, see spaced.
+	pillPad  = 2
+	tightPad = 1
 
 	// usageGap is between the usage table and what is on its left.
 	usageGap = 2
@@ -48,11 +55,71 @@ func (m model) headerHeight() int {
 	if m.height < minHeight {
 		return 0
 	}
-	lines := 1
+	last := viewRow
 	if m.listsCategories() {
-		lines = categoryRow + 1
+		last = categoryRow
 	}
-	return max(lines, m.usageHeight()) + 1
+	return max(last+1, m.usageHeight()) + 1
+}
+
+// onNames tells whether a line of the screen belongs to the names on a line of the header: that
+// one, or above or below it, where a pill reaches.
+func (m model) onNames(y, line int) bool {
+	if m.short() {
+		return y == 0
+	}
+	return m.headerHeight() > 0 && y >= line-1 && y <= line+1
+}
+
+// spaced returns the board with the room that the names of the header have for a pill, which is one
+// for all of them: pillPad where everything that the header can say fits with it, and else tightPad.
+// Everything is that of both views, with the limits of every provider at their widest. So neither
+// another view nor another provider moves the names, and a wider terminal never brings them together.
+func (m model) spaced() model {
+	if m.padding > 0 {
+		return m
+	}
+	m.padding = tightPad
+	if m.short() {
+		return m
+	}
+	all, need := m, 0
+	all.padding, all.width = pillPad, math.MaxInt32
+	usage, height := all.fullUsage()
+	for _, v := range []view{sessionsView, projectsView} {
+		if v == sessionsView && m.opts.Sessions == nil {
+			continue
+		}
+		all.view = v
+		chips := all.headRow().chips
+		need = max(need, chips[len(chips)-1].end()+usage)
+		if names, _, at := all.categoryLine(); names != nil {
+			width := spanWidth(entrySpans(names))
+			if height >= at {
+				width += usage // reaches down to the pills of the categories
+			}
+			need = max(need, width)
+		}
+	}
+	if need <= m.width {
+		m.padding = pillPad
+	}
+	return m
+}
+
+// pad puts the room for a pill on both sides of a name of a header that is spaced.
+func (m model) pad(name string) string {
+	pad := strings.Repeat(" ", m.padding)
+	return pad + name + pad
+}
+
+// lead is where the room for the first name of a line starts, so that its text is in column pillPad.
+// A header that is short starts at the edge.
+func (m model) lead() int {
+	if m.short() {
+		return 0
+	}
+	return pillPad - m.padding
 }
 
 // listsCategories tells whether the header has a line of the categories, which it has over the
@@ -66,6 +133,7 @@ func (m model) short() bool { return m.height < minHeight && m.height >= minChip
 // header sums up the board: its views, what is used of the plan, and over the sessions their
 // groups, or over the projects their categories and filters.
 func (m model) header() string {
+	m = m.spaced()
 	if m.short() {
 		filters := m.filterSpans(m.headRow().chips)
 		if m.view == sessionsView {
@@ -76,44 +144,52 @@ func (m model) header() string {
 		}
 		return row(m.width, nil, filters, []span{{ansi.Truncate(m.in(m.category), m.width-spanWidth(filters), "..."), bold}})
 	}
-	lines, last := make([][]span, m.headerHeight()), 0 // the left side of each
+	lines := make([][]span, m.headerHeight()) // the left side of each
+	lead := span{strings.Repeat(" ", m.lead()), normal}
+	lines[viewRow] = []span{lead}
 	top := m.headRow()
 	for _, v := range top.names {
 		lines[viewRow] = append(lines[viewRow], m.tab(v.view == m.view, span{strings.TrimSpace(v.text), normal})...)
 	}
-	if lines[viewRow] = append(lines[viewRow], top.in...); len(lines[viewRow]) > 0 {
-		lines[viewRow] = append(lines[viewRow], span{divider, m.muted()})
+	if lines[viewRow] = append(lines[viewRow], top.in...); len(lines[viewRow]) > 1 {
+		lines[viewRow] = append(lines[viewRow], span{m.pad(rule), m.lineStyle()})
 	}
 	lines[viewRow] = append(lines[viewRow], m.filterSpans(top.chips)...)
 	if names, _, at := m.categoryLine(); names != nil {
-		lines[at], last = entrySpans(names), at
+		lines[at] = append([]span{lead}, entrySpans(names)...)
+		lines[at-1], lines[at+1] = pillEdges(lines[at])
 	}
-	table := m.usageTable(func(height int) int {
-		if height > last {
-			return m.width - usageGap - max(spanWidth(lines[viewRow]), spanWidth(lines[last]))
+	lines[viewRow-1], lines[viewRow+1] = pillEdges(lines[viewRow])
+	room := func(height int) int {
+		left := spanWidth(lines[viewRow])
+		if height >= categoryRow && m.listsCategories() {
+			left = max(left, spanWidth(lines[categoryRow]))
 		}
-		return m.width - usageGap - spanWidth(lines[viewRow])
-	})
+		return m.width - usageGap - left
+	}
+	table := m.usageTable(room)
+	limits := m.provider().limits
+	// The age goes before the first limit, over the names, where only the pill of a lit one can be
+	// in its way. The table gives way to it: limits that are old do not show without it.
+	aged := []span{{m.howOld(limits, time.Now()), m.muted()}, {"   ", normal}}
+	beside := m.width - usageGap - spanWidth(lines[0])
+	if aged[0].text == "" {
+		aged = nil
+	} else if table != nil && spanWidth(table[0])+spanWidth(aged) > beside {
+		table = m.usageTable(func(height int) int { return min(room(height), beside-spanWidth(aged)) })
+	}
 	ends := make([][]span, len(lines))
 	copy(ends, table)
-	limits := m.provider().limits
-	aged := false
-	if age := m.howOld(limits, time.Now()); age != "" && table != nil {
-		aged = true
-		ends[1] = append([]span{{age, m.muted()}, {"   ", normal}}, ends[1]...)
-		if len(table) < 2 {
-			ends[1] = ends[1][:1]
+	if aged != nil && table != nil {
+		// The reason comes last, into room that the rest of its line leaves, so it moves nothing.
+		if reason := limits.Unknown + ", "; limits.Unknown != "" && lipgloss.Width(reason)+spanWidth(aged)+spanWidth(ends[0]) <= beside {
+			aged[0].text = reason + aged[0].text
 		}
-	}
-	// The reason comes last, into room that the rest of its line leaves, so it moves nothing.
-	if reason := limits.Unknown + ", "; aged && limits.Unknown != "" &&
-		spanWidth(lines[1])+usageGap+lipgloss.Width(reason)+spanWidth(ends[1]) <= m.width {
-		ends[1][0].text = reason + ends[1][0].text
+		ends[0] = append(aged, ends[0]...)
 	}
 	drawn := make([]string, len(lines))
 	for i := range lines {
-		// The last line is empty, but for a table that is as high as the header.
-		if i < len(lines)-1 || ends[i] != nil {
+		if lines[i] != nil || ends[i] != nil {
 			drawn[i] = row(m.width, nil, lines[i], ends[i])
 		}
 	}
@@ -128,14 +204,12 @@ type headRow struct {
 	chips []chip
 }
 
-// divider stands between the views and the chips.
-const divider = " " + rule + " "
-
 // headRow lays out the row. What has no room goes in this order: the names of the chips, the
 // category, the names of the views, and then open and everything, unless that is the one that is
 // on. The marks and the counts of the others stay. The first two also go where the usage table
 // would not fit in its narrowest form. No provider moves any of it when it takes its turn.
 func (m model) headRow() headRow {
+	m = m.spaced()
 	need := 0
 	if width := m.leastUsage(); width > 0 {
 		need = usageGap + width
@@ -150,16 +224,16 @@ func (m model) headRow() headRow {
 			need = lipgloss.Width(m.in(m.category))
 		}
 	case row.names == nil:
-		row.names = []viewName{{view: projectsView, text: fmt.Sprintf(" PROJECTS %d ", m.count(everything))}}
+		row.names = []viewName{{view: projectsView, text: m.pad(fmt.Sprintf("PROJECTS %d", m.count(everything))), x: m.lead()}}
 	}
 	if m.view == projectsView && !m.short() && !m.listsCategories() && len(m.categories) > 0 {
-		row.in = []span{{strings.TrimPrefix(m.in(m.category), " ") + " ", normal}}
+		row.in = []span{{m.pad(strings.TrimSpace(m.in(m.category))), normal}}
 	}
 	end := func(names bool) int {
-		x := spanWidth(row.in)
+		x := m.lead() + spanWidth(row.in)
 		if len(row.names) > 0 {
 			last := row.names[len(row.names)-1]
-			x += last.x + lipgloss.Width(last.text) + lipgloss.Width(divider)
+			x += last.x - m.lead() + lipgloss.Width(last.text) + lipgloss.Width(m.pad(rule))
 		}
 		row.chips = m.chips(x, names)
 		return row.chips[len(row.chips)-1].end()
@@ -179,7 +253,7 @@ func (m model) headRow() headRow {
 	for _, f := range []filter{open, everything} {
 		if at > m.width && m.view == projectsView && f != m.filter {
 			row.chips = slices.DeleteFunc(row.chips, func(c chip) bool { return c.filter == f })
-			at = 0
+			at = m.lead()
 			for i := range row.chips {
 				row.chips[i].x = at
 				at = row.chips[i].end()
@@ -273,13 +347,13 @@ func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []u
 }
 
 // usageHeight is how many lines the header has for the usage table, over its empty one: as many as
-// the provider with the most needs, so that usageKey moves nothing, and at least two, for the age.
+// the provider with the most needs, so that usageKey moves nothing.
 func (m model) usageHeight() int {
 	providers, _ := m.cycle()
 	if m.width < minMetersWidth || len(providers) == 0 {
 		return 0
 	}
-	most := 2
+	most := 0
 	for _, p := range providers {
 		rows, _ := m.usageRows(p.limits, time.Now(), maxMeters-1)
 		most = max(most, len(rows))
@@ -442,6 +516,32 @@ func (m model) leastUsage() int {
 	return least
 }
 
+// fullUsage is how wide the usage table is with all that it can say, with the gap before it, and how
+// high, whichever provider is up. What is to come of a limit counts as the widest that it is but for
+// one that is used up, so that no hour of the day makes it another width. It is zero where there are
+// no limits.
+func (m model) fullUsage() (width, height int) {
+	providers, _ := m.cycle()
+	for _, p := range providers {
+		rows, more := m.usageRows(p.limits, time.Now(), maxMeters)
+		names, words, next := 0, 0, len("runs out Wed 12 PM")
+		for _, r := range rows {
+			if r.words != "" {
+				words = lipgloss.Width(r.words)
+				continue
+			}
+			names, next = max(names, lipgloss.Width(r.name)), max(next, len(r.next))
+		}
+		full := usageGap + meterWidth + 1 + len("100%") + usageGap + next
+		if names == 0 {
+			full = min(full, words) // which can be cut
+		}
+		width = max(width, usageGap+names+full+sideWidth(providers, more))
+		height = max(height, len(rows))
+	}
+	return width, height
+}
+
 // howOld is the age that limits show, or "" for those that are new enough to go without one or
 // that have nothing left to show.
 func (m model) howOld(limits usage.Limits, now time.Time) string {
@@ -522,10 +622,12 @@ func clock(t, now time.Time) string {
 	return t.Format("Mon 3 PM")
 }
 
-// tab draws a name of the header with a space on each side. One that is lit is on deep, and on a
-// board that is Rounded it has half circles in the place of the spaces.
+// tab draws a name of the header with the room for its pill on each side. One that is lit is on
+// deep, and in a short header on a board that is Rounded it has half circles in the place of the
+// spaces. The header is spaced.
 func (m model) tab(lit bool, name ...span) []span {
-	left, right := span{" ", normal}, span{" ", normal}
+	pad := strings.Repeat(" ", m.padding)
+	left, right := span{pad, normal}, span{pad, normal}
 	if lit {
 		ground := m.deepGround()
 		for i, s := range name {
@@ -535,11 +637,33 @@ func (m model) tab(lit bool, name ...span) []span {
 			name[i].style = s.style.Background(ground)
 		}
 		left.style, right.style = normal.Background(ground), normal.Background(ground)
-		if edge := normal.Foreground(ground); m.opts.Rounded {
+		if edge := normal.Foreground(ground); m.opts.Rounded && m.short() {
 			left, right = span{"\ue0b6", edge}, span{"\ue0b4", edge}
 		}
 	}
 	return append(append([]span{left}, name...), right)
+}
+
+// pillEdges returns what goes above and below a line of names: half a line of the ground of each
+// that is lit, with its corners cut off. They end with the last pill.
+func pillEdges(line []span) (above, below []span) {
+	gap := 0
+	for i := 0; i < len(line); {
+		if !hasBackground(line[i].style) {
+			gap += lipgloss.Width(line[i].text)
+			i++
+			continue
+		}
+		before := span{strings.Repeat(" ", gap), normal}
+		above, below, gap = append(above, before), append(below, before), 0
+		ink, width := normal.Foreground(line[i].style.GetBackground()), 0
+		for ; i < len(line) && hasBackground(line[i].style); i++ {
+			width += lipgloss.Width(line[i].text)
+		}
+		above = append(above, span{"\u2597" + strings.Repeat("\u2584", width-2) + "\u2596", ink})
+		below = append(below, span{"\u259d" + strings.Repeat("\u2580", width-2) + "\u2598", ink})
+	}
+	return above, below
 }
 
 // filterSpans draws chips. Their marks have the colors of the states, also on the one that is
@@ -547,7 +671,7 @@ func (m model) tab(lit bool, name ...span) []span {
 func (m model) filterSpans(chips []chip) []span {
 	var spans []span
 	for _, c := range chips {
-		name, rest := []span(nil), c.text
+		name, rest := []span(nil), strings.TrimSpace(c.text)
 		style := normal
 		if c.count == 0 {
 			style = m.muted()

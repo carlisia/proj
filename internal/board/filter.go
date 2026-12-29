@@ -106,7 +106,7 @@ type chip struct {
 	count  int
 	lit    bool
 	x      int
-	text   string
+	text   string // with the room for a pill on each side
 }
 
 // filterGroups has the group of the list that a filter lets through, whose mark and name are
@@ -141,11 +141,11 @@ func (m model) chips(x int, names bool) []chip {
 				c.text += " " + groups[c.group].name
 			}
 		}
-		c.x, c.text = x, fmt.Sprintf("%s %d", c.text, c.count)
+		c.x, c.text = x, m.pad(fmt.Sprintf("%s %d", c.text, c.count))
 		x, chips[i] = c.end(), c
 	}
 	return chips
 }
 
-// end is where the next thing after a chip starts. A chip has a space on each side.
-func (c chip) end() int { return c.x + lipgloss.Width(c.text) + 2 }
+// end is where the next thing after a chip starts.
+func (c chip) end() int { return c.x + lipgloss.Width(c.text) }

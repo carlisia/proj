@@ -89,7 +89,7 @@ func (m model) footer(name string) string {
 	if len(lines) == 0 {
 		note := ""
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   only %s (%s)", m.chips(0, true)[m.filter].text, filterKey)
+			note = fmt.Sprintf("   only %s (%s)", strings.TrimSpace(m.chips(0, true)[m.filter].text), filterKey)
 		}
 		lines = []string{name + dim.Render(m.selectedIn()+note)}
 	}

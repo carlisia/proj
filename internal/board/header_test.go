@@ -331,7 +331,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 		t.Errorf("a click on needs you: filter %d, %d cards", m.filter, len(slices.Concat(m.cards...)))
 	}
 	// A card is where it is drawn, under the filters.
-	m = tap(m, "All")
+	m = press(tap(m, "All"), "g")
 	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, "  b") })
 	x := strings.Index(strings.Split(ansi.Strip(m.render()), "\n")[y], "  b")
 	if m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}); m.selected().Name != "P-002 b" {
@@ -379,7 +379,7 @@ func limitsInTheHeader(t *testing.T) {
 	}
 
 	limits.At = time.Now().Add(-25 * time.Minute)
-	if out := top(); strings.Count(out, "25m ago   Fable") != 1 {
+	if out := top(); strings.Count(out, "25m ago   Week") != 1 {
 		t.Errorf("no age in:\n%s", out)
 	}
 	limits.Each[1].Resets = time.Now().Add(-time.Second)
@@ -469,7 +469,7 @@ func TestLimitsRefresh(t *testing.T) {
 	}
 }
 
-// The categories are under the row of the filters, with an empty line over and under them.
+// The categories are three lines under the filters, and the headings two under the categories.
 func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "b"), "personal/P-001 a", "work/P-001 b")
 	m = update(m, m.loadSessions()())
@@ -478,7 +478,7 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
 			at := categoryRow
-			if strings.TrimSpace(lines[at]) != "All 2  personal 1  work 1" || at != viewRow+2 || strings.TrimSpace(lines[at-1]+lines[at+1]) != "" || m.headerHeight() != at+2 {
+			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.Contains(closer(lines[1]), "  Open 1  ") || !strings.HasPrefix(lines[6], "BACKLOG ") || m.headerHeight() != 6 {
 				t.Errorf("%dx%d has the categories on line %d:\n%s", width, height, at, strings.Join(lines[:m.headerHeight()], "\n"))
 			}
 			if on := onChip(m, idle); on.filter != idle {

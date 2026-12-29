@@ -90,6 +90,7 @@ type categoryEntry struct {
 // it starts. A short header has it at the right end of the line of the filters. There is none
 // in a header that has no such line, and in a short one without room for it.
 func (m model) categoryLine() (entries []categoryEntry, x, y int) {
+	m = m.spaced()
 	switch {
 	case !m.listsCategories() || m.headerHeight() == 0:
 		return nil, 0, 0
@@ -97,16 +98,16 @@ func (m model) categoryLine() (entries []categoryEntry, x, y int) {
 		entries = m.categoryEntries(m.width - spanWidth(m.filterSpans(m.headRow().chips)))
 		return entries, m.width - spanWidth(entrySpans(entries)), 0
 	}
-	if entries = m.categoryEntries(m.width); entries == nil {
+	if entries = m.categoryEntries(m.width - m.lead()); entries == nil {
 		entries = []categoryEntry{{m.category, m.categoryName(m.category)}}
 	}
-	return entries, 0, categoryRow
+	return entries, m.lead(), categoryRow
 }
 
 // categoryAt returns the category that a tap at a point goes to, if there is one.
 func (m model) categoryAt(x, y int) (category string, found bool) {
 	entries, at, line := m.categoryLine()
-	if y != line {
+	if entries == nil || !m.onNames(y, line) {
 		return "", false
 	}
 	for _, entry := range entries {
@@ -150,7 +151,7 @@ func (m model) categoryEntries(room int) []categoryEntry {
 		}
 		last := len(shown)
 		if last < most {
-			count := fmt.Sprintf(" %d more%s ", most-last, moreRight)
+			count := m.pad(fmt.Sprintf("%d more%s", most-last, moreRight))
 			shown = append(shown, categoryEntry{names[next].to, []span{{count, m.muted()}}})
 		}
 		if spanWidth(entrySpans(shown)) <= room {

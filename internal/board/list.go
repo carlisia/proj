@@ -630,17 +630,19 @@ type viewName struct {
 }
 
 // viewNames lays out the names of the two views, each with how many it has. There are none on
-// a board that does not look at sessions, which has the projects alone. Each has a space on both
-// sides, for the ends of the one that is lit, and nothing between them.
+// a board that does not look at sessions, which has the projects alone. Each has the room for a
+// pill on both sides, and nothing between them.
 func (m model) viewNames() []viewName {
+	m = m.spaced()
 	if m.opts.Sessions == nil {
 		return nil
 	}
 	names := []viewName{
-		{view: sessionsView, text: fmt.Sprintf(" SESSIONS %d ", m.countOpen(everything))},
-		{view: projectsView, text: fmt.Sprintf(" PROJECTS %d ", m.count(everything))},
+		{view: sessionsView, text: m.pad(fmt.Sprintf("SESSIONS %d", m.countOpen(everything)))},
+		{view: projectsView, text: m.pad(fmt.Sprintf("PROJECTS %d", m.count(everything)))},
 	}
-	names[1].x = lipgloss.Width(names[0].text)
+	names[0].x = m.lead()
+	names[1].x = names[0].x + lipgloss.Width(names[0].text)
 	return names
 }
 

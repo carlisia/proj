@@ -26,10 +26,10 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		t.Errorf("rows %s, want %s", got, want)
 	}
 	out := listText(m)
-	counts := " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 "
+	counts := "! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1"
 	at := 0
 	for _, want := range []string{
-		" SESSIONS 8  PROJECTS 4  \u2502 " + counts,
+		roomy("SESSIONS 8  PROJECTS 4  \u2502  " + counts),
 		"NEEDS YOU 3", "Garden shed", "fence quote", "recipe book", "UNREAD 1", "Kiln",
 		"WORKING 2", "Bread", "seed list", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
 	} {
@@ -58,7 +58,7 @@ func TestListRows(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
 	look.sessions["s10"] = rex.OpenSession{Label: "F1 - choir notes", State: "done"}
-	m = update(m, look)
+	m = update(update(m, tea.WindowSizeMsg{Width: 130, Height: 40}), look)
 	body := strings.Split(listText(m), "\n")[m.headerHeight():]
 	want := []string{
 		"NEEDS YOU 3",
@@ -337,7 +337,7 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s: a worker that waits moved its session", got, want)
 	}
-	if counts := " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 "; !strings.Contains(ansi.Strip(m.render()), counts) {
+	if counts := roomy("! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1"); !strings.Contains(ansi.Strip(m.render()), counts) {
 		t.Errorf("the header lacks %q:\n%s", counts, ansi.Strip(m.render()))
 	}
 	out := listText(m)
@@ -435,7 +435,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{" ! needs you 1  + unread 2 ", "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
+	for _, want := range []string{roomy("! needs you 1  + unread 2"), "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
 		}

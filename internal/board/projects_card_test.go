@@ -476,9 +476,9 @@ func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
 							}
 						}
 					}
-					want := 6 // of the view, the filter and the category
+					want := 0 // the pills of three lines have corners of their own
 					if m.short() {
-						want = 4
+						want = 4 // of the filter and the category
 					}
 					if ends != want {
 						t.Errorf("%v, filter %d: %d ends are round, want %d", size, on, ends, want)

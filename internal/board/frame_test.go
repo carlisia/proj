@@ -288,7 +288,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Fatalf("the projects have %d cards, %q in the selected column", len(slices.Concat(m.cards...)), got)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{" SESSIONS 3  PROJECTS 2  \u2502  All 2  Open 1  ! needs you 0  + unread 1  * working 0  o idle 0 ", "+ unread"} {
+	for _, want := range []string{roomy("SESSIONS 3  PROJECTS 2  \u2502  All 2  Open 1  ! needs you 0  + unread 1  * working 0  o idle 0"), "+ unread"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the projects lack %q:\n%s", want, out)
 		}
@@ -298,9 +298,9 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 			t.Errorf("the projects have %q:\n%s", not, out)
 		}
 	}
-	// The columns are those of the statuses, and the header ends in an empty line above them.
+	// The columns are those of the statuses, right under the pills of the header.
 	lines := strings.Split(out, "\n")
-	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "BACKLOG 1") || strings.TrimSpace(lines[m.headerHeight()-1]) != "" {
+	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "BACKLOG 1") || m.headerHeight() != viewRow+2 {
 		t.Errorf("under the header come %q and %q", lines[m.headerHeight()-1], heads)
 	}
 	if w, h := lipgloss.Size(out); w > m.width || h != m.height {
@@ -1167,16 +1167,16 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 		width, height int
 		plan          bool // whether the board reads the limits of the plan
 		limits        []claude.Limit
-		header        int    // how many lines the header has, with the empty one it ends with
+		header        int    // how many lines the header has
 		last          string // what the last one that says something says
 	}{
 		{"the limits of the week", 169, 30, true, week, 3, "Fable"},
 		{"a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 4, "Fable"},
 		{"one limit", 169, 46, true, week[:1], 3, "SESSIONS 8"},
-		{"no limit read", 169, 46, true, nil, 2, "SESSIONS 8"},
-		{"no limits", 169, 46, false, nil, 2, "SESSIONS 8"},
-		{"as narrow as the detail gets", 118, 46, true, week, 3, "+1 more"},
-		// The header of a low terminal is one line, and has no empty one under it.
+		{"no limit read", 169, 46, true, nil, 3, "SESSIONS 8"},
+		{"no limits", 169, 46, false, nil, 3, "SESSIONS 8"},
+		{"as narrow as the detail gets", 118, 46, true, week, 3, "Fable"},
+		// The header of a low terminal is one line.
 		{"a low terminal", 169, 20, true, week, 1, "! needs you 3"},
 		{"a lower one", 169, 9, true, week, 0, ""},
 	} {
@@ -1192,9 +1192,10 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 				t.Helper()
 				lines := strings.Split(ansi.Strip(m.render()), "\n")
 				top := m.headerHeight()
-				said := max(top-2, 0) // the last line that says something
-				if top != tt.header || top > 0 && !strings.Contains(strings.Join(lines[:said+1], ""), tt.last) || top > 1 && strings.TrimSpace(lines[top-1]) != "" {
-					t.Fatalf("the header has %d lines, want %d: the last that says something with %q, and an empty one after it:\n%s",
+				// Its last line has no words, but at most the lower edge of a pill.
+				said := max(top-2, 0)
+				if top != tt.header || top > 0 && !strings.Contains(strings.Join(lines[:said+1], ""), tt.last) || top > 1 && strings.Trim(lines[top-1], " \u259d\u2580\u2598") != "" {
+					t.Fatalf("the header has %d lines, want %d: the last that says something with %q, and one without words after it:\n%s",
 						top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
 				}
 				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))

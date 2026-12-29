@@ -65,6 +65,9 @@ var (
 	// and on body, where faint text does not.
 	slate = hue{rgb(0xa8adbd), rgb(0x5f6775)}
 
+	// outline is for the line between the views and the filters.
+	outline = hue{rgb(0x3a4152), rgb(0xc4c9d3)}
+
 	// rail is for the part of a limit's bar that is not used.
 	rail = hue{rgb(0x525866), rgb(0xb3b8c2)}
 )
@@ -105,6 +108,15 @@ func (m model) muted() lipgloss.Style {
 		return dim
 	}
 	return normal.Foreground(m.strong(slate))
+}
+
+// lineStyle is the style of a line of the board's own. A terminal that has 16 colors, or does not tell
+// its background, gets it as the lesser text.
+func (m model) lineStyle() lipgloss.Style {
+	if m.background == nil || fewColors() {
+		return m.muted()
+	}
+	return normal.Foreground(m.ink(outline))
 }
 
 // deepGround is the ground of what is selected in either view. A terminal that does not

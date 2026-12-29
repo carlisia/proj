@@ -127,6 +127,7 @@ type model struct {
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
 	seen          *seen              // what the user has looked at, and what they cleared
 	drawn         *drawn             // the board as View last returned it
+	padding       int                // the room for a pill beside a name of the header, see spaced
 	retries       map[string]attempt // the notices whose command failed, by their key in told
 
 	all    []project.Project // those of every category
@@ -528,7 +529,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 func (m model) click(x, y int) (model, tea.Cmd) {
 	m.hush()
 	m.held.key, m.held.unsorted, m.aimed = "", false, aim{}
-	if y == viewRow && !m.short() && m.headerHeight() > 0 {
+	if m.onNames(y, viewRow) && !m.short() {
 		for _, name := range m.headRow().names {
 			if x >= name.x && x < name.x+lipgloss.Width(name.text) {
 				m.show(name.view)
@@ -536,8 +537,9 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 			}
 		}
 	}
+	onChips := m.onNames(y, viewRow)
 	if m.view == sessionsView {
-		if y == viewRow && m.headerHeight() > 0 {
+		if onChips {
 			for _, c := range m.headRow().chips {
 				if x >= c.x && x < c.end() {
 					m.goToGroup(c.group)
@@ -551,7 +553,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 		m.goToCategory(category)
 		return m, nil
 	}
-	if y == viewRow && m.headerHeight() > 0 {
+	if onChips {
 		for _, c := range m.headRow().chips {
 			if x >= c.x && x < c.end() {
 				m.setFilter(c.filter)

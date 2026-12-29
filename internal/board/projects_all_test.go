@@ -78,7 +78,7 @@ func TestAllHasTheColumnsOfEveryCategory(t *testing.T) {
 	}
 	statuses["personal/P-030 one"] = "done"
 	m, _ := allBoard(t, Options{}, statuses, "empty")
-	if got, want := categoryLine(m), " All 35  career 16  empty 0  personal 2  research 17"; got != want {
+	if got, want := categoryLine(m)+"  ", roomy("All 35  career 16  empty 0  personal 2  research 17"); got != want {
 		t.Errorf("the header has %q, want %q", got, want)
 	}
 	if m.count(everything) != 35 {
@@ -324,7 +324,7 @@ func TestAllIsNotTheCategoryAll(t *testing.T) {
 		opts := Options{CategoryFile: file}
 		folders := []string{name + "/P-001 a", "work/P-001 b"}
 		m, _ := filedBoard(t, opts, folders...)
-		if got, want := categoryLine(m), " All 2  "+name+"/ 1  work 1"; got != want {
+		if got, want := categoryLine(m), "  All 2    "+name+"/ 1    work 1"; got != want {
 			t.Errorf("the header has %q, want %q", got, want)
 		}
 		for _, want := range []struct{ up, cards string }{{name, "P-001 a"}, {"work", "P-001 b"}, {project.All, "P-001 a, P-001 b"}} {
@@ -355,7 +355,7 @@ func TestAllGoesWithTheCategories(t *testing.T) {
 	if err := os.Rename(filepath.Join(root, "work"), filepath.Join(t.TempDir(), "work")); err != nil {
 		t.Fatal(err)
 	}
-	if m = reload(m); m.category != "personal" || topLine(m) != "PROJECTS 1 in personal" {
+	if m = reload(m); m.category != "personal" || topLine(m) != "PROJECTS 1    in personal" {
 		t.Errorf("with one category left %q is up under %q", m.category, topLine(m))
 	}
 	for _, flat := range [][]string{{"P-001 a"}, {"work/P-001 a"}} {

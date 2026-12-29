@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -258,8 +259,29 @@ func withCleared(m model, ids ...string) model {
 // onChip clicks on the chip of a filter.
 func onChip(m model, f filter) model {
 	c := m.headRow().chips[f]
-	return update(m, tea.MouseClickMsg{X: c.x + 1, Y: viewRow, Button: tea.MouseLeft})
+	return update(m, tea.MouseClickMsg{X: c.x + 1, Y: namesRow(m), Button: tea.MouseLeft})
 }
+
+// namesRow is the line of the header that has the filters or the groups.
+func namesRow(m model) int {
+	if m.short() {
+		return 0
+	}
+	return viewRow
+}
+
+// roomy returns the names of a short header as one of three lines has them, with the room for a
+// pill around each.
+func roomy(names string) string {
+	return "  " + strings.ReplaceAll(strings.TrimSpace(names), "  ", "    ") + "  "
+}
+
+// closer returns the names of a header two columns apart, whatever their distance is.
+func closer(names string) string {
+	return strings.TrimSpace(wideGap.ReplaceAllString(names, "  "))
+}
+
+var wideGap = regexp.MustCompile(` {2,}`)
 
 // laneOf returns the place of a column on the screen.
 func laneOf(t *testing.T, m model, column int) lane {
@@ -275,5 +297,5 @@ func laneOf(t *testing.T, m model, column int) lane {
 // chipsText is the part of the header's row that has the chips, as it is drawn.
 func chipsText(m model) string {
 	chips := m.headRow().chips
-	return ansi.Cut(ansi.Strip(strings.Split(m.header(), "\n")[viewRow]), chips[0].x, chips[len(chips)-1].end())
+	return ansi.Cut(ansi.Strip(strings.Split(m.header(), "\n")[namesRow(m)]), chips[0].x, chips[len(chips)-1].end())
 }
