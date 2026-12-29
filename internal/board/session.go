@@ -124,8 +124,10 @@ func (m model) session(p project.Project) (s session, isOpen bool) { return m.se
 
 // sessionAt returns the open session whose target has a key.
 func (m model) sessionAt(at string) (s session, isOpen bool) {
-	if i := slices.IndexFunc(m.sessions, func(s session) bool { return key(s.target) == at }); i >= 0 {
-		return m.sessions[i], true
+	for i := range m.sessions { // by index, since a session is large to copy
+		if key(m.sessions[i].target) == at {
+			return m.sessions[i], true
+		}
 	}
 	return session{}, false
 }

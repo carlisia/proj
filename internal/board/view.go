@@ -45,8 +45,10 @@ func (m model) render() string {
 	if m.headerHeight() > 0 {
 		header = m.header() + "\n"
 	}
-	body := m.renderSessions()
-	if m.view == projectsView {
+	body := ""
+	if m.view == sessionsView {
+		body = m.renderSessions()
+	} else {
 		var views []string
 		for _, l := range m.lanes() {
 			views = append(views, m.renderLane(l))
@@ -91,7 +93,7 @@ func (m model) footer(name string) string {
 	if len(lines) == 0 {
 		note := ""
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
-			note = fmt.Sprintf("   only %s (%s)", strings.TrimSpace(m.chips(0, true)[m.filter].text), filterKey)
+			note = fmt.Sprintf("   only %s (%s)", strings.TrimSpace(m.layChips(m.chips(), 0, true)[m.filter].text), filterKey)
 		}
 		lines = []string{name + dim.Render(m.selectedIn()+m.closedNote()+note)}
 	}

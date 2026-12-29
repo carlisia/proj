@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 
 	"charm.land/lipgloss/v2"
 
@@ -39,8 +40,11 @@ func (s session) passes(f filter) bool {
 }
 
 func (m model) passes(p project.Project, f filter) bool {
+	if f == everything {
+		return true
+	}
 	s, isOpen := m.session(p)
-	return f == everything || isOpen && s.passes(f)
+	return isOpen && s.passes(f)
 }
 
 // count returns how many cards here a filter lets through.
@@ -52,6 +56,24 @@ func (m model) count(f filter) int {
 		}
 	}
 	return n
+}
+
+// counts returns what count does for every filter, with one look at the session of each card.
+func (m model) counts() (each [filters]int) {
+	for _, p := range m.all {
+		if !m.here(p) {
+			continue
+		}
+		each[everything]++
+		if s, isOpen := m.session(p); isOpen {
+			for f := open; f < filters; f++ {
+				if s.passes(f) {
+					each[f]++
+				}
+			}
+		}
+	}
+	return each
 }
 
 // countOpen returns how many open sessions a filter lets through, those of no project too.
@@ -113,28 +135,32 @@ type chip struct {
 // those of its chip. It has none for everything and open, which are of several groups.
 var filterGroups = [filters]group{needsYou: groupNeedsYou, unread: groupUnread, working: groupWorking, idle: groupIdle}
 
-// chips lays out the chips of the view that is up from left to right, from x on: each as its
-// mark, its name and how many cards or sessions it has, or without the names of those that have
-// a mark.
-func (m model) chips(x int, names bool) []chip {
-	var chips []chip
+// chips has the chips of the view that is up, for layChips to put in their places.
+func (m model) chips() []chip {
 	if m.view == sessionsView {
-		chips = m.groupChips()
-	} else {
-		for f := range filters {
-			c := chip{filter: f, count: m.count(f), lit: f == m.filter}
-			switch f {
-			case everything:
-				c.text = allLabel
-			case open:
-				c.text = "Open"
-			default:
-				c.group = filterGroups[f]
-				c.mark = groups[c.group].mark
-			}
-			chips = append(chips, c)
-		}
+		return m.groupChips()
 	}
+	var chips []chip
+	for f, count := range m.counts() {
+		c := chip{filter: filter(f), count: count, lit: filter(f) == m.filter}
+		switch c.filter {
+		case everything:
+			c.text = allLabel
+		case open:
+			c.text = "Open"
+		default:
+			c.group = filterGroups[f]
+			c.mark = groups[c.group].mark
+		}
+		chips = append(chips, c)
+	}
+	return chips
+}
+
+// layChips lays out chips from left to right, from x on: each as its mark, its name and how many
+// cards or sessions it has, or without the names of those that have a mark.
+func (m model) layChips(chips []chip, x int, names bool) []chip {
+	chips = slices.Clone(chips)
 	for i, c := range chips {
 		if c.mark != "" {
 			if c.text = c.mark; names {

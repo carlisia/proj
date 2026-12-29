@@ -232,13 +232,14 @@ func (m model) headRow() headRow {
 	if m.view == projectsView && !m.short() && !m.listsCategories() && len(m.categories) > 0 {
 		row.in = []span{{m.pad(strings.TrimSpace(m.in(m.category))), normal}}
 	}
+	chips := m.chips()
 	end := func(names bool) int {
 		x := m.lead() + spanWidth(row.in)
 		if len(row.names) > 0 {
 			last := row.names[len(row.names)-1]
 			x += last.x - m.lead() + lipgloss.Width(last.text) + lipgloss.Width(m.pad(rule))
 		}
-		row.chips = m.chips(x, names)
+		row.chips = m.layChips(chips, x, names)
 		return row.chips[len(row.chips)-1].end()
 	}
 	at := end(true)

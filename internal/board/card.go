@@ -69,9 +69,10 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		return edge.Render(strings.Repeat(string(ends[0]), max(0, width-2)) + string(ends[1]))
 	}
 	lines := []string{side.Render(left[0]) + across(top)}
+	from, to := side.Render(left[1]), edge.Render(end) // the sides of every line of text
 	line := func(right []span, text ...span) {
 		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
-		lines = append(lines, side.Render(left[1])+row(max(0, width-2), ground, text, right)+edge.Render(end))
+		lines = append(lines, from+row(max(0, width-2), ground, text, right)+to)
 	}
 
 	inner := max(1, width-2*cardEdge)

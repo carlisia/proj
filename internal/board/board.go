@@ -581,12 +581,14 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	if column < 0 {
 		return m, nil
 	}
-	if by := m.hidden(x, y); by != 0 {
-		m.scroll(x, y, by)
-		return m, nil
-	}
-	if card < 0 && column == m.column {
-		return m, nil
+	if card < 0 {
+		if by := m.hidden(x, y); by != 0 {
+			m.scroll(x, y, by)
+			return m, nil
+		}
+		if column == m.column {
+			return m, nil
+		}
 	}
 	opens := card >= 0 && column == m.column && card == m.index()
 	m.column = column
