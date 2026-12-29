@@ -10,6 +10,9 @@ type drawn struct {
 	known bool   // whether spots have been found, by comparing two frames
 	tried bool   // whether they were looked for in text
 	laid  laid   // which the board keeps when it changes
+
+	// margin is the scroll bar in the margin at the right of the board, over the lines of text.
+	margin bar
 }
 
 // changed makes the next draw a whole one.
@@ -41,7 +44,7 @@ func (m model) draw() string {
 		return d.text
 	}
 	text := m.render() // which can lay a message out
-	*d = drawn{text: text, frame: m.frame, laid: d.laid}
+	*d = drawn{text: text, frame: m.frame, laid: d.laid, margin: d.margin}
 	return d.text
 }
 

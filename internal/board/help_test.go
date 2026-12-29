@@ -386,7 +386,7 @@ func TestTheListingScrolls(t *testing.T) {
 							t.Fatalf("%s at %v: drawn %dx%d, or without the end of its frame:\n%s", name, size, w, h, ansi.Strip(out))
 						}
 						for _, line := range strings.Split(ansi.Strip(out), "\n") {
-							seen[strings.Trim(line, "\u2502 ")] = true
+							seen[strings.Trim(unbarred(line), "\u2502 ")] = true
 						}
 					}
 					m, _ = m.handle(tea.KeyPressMsg{Code: 'j', Text: "j"})

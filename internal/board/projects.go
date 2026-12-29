@@ -645,6 +645,7 @@ func (m model) renderLane(l lane) string {
 		heading += bold.Render(moreRight)
 	}
 	width := min(l.width, m.width-l.x)
+	const overBar = 2 // the lines over the area of the scroll bar
 	lines := []string{
 		ansi.Truncate(inset+heading, width, ""),
 		m.lineStyle().Render(strings.Repeat(floor, min(l.width-columnGap, width))),
@@ -659,7 +660,32 @@ func (m model) renderLane(l lane) string {
 	if earlier := m.earlier(l); earlier != "" {
 		lines = append(lines, earlier)
 	}
-	return lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
+	all, shown, first := 0, 0, 0
+	for i, card := range cards {
+		height := lipgloss.Height(card)
+		all += height
+		if i < from {
+			first += height
+		} else if i < to {
+			shown += height
+		}
+	}
+	scroll := barOf(m.bodyHeight()-overBar, all, shown, first)
+	for len(lines) < overBar+scroll.to {
+		lines = append(lines, "")
+	}
+	drawn := lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
+	if scroll == (bar{}) {
+		return drawn
+	}
+	// The bar is in the gap after the cards, apart from them.
+	lines = strings.Split(drawn, "\n")
+	if column := l.width - columnGap + 1; column < width {
+		m.drawBar(lines, scroll, overBar, column, 0)
+	} else {
+		m.drawBar(lines, scroll, overBar, m.width, m.headerHeight())
+	}
+	return strings.Join(lines, "\n")
 }
 
 // at returns the column and the card at a point of the screen, or -1 for either.

@@ -533,19 +533,23 @@ func (m model) renderSessions() string {
 		return list
 	}
 	lines := strings.Split(list, "\n")
-	detail, _ := m.renderDetail(width-ruleWidth, m.bodyHeight())
-	for i := range min(len(lines), len(detail)) {
-		lines[i] += strings.Repeat(" ", max(0, m.listWidth()-lipgloss.Width(lines[i]))) + dim.Render(rule) + detail[i]
+	detail := m.drawDetail(width-ruleWidth, m.bodyHeight())
+	for i := range min(len(lines), len(detail.lines)) {
+		lines[i] += strings.Repeat(" ", max(0, m.listWidth()-lipgloss.Width(lines[i]))) + dim.Render(rule) + detail.lines[i]
 	}
+	m.drawBar(lines, detail.bar, detail.said, m.listWidth()+ruleWidth+detailEdge+maxDetailText+1, m.headerHeight())
 	return strings.Join(lines, "\n")
 }
 
 // renderList draws the list of sessions as high as the board has room for: a line that
 // counts the rows above, the rows, and a line that counts those below, after an empty one
-// where there is room for that.
+// where there is room for that. Its scroll bar is in the last column of the rows, which they leave
+// empty.
 func (m model) renderList() string {
 	height := m.bodyHeight()
 	var lines []string
+	var scroll bar
+	picked := [2]int{} // the lines of the selected row, up to the second
 	switch {
 	case m.looked == nil:
 		lines = []string{"", dim.Render("  looking at the sessions...")}
@@ -556,13 +560,28 @@ func (m model) renderList() string {
 		if from > 0 {
 			lines = append(lines, m.foldLine(0, from, "above"))
 		}
-		for i, e := range entries[from:to] {
+		all, shown, first := 0, 0, 0
+		for i, e := range entries {
 			parts := strings.Split(e.text, "\n")
-			if i == 0 {
+			all += len(parts)
+			switch {
+			case i < from:
+				first += len(parts)
+				continue
+			case i >= to:
+				continue
+			}
+			shown += len(parts)
+			own := len(parts) - e.lead
+			if i == from {
 				parts = parts[e.gap:]
 			}
 			lines = append(lines, parts...)
+			if i == m.row() {
+				picked = [2]int{len(lines) - own, len(lines)}
+			}
 		}
+		scroll = barOf(height, all, shown, first)
 		if len(lines) < height-1 {
 			lines = append(lines, "")
 		}
@@ -570,6 +589,13 @@ func (m model) renderList() string {
 	}
 	for len(lines) < height {
 		lines = append(lines, "")
+	}
+	for i := scroll.from; i < scroll.to; i++ {
+		var ground color.Color
+		if i >= picked[0] && i < picked[1] {
+			ground = m.deepGround()
+		}
+		lines[i] = m.barred(lines[i], m.rowWidth()-1, ground)
 	}
 	return strings.Join(lines[:max(0, height)], "\n")
 }

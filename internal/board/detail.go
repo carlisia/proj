@@ -543,6 +543,10 @@ type detailDrawing struct {
 	// top is the line of the message that shows first, and end the one that does at its end. Both
 	// are 0 where all of the message shows, or none.
 	top, end int
+
+	// said is the line that the message starts in, under its heading, and bar its scroll bar.
+	said int
+	bar  bar
 }
 
 // drawDetail is renderDetail, and says where the parts of the detail are.
@@ -552,7 +556,8 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		return detailDrawing{buttons: -1, count: -1}
 	}
 	var lines []string
-	top, end, count := 0, 0, -1
+	top, end, count, said := 0, 0, -1, 0
+	var scroll bar
 	did, badge, muted := s.did, s.state.traits(), m.muted()
 	text := max(1, min(width-detailEdge, maxDetailText))
 	add := func(spans ...span) {
@@ -700,6 +705,7 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		add()
 		lines = append(lines, strings.Repeat(" ", detailEdge)+m.saidHead(did.Earlier+top, end-top, did.SaidAt, text))
 		add()
+		said, scroll = len(lines), barOf(room, len(all), room, top)
 		for _, spans := range all[top : top+room] {
 			add(spans...)
 		}
@@ -707,7 +713,7 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
-	return detailDrawing{lines[:height], buttons, count, top, end}
+	return detailDrawing{lines[:height], buttons, count, top, end, said, scroll}
 }
 
 // apart is the width of something that is set apart from what is before it, and 0 for

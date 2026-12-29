@@ -59,6 +59,14 @@ func (b inMargins) inside(x, y int) (int, int) {
 func (b inMargins) View() tea.View {
 	v := b.model.View()
 	left := strings.Repeat(" ", margin)
-	v.Content = left + strings.ReplaceAll(v.Content, "\n", "\n"+left)
+	lines := strings.Split(v.Content, "\n")
+	for i, line := range lines {
+		// A scroll bar has no background, so it can be in the margin.
+		if b.drawn != nil && b.drawn.margin.has(i) {
+			line = b.barred(line, b.width, nil)
+		}
+		lines[i] = left + line
+	}
+	v.Content = strings.Join(lines, "\n")
 	return v
 }

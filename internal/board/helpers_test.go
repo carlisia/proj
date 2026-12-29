@@ -231,10 +231,13 @@ func listBoard(t *testing.T) (model, *[]string) {
 	return m, opened
 }
 
+// unbarred is a text of the board without its scroll bars.
+func unbarred(text string) string { return strings.ReplaceAll(text, barMark, " ") }
+
 // listText returns the board as text, with the lines of its body cut off where the list ends:
-// without the detail of the selected session.
+// without the detail of the selected session, and without the scroll bar.
 func listText(m model) string {
-	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	lines := strings.Split(unbarred(ansi.Strip(m.render())), "\n")
 	for i := m.headerHeight(); i < min(len(lines), m.headerHeight()+m.bodyHeight()); i++ {
 		lines[i] = strings.TrimRight(ansi.Truncate(lines[i], m.listWidth(), ""), " ")
 	}

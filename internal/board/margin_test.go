@@ -42,7 +42,7 @@ func seenAt(t *testing.T, b inMargins, text string, from int) (x, y int) {
 // Nothing is at the edge of the terminal: the Rex app paints the padding beside it in the
 // background that it has. Only the first row has some of the board, which is no more than the upper
 // half of a pill and the usage limits there, and a terminal of less than 26 rows has it in the last
-// one too.
+// one too. A scroll bar is in the column at the right, and has no background.
 func TestTheMarginsAreEmpty(t *testing.T) {
 	t.Parallel()
 	cards, _ := everyState(t)
@@ -86,7 +86,7 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
 			for _, ground := range []color.Color{nil, color.Black} {
-				m.background, m.drawn = ground, nil
+				m.background, m.drawn = ground, &drawn{}
 				for _, width := range []int{30, 60, 92, 120, 220} {
 					for _, height := range []int{12, 25, 26} {
 						b := inTerminal(m, width, height)
@@ -98,12 +98,12 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 							x := 0
 							for _, c := range line {
 								inside := x > 0 && x < width-1 && (y < height-1 || height < 26)
-								if !inside && c != (cell{text: " "}) {
+								if bar := c.text == barMark && c.ground == "" && x == width-1; !inside && !bar && c != (cell{text: " "}) {
 									t.Errorf("%s, %dx%d: %+v is in column %d of line %d", what, width, height, c, x, y)
 								}
 								x += ansi.StringWidth(c.text)
 							}
-							if x >= width {
+							if x > width || x == width && line[len(line)-1].text != barMark {
 								t.Errorf("%s, %dx%d: line %d has %d columns", what, width, height, y, x)
 							}
 						}

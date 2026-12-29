@@ -601,7 +601,7 @@ func TestListScrolls(t *testing.T) {
 	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 16})
 	// fold returns those lines, and the first of the list.
 	fold := func(m model) (above, below, first string) {
-		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		lines := strings.Split(unbarred(ansi.Strip(m.render())), "\n")
 		body := lines[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
 		for i := len(body) - 1; i > 0; i-- {
 			if strings.Contains(body[i], " more below") {

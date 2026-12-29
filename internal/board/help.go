@@ -128,8 +128,16 @@ func (m model) withHelp(board string) string {
 	if most > 0 {
 		right = []span{{fmt.Sprintf(" %d-%d of %d", from+1, from+room, len(lines)), dim}}
 	}
-	shown := append([]string{row(m.helpInner(), nil, left, right)}, lines[from:from+room]...)
-	box := helpBox.MaxWidth(m.width).MaxHeight(max(1, m.height-1)).Render(strings.Join(shown, "\n"))
+	// The scroll bar is in the padding at the right.
+	shown, scroll := []string{row(m.helpInner(), nil, left, right) + " "}, barOf(room, len(lines), room, from)
+	for i, line := range lines[from : from+room] {
+		mark := " "
+		if scroll.has(i) {
+			mark = m.muted().Render(barMark)
+		}
+		shown = append(shown, line+mark)
+	}
+	box := helpBox.PaddingRight(0).MaxWidth(m.width).MaxHeight(max(1, m.height-1)).Render(strings.Join(shown, "\n"))
 	x, y := max(0, (m.width-lipgloss.Width(box))/2), max(0, (m.height-1-lipgloss.Height(box))/2)
 	return lipgloss.NewCompositor(lipgloss.NewLayer(board), lipgloss.NewLayer(box).X(x).Y(y)).Render()
 }
