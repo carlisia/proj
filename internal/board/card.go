@@ -38,7 +38,7 @@ var spinner = []string{"|", "/", "-", "\\"}
 // renderCard draws a project in its column: a card for one whose session is open, and a line for
 // any other. A card has its state at the right of the title, with the time that stateSince has,
 // or under the title where that is too narrow for both. The left side of its outline is a stripe in
-// the color of its state, picked or not. The other sides of the picked one are bright, and that has
+// the color of its state. That of the picked one is heavier, and its other sides are bright. It has
 // the button of a session that needs the user under its text. A line that is picked is on the ground
 // of what is selected.
 func (m model) renderCard(p project.Project, width int, picked bool) string {
@@ -57,12 +57,14 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		status = append(status, span{" " + age(time.Since(at)), muted})
 	}
 	side, edge := normal.Foreground(m.strong(badge.hue)), m.lineStyle()
+	top, stripe, bottom := "\u256d", "\u2502", "\u2570"
 	if picked {
 		edge = m.brightStyle()
+		top, stripe, bottom = "\u250e", "\u2503", "\u2516"
 	}
 	across := strings.Repeat("\u2500", max(0, width-2))
-	lines := []string{side.Render("\u256d") + edge.Render(across+"\u256e")}
-	from, to := side.Render("\u2502"), edge.Render("\u2502") // the sides of every line of text
+	lines := []string{side.Render(top) + edge.Render(across+"\u256e")}
+	from, to := side.Render(stripe), edge.Render("\u2502") // the sides of every line of text
 	line := func(right []span, text ...span) {
 		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
 		lines = append(lines, from+row(max(0, width-2), nil, text, right)+to)
@@ -99,7 +101,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		line(nil)
 		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
 	}
-	return strings.Join(append(lines, side.Render("\u2570")+edge.Render(across+"\u256f")), "\n")
+	return strings.Join(append(lines, side.Render(bottom)+edge.Render(across+"\u256f")), "\n")
 }
 
 // renderClosed draws a project whose session is not open: its title, and at the right what there

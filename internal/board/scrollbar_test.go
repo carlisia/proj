@@ -2,7 +2,6 @@ package board
 
 import (
 	"image/color"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,15 +12,7 @@ import (
 // barsAt returns where a drawing has the marks of scroll bars: the rows by their column.
 func barsAt(drawing string) map[int][]int {
 	bars := map[int][]int{}
-	for y, line := range strings.Split(ansi.Strip(drawing), "\n") {
-		x := 0
-		for _, r := range line {
-			if string(r) == barMark {
-				bars[x] = append(bars[x], y)
-			}
-			x += ansi.StringWidth(string(r))
-		}
-	}
+	withBars(ansi.Strip(drawing), func(x, y int) { bars[x] = append(bars[x], y) })
 	return bars
 }
 
@@ -206,7 +197,7 @@ func TestTheScrollBarOfTheListing(t *testing.T) {
 		}
 		m, _ = m.handle(tea.KeyPressMsg{Code: 'j', Text: downKey})
 	}
-	if tall := update(m, tea.WindowSizeMsg{Width: 160, Height: 40}); slices.Contains(strings.Split(ansi.Strip(tall.render()), ""), barMark) {
+	if tall := update(m, tea.WindowSizeMsg{Width: 160, Height: 40}); len(barsAt(tall.render())) != 0 {
 		t.Errorf("a listing that shows whole has a bar:\n%s", ansi.Strip(tall.render()))
 	}
 }

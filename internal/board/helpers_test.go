@@ -232,7 +232,31 @@ func listBoard(t *testing.T) (model, *[]string) {
 }
 
 // unbarred is a text of the board without its scroll bars.
-func unbarred(text string) string { return strings.ReplaceAll(text, barMark, " ") }
+func unbarred(text string) string { return withBars(text, func(x, y int) {}) }
+
+// withBars returns a text of the board without the marks of its scroll bars, and calls do with the
+// place of each. The stripe of the selected card has the same sign, and goes on from its corner.
+func withBars(text string, do func(x, y int)) string {
+	var plain strings.Builder
+	stripes := map[int]bool{} // the columns that one is in
+	for y, line := range strings.SplitAfter(text, "\n") {
+		x := 0
+		for _, r := range line {
+			switch string(r) {
+			case "\u250e", "\u2516":
+				stripes[x] = string(r) == "\u250e"
+			case barMark:
+				if !stripes[x] {
+					do(x, y)
+					r = ' '
+				}
+			}
+			plain.WriteRune(r)
+			x += ansi.StringWidth(string(r))
+		}
+	}
+	return plain.String()
+}
 
 // listText returns the board as text, with the lines of its body cut off where the list ends:
 // without the detail of the selected session, and without the scroll bar.

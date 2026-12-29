@@ -162,8 +162,8 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 	}
 }
 
-// The selected card has every cell of its text as it was, with no ground, and its stripe as it was.
-// The rest of its outline has the same characters in another style. A selected line has the ground of
+// The selected card has every cell of its text as it was, with no ground, and its stripe in the same
+// color with the heavy signs. The rest of its outline has the same characters in another style. A selected line has the ground of
 // what is selected, and its text as it was. It is so on a terminal that does not report its
 // background too.
 func TestSelectionChangesTheOutlineAlone(t *testing.T) {
@@ -192,6 +192,8 @@ func TestSelectionChangesTheOutlineAlone(t *testing.T) {
 					switch {
 					case !isOpen:
 						want.ground = ground
+					case x == 0:
+						want.text = map[string]string{"\u256d": "\u250e", "\u2502": "\u2503", "\u2570": "\u2516"}[was.text]
 					case x > 0 && (y == 0 || y == len(plain)-1 || x == len(line)-1):
 						want.ink, want.attributes = bright.ink, bright.attributes
 						if want == was {
@@ -234,7 +236,7 @@ func TestTheGraysOfACardDiffer(t *testing.T) {
 }
 
 // A card has a stripe in the color of its state, whatever that is, cleared or not. It is the left
-// side of the outline, as thin as the rest of it, and is there on a selected card too. It is one line
+// side of the outline, as thin as the rest of it, and heavier on a selected card. It is one line
 // without a gap, from the corner at the top to the one at the bottom, so the stripes of two cards
 // never meet. A line of the list has none. The stripe takes no room of the text.
 func TestACardHasTheStripeOfItsState(t *testing.T) {
@@ -254,12 +256,16 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 				for _, picked := range []bool{false, true} {
 					cells := screenCells(m.renderCard(p, 40, picked))
 					for y, line := range cells {
-						want := cell{text: "\u2502", ink: inkOf(m.strong(hues[s.state]))}
+						stripe := []string{"\u256d", "\u2502", "\u2570"}
+						if picked {
+							stripe = []string{"\u250e", "\u2503", "\u2516"}
+						}
+						want := cell{text: stripe[1], ink: inkOf(m.strong(hues[s.state]))}
 						switch y {
 						case 0:
-							want.text = "\u256d"
+							want.text = stripe[0]
 						case len(cells) - 1:
-							want.text = "\u2570"
+							want.text = stripe[2]
 						}
 						if got := line[0]; isOpen && got != want || !isOpen && got.text != " " {
 							t.Errorf("on %v, %s in state %q, selected %v: line %d starts with %+v, a stripe is %+v", background, p.Name, s.state, picked, y, got, want)
@@ -303,7 +309,7 @@ func yellowOnTheProjects(t *testing.T) {
 				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
 					word := ""
 					for _, c := range line {
-						isStripe := c.text == "\u256d" || c.text == "\u2502" || c.text == "\u2570"
+						isStripe := strings.Contains("\u256d\u2502\u2570\u250e\u2503\u2516", c.text) && c.text != ""
 						if c.ground == groundOf(amber) || c.ground == groundOf(alarm) {
 							t.Errorf("on %v, %q is on the color of a state", background, c.text)
 						}
@@ -693,6 +699,53 @@ func TestTheColorsReadOnTheirGrounds(t *testing.T) {
 					t.Errorf("%s: %s on %s has a contrast of %.2f, want %.1f", tt.look, name, on, got, least)
 				}
 			}
+		}
+	}
+}
+
+// On the board one card alone has the heavy stripe: the selected one, from its top to its bottom, in
+// the color of its state, also in a narrow column and at either end of one that scrolls. A project
+// without an open session has none.
+func TestTheHeavyStripeIsOfTheSelectedCard(t *testing.T) {
+	cards, _ := everyState(t)
+	for i := range cards.all {
+		cards.all[i].Status = project.Active
+	}
+	cards.place(cards.all)
+	for _, size := range [][2]int{{222, 60}, {122, 26}, {62, 20}, {24, 26}} {
+		m := update(onItsOwn(cards), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m.background = color.Black
+		folds := map[string]bool{}
+		for _, name := range []string{"ask", "commit", "fail", "sign", "read", "work", "rest", "mute", "shut"} {
+			m = pick(t, m, name)
+			s, isOpen := m.session(*m.selected())
+			lines, x, rows := screenCells(m.render()), -1, 0
+			plain := unbarred(ansi.Strip(m.render()))
+			folds["above"], folds["below"] = folds["above"] || strings.Contains(plain, " above"), folds["below"] || strings.Contains(plain, " below")
+			for y, line := range strings.Split(plain, "\n") {
+				for at, r := range []rune(line) {
+					if !strings.ContainsRune("\u250e\u2503\u2516", r) {
+						continue
+					}
+					if x < 0 && r == '\u250e' {
+						x = at
+					}
+					if at != x || lines[y][at].ink != inkOf(m.strong(s.state.traits().hue)) || (r == '\u2503') == (lines[y][at+1].text == "\u2500") {
+						t.Errorf("%v, %s: %q at %d,%d is %+v beside %+v, want it in column %d", size, name, r, at, y, lines[y][at], lines[y][at+1], x)
+					}
+					rows++
+				}
+			}
+			want := 0
+			if isOpen {
+				want = strings.Count(m.renderCard(*m.selected(), m.lanes()[slices.IndexFunc(m.lanes(), func(l lane) bool { return l.column == m.column })].width-columnGap, true), "\n") + 1
+			}
+			if rows != want {
+				t.Errorf("%v, %s: %d rows have the heavy stripe, want %d:\n%s", size, name, rows, want, plain)
+			}
+		}
+		if size[1] < 60 && (!folds["above"] || !folds["below"]) {
+			t.Errorf("%v: the column does not scroll: %v", size, folds)
 		}
 	}
 }
