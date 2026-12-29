@@ -109,7 +109,7 @@ func TestLimitWithoutAKnownReset(t *testing.T) {
 				t.Errorf("at %d, line %d does not end in %q:\n%s", width, i, want, strings.Join(lines, "\n"))
 			}
 		}
-		if text := strings.Join(lines, "\n"); len(lines) != 3 || strings.Contains(text, "Ended") || strings.Contains(text, "resets") {
+		if text := strings.Join(lines, "\n"); len(lines) != 4 || strings.Contains(text, "Ended") || strings.Contains(text, "resets") {
 			t.Errorf("at %d, there is more in:\n%s", width, text)
 		}
 	}
@@ -173,7 +173,7 @@ func providersTakeTurns(t *testing.T) {
 	for _, tt := range []struct {
 		what   string
 		claude usage.Limits
-		height int // of the header
+		height int // of the header of the projects; that of the sessions has 4 lines
 	}{
 		{"two limits", toldNow(week, fable), 3},
 		{"all three", toldNow(hours, week, fable), 4},
@@ -186,6 +186,7 @@ func providersTakeTurns(t *testing.T) {
 			m = update(tell(m, tt.claude, toldNow(month), amp, stopped), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			for _, view := range []view{sessionsView, projectsView} {
 				m.show(view)
+				height := map[bool]int{true: 4, false: tt.height}[view == sessionsView]
 				under := func(m model) string {
 					return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight():], "\n")
 				}
@@ -204,8 +205,8 @@ func providersTakeTurns(t *testing.T) {
 					if size[0] >= 150 && !strings.Contains(lines[1], place) {
 						t.Errorf("%s, %v, view %d: gave way to one limit:\n%s", tt.what, size, view, strings.Join(lines, "\n"))
 					}
-					if m.headerHeight() != tt.height || under(m) != below || view == projectsView && chipsText(m) != filters {
-						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is beside or under it", tt.what, size, view, name, m.headerHeight(), tt.height)
+					if m.headerHeight() != height || under(m) != below || view == projectsView && chipsText(m) != filters {
+						t.Errorf("%s, %v, view %d: %s has a header of %d lines, want %d, or moves what is beside or under it", tt.what, size, view, name, m.headerHeight(), height)
 					}
 					for _, line := range lines {
 						if ansi.StringWidth(line) > size[0] {
@@ -473,11 +474,10 @@ func oneProviderHeader(t *testing.T) {
 		for i, right := range tt.right {
 			want = append(want, left[i]+strings.Repeat(" ", tt.width-ansi.StringWidth(left[i])-widest)+right+strings.Repeat(" ", widest-ansi.StringWidth(right)))
 		}
-		if len(want) == 3 {
-			want = append(want, "")
-		} else {
+		if len(want) < 3 {
 			want = append(want, left[2]+strings.Repeat(" ", tt.width-ansi.StringWidth(left[2])))
 		}
+		want = append(want, "")
 		if got := headerText(m); !slices.Equal(got, want) {
 			t.Errorf("%dx%d: the header is\n%s\nwant\n%s", tt.width, tt.height, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}

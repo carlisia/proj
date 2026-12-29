@@ -10,6 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/usage"
 )
 
 // inTerminal returns a board as a terminal of a size has it.
@@ -38,7 +40,9 @@ func seenAt(t *testing.T, b inMargins, text string, from int) (x, y int) {
 }
 
 // Nothing is at the edge of the terminal: the Rex app paints the padding beside it in the
-// background that it has. A terminal of less than 26 rows has the board in all of them.
+// background that it has. Only the first row has some of the board, which is no more than the upper
+// half of a pill and the usage limits there, and a terminal of less than 26 rows has it in the last
+// one too.
 func TestTheMarginsAreEmpty(t *testing.T) {
 	t.Parallel()
 	cards, _ := everyState(t)
@@ -91,7 +95,7 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 					for y, line := range lines {
 						x := 0
 						for _, c := range line {
-							inside := x > 0 && x < width-1 && (y > 0 && y < height-1 || height < 26)
+							inside := x > 0 && x < width-1 && (y < height-1 || height < 26)
 							if !inside && c != (cell{text: " "}) {
 								t.Errorf("%s, %dx%d: %+v is in column %d of line %d", what, width, height, c, x, y)
 							}
@@ -130,7 +134,7 @@ func TestThePointerIsOnWhatItShows(t *testing.T) {
 		}
 	}
 
-	for at, want := range map[int]view{0: sessionsView, 1: sessionsView, 2: sessionsView, 3: sessionsView, 4: projectsView} {
+	for at, want := range map[int]view{0: sessionsView, 1: sessionsView, 2: sessionsView, 3: projectsView} {
 		if got := click(b, x+1, at).view; got != want {
 			t.Errorf("a click in line %d, with the names in line %d, puts view %d up, want %d", at, y, got, want)
 		}
@@ -210,9 +214,56 @@ func TestTheSizesOfTheTerminal(t *testing.T) {
 			t.Errorf("%d columns have the usage: %v, want %v", width, !want, want)
 		}
 	}
-	for height, want := range map[int]int{9: 9, 10: 10, 23: 23, 24: 24, 25: 25, 26: 24, 40: 38} {
+	for height, want := range map[int]int{9: 9, 10: 10, 23: 23, 24: 24, 25: 25, 26: 25, 40: 39} {
 		if b := inTerminal(m, 120, height); b.height != want {
 			t.Errorf("of %d rows the board has %d, want %d", height, b.height, want)
+		}
+	}
+}
+
+// The names of the header are on the second row of the terminal in both views, so going from one to
+// the other moves nothing of it. On the sessions an empty row is under the pills, and the list, the
+// detail and the rule between them start on the row after that one. The one line of a low terminal has
+// what is under it on the next row.
+func TestTheHeaderStaysAndTheListIsApart(t *testing.T) {
+	week := ofWindow("All models", 41, 7*aDay, 3*aDay)
+	for _, limits := range [][]usage.Limit{nil, {week}, {week, week}, {week, week, week}, {week, week, week, week}} {
+		m := providersBoard(t, "Claude", toldNow(limits...))
+		m.drawn = nil
+		for _, width := range []int{78, 120, 160} {
+			for _, height := range []int{23, 24, 25, 26, 40} {
+				b := inTerminal(m, width, height)
+				b.show(projectsView)
+				_, on := seenAt(t, b, "! ", 0)
+				b.show(sessionsView)
+				lines := strings.Split(ansi.Strip(b.View().Content), "\n")
+				_, at := seenAt(t, b, "! ", 0)
+				names, list, under := 1, 4, 3 // what is under the pills
+				if height < 24 {
+					names, list, under = 0, 1, 1
+				}
+				left := func(y int) string { return strings.TrimSpace(ansi.Cut(lines[y], 0, 40)) } // of the limits
+				first := under
+				for left(first) == "" {
+					first++
+				}
+				if at != names || on != names || first != list {
+					t.Fatalf("%d limits, %dx%d: the names are on row %d, and %d on the projects, want %d, and the list is on row %d, want %d:\n%s",
+						len(limits), width, height, at, on, names, first, list, strings.Join(lines, "\n"))
+				}
+				if width < 120 {
+					continue
+				}
+				x := margin + b.listWidth()
+				for y, want := range map[int]bool{list - 1: false, list: true} {
+					if got := strings.Contains(ansi.Cut(lines[y], x, x+ruleWidth), "\u2502"); got != want {
+						t.Errorf("%d limits, %dx%d: the rule is on row %d: %v", len(limits), width, height, y, got)
+					}
+				}
+				if detail := strings.TrimSpace(ansi.Cut(lines[list], x+ruleWidth, width)); !strings.Contains(detail, titleOf(*b.selected())) {
+					t.Errorf("%d limits, %dx%d: beside the first line of the list is %q", len(limits), width, height, detail)
+				}
+			}
 		}
 	}
 }

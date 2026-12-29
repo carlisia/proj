@@ -59,6 +59,9 @@ func (m model) headerHeight() int {
 	if m.listsCategories() {
 		last = categoryRow
 	}
+	if m.view == sessionsView {
+		last++ // the list has no line of its own on top, and is an empty one apart from the pills
+	}
 	return max(last+1, m.usageHeight()) + 1
 }
 
