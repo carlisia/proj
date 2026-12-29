@@ -2,6 +2,7 @@ package board
 
 import (
 	"errors"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -180,6 +181,32 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 	}
 	if n := strings.Count(out, "o idle"); n != 2 {
 		t.Errorf("idle is on the board %d times, want the card of the one that is and its count", n)
+	}
+}
+
+// What a session does is not known without a report, or with a state that the board does not know,
+// so its card has no stripe: its left side is that of a session that rests, selected or not.
+func TestNoReportHasNoStripe(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m.all[0].Session = "s1"
+	m.background = color.Black
+	for _, picked := range []bool{false, true} {
+		side := func(state string) (cells []cell) {
+			m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: state}}})
+			for _, line := range screenCells(m.renderCard(*m.selected(), 40, picked)) {
+				cells = append(cells, line[0])
+			}
+			return cells
+		}
+		rests := side("idle")
+		for _, state := range []string{"", "paused"} {
+			if got := side(state); !slices.Equal(got, rests) {
+				t.Errorf("selected %v, a card of a session that reports %q has the left side %+v, want %+v", picked, state, got, rests)
+			}
+		}
+		if slices.Equal(side("done"), rests) {
+			t.Errorf("selected %v, an unread session has no stripe", picked)
+		}
 	}
 }
 
