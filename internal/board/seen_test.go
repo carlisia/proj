@@ -256,13 +256,13 @@ func TestOnlyAWaitForTheUserCanBeCleared(t *testing.T) {
 			t.Errorf("as %q, the keys read %q", state, help)
 		}
 		m = press(m, clearKey)
-		if got := m.looked["s1"].state; got != state || m.looked["s1"].cleared || !strings.Contains(m.message, "only a card that needs you") {
+		if got := m.looked["s1"].state; got != state || m.looked["s1"].cleared || !strings.Contains(m.message, "only a session that asks can be cleared") {
 			t.Errorf("as %q, the key leaves %q and says %q", state, got, m.message)
 		}
 	}
 	// A card without a session has nothing to clear either.
 	m, pick := clearBoard(t, Options{})
-	if m = press(pick(m, "P-002 b"), clearKey); !strings.Contains(m.message, "only a card that needs you") {
+	if m = press(pick(m, "P-002 b"), clearKey); !strings.Contains(m.message, "only a session that asks can be cleared") {
 		t.Errorf("without a session, the key says %q", m.message)
 	}
 }
@@ -353,7 +353,7 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 		if m = look(m, step.active); badge(m) != step.want || !m.looked["s1"].cleared || m.count(needsYou) != 0 {
 			t.Errorf("%s: %s, want %s; cleared %v, %d need you", step.what, badge(m), step.want, m.looked["s1"].cleared, m.count(needsYou))
 		}
-		if out := ansi.Strip(m.render()); !strings.Contains(out, "approve Bash: ls") || !strings.Contains(out, clearedNote) {
+		if out := ansi.Strip(m.render()); !strings.Contains(out, clearedMark+" approve Bash:") || !strings.Contains(out, "  "+clearedNote+"  ") {
 			t.Errorf("%s: the card lacks what it asks:\n%s", step.what, out)
 		}
 	}

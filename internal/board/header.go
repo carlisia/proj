@@ -49,9 +49,7 @@ func (m model) headerHeight() int {
 		return 0
 	}
 	lines := 1
-	if m.view == sessionsView {
-		lines = 2 // the counts are under the views
-	} else if m.listsCategories() {
+	if m.listsCategories() {
 		lines = categoryRow + 1
 	}
 	return max(lines, m.usageHeight()) + 1
@@ -65,43 +63,37 @@ func (m model) listsCategories() bool { return m.view == projectsView && len(m.c
 // room for. The filters are then within reach without a keyboard.
 func (m model) short() bool { return m.height < minHeight && m.height >= minChipsHeight }
 
-// header sums up the board: its views, what is used of the plan, and over the sessions how many
-// are open, or over the projects their categories and filters.
+// header sums up the board: its views, what is used of the plan, and over the sessions their
+// groups, or over the projects their categories and filters.
 func (m model) header() string {
 	if m.short() {
-		if m.view == sessionsView {
-			return row(m.width, nil, m.counts(), nil)
-		}
 		filters := m.filterSpans(m.headRow().chips)
+		if m.view == sessionsView {
+			return row(m.width, nil, filters, nil)
+		}
 		if names, _, _ := m.categoryLine(); names != nil {
 			return row(m.width, nil, filters, entrySpans(names))
 		}
 		return row(m.width, nil, filters, []span{{ansi.Truncate(m.in(m.category), m.width-spanWidth(filters), "..."), bold}})
 	}
 	lines, last := make([][]span, m.headerHeight()), 0 // the left side of each
-	var table [][]span
-	if m.view == projectsView {
-		top := m.headRow()
-		for _, v := range top.names {
-			lines[viewRow] = append(lines[viewRow], m.tab(v.view == m.view, span{strings.TrimSpace(v.text), normal})...)
-		}
-		if lines[viewRow] = append(lines[viewRow], top.in...); len(lines[viewRow]) > 0 {
-			lines[viewRow] = append(lines[viewRow], span{divider, m.muted()})
-		}
-		lines[viewRow] = append(lines[viewRow], m.filterSpans(top.chips)...)
-		if names, _, at := m.categoryLine(); names != nil {
-			lines[at], last = entrySpans(names), at
-		}
-		table = m.usageTable(func(height int) int {
-			if height > last {
-				return m.width - usageGap - max(spanWidth(lines[viewRow]), spanWidth(lines[last]))
-			}
-			return m.width - usageGap - spanWidth(lines[viewRow])
-		})
-	} else {
-		lines[viewRow] = m.title()
-		table = m.usageTable(func(int) int { return m.width - usageGap - spanWidth(lines[viewRow]) })
+	top := m.headRow()
+	for _, v := range top.names {
+		lines[viewRow] = append(lines[viewRow], m.tab(v.view == m.view, span{strings.TrimSpace(v.text), normal})...)
 	}
+	if lines[viewRow] = append(lines[viewRow], top.in...); len(lines[viewRow]) > 0 {
+		lines[viewRow] = append(lines[viewRow], span{divider, m.muted()})
+	}
+	lines[viewRow] = append(lines[viewRow], m.filterSpans(top.chips)...)
+	if names, _, at := m.categoryLine(); names != nil {
+		lines[at], last = entrySpans(names), at
+	}
+	table := m.usageTable(func(height int) int {
+		if height > last {
+			return m.width - usageGap - max(spanWidth(lines[viewRow]), spanWidth(lines[last]))
+		}
+		return m.width - usageGap - spanWidth(lines[viewRow])
+	})
 	ends := make([][]span, len(lines))
 	copy(ends, table)
 	limits := m.provider().limits
@@ -112,9 +104,6 @@ func (m model) header() string {
 		if len(table) < 2 {
 			ends[1] = ends[1][:1]
 		}
-	}
-	if m.view == sessionsView {
-		lines[1] = m.wholeCounts(m.width - spanWidth(ends[1]) - min(usageGap, spanWidth(ends[1])))
 	}
 	// The reason comes last, into room that the rest of its line leaves, so it moves nothing.
 	if reason := limits.Unknown + ", "; aged && limits.Unknown != "" &&
@@ -131,18 +120,18 @@ func (m model) header() string {
 	return strings.Join(drawn, "\n")
 }
 
-// headRow is the row that the header over the projects has for the views and the filters. A short
-// header has the filters of it alone.
+// headRow is the row that the header has for the views and the chips. A short header has the chips
+// of it alone.
 type headRow struct {
 	names []viewName
 	in    []span // the category that is up, where no line of the categories tells it
 	chips []chip
 }
 
-// divider stands between the views and the filters.
+// divider stands between the views and the chips.
 const divider = " " + rule + " "
 
-// headRow lays out the row. What has no room goes in this order: the names of the filters, the
+// headRow lays out the row. What has no room goes in this order: the names of the chips, the
 // category, the names of the views, and then open and everything, unless that is the one that is
 // on. The marks and the counts of the others stay. The first two also go where the usage table
 // would not fit in its narrowest form. No provider moves any of it when it takes its turn.
@@ -154,14 +143,16 @@ func (m model) headRow() headRow {
 	row := headRow{names: m.viewNames()}
 	switch {
 	case m.short():
-		row.names = nil
-		if need = lipgloss.Width(m.in(m.category)); m.listsCategories() {
+		row.names, need = nil, 0
+		if m.listsCategories() {
 			need = spanWidth(entrySpans(m.categoryEntries(math.MaxInt)))
+		} else if m.view == projectsView {
+			need = lipgloss.Width(m.in(m.category))
 		}
 	case row.names == nil:
 		row.names = []viewName{{view: projectsView, text: fmt.Sprintf(" PROJECTS %d ", m.count(everything))}}
 	}
-	if !m.short() && !m.listsCategories() && len(m.categories) > 0 {
+	if m.view == projectsView && !m.short() && !m.listsCategories() && len(m.categories) > 0 {
 		row.in = []span{{strings.TrimPrefix(m.in(m.category), " ") + " ", normal}}
 	}
 	end := func(names bool) int {
@@ -186,7 +177,7 @@ func (m model) headRow() headRow {
 		at = end(false)
 	}
 	for _, f := range []filter{open, everything} {
-		if at > m.width && f != m.filter {
+		if at > m.width && m.view == projectsView && f != m.filter {
 			row.chips = slices.DeleteFunc(row.chips, func(c chip) bool { return c.filter == f })
 			at = 0
 			for i := range row.chips {
@@ -238,34 +229,6 @@ func current(limits usage.Limits, now time.Time) []usage.Limit {
 	return slices.DeleteFunc(slices.Clone(limits.Each), func(l usage.Limit) bool {
 		return !l.Resets.IsZero() && !l.Resets.After(now)
 	})
-}
-
-// wholeCounts is as many of the counts as there is room for beside the limits, none of them
-// cut. The last ones go first, for what needs the user comes before them.
-func (m model) wholeCounts(room int) []span {
-	counts := m.counts()
-	for len(counts) > 0 && spanWidth(counts) > room {
-		counts = counts[:max(0, len(counts)-2)] // a mark, and what it counts
-	}
-	return counts
-}
-
-// title names the views on the first line of the header over the sessions, the one that is up
-// in bold, over a line. The projects come last, and with them the category that is up.
-func (m model) title() []span {
-	var spans []span
-	for i, v := range m.viewNames() {
-		if i > 0 {
-			spans = append(spans, span{viewGap, normal})
-		}
-		style := dim
-		if v.view == m.view {
-			style = bold.Underline(true)
-		}
-		name, count, _ := strings.Cut(v.text, " ")
-		spans = append(spans, span{name, style}, span{" " + count, dim})
-	}
-	return append(spans, m.named(dim)...)
 }
 
 // usageRow is a line of the usage table: a limit, or the words that a provider has in its place.
@@ -581,27 +544,23 @@ func (m model) tab(lit bool, name ...span) []span {
 }
 
 // filterSpans draws chips. Their marks have the colors of the states, also on the one that is
-// lit. One that lets nothing through is muted.
+// lit. One that has nothing is muted.
 func (m model) filterSpans(chips []chip) []span {
 	var spans []span
 	for _, c := range chips {
 		name, rest := []span(nil), c.text
 		style := normal
-		if m.count(c.filter) == 0 {
+		if c.count == 0 {
 			style = m.muted()
 		}
-		if sign := c.filter.mark(); sign != "" {
-			ink := groups[filterGroups[c.filter]].hue
-			if c.filter == idle {
-				ink = slate
-			}
+		if c.mark != "" {
 			mark := style
-			if m.count(c.filter) > 0 {
-				mark = normal.Foreground(m.strong(ink))
+			if c.count > 0 {
+				mark = normal.Foreground(m.strong(groups[c.group].hue))
 			}
-			name, rest = append(name, span{sign, mark}), rest[len(sign):]
+			name, rest = append(name, span{c.mark, mark}), rest[len(c.mark):]
 		}
-		spans = append(spans, m.tab(c.filter == m.filter, append(name, span{rest, style})...)...)
+		spans = append(spans, m.tab(c.lit, append(name, span{rest, style})...)...)
 	}
 	return spans
 }

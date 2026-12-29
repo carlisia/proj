@@ -3,6 +3,8 @@ package board
 import (
 	"errors"
 	"fmt"
+	"image/color"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -24,12 +26,12 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		t.Errorf("rows %s, want %s", got, want)
 	}
 	out := listText(m)
-	counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"
+	counts := " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 "
 	at := 0
 	for _, want := range []string{
-		"SESSIONS 8   PROJECTS 4", counts,
-		"NEEDS YOU 3", "P-001 Garden shed", "fence quote", "recipe book", "UNREAD 1", "P-004 Kiln",
-		"WORKING 2", "P-002 Bread", "seed list", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
+		" SESSIONS 8  PROJECTS 4  \u2502 " + counts,
+		"NEEDS YOU 3", "Garden shed", "fence quote", "recipe book", "UNREAD 1", "Kiln",
+		"WORKING 2", "Bread", "seed list", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
 	} {
 		i := strings.Index(out[at:], want)
 		if i < 0 {
@@ -37,7 +39,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 		}
 		at += i + len(want)
 	}
-	if strings.Contains(out, "P-003 Bike") {
+	if strings.Contains(out, "Bike") {
 		t.Errorf("a project without an open session is in the list:\n%s", out)
 	}
 
@@ -50,113 +52,195 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	}
 }
 
-// A row is as high as its state calls for: three lines for one to answer, two for one to
-// read, and one for any other.
+// A row is as high as its state calls for: two lines for one to answer or to read, with an empty
+// line on both sides, and one for any other.
 func TestListRows(t *testing.T) {
 	m, _ := listBoard(t)
-	lines := strings.Split(listText(m), "\n")
-	// row returns the line that starts a session's row, and those under it up to the next row.
-	row := func(name string) []string {
-		t.Helper()
-		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
-		if at < 0 {
-			t.Fatalf("no row of %s", name)
+	look := listLook()
+	look.sessions["s10"] = rex.OpenSession{Label: "F1 - choir notes", State: "done"}
+	m = update(m, look)
+	body := strings.Split(listText(m), "\n")[m.headerHeight():]
+	want := []string{
+		"NEEDS YOU 3",
+		"  Garden shed B1", "  ! asks  Paint it green?", "",
+		"  fence quote C1", "  x failed  API Error: 529", "",
+		"  recipe book D1", "  $ commit ready  feat: Add the index", "",
+		"UNREAD 2",
+		"  Kiln A10", "  The kiln is booked for Friday.", "",
+		"  choir notes F1", "  + unread", "",
+		"WORKING 2",
+		spinner[0] + " Bread A2",
+		spinner[0] + " seed list  3 workers, 1 waits seeds/ @ main AA1", "",
+		"IDLE 1",
+		"o tax forms A1", "",
+		"UNKNOWN 1",
+		"? old notes  no report E1",
+	}
+	columns := regexp.MustCompile(` {3,}`)
+	for i, line := range want {
+		if got := columns.ReplaceAllString(body[i], " "); got != line {
+			t.Fatalf("line %d of the list is %q, want %q:\n%s", i, got, line, strings.Join(body, "\n"))
 		}
-		row := []string{strings.TrimSpace(lines[at])}
-		for _, line := range lines[at+1:] {
-			if !strings.HasPrefix(line, "       ") || strings.TrimSpace(line) == "" {
-				break
+	}
+
+	// No row says the goal of its session, its step, its model or the number of its project: the
+	// detail of the session does. Nor does one that says nothing of its own say its last message.
+	for session, did := range look.did {
+		did.Model = "Opus 5.6"
+		look.did[session] = did
+	}
+	for _, said := range []string{"We're building the shed", "We filed the forms.", "Kneading now.", "Read recipe.md", "opus 5.6", "P-001", "watch the tray", "count the seeds", "sort the packets"} {
+		if out := listText(update(m, look)); strings.Contains(out, said) {
+			t.Errorf("the list says %q:\n%s", said, out)
+		}
+	}
+}
+
+// A row counts the workers of its session that work or wait, and tells in yellow how many wait.
+// One that rests is in neither number. Shell commands are counted beside an agent. Alone they are
+// where the session is at work for them, see TestLoneShellsShowWhereTheyKeepASessionAtWork.
+func TestListRowCountsWorkers(t *testing.T) {
+	m, _ := listBoard(t)
+	waits, rests := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
+	shell, asks := rex.Worker{Name: "s", State: "working", Shell: true}, rex.Worker{Name: "q", State: "blocked", Shell: true}
+	for name, tt := range map[string]struct {
+		workers     []rex.Worker
+		want, short string
+	}{
+		"none":                         {nil, "", ""},
+		"one":                          {atWork("a"), "~  1 worker~", "~  1 worker~"},
+		"five":                         {atWork("a", "b", "c", "d", "e"), "~  5 workers~", "~  5 workers~"},
+		"one that waits":               {[]rex.Worker{waits}, "~  1 worker, ~1 waits", "  1 waits"},
+		"two that wait":                {[]rex.Worker{waits, waits}, "~  2 workers, ~2 wait", "  2 wait"},
+		"some of each":                 {append(atWork("a", "b"), waits, rests), "~  3 workers, ~1 waits", "  1 waits"},
+		"one that rests":               {[]rex.Worker{rests}, "", ""},
+		"a shell alone":                {[]rex.Worker{shell}, "", ""},
+		"a shell that waits, alone":    {[]rex.Worker{asks}, "", ""},
+		"a shell beside an agent":      {append(atWork("a"), shell), "~  2 workers~", "~  2 workers~"},
+		"a shell and an agent at rest": {[]rex.Worker{shell, rests}, "~  1 worker~", "~  1 worker~"},
+	} {
+		for _, state := range []string{"idle", "working", "blocked", "done", ""} {
+			read := func(short bool) string {
+				var text string
+				for _, s := range m.beside(newSession("s1", rex.OpenSession{State: state, Workers: tt.workers}, claude.Activity{}), short) {
+					if text += marked([]span{s}); strings.Contains(s.text, "wait") != (s.style.GetForeground() == m.strong(yellow)) {
+						t.Errorf("%s: %q is in %v", name, s.text, s.style.GetForeground())
+					}
+				}
+				return text
 			}
-			row = append(row, strings.TrimSpace(line))
-		}
-		return row
-	}
-	for name, want := range map[string][]string{
-		"P-001 Garden shed": {"! B1   P-001 Garden shed", "Paint it green?", "We're building the shed from the kit."},
-		"fence quote":       {"x C1   fence quote", "API Error: 529"},
-		"recipe book":       {"$ D1   recipe book", "feat: Add the index"},
-		"P-004 Kiln":        {"+ A10  P-004 Kiln", "The kiln is booked for Friday."},
-		"P-002 Bread":       {spinner[0] + " A2   P-002 Bread  " + doingMark + "Read recipe.md"},
-		"tax forms":         {"o A1   tax forms"},
-		"old notes":         {"? E1   old notes  no report"},
-	} {
-		if got := row(name); !slices.Equal(got, want) {
-			t.Errorf("the row of %s:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+			if got, short := read(false), read(true); got != tt.want || short != tt.short {
+				t.Errorf("%s of a session that is %q: got %q and in short %q, want %q and %q", name, state, got, short, tt.want, tt.short)
+			}
 		}
 	}
-
-	// A row of one line says neither the goal of its session nor what it said last: the
-	// detail of the session does. That goes for a session at work that has taken no step too.
-	for _, said := range []string{"We filed the forms.", "Kneading now."} {
-		if strings.Contains(strings.Join(lines, "\n"), said) {
-			t.Errorf("the list says %q:\n%s", said, strings.Join(lines, "\n"))
-		}
-	}
-	thinking := listLook()
-	thinking.did["s2"] = claude.Activity{Text: "Kneading now.", Goal: "We bake bread."}
-	if out := listText(update(m, thinking)); !strings.Contains(out, spinner[0]+" A2   P-002 Bread\n") || strings.Contains(out, "Kneading") || strings.Contains(out, "We bake") {
-		t.Errorf("the row of a session at work with no step:\n%s", out)
-	}
-
-	// What a session started is a count on its row's own line, and no names.
-	seeds := row("seed list")
-	if len(seeds) != 1 || !strings.HasPrefix(seeds[0], spinner[0]+" AA1  seed list  ") ||
-		!strings.HasSuffix(seeds[0], "  "+workerMark+"2 in the background, 1 waits   seeds/ @ main") {
-		t.Errorf("the row of the seed list:\n%s", strings.Join(seeds, "\n"))
-	}
-	// The count is a number alone where the list has no room for the words with the folder.
-	narrow := listText(update(m, tea.WindowSizeMsg{Width: 56, Height: 30}))
-	if !strings.Contains(narrow, spinner[0]+" AA1  seed list  ") || !strings.Contains(narrow, "  "+workerMark+"2, 1 waits   seeds/ @ main\n") {
-		t.Errorf("the row of the seed list in a list with no room for the words:\n%s", narrow)
-	}
-	for _, name := range []string{"watch the tray", "npm run dev", "count the seeds", "approve Bash: ls", "sort the packets"} {
-		if strings.Contains(strings.Join(lines, "\n"), name) {
-			t.Errorf("the list names %q", name)
-		}
-	}
-	// The counts go by the state of each worker: one that rests is in neither.
-	waiting, resting := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
-	beat := pulse[0] + " "
-	for workers, want := range map[*rex.OpenSession]string{
-		{}:                                       "",
-		{State: "working", Workers: atWork("a")}: workerMark + "1 in the background",
-		{State: "working", Workers: atWork("a", "b", "c")}:                      workerMark + "3 in the background",
-		{State: "working", Workers: append(atWork("a", "b"), waiting, resting)}: workerMark + "2 in the background, 1 waits",
-		{Workers: []rex.Worker{waiting, waiting}}:                               workerMark + "2 wait",
-		{Workers: []rex.Worker{resting, waiting}}:                               workerMark + "1 waits",
-		{Workers: []rex.Worker{resting}}:                                        "",
-		// A session that does not work itself has the pulse before the workers that do.
-		{State: "idle", Workers: atWork("a")}:                          beat + workerMark + "1 in the background",
-		{State: "working", Kind: onlyWorkers, Workers: atWork("a")}:    beat + workerMark + "1 in the background",
-		{State: "blocked", Workers: append(atWork("a", "b"), waiting)}: beat + workerMark + "2 in the background, 1 waits",
-		{State: "done", Workers: []rex.Worker{waiting, resting}}:       workerMark + "1 waits",
-	} {
-		var got, short string
-		for _, s := range m.beside(newSession("s1", *workers, claude.Activity{}), true) {
-			got += s.text
-		}
-		for _, s := range m.beside(newSession("s1", *workers, claude.Activity{}), false) {
-			short += s.text
-		}
-		if got != want || short != strings.Replace(want, " in the background", "", 1) {
-			t.Errorf("%+v reads %q and in short %q, want %q", *workers, got, short, want)
-		}
-	}
-	// The words give way to the name of the session in a list too narrow for both.
+	// In a list too narrow for the count beside the name it is that of the waiting ones alone.
 	for _, s := range m.rows {
 		if s.id == "s6" {
-			if got := ansi.Strip(m.rowLines(s, 40, m.widths(40), false)[0]); !strings.Contains(got, "AA1  seed list  ") || !strings.HasSuffix(got, workerMark+"2, 1 waits ") {
-				t.Errorf("the row of the seed list in 40 columns: %q", got)
+			if got := ansi.Strip(m.rowLines(s, 36, m.widths(36), false)[0]); !strings.HasPrefix(got, spinner[0]+" seed list  1 waits   ") {
+				t.Errorf("the row of the seed list in 36 columns: %q", got)
 			}
 		}
 	}
 }
 
-// The right of a row is in columns. The time since the state was reported ends the row, as
-// wide as the longest time of the list. The folder and branch end just left of it, on every
-// row at the same column, and the count of what runs beside the session comes before them.
-// The name has the rest: it is cut before the folder and branch are, down to minNameWidth,
-// and they go where it would keep less.
+// The text of a row is without the marks of Markdown, on the list as on a card: what a session
+// asks, and what it said last. The marks of a command or a name are its own, and they stay.
+func TestPreviewsHaveNoMarkdown(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	for session, tt := range map[string]struct{ message, text string }{
+		"s1": {"answer: ## Paint **both** `doors` of [the shed](https://shed.example/plan)?", "Paint both doors"},
+		"s4": {"", "- **The kiln** is `hot`, see [the log](kiln_log.md) for bake_all_day."},
+	} {
+		open, did := look.sessions[session], look.did[session]
+		open.Message, did.Text = tt.message, claude.Plain(tt.text)
+		look.sessions[session], look.did[session] = open, did
+	}
+	command := look.sessions["s8"]
+	command.State, command.Kind, command.Message = "blocked", "permission", "approve Bash: grep -v '^# ' **/*.md `which_file`"
+	look.sessions["s8"] = command
+	m = update(m, look)
+	for name, on := range map[string]string{"the list": listText(update(m, tea.WindowSizeMsg{Width: 169, Height: 40})), "the cards": ansi.Strip(onProjects(update(m, tea.WindowSizeMsg{Width: 300, Height: 40})).render())} {
+		for _, want := range []string{"Paint both doors of the shed?", "The kiln is hot, see the log for bake_all_day."} {
+			if !strings.Contains(on, want) {
+				t.Errorf("%s has no line %q:\n%s", name, want, on)
+			}
+		}
+	}
+	if want := "! asks  " + command.Message; !strings.Contains(listText(m), want) {
+		t.Errorf("the list has no line %q:\n%s", want, listText(m))
+	}
+}
+
+// Bold is for the names of the sessions that need the user, or are unread and were not cleared. No
+// other text of the list has it. A color tells a state, and only the selected row has a ground, but for stripes.
+func TestListHasOneColorAndOneGround(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	for session, did := range look.did {
+		did.Model, did.Dir, did.Branch = "Opus 5.6", "/code/"+session, "main"
+		look.did[session] = did
+	}
+	m = update(update(m, look), tea.WindowSizeMsg{Width: 130, Height: 40})
+	// One that was cleared is unread too, and its name is not in bold.
+	cleared := withCleared(m, "s4").rows[slices.IndexFunc(m.rows, func(s session) bool { return s.id == "s4" })]
+	if cleared.state != stateUnread || !cleared.cleared {
+		t.Fatalf("s4 is %q, cleared %v", cleared.state, cleared.cleared)
+	}
+	m.rows = append(m.rows, cleared)
+	inks := map[string]string{} // of the names, to see that each was there
+	for _, ground := range []color.Color{color.Black, color.White} {
+		m := update(m, tea.BackgroundColorMsg{Color: ground})
+		muted := inkOf(m.strong(slate))
+		for i, s := range m.rows {
+			for _, picked := range []bool{false, true} {
+				lines := m.rowLines(s, 75, m.widths(75), picked)
+				hue := inkOf(m.strong(s.state.wordHue()))
+				for y, cells := range screenCells(strings.Join(lines, "\n")) {
+					for x, c := range cells {
+						isName := y == 0 && x >= cardEdge && x < cardEdge+len(s.called())
+						stripe := x == 0 && s.isTall()
+						want := ""
+						if r, g, b, _ := m.deepGround().RGBA(); picked {
+							want = groundOf(color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 0xff})
+						}
+						if stripe {
+							want = groundOf(m.strong(s.state.traits().hue))
+						}
+						if c.ground != want {
+							t.Fatalf("on %v, row %d, selected %v: %+v at %d of line %d, want the ground %q", ground, i, picked, c, x, y, want)
+						}
+						if c.text == " " {
+							continue
+						}
+						if isBold := strings.HasPrefix(c.attributes, "1 "); isBold != (isName && (s.state.needsYou() || s.state == stateUnread && !s.cleared)) {
+							t.Fatalf("on %v, row %d: %+v at %d of line %d is bold, or its name is not", ground, i, c, x, y)
+						}
+						isState := x == 0 || y == 1 && s.state.needsYou() && x < cardEdge+len(s.state.traits().mark+" "+s.state.traits().word)
+						waits := s.waiting > 0 && y == 0 && c.ink == inkOf(m.strong(yellow))
+						if c.ink != "" && c.ink != muted && !waits && (!isState || c.ink != hue) {
+							t.Fatalf("on %v, row %d: %+v at %d of line %d has a color of its own", ground, i, c, x, y)
+						}
+						if isName {
+							inks[s.id] = c.ink
+						}
+					}
+				}
+			}
+		}
+	}
+	for id, ink := range inks {
+		if ink != "" {
+			t.Errorf("the name of %s is in %q", id, ink)
+		}
+	}
+}
+
+// The name, the folder and the tab each start at one column on every row, and the times end at one.
+// The folders are at the middle of a row or before it. In a narrow list they move to the left, then
+// they are cut, then they go, and then the tabs do. The names are cut to minNameWidth at most, and
+// the times stay.
 func TestListRowColumns(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
@@ -184,37 +268,50 @@ func TestListRowColumns(t *testing.T) {
 		t.Fatalf("no row of %s", session)
 		return ""
 	}
-	// The column of the time is three wide here, with three columns before it and one after.
-	const timeColumn = 7
-	for session, want := range map[string]struct{ start, chip, time string }{
-		"s5": {" o A1   tax forms  ", "   taxes/ @ 2026 ", "    5m "},
-		"s2": {" " + spinner[0] + " A2   P-002 Bread  " + doingMark + "Read recipe.md  ", "", "   14h "},
-		"s6": {" " + spinner[0] + " AA1  seed list  ", "  " + workerMark + "2, 1 waits   seeds/ @ main ", "   40s "},
-		"s9": {" ? E1   old notes  no report  ", "", "       "},
+	for width, want := range map[int]map[string]string{
+		100: {
+			"s3": "o a long name of a session that runs on           taxes/ @ 2026                          F1      3d ",
+			"s5": "o tax forms                                       taxes/ @ 2026                          A1      5m ",
+			"s6": spinner[0] + " seed list  3 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
+			"s9": "? old notes  no report                                                                   E1         ",
+		},
+		// The widest folder just fits, and the longest name is cut.
+		60: {
+			"s3": "o a long name of a session th...  taxes/ @ 2026  F1      3d ",
+			"s2": spinner[0] + " Bread                                          A2     14h ",
+		},
+		54: {"s3": "o a long name of a session...  taxes/ ...  F1      3d "},
+		53: {"s3": "o a long name of a session that runs on   F1      3d "},
+		40: {"s3": "o a long name of a sessi...  F1      3d ", "s9": "? old notes  no report       E1         "},
+		31: {"s3": "o a long name o...  F1      3d "},
+		30: {"s3": "o a long name of a ...     3d "},
 	} {
-		got := rowOf(session, 60)
-		if !strings.HasPrefix(got, want.start) || !strings.HasSuffix(got, want.time) ||
-			!strings.HasSuffix(ansi.Truncate(got, 60-timeColumn, ""), want.chip) {
-			t.Errorf("the row of %s in 60 columns:\n%q\nwant it to start with %q, to end with %q, and to have %q before that", session, got, want.start, want.time, want.chip)
+		for session, want := range want {
+			if got := rowOf(session, width); got != want {
+				t.Errorf("the row of %s in %d columns:\n%q\nwant:\n%q", session, width, got, want)
+			}
 		}
 	}
-
-	// A list has the column of the time as wide as its longest, and none without a time.
-	if out := listText(m); !strings.Contains(out, "   taxes/ @ 2026     5m\n") || !strings.Contains(out, "   seeds/ @ main    40s\n") {
-		t.Errorf("the times of the list are not in one column:\n%s", out)
-	}
-
-	// The name is 37 columns wide, after 8 columns of the row, and the folder and branch take
-	// 17 with what sets them apart. The name is cut for them while 16 columns of it show.
-	for width, want := range map[int]string{
-		69: " o F1   a long name of a session that runs on   taxes/ @ 2026     3d ",
-		68: " o F1   a long name of a session that run...   taxes/ @ 2026     3d ",
-		48: " o F1   a long name o...   taxes/ @ 2026     3d ",
-		47: " o F1   a long name of a session that...    3d ",
-		30: " o F1   a long name ...    3d ",
-	} {
-		if got := rowOf("s3", width); got != want {
-			t.Errorf("the row of a long name in %d columns:\n%q\nwant:\n%q", width, got, want)
+	// At every width each column has one place on all the rows, and nothing touches what is beside it.
+	for width := 26; width <= 160; width++ {
+		cols := m.widths(width)
+		for _, s := range m.rows {
+			cells := []rune(ansi.Strip(m.rowLines(s, width, cols, false)[0]))
+			for what, at := range map[string]int{"folder": cols.place, "tab": cols.tab} {
+				text := map[string]string{"folder": s.location(s.title), "tab": s.tab}[what]
+				if at > 0 && text != "" && (string(cells[at-2:at]) != "  " || cells[at] != []rune(text)[0]) {
+					t.Errorf("in %d columns the %s of %s is not at %d: %q", width, what, s.id, at, string(cells))
+				}
+			}
+			if name := []rune(s.called()); !strings.HasPrefix(string(cells[cardEdge:]), string(name[:min(len(name), minNameWidth-3)])) {
+				t.Errorf("in %d columns the name of %s is cut too much: %q", width, s.id, string(cells))
+			}
+			if since := "3d "; s.id == "s3" && !strings.HasSuffix(string(cells), "  "+since) {
+				t.Errorf("in %d columns the row lacks its time: %q", width, string(cells))
+			}
+		}
+		if wider := m.widths(width + 1); cols.place > 0 && wider.place == 0 || cols.tab > 0 && wider.tab == 0 || cols.place > 0 && cols.tab == 0 {
+			t.Errorf("in %d columns the list has %+v, and in one more %+v", width, cols, wider)
 		}
 	}
 }
@@ -238,24 +335,23 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s: a worker that waits moved its session", got, want)
 	}
-	if counts := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; !strings.Contains(ansi.Strip(m.render()), counts) {
+	if counts := " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 "; !strings.Contains(ansi.Strip(m.render()), counts) {
 		t.Errorf("the header lacks %q:\n%s", counts, ansi.Strip(m.render()))
 	}
 	out := listText(m)
 	lines := strings.Split(out, "\n")
 	for name, want := range map[string]string{
-		"P-004 Kiln":        workerMark + "1 waits",
-		"tax forms":         workerMark + "2 wait",
-		"P-001 Garden shed": workerMark + "1 in the background, 1 waits",
-		"old notes":         "",
+		"Kiln":        "  1 worker, 1 waits  ",
+		"tax forms":   "  2 workers, 2 wait  ",
+		"Garden shed": "  2 workers, 1 waits  ",
+		"old notes":   "  no report  ",
 	} {
 		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
 		if at < 0 {
 			t.Fatalf("no row of %s:\n%s", name, out)
 		}
-		line := strings.TrimSpace(lines[at])
-		if _, count, _ := strings.Cut(line, workerMark); want == "" && strings.Contains(line, workerMark) || want != "" && !strings.HasPrefix(workerMark+count, want) {
-			t.Errorf("the row of %s is %q, want %q on it", name, line, want)
+		if !strings.HasPrefix(lines[at][cardEdge:], name+want) {
+			t.Errorf("the row of %s is %q, want %q after the name", name, lines[at], want)
 		}
 	}
 	for _, name := range []string{"glaze", "kiln on", "sort the receipts", "ocr", "measure"} {
@@ -337,7 +433,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"! needs you 1   + unread 2", "+ B1   P-001 Garden shed  " + clearedNote + " ", clearKey + " needs you again"} {
+	for _, want := range []string{" ! needs you 1  + unread 2 ", "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
 		}
@@ -345,74 +441,49 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	// A cleared row is one line: its name, and after it the one word that says so, in dim.
 	// What it asks is in the detail, under its label, and no longer on the row.
 	rows := strings.Split(listText(m), "\n")
-	at := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, "P-001 Garden shed") })
-	if at < 0 || !strings.HasPrefix(rows[at], " + B1   P-001 Garden shed  "+clearedNote) || strings.TrimSpace(rows[at+1]) != "" {
+	at := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, "Garden shed") })
+	if at < 0 || !strings.HasPrefix(rows[at], "+ Garden shed  "+clearedNote) || strings.TrimSpace(rows[at+1]) != "" {
 		t.Errorf("the cleared row and the one under it are:\n%s", strings.Join(rows[max(at, 0):], "\n"))
 	}
 	if list := strings.Join(rows[m.headerHeight():m.headerHeight()+m.bodyHeight()], "\n"); strings.Contains(list, "Paint it green?") || strings.Count(list, clearedNote) != 1 {
 		t.Errorf("the list has what the cleared session asks, or says %q more than once:\n%s", clearedNote, list)
 	}
-	if detail := detailText(m); !slices.Contains(detail, " "+clearedLabel+"  "+clearedMark+" Paint it green?") {
+	if detail := detailText(m); !slices.Contains(detail, "  "+clearedLabel+"     "+clearedMark+" Paint it green?") {
 		t.Errorf("the detail of the cleared session lacks what it asked:\n%s", strings.Join(detail, "\n"))
 	}
 	if drawn := press(m, "j").render(); !strings.Contains(drawn, dim.Render("  "+clearedNote)) {
 		t.Errorf("the word of a cleared row is not in dim:\n%q", drawn)
 	}
-	// The word is there whole or not at all, and a name gives way to it as it does to the
-	// columns: down to minNameWidth. The row has 8 columns before its name of 17, and one
-	// after: with 16 of the name and the word, 34. A narrower row is as it is without the word.
+	// The word is there whole wherever the row has room for a name beside it, and is cut at the end
+	// of a row that has not.
 	shed, _ := m.chosenRow()
-	plain := withCleared(m)
-	bareShed, _ := plain.chosenRow()
-	const start, whole, word = " + B1   ", "P-001 Garden shed", "  " + clearedNote
-	for width := 20; width <= 120; width++ {
+	for width := 34; width <= 120; width++ {
 		lines := m.rowLines(shed, width, m.widths(width), false)
-		text := ansi.Strip(lines[0])
-		if len(lines) != 1 || lipgloss.Width(lines[0]) != width {
+		if text := ansi.Strip(lines[0]); len(lines) != 1 || lipgloss.Width(lines[0]) != width || !strings.HasPrefix(text, "+ Garden shed  "+clearedNote+"  ") {
 			t.Fatalf("in %d columns the cleared row has %d lines, the first %d wide:\n%s", width, len(lines), lipgloss.Width(lines[0]), text)
 		}
-		bare := ansi.Strip(plain.rowLines(bareShed, width, plain.widths(width), false)[0])
-		before, _, has := strings.Cut(text, word)
-		name, cut := strings.CutSuffix(strings.TrimPrefix(before, start), "...")
-		switch {
-		case has != (width >= 34), !has && text != bare:
-			t.Errorf("in %d columns the cleared row is\n%q\nand without the clearing\n%q", width, text, bare)
-		case has && !strings.HasPrefix(before, start), has && !cut && name != whole,
-			has && cut && (!strings.HasPrefix(whole, name) || len(name)+3 < minNameWidth):
-			t.Errorf("in %d columns the cleared row has the name %q before its word:\n%q", width, name, text)
-		}
 	}
-	// A name that the columns cut keeps the word: it is cut further, and the row keeps the
-	// columns that it has room for beside minNameWidth of its name.
+	// A name that the columns cut keeps the word: it is cut further, and the row keeps its columns.
 	forms := look.sessions["s5"]
 	forms.Label += " for the year and all of the receipts"
 	look.sessions["s5"] = forms
-	look.did["s5"] = claude.Activity{Model: "Fable 5.2", Dir: "/code/taxes", Branch: "main"}
+	look.did["s5"] = claude.Activity{Dir: "/code/taxes", Branch: "main"}
 	long := withCleared(update(m, look), "s5")
 	for _, s := range long.rows {
-		for width, columns := range map[int]string{57: "  fable 5.2 ", 70: "   taxes/ @ main  ", 87: "   taxes/ @ main  "} {
-			if s.id != "s5" {
-				continue
-			}
-			text := ansi.Strip(long.rowLines(s, width, long.widths(width), false)[0])
-			if !strings.Contains(text, "..."+word+"  ") || !strings.HasSuffix(text, columns) || lipgloss.Width(text) != width {
-				t.Errorf("in %d columns the cleared row of a long name is\n%q", width, text)
-			}
-		}
 		if s.id != "s5" {
 			continue
 		}
-		// Where the list has a column of folders that this row has no room for beside its
-		// word, the row leaves the folder out and keeps the word.
-		cols := long.widths(87)
-		if text := ansi.Strip(long.rowLines(s, 57, cols, false)[0]); cols.chip == 0 || !strings.HasSuffix(text, "..."+word+"  fable 5.2 ") {
-			t.Errorf("in 57 columns, with a column of folders %d wide, the cleared row is\n%q", cols.chip, text)
+		for width := 50; width <= 90; width++ {
+			if text := ansi.Strip(long.rowLines(s, width, long.widths(width), false)[0]); !strings.Contains(text, "  "+clearedNote+"  ") || strings.Contains(text, "...") != (width < 82) {
+				t.Errorf("in %d columns the cleared row of a long name is\n%q", width, text)
+			}
 		}
 		// A session that waits again has no word, and its row keeps no room for one.
 		again := s
 		again.state = stateAsks
 		bare := again
 		bare.cleared = false
+		cols := long.widths(57)
 		if with, without := long.rowLines(again, 57, cols, false), long.rowLines(bare, 57, cols, false); !slices.Equal(with, without) || !strings.Contains(with[0], "taxes/ @ main") {
 			t.Errorf("a row that waits again, cleared before and not:\n%q\n%q", with, without)
 		}
@@ -422,7 +493,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	for _, s := range seen.rows {
 		if strings.Contains(s.label, "tax forms") {
 			lines := seen.rowLines(s, 87, seen.widths(87), false)
-			if text := ansi.Strip(lines[0]); len(lines) != 1 || !strings.HasPrefix(text, " o A1   tax forms  "+clearedNote+" ") {
+			if text := ansi.Strip(lines[0]); len(lines) != 1 || !strings.HasPrefix(text, "o tax forms  "+clearedNote+"  ") {
 				t.Errorf("the row of an idle session that was cleared has %d lines:\n%q", len(lines), text)
 			}
 		}
@@ -430,7 +501,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	if m = press(m, clearKey); chosenTab(m) != "B1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
 		t.Errorf("after taking that back: selected %s of %s", chosenTab(m), tabs(m))
 	}
-	if m = press(m, "G", clearKey); !strings.Contains(m.message, "only a session that needs you can be cleared") {
+	if m = press(m, "G", clearKey); !strings.Contains(m.message, "only a session that asks can be cleared") {
 		t.Errorf("c on a session that has no report: the board says %q", m.message)
 	}
 
@@ -491,7 +562,7 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 		"C1": "5m", "B1": "2h", "D1": "3d", "A10": "9m", "AA1": "1m", "A2": "6m", "O1": "2m", "J1": "4h", "L1": "22h", "A1": "2d", "K1": "2d",
 	} {
 		if !slices.ContainsFunc(lines, func(line string) bool {
-			return strings.Contains(line, " "+tab+" ") && strings.HasSuffix(line, " "+age)
+			return regexp.MustCompile(" " + tab + " +" + age + "$").MatchString(line)
 		}) {
 			t.Errorf("no row of %s that ends with %s:\n%s", tab, age, listText(m))
 		}
@@ -542,7 +613,7 @@ func TestListScrolls(t *testing.T) {
 		t.Errorf("at the top the list has %q above and %q below, and starts with %q", above, below, first)
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if got, want := strings.TrimRight(lines[0], " "), "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"; got != want {
+	if got, want := strings.TrimRight(lines[0], " "), "! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1"; strings.TrimSpace(got) != want {
 		t.Errorf("the one line of a short header is %q, want %q", got, want)
 	}
 
@@ -557,7 +628,7 @@ func TestListScrolls(t *testing.T) {
 	// One of the three is above still.
 	m.top = 1
 	_, from, _ = m.listing(m.listWidth(), m.bodyHeight(), -1)
-	if got := ansi.Strip(m.foldLine(0, from, "above")); from != 1 || got != "  1 more above, 1 needs you" {
+	if got := ansi.Strip(m.foldLine(0, from, "above")); from != 1 || got != "1 more above, 1 needs you" {
 		t.Errorf("with %d rows above, the line reads %q", from, got)
 	}
 
@@ -572,13 +643,9 @@ func TestListScrolls(t *testing.T) {
 		t.Errorf("the wheel back left the top row at %d and %s selected", m.top, chosenTab(m))
 	}
 	// A click on the line that counts the rows below shows them.
-	entries, from, to := m.onScreen()
-	if from != 0 {
-		t.Fatalf("rows from %d show, want from the first", from)
-	}
-	y := m.headerHeight()
-	for _, e := range entries[:to] {
-		y += strings.Count(e.text, "\n") + 1
+	y := slices.IndexFunc(strings.Split(ansi.Strip(m.render()), "\n"), func(line string) bool { return strings.Contains(line, " more below") })
+	if y < 0 {
+		t.Fatal("no line counts the rows below")
 	}
 	if m = update(m, tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}); m.top == 0 {
 		t.Errorf("a click on %q does not scroll", strings.Split(ansi.Strip(m.render()), "\n")[y])
@@ -627,6 +694,13 @@ func TestListClicks(t *testing.T) {
 	}
 
 	// The names of the views in the header take a click, and so does the key on the help line.
+	// A click on a group in the header selects the first session of it.
+	for _, tt := range []struct{ chip, tab string }{{"* working 2", "A2"}, {"? unknown 1", "E1"}, {"! needs you 3", "B1"}, {"+ unread 1", "A10"}, {"o idle 1", "A1"}} {
+		x, y = at(m, tt.chip)
+		if m, cmd = click(m, x+3, y); chosenTab(m) != tt.tab || cmd != nil || len(m.rows) != 8 || m.filter != everything {
+			t.Errorf("a click on %q selected %s of %d rows, under filter %d", tt.chip, chosenTab(m), len(m.rows), m.filter)
+		}
+	}
 	x, y = at(m, "PROJECTS 4")
 	if m, _ = click(m, x+2, y); m.view != projectsView {
 		t.Fatal("a click on PROJECTS does not show the projects")
@@ -689,32 +763,6 @@ func TestFindInList(t *testing.T) {
 	m = typed(update(m, tea.KeyPressMsg{Code: '/', Text: "/"}), "tax")
 	if m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}); m.finding || len(m.rows) != 8 || chosenTab(m) != "A1" || m.view != sessionsView {
 		t.Errorf("after esc: %d rows, %s selected, view %d", len(m.rows), chosenTab(m), m.view)
-	}
-}
-
-// The row of a session has the mark of its workers exactly while one of them works or waits,
-// for any number of each kind.
-func TestListRowMarksItsWorkers(t *testing.T) {
-	m, _ := listBoard(t)
-	look := listLook()
-	for _, running := range []int{0, 1, 2, 3, 8} {
-		for waits := range 3 {
-			for rests := range 3 {
-				session := look.sessions["s5"]
-				session.Workers = nil
-				for state, n := range map[string]int{"working": running, "blocked": waits, "idle": rests} {
-					for i := range n {
-						session.Workers = append(session.Workers, rex.Worker{Name: fmt.Sprint(state, i), State: state, Note: strings.Repeat("approve Bash: paint ", 12)})
-					}
-				}
-				look.sessions["s5"] = session
-				lines := strings.Split(listText(update(m, look)), "\n")
-				at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "tax forms") })
-				if at < 0 || strings.Contains(lines[at], workerMark) != (running+waits > 0) {
-					t.Errorf("the row of a session with %d at work, %d that wait and %d that rest:\n%s", running, waits, rests, strings.Join(lines, "\n"))
-				}
-			}
-		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -90,7 +91,8 @@ func detailOn(t *testing.T, m model, tab string) model {
 // its lines as text: each without its styles, and without the spaces that end it.
 func detailLines(m model, width, height int) []string {
 	var lines []string
-	for _, line := range m.renderDetail(width, height) {
+	drawn, _ := m.renderDetail(width, height)
+	for _, line := range drawn {
 		lines = append(lines, strings.TrimRight(ansi.Strip(line), " "))
 	}
 	return lines
@@ -99,7 +101,8 @@ func detailLines(m model, width, height int) []string {
 // detailDrawn draws the detail of the selected session in a width and a height, and returns
 // it as the terminal gets it, with its styles.
 func detailDrawn(m model, width, height int) string {
-	return strings.Join(m.renderDetail(width, height), "\n")
+	drawn, _ := m.renderDetail(width, height)
+	return strings.Join(drawn, "\n")
 }
 
 // inOrder reports the first of some texts that the lines lack, or have before the one that
@@ -119,12 +122,12 @@ func inOrder(lines []string, texts ...string) string {
 // under returns the rows of the detail that a label has: its text, without the column of the
 // labels, down to the empty row that ends it. It has none for a label that the detail lacks.
 func under(detail []string, label string) []string {
-	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+label+"  ") })
+	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, "  "+label+"  ") })
 	if at < 0 {
 		return nil
 	}
 	// The text starts where that of the first row does.
-	column := len(detail[at]) - len(strings.TrimLeft(detail[at][1+len(label):], " "))
+	column := len(detail[at]) - len(strings.TrimLeft(detail[at][detailEdge+len(label):], " "))
 	var rows []string
 	for _, line := range detail[at:] {
 		if line == "" || len(line) < column {
@@ -135,27 +138,41 @@ func under(detail []string, label string) []string {
 	return rows
 }
 
-// quotedText returns the rows that the detail has under the heading of the latest message,
-// each without the mark that quotes it. It fails the test for a row that has no mark.
-func quotedText(t *testing.T, detail []string) []string {
+// buttonsText is the line of the detail with the buttons of a session that waits for an answer.
+const buttonsText = "  " + answerButton + "  enter   Reset R   Clear c"
+
+// buttonsOf returns the line of the detail that has its buttons.
+func buttonsOf(m model, width, height int) string {
+	_, at := m.renderDetail(width, height)
+	return detailLines(m, width, height)[at]
+}
+
+// atEnd is a row of what a session runs, in the detail of the detail's world, that has the model of
+// a worker at its right end.
+func atEnd(text, model string) string {
+	return text + strings.Repeat(" ", detailWide-detailEdge-labelColumn-len(text)-len(model)) + model
+}
+
+// saidText returns the rows that the detail has under the heading of the latest message, past the
+// empty one there, and how many lines the heading says come earlier. It fails the test for a
+// heading without an empty row on each side.
+func saidText(t *testing.T, detail []string) (rows []string, earlier int) {
 	t.Helper()
-	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, " "+saidHeading) })
+	at := slices.IndexFunc(detail, func(line string) bool { return strings.HasPrefix(line, "  "+saidHeading) })
 	if at < 0 {
-		return nil
+		return nil, 0
 	}
-	rest := detail[at+1 : len(detail)-1]
-	for len(rest) > 0 && rest[len(rest)-1] == "" {
-		rest = rest[:len(rest)-1]
+	if detail[at-1] != "" || at+1 < len(detail) && detail[at+1] != "" {
+		t.Fatalf("the heading of the message is not apart:\n%s", strings.Join(detail, "\n"))
 	}
-	var rows []string
-	for _, line := range rest {
-		text, quoted := strings.CutPrefix(line+" ", " "+quoteMark)
-		if !quoted && !strings.HasPrefix(line, " ... ") {
-			t.Fatalf("the row %q of the message has no mark:\n%s", line, strings.Join(detail, "\n"))
-		}
-		rows = append(rows, strings.TrimRight(text, " "))
+	_, _ = fmt.Sscanf(strings.TrimSpace(strings.TrimPrefix(detail[at], "  "+saidHeading)), "%d earlier line", &earlier)
+	for _, line := range detail[min(at+2, len(detail)):] {
+		rows = append(rows, strings.TrimPrefix(line, "  "))
 	}
-	return rows
+	for len(rows) > 0 && rows[len(rows)-1] == "" {
+		rows = rows[:len(rows)-1]
+	}
+	return rows, earlier
 }
 
 // marked writes spans as text, with marks for the styles that dress it: slanted between

@@ -469,6 +469,15 @@ func modelName(id string) string {
 var (
 	lineMarkup = regexp.MustCompile(`^(?:#+|>|[-*+]|\d+\.)\s+`)
 	link       = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+
+	// leading is all that a line can have of those marks before its words, as "> - [x] " has
+	// three. picture is what sets a link to a picture apart, and strong and struck are the
+	// marks around text that Inline leaves, as around a path. Those of a glob touch a slash
+	// inside: "**/" before a name, or "/**" after one.
+	leading = regexp.MustCompile(`^(?:(?:#+|>|[-*+]|\d+[.)])\s+)+(?:\[[ xX]\]\s+)?`)
+	picture = regexp.MustCompile(`!(\[[^\]]+\]\()`)
+	strong  = regexp.MustCompile(`(^|[\s([{"'])\*\*([^\s*](?:[^*]*[^\s*/])?)\*\*`)
+	struck  = regexp.MustCompile(`~~([^\s~](?:[^~]*[^\s~])?)~~`)
 )
 
 // gist picks one line out of a message: the one that asks of the user, or else its first line.
@@ -480,7 +489,7 @@ func gist(message string) (line string, asks bool) {
 			fenced = !fenced
 			continue
 		}
-		if text := plain(line); text != "" && !fenced {
+		if text := Plain(line); text != "" && !fenced {
 			lines, read = append(lines, text), append(read, heard(line))
 		}
 	}
@@ -590,10 +599,12 @@ func said(message string) (lines []string, earlier int) {
 	return lines, earlier
 }
 
-// plain is printable text without its Markdown.
-func plain(text string) string {
-	text = lineMarkup.ReplaceAllString(printable(text), "")
-	return undressed(link.ReplaceAllString(text, "$1"))
+// Plain is text on one line without its Markdown and without anything a terminal would act
+// on. An asterisk or an underscore that belongs to a name or to a glob stays.
+func Plain(text string) string {
+	text = picture.ReplaceAllString(leading.ReplaceAllString(printable(text), ""), "$1")
+	text = undressed(link.ReplaceAllString(text, "$1"))
+	return struck.ReplaceAllString(strong.ReplaceAllString(text, "$1$2"), "$1")
 }
 
 // Shown is a path that a transcript names, as text to show: without control characters and the

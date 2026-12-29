@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/rex-proj/internal/rex"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -133,7 +134,7 @@ func TestProviderWithoutLimits(t *testing.T) {
 		{"stopped long ago", usage.Limits{Unknown: "signed out", At: time.Now().Add(-3 * time.Hour)}, "  Codex  limits not known: signed out\n", false},
 		{"stopped without a reason", usage.Limits{}, "  Codex  limits not known\n", false},
 		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "  Codex  limits not known\n", false},
-		{"a long reason", usage.Limits{Unknown: strings.Repeat("no answer ", 20)}, "limits not known: no answer no answer ", false},
+		{"a long reason", usage.Limits{Unknown: strings.Repeat("no answer ", 20)}, "limits not known: no answ", false},
 	} {
 		for _, width := range []int{160, 100, minMetersWidth} {
 			m := press(providersBoard(t, "Claude Codex", claude, codex), usageKey)
@@ -142,7 +143,7 @@ func TestProviderWithoutLimits(t *testing.T) {
 			if !strings.Contains(text, tt.want) || strings.Contains(text, "%") != tt.bar || strings.Contains(text, "ago") != (tt.what == "an old balance") {
 				t.Errorf("%s, at %d: no %q, or more than it, in:\n%s", tt.what, width, tt.want, text)
 			}
-			if !strings.Contains(text, "SESSIONS 8   PROJECTS 4  ") {
+			if !strings.Contains(text, " SESSIONS 8  PROJECTS 4  \u2502 ") {
 				t.Errorf("%s, at %d: the views are cut off:\n%s", tt.what, width, text)
 			}
 		}
@@ -404,32 +405,32 @@ func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
 	fable, hours := week, ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second)
 	fable.Name, fable.Used = "Fable", 22
 	now := time.Now()
-	every := "8 sessions open   ! needs you 3   + unread 1   * working 2   o idle 1   ? unknown 1"
+	const views = " SESSIONS 8  PROJECTS 4  \u2502 "
 	for _, tt := range []struct {
 		width, height int
 		limits        []usage.Limit
-		counts        string
+		groups        string
 		right         []string
 	}{
-		{160, 40, []usage.Limit{week, fable}, every, []string{
+		{160, 40, []usage.Limit{week, fable}, " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 ", []string{
 			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
 			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
-		{100, 24, []usage.Limit{hours, week, fable}, "8 sessions open   ! needs you 3   + unread 1   * working 2", []string{
+		{100, 24, []usage.Limit{hours, week, fable}, " ! 3  + 1  * 2  o 1  ? 1 ", []string{
 			"5h     " + usageBar(3) + " 38%  ~94% by " + clock(hours.Resets, now),
 			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
 			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
 		}},
 	} {
 		m := update(providersBoard(t, "Claude", toldNow(tt.limits...)), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
-		left := []string{"SESSIONS 8   PROJECTS 4", tt.counts, ""}
+		left := []string{views + tt.groups, "", ""}
 		widest := 0
 		for _, right := range tt.right {
 			widest = max(widest, ansi.StringWidth(right))
 		}
 		var want []string
 		for i, right := range tt.right {
-			want = append(want, left[i]+strings.Repeat(" ", tt.width-len(left[i])-widest)+right+strings.Repeat(" ", widest-ansi.StringWidth(right)))
+			want = append(want, left[i]+strings.Repeat(" ", tt.width-ansi.StringWidth(left[i])-widest)+right+strings.Repeat(" ", widest-ansi.StringWidth(right)))
 		}
 		if got := headerText(m); !slices.Equal(got, append(want, "")) {
 			t.Errorf("%dx%d: the header is\n%s\nwant\n%s", tt.width, tt.height, strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -505,44 +506,86 @@ func inCategories(m model, categories ...string) model {
 	return m
 }
 
-// The usage table over the sessions has two spaces before it at every width, and beside it are as
-// many of the counts as fit, all of them whole.
-func TestNothingTouchesTheLimits(t *testing.T) {
-	const gap = "  "
+// The row over the sessions has every group at every width, whole or as its mark and its count, and
+// two spaces before the usage table. A click on either end of a group selects its first session,
+// and the group of the selected session is the lit one.
+func TestTheGroupsStayAtEveryWidth(t *testing.T) {
+	const names, marks = " ! needs you 3  + unread 1  * working 2  o idle 1  ? unknown 1 ", " ! 3  + 1  * 2  o 1  ? 1 "
 	for _, f := range headerFrames() {
 		list := f.board(t)
 		if list.view == projectsView {
 			continue
 		}
-		var whole []string // the counts, and then less and less of the last ones
-		for spans := list.counts(); len(spans) > 0; spans = spans[:max(0, len(spans)-2)] {
-			whole = append(whole, ansi.Strip(row(spanWidth(spans), nil, spans, nil)))
-		}
-		for width := minMetersWidth; width <= 200; width++ {
-			m := list
-			m.width, m.height = width, 30
-			lines := strings.Split(ansi.Strip(m.header()), "\n")
-			table := m.usageTable(func(int) int { return width - usageGap - spanWidth(m.title()) })
-			if table == nil {
-				t.Fatalf("%s, %d columns: no table", f.name, width)
+		named := false
+		for width := ansi.StringWidth(marks); width <= 200; width++ {
+			if width == minMetersWidth {
+				named = false // the usage comes in, which takes the room of the names
 			}
-			for i, line := range table {
-				left := ansi.Truncate(lines[i], width-spanWidth(line), "")
-				if ansi.StringWidth(lines[i]) != width || !strings.HasSuffix(left, gap) {
-					t.Errorf("%s, %d columns: line %d has no gap before the table: %q", f.name, width, i, lines[i])
+			for _, height := range []int{12, 40} {
+				m := update(list, tea.WindowSizeMsg{Width: width, Height: height})
+				line, got := ansi.Strip(strings.Split(m.header(), "\n")[viewRow]), chipsText(m)
+				if got != names && got != marks || ansi.StringWidth(line) != width {
+					t.Fatalf("%s, %dx%d: the groups are %q in %q", f.name, width, height, got, line)
 				}
-				if i == 0 && !strings.HasPrefix(left, "SESSIONS 8   PROJECTS 4"+gap) {
-					t.Errorf("%s, %d columns: a view is cut: %q", f.name, width, lines[i])
+				if height == 40 {
+					if named && got != names {
+						t.Errorf("%s: the names of the groups go again at %d columns", f.name, width)
+					}
+					named = got == names
 				}
-				if i == 1 {
-					left, _, _ = strings.Cut(left, "26m ago")
-					fits := slices.IndexFunc(whole, func(s string) bool { return ansi.StringWidth(s+gap) <= ansi.StringWidth(left) })
-					if got := strings.TrimRight(left, " "); fits < 0 || got != whole[fits] {
-						t.Errorf("%s, %d columns: the counts are not the whole ones that fit: %q", f.name, width, lines[i])
+				if rest := ansi.Cut(line, m.headRow().chips[4].end(), width); !m.short() && width >= minMetersWidth && (!strings.HasPrefix(rest, "  ") || strings.TrimSpace(rest) == "") {
+					t.Errorf("%s, %dx%d: the usage is not beside the groups, apart: %q", f.name, width, height, line)
+				}
+				for i, c := range m.headRow().chips {
+					for _, x := range []int{c.x, c.end() - 1} {
+						on := update(m, tea.MouseClickMsg{X: x, Y: viewRow, Button: tea.MouseLeft})
+						lit := slices.IndexFunc(on.headRow().chips, func(c chip) bool { return c.lit })
+						if want := []string{"B1", "A10", "A2", "A1", "E1"}[i]; chosenTab(on) != want || lit != i || len(on.rows) != 8 {
+							t.Errorf("%s, %dx%d: a click on %q selects %s, with chip %d lit", f.name, width, height, c.text, chosenTab(on), lit)
+						}
 					}
 				}
 			}
 		}
+		if !named {
+			t.Errorf("%s: the widest terminal lacks the names of the groups", f.name)
+		}
+	}
+}
+
+// The group that is lit in the header is that of the selected session: it moves with the selection,
+// with tab, and with the session to its next state, and leaves the rows of the list as they are.
+func TestTheLitGroupIsThatOfTheSelection(t *testing.T) {
+	m, _ := listBoard(t)
+	m = update(m, tea.BackgroundColorMsg{Color: color.Black})
+	lit := func(m model) string {
+		t.Helper()
+		_, chips, _ := strings.Cut(strings.Split(m.header(), "\n")[viewRow], "\u2502")
+		var on []string
+		text, ground := "", ""
+		for _, c := range screenCells(chips)[0] {
+			if c.ground != ground {
+				if ground != "" {
+					on = append(on, strings.TrimSpace(text))
+				}
+				text, ground = "", c.ground
+			}
+			text += c.text
+		}
+		return strings.Join(on, ", ")
+	}
+	rows := tabs(m)
+	for _, tt := range []struct{ keys, want string }{
+		{"g", "! needs you 3"}, {"j j", "! needs you 3"}, {"j", "+ unread 1"}, {"tab", "* working 2"}, {"tab", "o idle 1"}, {"G", "? unknown 1"}, {"tab", "! needs you 3"}, {"shift+tab k", "o idle 1"},
+	} {
+		if m = press(m, strings.Fields(tt.keys)...); lit(m) != tt.want || tabs(m) != rows {
+			t.Errorf("after %s the header has %q lit, want %q, over %s", tt.keys, lit(m), tt.want, tabs(m))
+		}
+	}
+	look := listLook()
+	look.sessions["s5"] = rex.OpenSession{Label: "A1 - tax forms", State: "working"}
+	if m = update(m, look); lit(m) != "* working 3" {
+		t.Errorf("after its session went to work the header has %q lit", lit(m))
 	}
 }
 

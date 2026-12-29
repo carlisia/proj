@@ -266,21 +266,24 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 	if after, _ := m.press(openKey); after.message != "opening career/P-004 kiln..." {
 		t.Errorf("enter says %q", after.message)
 	}
-	// The list, with the detail beside it, has it too, and says it once.
+	// In the list the detail has it, beside the number, and under a list alone the footer does.
 	m = press(m, viewKey)
-	if name := ansi.Strip(m.renderDetail(80, 20)[0]); !strings.HasPrefix(name, " career/P-004 kiln ") {
-		t.Errorf("the detail starts with %q", name)
+	if detail := detailLines(m, 80, 20); detail[0] != "  kiln" || !strings.HasPrefix(detail[2], "  P-004 in career") {
+		t.Errorf("the detail starts with %q", detail[:3])
 	}
-	if said := footerText(m); !strings.Contains(said, " career/P-004  kiln") || strings.Contains(said, "in career") {
-		t.Errorf("under the list the footer has %q", said)
+	if said := footerText(m); strings.Contains(said, "kiln") {
+		t.Errorf("under the list and the detail the footer has %q", said)
+	}
+	if said := footerText(update(m, tea.WindowSizeMsg{Width: 100, Height: 30})); !strings.Contains(said, "\ncareer/P-004 kiln\n") {
+		t.Errorf("under the list alone the footer has %q", said)
 	}
 	// Another tab of the session has a target of its own, of the same name.
 	if tab := (session{id: "other"}).of(*m.card()); tab.target.FullName() != "career/P-004 kiln" {
 		t.Errorf("its other tab is one of %q", tab.target.FullName())
 	}
 	m = press(m, viewKey, tabKey, viewKey)
-	if name := ansi.Strip(m.renderDetail(80, 20)[0]); !strings.HasPrefix(name, " P-004 kiln ") {
-		t.Errorf("with one category up the detail starts with %q", name)
+	if detail := detailLines(m, 80, 20); detail[0] != "  kiln" || !strings.HasPrefix(detail[2], "  P-004 in career") {
+		t.Errorf("with one category up the detail starts with %q", detail[:3])
 	}
 }
 

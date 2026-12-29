@@ -39,9 +39,6 @@ const (
 	maxGoalLines   = 2 // of a session's goal
 	maxNextLines   = 2 // of the next step that a recap names, or of what Claude said since
 
-	// doingMark goes before a thing that a session at work does.
-	doingMark = "\u203a "
-
 	noSession = "no session"
 
 	// These mark that there are cards in columns beyond the edge of the screen.

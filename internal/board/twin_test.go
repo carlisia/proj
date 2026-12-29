@@ -68,8 +68,8 @@ func onTab(t *testing.T, m model, tab string) model {
 }
 
 // A second tab on a session tells of that session what the first one does: on its row the
-// name of the project, the model, and the folder and branch, and in its detail the goal, the
-// next step and the last message.
+// name of the project, and the folder and branch, and in its detail the model, the goal, the next
+// step and the last message.
 func TestSecondTabTellsOfItsSession(t *testing.T) {
 	m := twinBoard(t, new([]project.Project))
 	if got := tabs(m); got != "A1 B1 B2 C1 C2" {
@@ -77,12 +77,12 @@ func TestSecondTabTellsOfItsSession(t *testing.T) {
 	}
 	rows := strings.Split(listText(m), "\n")
 	for tab, want := range map[string][]string{
-		"B1": {"P-001 Garden shed", "lumber/ @ main", "fable 5.2"},
-		"B2": {"P-001 Garden shed", "lumber/ @ main", "fable 5.2"},
-		"C1": {"seed list", "haiku 5.5"},
-		"C2": {"seeds again", "haiku 5.5"},
+		"B1": {"Garden shed", "lumber/ @ main"},
+		"B2": {"Garden shed", "lumber/ @ main"},
+		"C1": {"seed list"},
+		"C2": {"seeds again"},
 	} {
-		at := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, " "+tab+" ") })
+		at := slices.IndexFunc(rows, func(row string) bool { return strings.HasSuffix(row, " "+tab) })
 		for _, has := range want {
 			if at < 0 || !strings.Contains(rows[at], has) {
 				t.Errorf("the row of tab %s lacks %q:\n%s", tab, has, listText(m))
@@ -90,8 +90,8 @@ func TestSecondTabTellsOfItsSession(t *testing.T) {
 		}
 	}
 	for tab, want := range map[string][]string{
-		"B2": {"P-001 Garden shed", "tab B2   lumber/ @ main   fable 5.2", goalLabel + "  We're building the shed.", nextLabel + "  Order the roof.", saidHeading, "The posts are in."},
-		"C2": {"seeds again", "tab C2   haiku 5.5", goalLabel + "  We count the seeds.", saidHeading, "Forty so far."},
+		"B2": {"Garden shed", "P-001   B2   lumber/ @ main   fable 5.2", goalLabel + "      We're building the shed.", nextLabel + "      Order the roof.", saidHeading, "The posts are in."},
+		"C2": {"seeds again", "C2   haiku 5.5", goalLabel + "      We count the seeds.", saidHeading, "Forty so far."},
 	} {
 		detail := strings.Join(detailText(onTab(t, m, tab)), "\n")
 		for _, has := range want {
@@ -139,7 +139,7 @@ func TestKeysOnASecondTab(t *testing.T) {
 		t.Errorf("%s on a session of no project opens %+v and says %q", freshKey, opened, next.message)
 	}
 	for tab, offers := range map[string]bool{"B2": true, "C2": false} {
-		if keys := strings.Join(detailText(onTab(t, m, tab)), "\n"); strings.Contains(keys, freshKey+" reset") != offers {
+		if keys := strings.Join(detailText(onTab(t, m, tab)), "\n"); strings.Contains(keys, "Reset "+freshKey) != offers {
 			t.Errorf("the detail of tab %s offers a fresh start: %v, want %v", tab, !offers, offers)
 		}
 	}

@@ -261,23 +261,23 @@ func TestCardNamesItsFolder(t *testing.T) {
 			t.Errorf("under %q, %q starts at %d, want %d:\n%s", name, folder, got, column, out)
 		}
 	}
-	// A row of the list ends in it, at one column. The branch follows the folder. A session that
+	// A row of the list has it, from one column on. The branch follows the folder. A session that
 	// left the folder where it started names none, and one whose title is its folder names
 	// the branch alone.
-	ends := map[int]bool{}
-	for name, want := range map[string]string{"P-001 open": "repo/", "Fix the login": "web/ @ fix/login", "bench": "lab/", "api": "@ v2"} {
+	starts := map[int]bool{}
+	for name, want := range map[string]string{"open": "repo/", "Fix the login": "web/ @ fix/login", "bench": "lab/", "api": "@ v2"} {
 		found := false
 		for line := range strings.SplitSeq(rows, "\n") {
-			if strings.Contains(line, "  "+name+"  ") && strings.HasSuffix(line, "   "+want) {
-				found, ends[lipgloss.Width(line)] = true, true
+			if before, _, has := strings.Cut(line, "   "+want); has && strings.HasPrefix(line[min(cardEdge, len(line)):], name+"  ") {
+				found, starts[len(before)] = true, true
 			}
 		}
 		if !found {
-			t.Errorf("the list lacks a row of %q that ends in %q:\n%s", name, want, rows)
+			t.Errorf("the list lacks a row of %q that has %q:\n%s", name, want, rows)
 		}
 	}
-	if len(ends) != 1 {
-		t.Errorf("the folders of the rows end at the columns %v, want one column:\n%s", ends, rows)
+	if len(starts) != 1 {
+		t.Errorf("the folders of the rows start at the columns %v, want one column:\n%s", starts, rows)
 	}
 	for _, not := range []string{"home/", "api/", "API/", "elsewhere/", "@ moved", "@ own", "lab/ @"} {
 		if strings.Contains(out, not) || strings.Contains(rows, not) {
@@ -609,7 +609,7 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 		}
 	}
 	// A kind names the button of a blocked session only.
-	if got := (session{state: "error", kind: "permission"}).button(); got != failedButton {
+	if got := (session{state: "error", kind: "permission"}).button(); got != openButton {
 		t.Errorf("a failed session has the button %q", got)
 	}
 	if got := (session{state: "working", kind: onlyWorkers}).button(); got != "" {

@@ -266,7 +266,7 @@ func TestTheListingLetsGoOfACard(t *testing.T) {
 func TestTheBoardGoesOnUnderTheListing(t *testing.T) {
 	m := openedHelp(t, update(helpBoards(t)["sessions"], tea.WindowSizeMsg{Width: 160, Height: 40}))
 	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {Label: "B1 - P-001 Garden shed", State: "idle"}}})
-	if out := ansi.Strip(m.render()); !m.helping || !strings.Contains(out, "1 session open") || !strings.Contains(out, "Keys of the sessions") {
+	if out := ansi.Strip(m.render()); !m.helping || !strings.Contains(out, " SESSIONS 1 ") || !strings.Contains(out, "Keys of the sessions") {
 		t.Errorf("after a look the board is\n%s", out)
 	}
 	// The marks that move go on beside it, and are drawn as in a board that is drawn whole.

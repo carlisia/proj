@@ -398,7 +398,7 @@ func TestLimits(t *testing.T) {
 				t.Errorf("wider than %d:\n%s", width, out)
 			}
 		}
-		if got := strings.Contains(out, "%"); got != (width >= minMetersWidth) || !strings.Contains(out, "0 sessions") {
+		if got := strings.Contains(out, "%"); got != (width >= minMetersWidth) || !strings.Contains(out, " SESSIONS 0 ") {
 			t.Errorf("at %d, limits %v:\n%s", width, got, out)
 		}
 	}

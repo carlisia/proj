@@ -86,7 +86,7 @@ func Closing(said []string, text string) (markdown string, lines int) {
 		case strings.HasPrefix(line, "```"):
 			return "", 0
 		}
-		words := plain(line)
+		words := Plain(line)
 		if line = lineMarkup.ReplaceAllString(line, ""); found > 0 {
 			line, words = line+" "+markdown, words+" "+told
 		}

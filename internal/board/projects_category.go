@@ -78,14 +78,6 @@ func categoryLabel(category string) string {
 	return category
 }
 
-// named tells in the header which category is up. It is nil in a workspace without categories.
-func (m model) named(style lipgloss.Style) []span {
-	if len(m.categories) == 0 {
-		return nil
-	}
-	return []span{{m.in(m.category), style}}
-}
-
 // categoryEntry is a part of the line of the categories: one of them, or the count of those that
 // have no room. A tap on it goes to a category.
 type categoryEntry struct {

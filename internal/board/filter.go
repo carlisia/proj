@@ -97,9 +97,14 @@ func (m *model) nextFilter() {
 	m.setFilter(f)
 }
 
-// chip is a button of the header that sets a filter. That of the one that is on is lit.
+// chip is a button of the header. Over the projects it sets a filter, and that of the one that is
+// on is lit. Over the sessions it goes to a group of the list, and that of the selected one is lit.
 type chip struct {
 	filter filter
+	group  group
+	mark   string // of its group; empty for a filter of several
+	count  int
+	lit    bool
 	x      int
 	text   string
 }
@@ -108,30 +113,36 @@ type chip struct {
 // those of its chip. It has none for everything and open, which are of several groups.
 var filterGroups = [filters]group{needsYou: groupNeedsYou, unread: groupUnread, working: groupWorking, idle: groupIdle}
 
-// mark is what tells a filter by the color of a state. The ones of several states have none.
-func (f filter) mark() string {
-	if f <= open {
-		return ""
-	}
-	return groups[filterGroups[f]].mark
-}
-
-// chips lays out the filters from left to right, from x on: each as its mark, its name and how
-// many cards it lets through, or without the names of those that have a mark.
+// chips lays out the chips of the view that is up from left to right, from x on: each as its
+// mark, its name and how many cards or sessions it has, or without the names of those that have
+// a mark.
 func (m model) chips(x int, names bool) []chip {
-	chips := make([]chip, filters)
-	for f := range filters {
-		text := f.mark()
-		switch {
-		case f == everything:
-			text = allLabel
-		case f == open:
-			text = "Open"
-		case names:
-			text += " " + groups[filterGroups[f]].name
+	var chips []chip
+	if m.view == sessionsView {
+		chips = m.groupChips()
+	} else {
+		for f := range filters {
+			c := chip{filter: f, count: m.count(f), lit: f == m.filter}
+			switch f {
+			case everything:
+				c.text = allLabel
+			case open:
+				c.text = "Open"
+			default:
+				c.group = filterGroups[f]
+				c.mark = groups[c.group].mark
+			}
+			chips = append(chips, c)
 		}
-		chips[f] = chip{f, x, fmt.Sprintf("%s %d", text, m.count(f))}
-		x = chips[f].end()
+	}
+	for i, c := range chips {
+		if c.mark != "" {
+			if c.text = c.mark; names {
+				c.text += " " + groups[c.group].name
+			}
+		}
+		c.x, c.text = x, fmt.Sprintf("%s %d", c.text, c.count)
+		x, chips[i] = c.end(), c
 	}
 	return chips
 }

@@ -2,6 +2,7 @@ package board
 
 import (
 	"errors"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -219,14 +220,14 @@ func openIn(ids ...string) Options {
 func TestTheListHasEveryCategory(t *testing.T) {
 	m, _ := filedBoard(t, openIn("a", "c", "z"), "personal/P-001 a", "work/P-001 c")
 	m = update(m, m.loadSessions()())
-	if len(m.rows) != 3 || m.view != sessionsView || !strings.HasPrefix(topLine(m), "SESSIONS 3   PROJECTS 1 in personal") {
+	if len(m.rows) != 3 || m.view != sessionsView || !strings.HasPrefix(topLine(m), "SESSIONS 3  PROJECTS 1") {
 		t.Fatalf("%d rows in view %d under %q", len(m.rows), m.view, topLine(m))
 	}
 	for m.rows[m.row()].project.Name != "P-001 c" {
 		m = press(m, downKey)
 	}
-	if !strings.Contains(footerText(m), "c in work") {
-		t.Errorf("the footer says %q", footerText(m))
+	if detail := detailLines(m, 80, 20); detail[0] != "  c" || !strings.HasPrefix(detail[2], "  P-001 in work") {
+		t.Errorf("the detail starts with %q", detail[:3])
 	}
 	m = press(m, viewKey)
 	if m.category != "work" || m.card().Name != "P-001 c" || topLine(m) != "SESSIONS 3  PROJECTS 1" {
@@ -499,16 +500,17 @@ func TestAColumnThatAMoveEmptiesGivesTheSelectionAway(t *testing.T) {
 	}
 }
 
-// The first line tells the category that is up only where no line of the categories does.
+// The first line tells the category that is up only over the projects, and there only where no line
+// of the categories does. The sessions are of every category.
 func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
 	for _, tt := range []struct {
-		folders            []string
-		alone, cards, list string
+		folders      []string
+		alone, cards string
 	}{
-		{[]string{"P-001 a", "P-002 b"}, "PROJECTS 2", "PROJECTS 2", "PROJECTS 2"},
-		{[]string{"personal/P-001 a"}, "PROJECTS 1 in personal", "PROJECTS 1 in personal", "PROJECTS 1 in personal"},
-		{[]string{"personal/P-001 a", "work"}, "PROJECTS 1", "PROJECTS 1", "PROJECTS 1 in personal"},
-		{[]string{"P-001 a", "personal"}, "PROJECTS 1", "PROJECTS 1", "PROJECTS 1 in no category"},
+		{[]string{"P-001 a", "P-002 b"}, "PROJECTS 2", "PROJECTS 2"},
+		{[]string{"personal/P-001 a"}, "PROJECTS 1 in personal", "PROJECTS 1 in personal"},
+		{[]string{"personal/P-001 a", "work"}, "PROJECTS 1", "PROJECTS 1"},
+		{[]string{"P-001 a", "personal"}, "PROJECTS 1", "PROJECTS 1"},
 	} {
 		alone, _ := filedBoard(t, Options{}, tt.folders...)
 		if got := topLine(alone); got != tt.alone {
@@ -516,7 +518,7 @@ func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
 		}
 		m, _ := filedBoard(t, openIn("a"), tt.folders...)
 		m = update(m, m.loadSessions()())
-		for view, want := range map[view]string{sessionsView: "SESSIONS 1   " + tt.list, projectsView: "SESSIONS 1  " + tt.cards} {
+		for view, want := range map[view]string{sessionsView: fmt.Sprintf("SESSIONS 1  PROJECTS %d", m.count(everything)), projectsView: "SESSIONS 1  " + tt.cards} {
 			m.show(view)
 			if got := topLine(m); got != want {
 				t.Errorf("%q in view %d: %q, want %q", tt.folders, view, got, want)

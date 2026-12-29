@@ -19,11 +19,11 @@ const (
 	approveButton = " Approve "
 	signInButton  = " Sign in "
 	commitButton  = " Commit "
-	failedButton  = " Open "
-	workerMark    = "& " // goes before what a session runs in the background
-	cardEdge      = 2    // columns left of a card's text: the stripe of its state, and a space
-	folderMark    = "/"  // ends the name of a folder on a card, which tells it from a title
-	branchMark    = "@ " // goes before the name of a branch on a card
+	openButton    = " Open " // of a session that failed, and in the detail of one that waits for nothing
+	workerMark    = "& "     // goes before what a session runs in the background
+	cardEdge      = 2        // columns left of a card's text: the stripe of its state, and a space
+	folderMark    = "/"      // ends the name of a folder on a card, which tells it from a title
+	branchMark    = "@ "     // goes before the name of a branch on a card
 	nextLead      = "Next: "
 	clearedNote   = "cleared" // goes after the state of a session that the user cleared
 	waitsNote     = " waits"  // goes after the name of a worker that waits
@@ -33,18 +33,6 @@ const (
 var asked = map[string]string{"permission": approveButton, "auth": signInButton}
 
 var spinner = []string{"|", "/", "-", "\\"}
-
-// pulse is the mark of a session that rests while what it started still works: a dot that
-// goes up and comes down, before the count of its workers. Its ink is that of workerMark, faint.
-// Each frame is one byte, as those of the spinner are, and lasts pulsePace turns of it.
-var pulse = []string{".", ":", "'", ":"}
-
-// pulsePace is no multiple of the spinner's frames, so that pulsePace turns on, both marks
-// are other characters than they are now. That is how draw finds them on the board.
-const pulsePace = 3
-
-// beat returns the frame of the pulse at the model's turn of the spinner.
-func (m model) beat() string { return pulse[m.frame/pulsePace%len(pulse)] }
 
 // renderCard draws a card, and an empty line below it. One whose session is open has a ground of
 // its own, and a stripe at its left when it needs the user or is unread. The picked one has
@@ -63,7 +51,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 			ground = m.ink(body)
 		}
 		if s.state.needsYou() || s.state == stateUnread {
-			stripe = normal.Background(m.strong(s.state.cardHue()))
+			stripe = normal.Background(m.strong(s.state.traits().hue))
 		}
 		if !s.since.IsZero() {
 			right = []span{{" " + age(time.Since(s.since)), muted}}
@@ -162,7 +150,7 @@ func (m model) sessionLines(s session, width int) [][]span {
 	switch {
 	case s.state.needsYou(), s.cleared:
 		// What a cleared session asks stays on its card, for the user to answer later.
-		for _, text := range wrap(s.asks(), width, maxAskLines) {
+		for _, text := range wrap(s.preview(), width, maxAskLines) {
 			lines = append(lines, []span{{text, normal}})
 		}
 		lines = append(lines, m.workerLines(s, width)...)
@@ -203,8 +191,11 @@ func (m model) sessionLines(s session, width int) [][]span {
 
 // workerLines names what a session runs in the background, one to a line, and counts those
 // that it has no line for. A worker that waits comes first and says so, and one that rests
-// has no line.
+// has no line. There is none for a session whose workers do not show, see showsWorkers.
 func (m model) workerLines(s session, width int) [][]span {
+	if !s.showsWorkers() {
+		return nil
+	}
 	var names []string
 	for _, worker := range s.workers {
 		switch {

@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -22,10 +21,8 @@ const (
 
 const (
 	keyGap = "   "
-	// floor is the line between the columns and the footer, and floorJoint is where the rule
-	// after the list of sessions ends on it.
-	floor      = "\u2500"
-	floorJoint = "\u2534"
+	// floor is the line between the columns and the footer.
+	floor = "\u2500"
 )
 
 func (m model) View() tea.View {
@@ -69,40 +66,11 @@ func (m model) render() string {
 }
 
 // floorLine closes the columns off from the footer, across the whole width.
-func (m model) floorLine() string {
-	line := []rune(strings.Repeat(floor, m.width))
-	if joint := m.listWidth(); m.loaded && m.view == sessionsView && joint < len(line) {
-		line[joint] = []rune(floorJoint)[0]
-	}
-	return dim.Render(string(line))
-}
-
-// selection is the line of the footer for the selected card: a band across the board, so
-// that it stands apart from the keys under it, with the card's number on a tag, after its
-// category if the name has that, and its title
-// in bold orange. After it comes a note, such as the filter.
-func (m model) selection(name, note string) string {
-	number, title := "", name
-	for _, pattern := range []*regexp.Regexp{fullNamePattern, labelPattern} {
-		if parts := pattern.FindStringSubmatch(name); parts != nil {
-			number, title = parts[1], parts[2]
-			break
-		}
-	}
-	var spans []span
-	if number != "" {
-		tag := bold.Foreground(m.ink(orange)).Reverse(true)
-		if ground := m.mix(m.ink(gray), 0.6); ground != nil {
-			tag = bold.Foreground(m.ink(orange)).Background(ground)
-		}
-		spans = append(spans, span{" " + number + " ", tag})
-	}
-	spans = append(spans, span{" " + title, bold.Foreground(m.ink(orange))}, span{note, dim})
-	return row(m.width, m.mix(m.ink(gray), 0.22), spans, nil)
-}
+func (m model) floorLine() string { return dim.Render(strings.Repeat(floor, m.width)) }
 
 // footer is a line that closes the columns off, a line for the selection, or the footerLines
-// in its place, and, after an empty line, a line of keys.
+// in its place, and, after an empty line, a line of keys. Beside the detail, which starts with
+// the name of what is selected, it has the first and the last of those lines alone.
 func (m model) footer(name string) string {
 	if m.finding {
 		found := name
@@ -123,17 +91,15 @@ func (m model) footer(name string) string {
 		if m.headerHeight() == 0 && m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   only %s (%s)", m.chips(0, true)[m.filter].text, filterKey)
 		}
-		note = m.selectedIn() + note
-		line := name + dim.Render(note)
-		if m.selected() != nil && m.view == sessionsView {
-			line = m.selection(name, note)
-		}
-		lines = []string{line}
+		lines = []string{name + dim.Render(m.selectedIn()+note)}
 	}
 	help, end := "", 0
 	for _, k := range m.hints() {
 		help += strings.Repeat(" ", k.x-end) + normal.Render(k.press) + " " + dim.Render(k.does)
 		end = k.x + k.width
+	}
+	if m.footerHeight() == 2 {
+		return m.floorLine() + "\n" + help
 	}
 	// An empty line keeps the keys apart from what is above them.
 	lines = append([]string{m.floorLine()}, lines...)
@@ -330,9 +296,16 @@ func (m model) clip(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m model) bodyHeight() int {
-	// The footer has three more lines: the floor, an empty one and the keys.
-	return m.height - 3 - max(1, len(m.footerLines())) - m.headerHeight()
+func (m model) bodyHeight() int { return m.height - m.footerHeight() - m.headerHeight() }
+
+// footerHeight is how many lines the footer has: the floor and the keys, and an empty line and
+// those over it, but for a footer beside the detail that has nothing else to tell.
+func (m model) footerHeight() int {
+	lines := len(m.footerLines())
+	if lines == 0 && !m.finding && m.view == sessionsView && m.detailWidth() > 0 {
+		return 2
+	}
+	return 3 + max(1, lines)
 }
 
 // settle keeps each view scrolled to where it is shown.

@@ -121,7 +121,7 @@ func pick(t *testing.T, m model, name string) model {
 // place where another card has none selects that card and opens nothing.
 func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 	m, opened := everyState(t)
-	buttons := map[string]string{"ask": answerButton, "commit": commitButton, "fail": failedButton, "sign": signInButton}
+	buttons := map[string]string{"ask": answerButton, "commit": commitButton, "fail": openButton, "sign": signInButton}
 	for _, name := range []string{"ask", "commit", "fail", "sign", "read", "work", "rest", "mute", "shut", "past"} {
 		m = pick(t, m, name)
 		body := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight() : m.headerHeight()+m.bodyHeight()]
@@ -255,7 +255,7 @@ func TestAFailureHasALighterWordThanStripe(t *testing.T) {
 		}
 		for _, picked := range []bool{false, true} {
 			word := inkOf(m.strong(s.state.wordHue()))
-			if want := map[bool]string{true: inkOf(rgb(0xff8a8f)), false: inkOf(m.strong(s.state.cardHue()))}[s.state == stateFailed]; word != want {
+			if want := map[bool]string{true: inkOf(rgb(0xff8a8f)), false: inkOf(m.strong(s.state.traits().hue))}[s.state == stateFailed]; word != want {
 				t.Errorf("the state of %s is in %s, want %s", p.Name, word, want)
 			}
 			cells := screenCells(m.renderCard(p, 40, picked))

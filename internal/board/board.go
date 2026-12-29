@@ -115,7 +115,6 @@ type model struct {
 	opts          Options
 	width, height int
 	background    color.Color        // nil until the terminal reports it
-	foreground    color.Color        // of the terminal's text; nil until the terminal reports it
 	reported      string             // the status that the terminal was last told, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
 	seen          *seen              // what the user has looked at, and what they cleared
@@ -250,7 +249,7 @@ func newModel(opts Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor, tea.RequestForegroundColor)
+	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor)
 }
 
 func (m model) loadProjects() tea.Cmd {
@@ -342,11 +341,10 @@ func spin() tea.Cmd {
 	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
 }
 
-// moves reports whether a mark of the board moves: the spinner of a session at work, or the
-// pulse of one that rests while what it started works.
+// moves reports whether a mark of the board moves: the spinner of a session in a turn.
 func (m model) moves() bool {
 	for _, s := range m.looked {
-		if s.rests() || m.loaded && s.state == stateWorking {
+		if m.loaded && s.busy() {
 			return true
 		}
 	}
@@ -387,8 +385,6 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case tea.BackgroundColorMsg:
 		m.background = msg.Color
-	case tea.ForegroundColorMsg:
-		m.foreground = msg.Color
 	case loadProjectsMsg:
 		return m, m.loadProjects()
 	case loadSessionsMsg:
@@ -508,11 +504,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	m.hush()
 	m.held.key, m.held.unsorted, m.aimed = "", false, aim{}
 	if y == viewRow && !m.short() && m.headerHeight() > 0 {
-		names := m.viewNames()
-		if m.view == projectsView {
-			names = m.headRow().names
-		}
-		for _, name := range names {
+		for _, name := range m.headRow().names {
 			if x >= name.x && x < name.x+lipgloss.Width(name.text) {
 				m.show(name.view)
 				return m, nil
@@ -520,6 +512,14 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 		}
 	}
 	if m.view == sessionsView {
+		if y == viewRow && m.headerHeight() > 0 {
+			for _, c := range m.headRow().chips {
+				if x >= c.x && x < c.end() {
+					m.goToGroup(c.group)
+				}
+			}
+			return m, nil
+		}
 		return m.clickList(x, y)
 	}
 	if category, found := m.categoryAt(x, y); found {
@@ -687,7 +687,7 @@ func (m *model) clear() {
 		}
 		m.report(m.name(*p)+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
-		m.report("only a "+m.thing()+" that needs you can be cleared", nil)
+		m.report("only a session that asks can be cleared", nil)
 		return
 	}
 	m.look()

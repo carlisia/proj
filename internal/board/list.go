@@ -3,6 +3,7 @@ package board
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,21 +25,18 @@ const (
 )
 
 const (
-	// bandShare is how much gray the ground of the selected row has.
-	bandShare = 0.22
+	// rowGap is between a column of the list and the next, and timeGap before that of the times.
+	rowGap, timeGap = 2, 4
 
-	// chipShare is the same for the ground of a row's folder and branch.
-	chipShare = 0.36
-
-	// minGistWidth is the least room on a row of one line for what its session does.
-	minGistWidth = 16
-
-	// minNameWidth is how much of a longer name a row shows before its folder and branch give
-	// way to the name. The count beside a session is in words where the whole name has room.
+	// minNameWidth is how much of a longer name a row shows before what is beside it is cut
+	// short, and the least that the tabs leave to the names.
 	minNameWidth = 16
 
-	// viewGap is between the names of the views in the header.
-	viewGap = "   "
+	// The folders and branches start at the middle of a row or before it: far enough to the left
+	// for the widest of them, but not into the first minNamesWidth columns of the names, which have
+	// room for minNameWidth of a name and the word after it. In a list that leaves them less than
+	// minPlaceWidth they are left out.
+	minNamesWidth, minPlaceWidth = 27, 10
 
 	// The list beside the detail takes listShare of the board's width, within these two.
 	listShare                  = 0.52
@@ -159,14 +157,6 @@ func (m *model) show(v view) {
 	m.came = m.current()
 }
 
-// thing is what the user selects in the view that is up, for what the board tells about it.
-func (m model) thing() string {
-	if m.view == sessionsView {
-		return "session"
-	}
-	return "card"
-}
-
 // other returns the view that is not up.
 func (m model) other() view {
 	if m.view == sessionsView {
@@ -222,6 +212,13 @@ func (m *model) nextGroup(by int) {
 	}
 }
 
+// goToGroup selects the first session of a group, where the list has any.
+func (m *model) goToGroup(g group) {
+	if i := slices.IndexFunc(m.rows, func(s session) bool { return s.state.traits().group == g }); i >= 0 {
+		m.choose(i)
+	}
+}
+
 // groupAt returns the group of a row of the list.
 func (m model) groupAt(row int) group { return m.rows[row].state.traits().group }
 
@@ -248,322 +245,172 @@ func (m *model) nextNeedsYou() {
 // listWidth is how wide the list of sessions is.
 func (m model) listWidth() int { return m.width - m.detailWidth() }
 
-// modelShare is how much of its ink the name of a model has on the board. The rest is the
-// terminal's background, so the name is dimmer than the name of its session.
-const modelShare = 0.75
-
 // modelText is the name of a model as the board has it: in lower case with its space, as
-// "fable 5.2" for "Fable 5.2". A terminal draws all of its text in one size, so the name
-// reads smaller by being lower and dimmer. A row, the detail and a card have it alike.
+// "fable 5.2" for "Fable 5.2".
 func modelText(name string) string {
 	return strings.ToLower(name)
 }
 
-// modelInk is the style of a model's name on the board: its ink at modelShare, and faint
-// while the terminal's background is unknown.
-func (m model) modelInk() lipgloss.Style {
-	if ink := m.mix(m.ink(brick), modelShare); ink != nil {
-		return normal.Foreground(ink)
-	}
-	return dim.Foreground(m.ink(brick))
+// isTall reports whether the row of a session has a second line and a stripe: that of one that
+// needs the user, and of one to read. A cleared one says so on its one line.
+func (s session) isTall() bool {
+	return s.state.needsYou() || s.state == stateUnread && !s.cleared
 }
 
-// rowLines draws the row of a session in the list. Its first line has the mark of its state,
-// the position of its tab, its name, and at the right its model, its folder and branch, and its
-// time in that state. A session that needs the user has a line of what it asks under that,
-// and a line of what its work is. An unread one has a line of what it said last. Any other
-// has one line, with what it does where there is room. The selected row is on a band.
+// rowLines draws the row of a session in the list. In columns it has its name, its folder and
+// branch, the position of its tab, and its time in its state. One that isTall has a stripe in the
+// color of that state, and a line of what it asks or of what it said last. Any other has the mark
+// of its state where the stripe would be. The selected row has a ground of its own.
 func (m model) rowLines(s session, width int, cols widths, picked bool) []string {
-	did, badge := s.did, s.state.traits()
-	on := over(nil)
+	badge, muted := s.state.traits(), m.muted()
+	var ground color.Color
 	if picked {
-		on = invert
-		if ground := m.mix(m.ink(gray), bandShare); ground != nil {
-			on = over(ground)
-		}
+		ground = m.deepGround()
 	}
-
-	sign := badge.mark
-	if s.busy() {
-		sign = spinner[m.frame%len(spinner)]
-	}
-	// The name of a session that calls for a look stands out: one that waits, or is unread.
-	named := normal
-	if s.state.needsYou() || s.state == stateUnread {
-		named = bold
-	}
-	left := []span{{" ", normal}, {sign + " ", bold.Foreground(m.ink(badge.hue))}}
-	if cols.tab > 0 {
-		left = append(left, span{fmt.Sprintf("%-*s  ", cols.tab, s.tab), dim})
-	}
-	left = append(left, span{s.name, named})
-	// The time ends every row, in a column that is as wide as the longest time of the list,
-	// so the folder and branch before it end at one column down the list.
-	end := []span{{" ", normal}}
-	if cols.age > 0 {
-		since := ""
-		if !s.since.IsZero() {
-			since = age(time.Since(s.since))
-		}
-		end = []span{{fmt.Sprintf("   %*s ", cols.age, since), dim}}
-	}
-	// What the session runs beside it is counted before the columns of the row, and set apart.
-	count, note := m.beside(s, false), s.noted()
-	indent, room, whole := cols.indent(), width-cols.indent()-cols.end(), lipgloss.Width(s.name)
-	model, where, wide := cols.of(room, whole, apart(spanWidth(count))+note, modelText(did.Model), s.location(s.title))
-	var cells []span
-	if wide > 0 && cols.model > 0 {
-		// A session whose model is not known leaves its place in the column empty.
-		rest := strings.Repeat(" ", cols.model-lipgloss.Width(model))
-		cells = append(cells, span{"  ", normal}, span{model, m.modelInk()}, span{rest, normal})
-	}
-	// The folder and branch are there whole, or not at all: a cut name comes first.
-	if wide > apart(cols.model) {
-		chip := ""
-		if where != "" {
-			chip = " " + where + " "
-		}
-		style := dim
-		if ground := m.mix(m.ink(gray), chipShare); ground != nil {
-			style = dim.Background(ground)
-		}
-		// A row that has a model and no folder and branch leaves their place empty.
-		cells = append(cells, span{strings.Repeat(" ", 2+cols.chip-lipgloss.Width(chip)), normal})
-		if chip != "" {
-			cells = append(cells, span{chip, style})
-		}
-	}
-	if words := m.beside(s, true); whole+apart(spanWidth(words))+note+spanWidth(cells) <= room {
-		count = words
-	}
-	var right []span
-	if len(count) > 0 {
-		right = append(append(right, span{"  ", normal}), count...)
-	}
-	right = append(append(right, cells...), end...)
-	asks := s.asks()
-	var under [][]span
+	ink := normal.Foreground(m.strong(s.state.wordHue()))
+	edge := span{badge.mark, ink}
 	switch {
-	case s.state.needsYou():
-		if asks != "" {
-			under = append(under, []span{{asks, normal}})
-		}
-		if said := cmp.Or(did.Goal, did.Text); said != "" && said != asks {
-			under = append(under, []span{{said, dim}})
-		}
-	case s.cleared:
-		// A cleared session has that one word after its name, which is cut to fit it.
-		if free := width - spanWidth(left) + whole - spanWidth(right) - note; free >= min(whole, minNameWidth) {
-			left[len(left)-1].text = ansi.Truncate(s.name, free, "...")
-			left = append(left, span{"  " + clearedNote, dim})
-		}
-	case s.state == stateUnread:
-		if said := cmp.Or(did.Text, did.Goal); said != "" {
-			under = append(under, []span{{said, dim}})
-		}
-	default:
-		if gist := s.gist(); gist != "" && width-spanWidth(left)-spanWidth(right) >= minGistWidth {
-			left = append(left, span{"  " + gist, dim})
+	case s.isTall():
+		edge = span{" ", normal.Background(m.strong(badge.hue))}
+	case s.busy():
+		edge.text = spinner[m.frame%len(spinner)]
+	}
+	end := width - 1 - cols.age // where the time starts
+	since := ""
+	if !s.since.IsZero() {
+		since = age(time.Since(s.since))
+	}
+	right := []span{{fmt.Sprintf("%*s ", cols.age, since), muted}}
+
+	// The name has the room up to the next thing on its row.
+	place := s.location(s.title)
+	places := end - timeGap
+	if cols.tab > 0 {
+		places = cols.tab - rowGap
+	}
+	names := places
+	if cols.place > 0 && place != "" {
+		names = cols.place - rowGap
+	}
+	left := []span{edge, {" ", normal}}
+	left = append(left, m.nameSpans(s, max(0, names-cardEdge))...)
+	to := func(column int) {
+		left = append(left, span{strings.Repeat(" ", max(0, column-spanWidth(left))), normal})
+	}
+	if cols.place > 0 && place != "" {
+		to(cols.place)
+		left = append(left, span{ansi.Truncate(place, places-cols.place, "..."), muted})
+	}
+	if cols.tab > 0 {
+		to(cols.tab)
+		left = append(left, span{s.tab, muted})
+	}
+	lines := []string{row(width, ground, left, right)}
+	if !s.isTall() {
+		return lines
+	}
+	under := []span{edge, {" ", normal}}
+	if said := cmp.Or(s.did.Text, s.did.Goal); s.state == stateUnread && said != "" {
+		under = append(under, span{said, muted})
+	} else {
+		under = append(under, span{badge.mark + " " + badge.word, ink})
+		if s.state.needsYou() {
+			under = append(under, span{"  " + s.preview(), normal})
 		}
 	}
-	lines := []string{paint(width, on, left, right)}
-	for _, spans := range under {
-		start := append([]span{{strings.Repeat(" ", indent), normal}}, spans...)
-		lines = append(lines, paint(width, on, start, []span{{" ", normal}}))
-	}
-	return lines
+	return append(lines, row(width, ground, under, []span{{" ", normal}}))
 }
 
-// noted is how wide the word of a cleared session is after its name, with the space before
-// it, and 0 for a session that is not cleared or that waits again. A name gives way to the
-// word down to minNameWidth, and the columns of the row count it with what stands beside
-// the name. The detail has what the session asks.
-func (s session) noted() int {
-	if s.state.needsYou() || !s.cleared {
-		return 0
+// nameSpans is the name of a session on its row, in a room: in bold for one that needs the user
+// or is unread and not cleared, and after it what runs beside the session, and that the user
+// cleared it or that the board does not know its state. The name is cut first, down to
+// minNameWidth.
+func (m model) nameSpans(s session, room int) []span {
+	style := normal
+	if s.state.needsYou() || s.state == stateUnread && !s.cleared {
+		style = bold
 	}
-	return apart(lipgloss.Width(clearedNote))
+	var note []span
+	switch {
+	case s.cleared && !s.state.needsYou():
+		note = []span{{"  " + clearedNote, m.muted()}}
+	case s.state.traits().group == groupUnknown:
+		note = []span{{"  " + s.state.traits().word, m.muted()}}
+	}
+	name := s.called()
+	least := min(lipgloss.Width(name), minNameWidth)
+	beside := m.beside(s, false)
+	if least+spanWidth(beside)+spanWidth(note) > room {
+		beside = m.beside(s, true)
+	}
+	beside = append(beside, note...)
+	name = ansi.Truncate(name, max(least, room-spanWidth(beside)), "...")
+	return clip(append([]span{{name, style}}, beside...), room)
 }
 
-// beside counts what a session started and that runs apart from its own turn: the workers at
-// work, as in "3 in the background", and those that wait on a prompt, as in "1 waits". A row
-// has the counts on its own line and no names. A worker that rests counts for neither, and the
-// result is nil for a session that has none at work and none that waits.
-func (m model) beside(s session, words bool) []span {
-	if s.running+s.waiting == 0 {
+// beside counts the workers of a session on its row, after its name: all that work or wait, and
+// then those that wait on the user, as in "5 workers, 1 waits", or the latter alone in short. One
+// that rests is in neither. It is nil for a session whose workers do not show, see showsWorkers.
+func (m model) beside(s session, short bool) []span {
+	if s.running+s.waiting == 0 || !s.showsWorkers() {
 		return nil
 	}
-	spans := []span{{workerMark, normal.Foreground(m.ink(cyan))}}
-	// The workers of a session that does not work itself are the only thing of it that moves.
-	if s.rests() {
-		spans = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, spans...)
+	count := fmt.Sprintf("  %d workers", s.running+s.waiting)
+	if s.running+s.waiting == 1 {
+		count = "  1 worker"
 	}
-	if s.running > 0 {
-		// Without the words, the workers at work are a number alone, as in "& 3, 1 waits".
-		count := strconv.Itoa(s.running)
-		if words {
-			count += " in the background"
-		}
-		spans = append(spans, span{count, dim})
+	if s.waiting == 0 {
+		return []span{{count, m.muted()}}
 	}
-	if s.running > 0 && s.waiting > 0 {
-		spans = append(spans, span{", ", dim})
+	waits := fmt.Sprintf("%d wait", s.waiting)
+	if s.waiting == 1 {
+		waits = "1 waits"
 	}
-	switch s.waiting {
-	case 0:
-	case 1:
-		spans = append(spans, span{"1 waits", bold.Foreground(m.ink(yellow))})
-	default:
-		spans = append(spans, span{fmt.Sprintf("%d wait", s.waiting), bold.Foreground(m.ink(yellow))})
+	calls := normal.Foreground(m.strong(yellow))
+	if short {
+		return []span{{"  " + waits, calls}}
 	}
-	return spans
+	return []span{{count + ", ", m.muted()}, {waits, calls}}
 }
 
-// gist is what a row of one line says after its name: what its session does now while it
-// works, or the name of a state that the board does not know. It is empty for a session
-// with no step to tell.
-func (s session) gist() string {
-	switch {
-	case s.busy():
-		if step := doing(s.did); step != "" {
-			return doingMark + step
-		}
-	case s.state != stateIdle && s.state != stateWorking:
-		return s.state.traits().word
-	}
-	return ""
-}
-
-// widths are those of what the rows of a list have in columns, so that it lines up down the
-// list. A column that is 0 wide is not there.
+// widths are the columns of a list, which are the same on all of its rows. The names start at
+// cardEdge, and the times end one column before the end of the row.
 type widths struct {
-	tab   int // of the positions of the tabs
-	model int // of the names of the models
-	chip  int // of the folders and branches, with the space on either side of them
-	age   int // of the times
+	place int // where the folders and branches start; 0 for a list that has none
+	tab   int // where the positions of the tabs start; 0 for the same
+	age   int // how wide the times are
 }
 
-// indent is how far in the name of a row starts.
-func (c widths) indent() int {
-	if c.tab == 0 {
-		return 3
-	}
-	return 3 + c.tab + 2
-}
-
-// end is how wide the end of a row is, where its time goes.
-func (c widths) end() int {
-	if c.age == 0 {
-		return 1
-	}
-	return 3 + c.age + 1
-}
-
-// apart is the width of something that is set apart from what is before it, and 0 for
-// nothing.
-func apart(width int) int {
-	if width == 0 {
-		return 0
-	}
-	return 2 + width
-}
-
-// of returns what a row has of the columns, in the room between its tab and its time: its
-// model and its folder and branch, each empty where the row has none of it, and how wide
-// its part of the columns is. name and count are the widths of its name and of what is
-// beside it.
-//
-// For its folder and branch, the name of a row gives way down to minNameWidth. A row
-// without room for that has no folder and branch, and its model at its end, where its time
-// is. So has a row with nothing in that column, unless its name is whole beside the empty
-// place. A row without room for its model either has its name and its count alone, and so
-// has a row with nothing to show in the columns.
-func (c widths) of(room, name, count int, model, where string) (string, string, int) {
-	if c.model == 0 {
-		model = ""
-	}
-	if c.chip == 0 || lipgloss.Width(where)+2 > c.chip {
-		where = ""
-	}
-	least, both := min(name, minNameWidth)+count, apart(c.model)+apart(c.chip)
-	switch {
-	case model == "" && where == "":
-	case where != "" && least+both <= room, where == "" && name+count+both <= room:
-		return model, where, both
-	case model != "" && least+apart(c.model) <= room:
-		return model, "", apart(c.model)
-	}
-	return "", "", 0
-}
-
-// widths returns the columns of the list in a width. The models have a column as wide as
-// the longest of them, and the folders and branches have one after it.
-//
-// The width of that one is the width of all the rows, so the widest folder and branch would
-// take from every name. It is the width that leaves the list short of the least: of each
-// name that is cut beside the columns, and of each folder and branch that a row has no
-// place for. Of two widths that leave it short of as much, it is the one with fewer models
-// out of their column, and then the wider. The times stay in any width.
+// widths returns the columns of the list in a width. The tabs are just before the times. As the
+// list gets narrower, first the folders and branches move to the left, then they are cut, then
+// they go, and then the tabs do.
 func (m model) widths(width int) widths {
 	var c widths
-	// What a row has to show: its name with the count, its model, its folder and branch.
-	type whole struct {
-		name, count  int
-		model, where string
-	}
-	var rows []whole
+	name, place, tab := 0, 0, 0
 	for _, s := range m.rows {
-		c.tab = max(c.tab, lipgloss.Width(s.tab))
+		name = max(name, spanWidth(m.nameSpans(s, width)))
+		place = max(place, lipgloss.Width(s.location(s.title)))
+		tab = max(tab, lipgloss.Width(s.tab))
 		if !s.since.IsZero() {
 			c.age = max(c.age, len(age(time.Since(s.since))))
 		}
-		row := whole{lipgloss.Width(s.name), apart(spanWidth(m.beside(s, false))) + s.noted(), modelText(s.did.Model), s.location(s.title)}
-		c.model = max(c.model, lipgloss.Width(row.model))
-		rows = append(rows, row)
 	}
-	room := width - c.indent() - c.end()
-	// short counts what a column of that width leaves out, and the models out of line. A
-	// model that a row has no room for is left out whatever the width.
-	short := func(chip int) (lost, astray int) {
-		cols := c
-		cols.chip = chip
-		for _, row := range rows {
-			model, where, wide := cols.of(room, row.name, row.count, row.model, row.where)
-			if row.name+row.count+wide > room {
-				lost++
-			}
-			if where != row.where {
-				lost++
-			}
-			if model != "" && wide < apart(cols.model)+apart(cols.chip) {
-				astray++
-			}
-		}
-		return lost, astray
+	end := width - 1 - c.age - timeGap
+	if at := end - tab; tab > 0 && at-rowGap-cardEdge >= minNameWidth {
+		c.tab, end = at, at-rowGap
 	}
-	fewest, fewer := short(0)
-	for _, row := range rows {
-		chip := lipgloss.Width(row.where) + 2
-		if row.where == "" {
-			continue
-		}
-		// A column that no row has a place in leaves the list as short as none does.
-		lost, astray := short(chip)
-		better := lost < fewest
-		if c.chip > 0 {
-			better = cmp.Or(cmp.Compare(lost, fewest), cmp.Compare(astray, fewer), cmp.Compare(c.chip, chip)) < 0
-		}
-		if better {
-			c.chip, fewest, fewer = chip, lost, astray
-		}
+	at := min(max((width+1)/2, cardEdge+name+rowGap), end-place)
+	if at = max(at, cardEdge+minNamesWidth+rowGap); place > 0 && end-at >= minPlaceWidth {
+		c.place = at
 	}
 	return c
 }
 
-// entry is a row of the list as it is drawn: the heading of its group first, when it is the
-// first row of that group, and then its own lines.
+// entry is a row of the list as it is drawn: an empty line where one parts it from the row before,
+// the heading of its group when it is the first of that, and then its own lines.
 type entry struct {
 	text string
+	gap  int // 1 for one that starts with an empty line, which the first on the screen has not
 	lead int // how many of its lines come before the row's own
 }
 
@@ -575,25 +422,27 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 	for i := range m.rows {
 		counts[m.groupAt(i)]++
 	}
-	texts := make([]string, 0, len(m.rows))
+	texts, gaps := make([]string, 0, len(m.rows)), make([]int, 0, len(m.rows))
 	for i, s := range m.rows {
 		var lines []string
-		if g := m.groupAt(i); i == 0 || g != m.groupAt(i-1) {
-			if i > 0 {
-				lines = append(lines, "")
-			}
-			heading := bold.Foreground(m.ink(groups[g].hue)).Render(groups[g].title)
-			lines = append(lines, " "+heading+dim.Render(fmt.Sprintf(" %d", counts[g])))
+		g := m.groupAt(i)
+		starts := i == 0 || g != m.groupAt(i-1)
+		if i > 0 && (starts || s.isTall() || m.rows[i-1].isTall()) {
+			lines = append(lines, "")
+		}
+		gaps = append(gaps, len(lines))
+		if starts {
+			lines = append(lines, groups[g].title+m.muted().Render(fmt.Sprintf(" %d", counts[g])))
 		}
 		lead := len(lines)
 		lines = append(lines, m.rowLines(s, width, cols, key(s.target) == m.chosen)...)
-		entries = append(entries, entry{strings.Join(lines, "\n"), lead})
+		entries = append(entries, entry{strings.Join(lines, "\n"), gaps[i], lead})
 		texts = append(texts, entries[i].text)
 	}
 	// A line above the rows counts those that have no room there. So does one below them.
 	// The rows have either line for themselves when it has none to count.
 	for folds := 0; ; {
-		from, to = window(texts, nil, m.top, picked, height-folds)
+		from, to = window(texts, gaps, m.top, picked, height-folds)
 		hidden := 0
 		if from > 0 {
 			hidden++
@@ -608,13 +457,21 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 	}
 }
 
+// rowWidth is how wide the rows of the list are. A column of the list is empty before the rule.
+func (m model) rowWidth() int {
+	if m.detailWidth() > 0 {
+		return m.listWidth() - ruleWidth
+	}
+	return m.listWidth()
+}
+
 // onScreen returns the list as it is on screen, with the selected row in view.
 func (m model) onScreen() (entries []entry, from, to int) {
 	picked := -1
 	if len(m.rows) > 0 {
 		picked = m.row()
 	}
-	return m.listing(m.listWidth(), m.bodyHeight(), picked)
+	return m.listing(m.rowWidth(), m.bodyHeight(), picked)
 }
 
 // foldLine counts the rows of a range that the list has no room for, and says how many of
@@ -629,14 +486,14 @@ func (m model) foldLine(from, to int, where string) string {
 			needing++
 		}
 	}
-	line := dim.Render(fmt.Sprintf("  %d more %s", to-from, where))
-	calls := bold.Foreground(m.ink(yellow))
+	line := m.muted().Render(fmt.Sprintf("%d more %s", to-from, where))
+	calls := normal.Foreground(m.strong(yellow))
 	switch needing {
 	case 0:
 	case 1:
-		line += dim.Render(", ") + calls.Render("1 needs you")
+		line += m.muted().Render(", ") + calls.Render("1 needs you")
 	default:
-		line += dim.Render(", ") + calls.Render(fmt.Sprintf("%d need you", needing))
+		line += m.muted().Render(", ") + calls.Render(fmt.Sprintf("%d need you", needing))
 	}
 	return line
 }
@@ -650,7 +507,7 @@ func (m model) renderSessions() string {
 		return list
 	}
 	lines := strings.Split(list, "\n")
-	detail := m.renderDetail(width-ruleWidth, m.bodyHeight())
+	detail, _ := m.renderDetail(width-ruleWidth, m.bodyHeight())
 	for i := range min(len(lines), len(detail)) {
 		lines[i] += strings.Repeat(" ", max(0, m.listWidth()-lipgloss.Width(lines[i]))) + dim.Render(rule) + detail[i]
 	}
@@ -658,7 +515,8 @@ func (m model) renderSessions() string {
 }
 
 // renderList draws the list of sessions as high as the board has room for: a line that
-// counts the rows above, the rows, and a line that counts those below.
+// counts the rows above, the rows, and a line that counts those below, after an empty one
+// where there is room for that.
 func (m model) renderList() string {
 	height := m.bodyHeight()
 	var lines []string
@@ -672,8 +530,15 @@ func (m model) renderList() string {
 		if from > 0 {
 			lines = append(lines, m.foldLine(0, from, "above"))
 		}
-		for _, e := range entries[from:to] {
-			lines = append(lines, strings.Split(e.text, "\n")...)
+		for i, e := range entries[from:to] {
+			parts := strings.Split(e.text, "\n")
+			if i == 0 {
+				parts = parts[e.gap:]
+			}
+			lines = append(lines, parts...)
+		}
+		if len(lines) < height-1 {
+			lines = append(lines, "")
 		}
 		lines = append(lines, m.foldLine(to, len(entries), "below"))
 	}
@@ -700,13 +565,16 @@ func (m model) rowAt(x, y int) (row, scroll int) {
 		bottom = 1 // below the line that counts the rows above
 	}
 	for i := from; i < to; i++ {
+		if i == from {
+			bottom -= entries[i].gap
+		}
 		top := bottom + entries[i].lead
 		bottom += lipgloss.Height(entries[i].text)
 		if y >= top && y < bottom {
 			return i, 0
 		}
 	}
-	if y == bottom && to < len(entries) {
+	if y >= bottom && y <= bottom+1 && to < len(entries) {
 		return -1, max(1, to-from-1)
 	}
 	return -1, 0
@@ -714,7 +582,7 @@ func (m model) rowAt(x, y int) (row, scroll int) {
 
 // clickList selects the row under the pointer. A row selected before opens on the release.
 func (m model) clickList(x, y int) (model, tea.Cmd) {
-	// A click on the button of the detail opens the selected session.
+	// A click on a button of the detail does what its key does.
 	if next, cmd, took := m.clickDetail(x, y); took {
 		return next, cmd
 	}
@@ -739,7 +607,7 @@ func (m *model) scrollList(by int) {
 		return
 	}
 	m.top = min(max(0, m.top+by), len(m.rows)-1)
-	_, from, to := m.listing(m.listWidth(), m.bodyHeight(), -1)
+	_, from, to := m.listing(m.rowWidth(), m.bodyHeight(), -1)
 	m.choose(min(max(m.row(), from), to-1))
 }
 
@@ -762,48 +630,35 @@ type viewName struct {
 }
 
 // viewNames lays out the names of the two views, each with how many it has. There are none on
-// a board that does not look at sessions, which has the projects alone. Over the projects each
-// has a space on both sides, for the ends of the one that is lit, and nothing between them.
+// a board that does not look at sessions, which has the projects alone. Each has a space on both
+// sides, for the ends of the one that is lit, and nothing between them.
 func (m model) viewNames() []viewName {
 	if m.opts.Sessions == nil {
 		return nil
 	}
 	names := []viewName{
-		{view: sessionsView, text: fmt.Sprintf("SESSIONS %d", m.countOpen(everything))},
-		{view: projectsView, text: fmt.Sprintf("PROJECTS %d", m.count(everything))},
+		{view: sessionsView, text: fmt.Sprintf(" SESSIONS %d ", m.countOpen(everything))},
+		{view: projectsView, text: fmt.Sprintf(" PROJECTS %d ", m.count(everything))},
 	}
-	x, gap := 0, len(viewGap)
-	for i := range names {
-		if m.view == projectsView {
-			names[i].text, gap = " "+names[i].text+" ", 0
-		}
-		names[i].x = x
-		x += lipgloss.Width(names[i].text) + gap
-	}
+	names[1].x = lipgloss.Width(names[0].text)
 	return names
 }
 
-// counts sums up the open sessions: how many there are, and how many each group of the list
-// has. A group without sessions is left out. What two tabs of a session both need the user
-// for counts once.
-func (m model) counts() []span {
+// groupChips has the groups of the list for the header, each with how many sessions are in it.
+// What two tabs of a session both need the user for counts once. The group of the sessions that
+// the board knows no state of is there only while it has any.
+func (m model) groupChips() []chip {
 	each := make([]int, len(groups))
 	for _, s := range m.sessions {
 		each[s.state.traits().group]++
 	}
 	each[groupNeedsYou] = len(m.needing())
-	open := len(m.sessions)
-	summary := fmt.Sprintf("%d sessions open", open)
-	if open == 1 {
-		summary = "1 session open"
-	}
-	spans := []span{{summary, bold}}
-	for g, group := range groups {
-		if each[g] > 0 {
-			spans = append(spans,
-				span{"   " + group.mark, bold.Foreground(m.ink(group.hue))},
-				span{fmt.Sprintf(" %s %d", group.name, each[g]), dim})
+	selected, isUp := m.chosenRow()
+	var chips []chip
+	for g := range groups {
+		if of := group(g); of != groupUnknown || each[g] > 0 {
+			chips = append(chips, chip{group: of, mark: groups[g].mark, count: each[g], lit: isUp && selected.state.traits().group == of})
 		}
 	}
-	return spans
+	return chips
 }

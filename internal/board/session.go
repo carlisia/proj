@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -137,12 +138,28 @@ func key(p project.Project) string { return cmp.Or(p.Dir, p.Session) }
 // said last.
 func (s session) asks() string { return cmp.Or(strings.TrimPrefix(s.message, "answer: "), s.did.Text) }
 
+// approval matches the message of a session that waits for a command to be approved, or for
+// another tool: what it asks for, and what the tool is to do.
+var approval = regexp.MustCompile(`^(approve [^:]+:) (.+)$`)
+
+// preview is what the session asks as a row and a card have it: without Markdown, unless it
+// is a command to approve, whose marks are its own.
+func (s session) preview() string {
+	if asks := s.asks(); approval.MatchString(asks) {
+		return asks
+	}
+	return claude.Plain(s.asks())
+}
+
+// showsWorkers reports whether the board tells what the session started and still runs. It does
+// where an agent is among that. Shell commands alone show only where they are why the session
+// counts as working, its own turn being over.
+func (s session) showsWorkers() bool {
+	return slices.ContainsFunc(s.workers, func(w rex.Worker) bool { return !w.Shell || s.state == stateWorking && !s.busy() })
+}
+
 // busy reports whether the session's own turn is at work, and not only what it started.
 func (s session) busy() bool { return s.state == stateWorking && s.kind != onlyWorkers }
-
-// rests reports whether a session has the pulse: its own turn is over, or waits, and at
-// least one of the workers that it started is at work.
-func (s session) rests() bool { return s.running > 0 && !s.busy() }
 
 // button returns the button of a session's card, or nothing for a session that does not wait.
 func (s session) button() string {
@@ -151,6 +168,10 @@ func (s session) button() string {
 	}
 	return s.state.traits().button
 }
+
+// called is what the session goes by on its row and over its detail: its title, without the
+// number of its project.
+func (s session) called() string { return cmp.Or(s.title, s.name) }
 
 // location is where the session works, see locationOf.
 func (s session) location(title string) string { return locationOf(s.project, s.did, title) }

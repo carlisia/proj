@@ -49,8 +49,8 @@ var groups = []struct {
 	groupNeedsYou: {"NEEDS YOU", "needs you", "!", yellow},
 	groupUnread:   {"UNREAD", "unread", "+", green},
 	groupWorking:  {"WORKING", "working", "*", cyan},
-	groupIdle:     {"IDLE", "idle", "o", gray},
-	groupUnknown:  {"UNKNOWN", "unknown", "?", gray},
+	groupIdle:     {"IDLE", "idle", "o", slate},
+	groupUnknown:  {"UNKNOWN", "unknown", "?", slate},
 }
 
 // traits are what the board shows of a state. The mark and the word are its badge.
@@ -59,18 +59,17 @@ type traits struct {
 	hue        hue
 	group      group
 	button     string // of its card, which opens the session; empty for a state that waits for nothing
-	label      string // in the detail, of what it has for the user; empty for the same
 }
 
 // states has every state that the board knows. A state is told apart in no other table.
 var states = map[state]traits{
-	stateAsks:    {"!", "asks", yellow, groupNeedsYou, answerButton, "Asks"},
-	stateCommit:  {"$", "commit ready", sage, groupNeedsYou, commitButton, "Commit"},
-	stateFailed:  {"x", "failed", red, groupNeedsYou, failedButton, "Failed"},
-	stateUnread:  {"+", "unread", green, groupUnread, "", ""},
-	stateWorking: {"*", "working", cyan, groupWorking, "", ""},
-	stateIdle:    {"o", "idle", gray, groupIdle, "", ""},
-	stateUnknown: {"?", "no report", gray, groupUnknown, "", ""},
+	stateAsks:    {"!", "asks", yellow, groupNeedsYou, answerButton},
+	stateCommit:  {"$", "commit ready", yellow, groupNeedsYou, commitButton},
+	stateFailed:  {"x", "failed", red, groupNeedsYou, openButton},
+	stateUnread:  {"+", "unread", green, groupUnread, ""},
+	stateWorking: {"*", "working", cyan, groupWorking, ""},
+	stateIdle:    {"o", "idle", slate, groupIdle, ""},
+	stateUnknown: {"?", "no report", slate, groupUnknown, ""},
 }
 
 // traits returns what the board shows of a state. One that the board does not know has its
@@ -84,26 +83,13 @@ func (s state) traits() traits {
 	return unknown
 }
 
-// cardHue is the color of a state on a card, and of its stripe. All that needs the user is yellow
-// there, but for a failure, which is red.
-func (s state) cardHue() hue {
-	switch has := s.traits(); has.hue {
-	case sage:
-		return yellow
-	case gray:
-		return slate
-	default:
-		return has.hue
-	}
-}
-
 // wordHue is the color of the mark and the word of a state, which for a failure is not that of its
 // stripe.
 func (s state) wordHue() hue {
 	if s == stateFailed {
 		return coral
 	}
-	return s.cardHue()
+	return s.traits().hue
 }
 
 // clearable reports whether a state is a wait that the user can clear: for an answer or an

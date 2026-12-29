@@ -180,7 +180,7 @@ func readRecap(line []byte) (goal, next string) {
 // next step in other words, such as "Next I check ...", "Your next step is to ..." or
 // "...; next, ...". The next step is empty when the recap names none.
 func splitRecap(recap string) (goal, next string) {
-	text := recapNote.ReplaceAllString(plain(recap), "")
+	text := recapNote.ReplaceAllString(Plain(recap), "")
 	at := nextStep.FindStringIndex(text)
 	if at == nil {
 		// "Next I check the logs" keeps its "I".

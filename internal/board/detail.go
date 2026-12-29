@@ -3,7 +3,6 @@ package board
 import (
 	"cmp"
 	"fmt"
-	"image/color"
 	"math"
 	"slices"
 	"strconv"
@@ -28,11 +27,17 @@ const (
 	// maxDetailText is how wide the text of the detail runs on a wide board.
 	maxDetailText = 100
 
+	// detailEdge is how many columns of the detail are empty before its text.
+	detailEdge = 2
+
 	// The rows of the detail that are to spare go to what it runs in the background until all
 	// of that shows, and then to its latest message, which has none before each of the workers
 	// is named. minDetailSaid is how many rows the message has under its heading at least, or
 	// it is left out. A message that needs fewer has those.
 	minDetailSaid = 3
+
+	// saidHeadRows is how many rows the heading of the message takes, with an empty one on each side.
+	saidHeadRows = 3
 
 	maxWorkerRows  = 2  // rows that a worker takes at most, with its note
 	maxWorkerModel = 20 // columns that the name of a worker's model takes at most
@@ -44,9 +49,8 @@ const (
 	shellNote   = "shell"  // is where the model of a worker stands, for a shell command
 
 	// The labels of what a recap tells of a session: what its work is, the step to take
-	// next, and what it waits on. Their texts start labelGap past the longest of them.
-	goalLabel, nextLabel, waitLabel = "Goal", "Next", "Waiting on"
-	labelGap                        = 2
+	// next, and what it waits on.
+	goalLabel, nextLabel, waitLabel = "Goal", "Next", "Waits on"
 
 	// staleNext and staleWait go before a next step and before what a session waits on,
 	// where the session has said or done something since the recap that names them.
@@ -60,24 +64,9 @@ const (
 	// clearedMark goes before that, in its text.
 	clearedLabel, clearedMark = "Asked", "(cleared)"
 
-	// minHeadingRule is how short the rule of a section's heading gets before the heading
-	// gives up its age for it.
-	minHeadingRule = 3
+	// labelColumn is where the text beside every label starts, whichever labels a session has.
+	labelColumn = len(workersLabel) + 3
 )
-
-// askShare is how much of the hue of its state the text of what a session asks has. The
-// rest is the terminal's background: a hue that is made for a mark glares over rows of text.
-const askShare = 0.8
-
-// askInk is the style of what a session asks, from the hue of its state: that hue at
-// askShare, and the hue as it is while the terminal's background is unknown. It is never
-// bold, which the mark of the state is.
-func (m model) askInk(tint color.RGBA) lipgloss.Style {
-	if ink := m.mix(tint, askShare); ink != nil {
-		return normal.Foreground(ink)
-	}
-	return normal.Foreground(tint)
-}
 
 // detailWidth is how wide the detail of the selected session is, with the rule before it.
 // It is 0 when the list has no session, and on a board too narrow for the detail.
@@ -133,16 +122,10 @@ func goal(said string) string {
 	return string(unicode.ToUpper(first)) + said[size:]
 }
 
-// labelled lays sections out, each as rows of its own: the labels in bold, in a column of
-// their own, and the rows of each text past it. One with nothing to say, and its label,
-// is left out.
-func labelled(sections []section, width int) [][][]span {
-	column := 0
-	for _, s := range sections {
-		if s.rows != nil {
-			column = max(column, lipgloss.Width(s.label)+labelGap)
-		}
-	}
+// labelled lays sections out, each as rows of its own: the labels muted, in a column of
+// their own, and the rows of each text from labelColumn. One with nothing to say, and its
+// label, is left out.
+func (m model) labelled(sections []section, width int) [][][]span {
 	var blocks [][][]span
 	for _, s := range sections {
 		if s.rows == nil {
@@ -150,8 +133,8 @@ func labelled(sections []section, width int) [][][]span {
 		}
 		var block [][]span
 		label := s.label
-		for _, row := range s.rows(max(1, width-column)) {
-			block = append(block, append([]span{{fmt.Sprintf("%-*s", column, label), bold}}, row...))
+		for _, row := range s.rows(max(1, width-labelColumn)) {
+			block = append(block, append([]span{{fmt.Sprintf("%-*s", labelColumn, label), m.muted()}}, row...))
 			label = ""
 		}
 		if len(block) > 0 {
@@ -168,19 +151,19 @@ type section struct {
 	rows  func(width int) [][]span
 }
 
-// told is the rows of a text in a style for a section, after a note in dim where there is
-// one: wrapped, and cut off with dots after the most rows there may be, or whole when most
-// is 0. It is nil for no text.
-func told(note, text string, style lipgloss.Style, most int) func(width int) [][]span {
+// tell is the rows of a text for a section, after a muted note where there is one: wrapped,
+// and cut off with dots after the most rows there may be, or whole when most is 0. It is nil
+// for no text.
+func (m model) tell(note, text string, most int) func(width int) [][]span {
 	if text == "" {
 		return nil
 	}
 	return func(width int) [][]span {
 		var spans []span
 		if note != "" {
-			spans = append(spans, span{note + " ", dim})
+			spans = append(spans, span{note + " ", m.muted()})
 		}
-		return capped(wrapSpans(append(spans, span{text, style}), width), most, width)
+		return capped(wrapSpans(append(spans, span{text, normal}), width), most, width)
 	}
 }
 
@@ -213,88 +196,84 @@ func capped(rows [][]span, most, width int) [][]span {
 	return rows
 }
 
-// heading is the line that a section of the detail starts with: its name in bold, a rule
-// as far as the text goes, and after it how long ago the section's text came, where that
-// is known and there is room.
-func heading(name string, at time.Time, width int) []span {
-	ago := ""
+// saidHead is the line over the latest message, in a width: its name, and at the right how many
+// lines of it come before those that show and how long ago it came, where that is known. In a
+// line without room for all of that, the age goes first.
+func (m model) saidHead(earlier int, at time.Time, width int) string {
+	var right []span
+	if earlier == 1 {
+		right = []span{{"1 earlier line", m.muted()}}
+	} else if earlier > 1 {
+		right = []span{{fmt.Sprintf("%d earlier lines", earlier), m.muted()}}
+	}
 	if !at.IsZero() {
-		ago = " " + lasting(time.Since(at)) + " ago"
+		ago := age(time.Since(at)) + " ago"
+		if len(right) > 0 {
+			ago = keyGap + ago
+		}
+		if spanWidth(right)+lipgloss.Width(saidHeading+ago)+2 <= width {
+			right = append(right, span{ago, m.muted()})
+		}
 	}
-	fill := width - lipgloss.Width(name) - 1 - lipgloss.Width(ago)
-	if fill < minHeadingRule {
-		ago, fill = "", width-lipgloss.Width(name)-1
-	}
-	spans := []span{{name, bold}}
-	if fill > 0 {
-		spans = append(spans, span{" " + strings.Repeat(floor, fill), dim})
-	}
-	return append(spans, span{ago, dim})
+	return row(width, nil, []span{{saidHeading, m.muted()}}, right)
 }
 
-// lastLines returns the end of a message that is laid out in lines, as much of it as fits
-// in a height, and how many come earlier: a line of the height is left to say so, and it
-// counts those that the message has before the ones laid out.
+// lastLines returns the end of a message that is laid out in lines, as much of it as fits in a
+// height, and how many come earlier, with those that the message has before the ones laid out.
 func lastLines(lines [][]span, earlier, height int) (rows [][]span, before int) {
-	if len(lines) <= height && earlier == 0 {
-		return lines, 0
-	}
-	from := max(0, len(lines)-height+1)
+	from := max(0, len(lines)-height)
 	return lines[from:], earlier + from
 }
 
-// counted is the line of the detail that says how many lines of a message come earlier
-// than the ones under it.
-func counted(earlier int) []span {
-	if earlier == 1 {
-		return []span{{"... 1 earlier line", dim}}
-	}
-	return []span{{fmt.Sprintf("... %d earlier lines", earlier), dim}}
+// detailButton is a button of the detail: the key that a click on it presses, and where it is on
+// the line of the buttons.
+type detailButton struct {
+	key   string
+	x     int
+	spans []span
 }
 
-// detailButton returns where the button of the detail is on screen: the first cell of it,
-// and how wide it is. The width is 0 when the detail has no button, as for a session that
-// does not wait.
-func (m model) detailButton() (x, y, width int) {
-	s, isUp := m.chosenRow()
-	if !isUp || m.detailWidth() == 0 || !s.state.needsYou() {
-		return 0, 0, 0
-	}
-	return m.listWidth() + ruleWidth + 1, m.headerHeight() + m.bodyHeight() - 1, lipgloss.Width(s.button())
-}
-
-// clickDetail opens the selected session on a click on the button of its detail, and
-// reports whether the click was on that button.
-func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
-	at, line, width := m.detailButton()
-	if width == 0 || y != line || x < at || x >= at+width {
-		return m, nil, false
-	}
-	next, cmd := m.open(false)
-	return next, cmd, true
-}
-
-// detailKeys is the last line of the detail: the keys that act on its session. A session
-// that waits has the button of its card first, which enter presses.
-func (m model) detailKeys(s session) []span {
-	var keys []span
-	if s.state.needsYou() {
-		pressed := lipgloss.NewStyle().Bold(true).Foreground(m.ink(solid)).Background(m.ink(s.state.traits().hue))
-		keys = []span{{s.button(), pressed}, {"  " + openKey, dim}}
-	} else {
-		keys = []span{{openKey, normal}, {" open", dim}}
+// detailButtons are the keys that act on the session of the detail, in a line under its name.
+// The first is that of its card, or one that opens a session which waits for nothing.
+func (m model) detailButtons(s session) []detailButton {
+	buttons := []detailButton{{key: openKey, spans: []span{
+		{cmp.Or(s.button(), openButton), normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, {"  " + openKey, m.muted()},
+	}}}
+	add := func(key, does string) {
+		last := buttons[len(buttons)-1]
+		buttons = append(buttons, detailButton{key, last.x + spanWidth(last.spans) + len(keyGap), []span{{does, normal}, {" " + key, m.muted()}}})
 	}
 	// A session of a project can start over from the checkpoint. One of no project cannot.
 	if !isNoProject(s.project) {
-		keys = append(keys, span{keyGap + freshKey, normal}, span{" reset", dim})
+		add(freshKey, "Reset")
 	}
 	switch {
 	case s.cleared:
-		keys = append(keys, span{keyGap + clearKey, normal}, span{" needs you again", dim})
+		add(clearKey, "Needs you again")
 	case s.state.clearable():
-		keys = append(keys, span{keyGap + clearKey, normal}, span{" clear", dim})
+		add(clearKey, "Clear")
 	}
-	return keys
+	return buttons
+}
+
+// clickDetail presses the key of the button of the detail under the pointer, and reports
+// whether there is one.
+func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
+	s, isUp := m.chosenRow()
+	if !isUp || m.detailWidth() == 0 {
+		return m, nil, false
+	}
+	if _, line := m.renderDetail(m.detailWidth()-ruleWidth, m.bodyHeight()); line < 0 || y != m.headerHeight()+line {
+		return m, nil, false
+	}
+	x -= m.listWidth() + ruleWidth + detailEdge
+	for _, b := range m.detailButtons(s) {
+		if x >= b.x && x < b.x+spanWidth(b.spans) {
+			next, cmd := m.press(b.key)
+			return next, cmd, true
+		}
+	}
+	return m, nil, false
 }
 
 // stateSince is when the time beside the state of a session counts from. A session at work
@@ -330,6 +309,18 @@ func workerRank(worker rex.Worker) int {
 	return 2
 }
 
+// byRank orders two workers in the detail: by their rank, with a shell command after the agents
+// of its rank.
+func byRank(a, b rex.Worker) int {
+	if order := cmp.Compare(workerRank(a), workerRank(b)); order != 0 || a.Shell == b.Shell {
+		return order
+	}
+	if a.Shell {
+		return 1
+	}
+	return -1
+}
+
 // workerSince is when the time beside a worker counts from. A worker at work counts from
 // when it began. Any other counts from when it came to its state, or from when it began
 // where no record tells of that.
@@ -341,20 +332,21 @@ func workerSince(worker rex.Worker) time.Time {
 }
 
 // workerDetail has what a session started and that runs apart from its own turn, as rows of a
-// width: how many are at work, wait and rest, in words, after the pulse of a session that
-// rests, and then each worker by name with its note. Those that wait come first and say why.
+// width: how many are at work, wait and rest, in words, and then each worker by name with its
+// note. Those that wait come first and say why.
 //
 // Before its name a worker has the time of workerSince, where its record tells: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
-// worker tells has no such column. The model that a worker runs on has a column like it, next,
-// where a shell command has shellNote.
+// worker tells has no such column. The model that a worker runs on is at the right end of its
+// first row, where a shell command has shellNote.
 //
 // It takes no more rows than most. Each worker has one before any has a second for its note,
 // and where not every worker has one, the last row says how many are left out.
 func (m model) workerDetail(s session, width, most int) [][]span {
-	if len(s.workers) == 0 || most <= 0 {
+	if most <= 0 {
 		return nil
 	}
+	muted, calls := m.muted(), normal.Foreground(m.strong(yellow))
 	var count []span
 	for _, of := range []struct {
 		n         int
@@ -362,14 +354,14 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		style     lipgloss.Style
 	}{
 		{s.running, "running", "running", normal},
-		{s.waiting, "waits", "wait", bold.Foreground(m.ink(yellow))},
-		{len(s.workers) - s.running - s.waiting, "rests", "rest", dim},
+		{s.waiting, "waits", "wait", calls},
+		{len(s.workers) - s.running - s.waiting, "rests", "rest", muted},
 	} {
 		if of.n == 0 {
 			continue
 		}
 		if len(count) > 0 {
-			count = append(count, span{", ", dim})
+			count = append(count, span{", ", muted})
 		}
 		word := of.many
 		if of.n == 1 {
@@ -377,12 +369,8 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		count = append(count, span{strconv.Itoa(of.n) + " " + word, of.style})
 	}
-	if s.rests() {
-		// The workers of a session that does not work itself are the only thing of it that moves.
-		count = append([]span{{m.beat() + " ", dim.Foreground(m.ink(cyan))}}, count...)
-	}
 	workers := slices.Clone(s.workers)
-	slices.SortStableFunc(workers, func(a, b rex.Worker) int { return workerRank(a) - workerRank(b) })
+	slices.SortStableFunc(workers, byRank)
 	lines := [][]span{count}
 	now, times, column := time.Now(), make([]string, len(workers)), 0
 	models, named := make([]string, len(workers)), 0
@@ -397,110 +385,156 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		named = max(named, lipgloss.Width(models[i]))
 	}
-	// led puts a time and a model before the first of a worker's rows, and their widths before
-	// the others.
-	led := func(at, model string, ink lipgloss.Style, rows [][]span) [][]span {
+	// led puts a time before the first of a worker's rows and a model after it, and the width
+	// of the time before the others.
+	text := width - apart(column) - apart(named)
+	led := func(at, model string, rows [][]span) [][]span {
 		for i, row := range rows {
-			var lead []span
 			if column > 0 {
-				lead = append(lead, span{fmt.Sprintf("%*s  ", column, at), ink})
+				row = append([]span{{fmt.Sprintf("%*s  ", column, at), muted}}, row...)
 			}
-			if named > 0 {
-				rest := strings.Repeat(" ", apart(named)-lipgloss.Width(model))
-				lead = append(lead, span{model, m.modelInk()}, span{rest, normal})
+			if model != "" {
+				row = append(row, span{strings.Repeat(" ", max(0, width-spanWidth(row)-lipgloss.Width(model))), normal}, span{model, muted})
 			}
-			rows[i] = append(lead, row...)
+			rows[i] = row
 			at, model = "", ""
 		}
 		return rows
 	}
-	width -= apart(column) + apart(named)
 	for i, worker := range workers {
 		rest, left := len(workers)-i, most-len(lines)
 		if rest > left && left <= 1 {
 			if left == 1 {
-				lines = append(lines, led("", "", dim, [][]span{{{fmt.Sprintf("%d more", rest), dim}}})...)
+				lines = append(lines, led("", "", [][]span{{{fmt.Sprintf("%d more", rest), muted}}})...)
 			}
 			break
 		}
-		spans, ink, timeInk := []span{{worker.Name, dim}}, dim, dim
+		spans, ink := []span{{worker.Name, normal}}, normal
 		switch workerRank(worker) {
 		case 0:
-			ink = normal.Foreground(m.ink(yellow))
-			spans = []span{{worker.Name, normal}, {" " + waitsNote, bold.Foreground(m.ink(yellow))}}
-		case 1:
-			timeInk = m.askInk(m.ink(green)) // as dim as what a session asks
-			spans = []span{{worker.Name, timeInk}}
+			ink = calls
+			spans = append(spans, span{" " + waitsNote, ink})
 		case 2:
-			spans = append(spans, span{" " + restsNote, dim})
+			ink = muted
+			spans = []span{{worker.Name + " " + restsNote, ink}}
 		}
 		if worker.Note != "" {
 			spans = append(spans, span{": " + worker.Note, ink})
 		}
 		// The workers under this one have a row each before it has a second.
 		rows := min(maxWorkerRows, max(1, left-rest+1))
-		lines = append(lines, led(times[i], models[i], timeInk, capped(wrapSpans(spans, width), rows, width))...)
+		lines = append(lines, led(times[i], models[i], capped(wrapSpans(spans, text), rows, text))...)
 	}
 	return lines
 }
 
-// renderDetail draws the detail of the selected session in a width, as lines of a height.
-// From the top it has the session's name and state, where it is, what there is to tell of
-// it and what it asks, each under a label, and the end of its latest message, in the rows
-// that the rest leaves to it. On the last line of all it has the keys that act on the session.
+// question is what a session asks, or asked before the user cleared it, as rows of a width after
+// a note where there is one. A command to approve is in a block of its own, cut to the rows there
+// may be, and any other text is plain but for its code. Where the message of the session ends
+// with what it asks, and that fits here whole, it is here in the words of the message, and
+// message is the rest: the detail says nothing twice.
+func (m model) question(s session, note string, width int) (rows [][]span, message []string) {
+	var lead []span
+	if note != "" {
+		lead = []span{{note + " ", m.muted()}}
+	}
+	asks, band := s.asks(), m.mix(m.ink(gray), codeShare)
+	message = s.did.Said
+	if asks == "" {
+		return nil, message
+	}
+	plain := func(text string) []span {
+		spans := dressed(text, normal, band)
+		for i := range spans {
+			spans[i].style = spans[i].style.UnsetBold().UnsetItalic()
+		}
+		return spans
+	}
+	if parts := approval.FindStringSubmatch(asks); parts != nil {
+		block := []string{"```"}
+		block = append(block, wrap(parts[2], max(1, width-2*codeMargin), maxAskLines-1)...)
+		return append([][]span{append(lead, span{parts[1], normal})}, m.saidLines(block, width)...), message
+	}
+	closing, lines := claude.Closing(message, claude.Plain(asks))
+	if whole := wrapSpans(append(lead, plain(closing)...), width); lines > 0 && len(whole) <= maxAskLines {
+		message = message[:len(message)-lines]
+		for len(message) > 0 && strings.TrimSpace(message[len(message)-1]) == "" {
+			message = message[:len(message)-1]
+		}
+		return whole, message
+	}
+	return capped(wrapSpans(append(lead, plain(asks)...), width), maxAskLines, width), message
+}
+
+// renderDetail draws the detail of the selected session in a width, as lines of a height, and
+// tells which of them has its buttons. From the top it has the session's name, its state, where it
+// is, what it asks, and the keys that act on it. Under those comes what there is to tell of it,
+// each part under a label, and the end of its latest message, in the rows that the rest leaves.
 //
-// It has an empty row above the keys, which only a worker's name or the session's own takes,
-// and more of them only once each worker is named.
-func (m model) renderDetail(width, height int) []string {
+// A detail too low for all of it gives up its latest message first, then the names of what it
+// runs, then what the work is, and then the lines under its name. The buttons stay.
+func (m model) renderDetail(width, height int) (lines []string, buttons int) {
 	s, isUp := m.chosenRow()
 	if !isUp || height <= 0 {
-		return nil
+		return nil, -1
 	}
-	did, badge := s.did, s.state.traits()
-	tint := m.ink(badge.hue)
-	text := max(1, min(width-2, maxDetailText))
-	line := func(left, right []span) string {
-		return " " + row(width-1, nil, append([]span{}, left...), right)
+	did, badge, muted := s.did, s.state.traits(), m.muted()
+	text := max(1, min(width-detailEdge, maxDetailText))
+	add := func(spans ...span) {
+		lines = append(lines, strings.Repeat(" ", detailEdge)+row(text, nil, spans, nil))
 	}
 
-	// Its name, and what state it is in for how long: beside the name where both fit.
-	state := []span{{badge.mark + " " + badge.word, bold.Foreground(tint)}}
+	for _, part := range wrap(s.called(), text, maxTitleLines) {
+		add(span{part, bold})
+	}
+	state := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
 	if since := s.stateSince(); !since.IsZero() {
-		state = append(state, span{" for " + lasting(time.Since(since)), dim})
+		state = append(state, span{"  for " + lasting(time.Since(since)), muted})
 	}
-	name := s.name
-	if !isNoProject(s.project) {
-		name = m.name(s.project)
-	}
-	var top []string
-	if lipgloss.Width(name)+2+spanWidth(state) <= text {
-		top = append(top, row(text+1, nil, []span{{" " + name, bold}}, state))
-	} else {
-		for _, part := range wrap(name, text, maxTitleLines) {
-			top = append(top, line([]span{{part, bold}}, nil))
-		}
-		top = append(top, line(state, nil))
-	}
+	add(state...)
 	var where []string
-	if s.tab != "" {
-		where = append(where, "tab "+s.tab)
-	}
-	if at := s.location(""); at != "" {
-		where = append(where, at)
-	}
-	named := modelText(did.Model)
-	if named != "" {
-		where = append(where, named)
-	}
-	for _, items := range flow(where, text) {
-		// The model is the last of them, in the text and the ink of its row.
-		spans := []span{{items, dim}}
-		if rest, last := strings.CutSuffix(items, named); last && named != "" {
-			spans = []span{{rest, dim}, {named, m.modelInk()}}
+	if !isNoProject(s.project) {
+		number := ""
+		if parts := namePattern.FindStringSubmatch(s.project.Name); parts != nil {
+			number = parts[1]
 		}
-		top = append(top, line(spans, nil))
+		where = append(where, strings.TrimSpace(number+m.in(s.project.Category)))
 	}
-	top = append(top, "")
+	where = slices.DeleteFunc(append(where, s.tab, s.location(""), modelText(did.Model)), func(part string) bool { return part == "" })
+	for _, items := range flow(where, text) {
+		add(span{items, muted})
+	}
+
+	var asked [][]span
+	message := did.Said
+	if s.state.needsYou() {
+		// What the session asks is there whole, under its name at least, or not at all.
+		if asked, message = m.question(s, "", text); len(asked) > max(0, height-2) {
+			asked, message = nil, did.Said
+		}
+	}
+	// An empty line parts what is under the name, where there is room for all of that.
+	gap := 1
+	if len(lines)+gap+len(asked)+gap+1 > height {
+		gap = 0
+		lines = lines[:min(len(lines), max(0, height-len(asked)-1))]
+	}
+	if len(asked) > 0 {
+		lines = append(lines, make([]string, gap)...)
+		for _, spans := range asked {
+			add(spans...)
+		}
+	}
+	lines = append(lines, make([]string, gap)...)
+	buttons = len(lines)
+	var keys []span
+	for i, b := range m.detailButtons(s) {
+		if i > 0 {
+			keys = append(keys, span{keyGap, normal})
+		}
+		keys = append(keys, b.spans...)
+	}
+	add(keys...)
 
 	// What its work is, what it did last, and what it runs beside that.
 	next, wait := claude.SplitNext(did.Next)
@@ -509,61 +543,29 @@ func (m model) renderDetail(width, height int) []string {
 		next, wait = claude.SplitNext(did.StaleNext)
 		nextNote, waitNote = staleNext, staleWait
 	}
-	workerRows := math.MaxInt // that what it runs may take
-	stepInk := normal
-	if !s.busy() {
-		stepInk = dim // outside a turn the step is past
-	}
-	sections := []section{
-		{goalLabel, told("", goal(did.Goal), normal, 0)},
-		{nextLabel, told(nextNote, next, normal, 0)},
-		{waitLabel, told(waitNote, wait, normal, 0)},
-		{doingLabel, told("", doing(did), stepInk, maxDoingRows)},
-	}
-	if len(s.workers) > 0 {
-		sections = append(sections, section{workersLabel, func(width int) [][]span { return m.workerDetail(s, width, workerRows) }})
-	}
-
-	// What it asks comes under that, and the keys are on the last line of all.
-	asks := ""
-	if s.state.needsYou() || s.cleared {
-		asks = s.asks()
-	}
-	// The detail says nothing twice. Where the message ends with what the session asks, and
-	// that fits here whole, it is here as the message has it, and the message ends before it.
-	message := did.Said
-	if asks != "" {
-		ink := m.askInk(tint)
-		label, mark := badge.label, ""
-		if s.cleared {
-			label, mark = clearedLabel, clearedMark
-		}
-		sections = append(sections, section{label, func(width int) [][]span {
-			rows := told(mark, asks, ink, maxAskLines)(width)
-			closing, lines := claude.Closing(did.Said, asks)
-			said := dressed(closing, ink, m.mix(m.ink(gray), codeShare))
-			if mark != "" {
-				said = append([]span{{mark + " ", dim}}, said...)
-			}
-			if whole := wrapSpans(said, width); lines > 0 && len(whole) <= maxAskLines {
-				rows, message = whole, did.Said[:len(did.Said)-lines]
-				for len(message) > 0 && strings.TrimSpace(message[len(message)-1]) == "" {
-					message = message[:len(message)-1]
-				}
-			}
+	var sections []section
+	if s.cleared && !s.state.needsYou() {
+		sections = append(sections, section{clearedLabel, func(width int) (rows [][]span) {
+			rows, message = m.question(s, clearedMark, width)
 			return rows
 		}})
 	}
-	// The labels share a column, and an empty line parts two of them. What the session
-	// asks is the last of them, and is set apart: it stays when the others have to go.
-	var texts, workers, asked [][]span
+	sections = append(sections,
+		section{goalLabel, m.tell("", goal(did.Goal), 0)},
+		section{nextLabel, m.tell(nextNote, next, 0)},
+		section{waitLabel, m.tell(waitNote, wait, 0)},
+		section{doingLabel, m.tell("", doing(did), maxDoingRows)},
+	)
+	workerRows := math.MaxInt // that what it runs may take
+	if s.showsWorkers() {
+		sections = append(sections, section{workersLabel, func(width int) [][]span { return m.workerDetail(s, width, workerRows) }})
+	}
+	// The labels share a column, and an empty line parts two of them.
+	var texts, workers [][]span
 	layOut := func() {
-		blocks := labelled(sections, text)
-		texts, workers, asked = nil, nil, nil
-		if last := len(blocks) - 1; asks != "" {
-			blocks, asked = blocks[:last], blocks[last]
-		}
-		if last := len(blocks) - 1; len(s.workers) > 0 {
+		blocks := m.labelled(sections, text)
+		texts, workers = nil, nil
+		if last := len(blocks) - 1; s.showsWorkers() {
 			blocks, workers = blocks[:last], blocks[last]
 		}
 		for i, block := range blocks {
@@ -572,40 +574,19 @@ func (m model) renderDetail(width, height int) []string {
 			}
 			texts = append(texts, block...)
 		}
-		// A label says nothing without its text, so what the session asks is there whole,
-		// under a line of the top at least, or not at all.
-		if len(asked) > max(0, height-2) {
-			asked, message = nil, did.Said
-		}
 	}
 	layOut()
 
-	// What it runs and its message share the rows that the rest leaves. Each part of the
-	// detail but the last has an empty line after it, which free counts with the part.
-	free := height - len(top) - 1
-	for _, part := range [][][]span{texts, asked} {
-		free -= parted(part)
-	}
-	all := m.saidLines(message, text-lipgloss.Width(quoteMark))
-	least := len(all)
-	if did.Earlier > 0 {
-		least++
-	}
-	least = 1 + min(least, minDetailSaid) // with its heading
-	// An empty line keeps the keys apart from what is above them. The message and the texts
-	// make room for it. It is left out where a worker needs the row for its name, and where the
-	// first line of the top does.
-	gap := 1
-	if len(s.workers) > 0 && free <= 1+len(s.workers) || height-len(asked) < 3 {
-		gap = 0
-	}
-	// One that is the question alone is said once, and none is said before each worker has a row
-	// for its name, under the count of them.
-	isSaid := len(message) > 0 && free-gap >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
+	// What it runs and its message share the rows that the rest leaves. None of the message is
+	// there before each worker has a row for its name, under the count of them.
+	free := height - len(lines) - parted(texts)
+	all := m.saidLines(message, text)
+	least := saidHeadRows + min(len(all), minDetailSaid)
+	isSaid := len(message) > 0 && free >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
 	if len(workers) > 0 {
-		room := free - gap
+		room := free - 1
 		if isSaid {
-			room -= least + 1
+			room -= least
 		}
 		// The count of what it runs stays, also where the texts above it are cut for it.
 		if room = max(1, room); len(workers) > room {
@@ -614,49 +595,46 @@ func (m model) renderDetail(width, height int) []string {
 		}
 		free -= parted(workers)
 	}
-	// A detail too low for all of it gives up its latest message first, then the names of
-	// what it runs, then what the work is, and then the lines from the top that are left over.
-	if over := gap - 1 - free; over > 0 {
-		texts = texts[:max(0, len(texts)-over)]
+	if free < 0 {
+		texts = texts[:max(0, len(texts)+free)]
 		for len(texts) > 0 && len(texts[len(texts)-1]) == 0 {
 			texts = texts[:len(texts)-1]
 		}
 	}
-
-	lines := top
 	for _, part := range [][][]span{texts, workers} {
-		for _, spans := range part {
-			lines = append(lines, line(spans, nil))
-		}
 		if len(part) > 0 {
-			lines = append(lines, "")
+			add()
 		}
-	}
-	lines = lines[:min(len(lines), max(0, height-len(asked)-1-gap))]
-	for _, spans := range asked {
-		lines = append(lines, line(spans, nil))
+		for _, spans := range part {
+			add(spans...)
+		}
 	}
 	if isSaid {
-		if len(asked) > 0 {
-			lines = append(lines, "")
-		}
-		lines = append(lines, line(heading(saidHeading, did.SaidAt, text), nil))
-		rows, before := lastLines(all, did.Earlier, free-1-gap)
-		if before > 0 {
-			lines = append(lines, line(counted(before), nil))
-		}
+		rows, before := lastLines(all, did.Earlier, free-saidHeadRows)
+		add()
+		lines = append(lines, strings.Repeat(" ", detailEdge)+m.saidHead(before, did.SaidAt, text))
+		add()
 		for _, spans := range rows {
-			lines = append(lines, line(m.quoted(spans), nil))
+			add(spans...)
 		}
 	}
-	for len(lines)+1 < height {
+	for len(lines) < height {
 		lines = append(lines, "")
 	}
-	return append(lines, line(m.detailKeys(s), nil))[:height]
+	return lines[:height], buttons
+}
+
+// apart is the width of something that is set apart from what is before it, and 0 for
+// nothing.
+func apart(width int) int {
+	if width == 0 {
+		return 0
+	}
+	return 2 + width
 }
 
 // parted is how many rows a part of the detail takes with the empty line that parts it from
-// the next one. A part that is not there takes none.
+// what is above. A part that is not there takes none.
 func parted(part [][]span) int {
 	if len(part) == 0 {
 		return 0

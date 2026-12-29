@@ -215,8 +215,8 @@ func TestCommitGoesBeforeTheQuestion(t *testing.T) {
 		needs         int // once c is pressed
 		detail, never string
 	}{
-		{false, "$ commit ready", 1, " Commit  " + title, " Asks "},
-		{true, "! asks", 0, " Asks  " + question, " Commit "},
+		{false, "$ commit ready", 1, "  " + title, answerButton},
+		{true, "! asks", 0, "  " + question, commitButton},
 	} {
 		made = step.made
 		look()
@@ -293,7 +293,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 			t.Errorf("the projects lack %q:\n%s", want, out)
 		}
 	}
-	for _, not := range []string{"Fix the login", "approve Bash: ls", "Claude session", "sessions open", floorJoint} {
+	for _, not := range []string{"Fix the login", "approve Bash: ls", "Claude session", "? unknown"} {
 		if strings.Contains(out, not) {
 			t.Errorf("the projects have %q:\n%s", not, out)
 		}
@@ -444,12 +444,12 @@ func TestOpensOnTheSessions(t *testing.T) {
 		t.Fatal("Once: the board stays after it opened the session")
 	}
 	m = update(board(file, true), look(true))
-	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || strings.Contains(out, "+ unread") || !strings.Contains(out, "o idle 5") {
+	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || !strings.Contains(out, "+ unread 0") || !strings.Contains(out, "o idle 5") {
 		t.Errorf("a new board after the session was opened: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	// A board that stays keeps the session selected, among those at rest.
 	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), look(false)))
-	if m = update(m, look(true)); closed || !up(m, "P-003 c") || strings.Contains(ansi.Strip(m.render()), "+ unread") {
+	if m = update(m, look(true)); closed || !up(m, "P-003 c") || !strings.Contains(ansi.Strip(m.render()), "+ unread 0") {
 		t.Errorf("a board that stays: closed %v, view %d, %+v selected:\n%s", closed, m.view, m.selected(), ansi.Strip(m.render()))
 	}
 }
@@ -1143,7 +1143,7 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 }
 
 // The list and the detail of the selected session start on one line of the screen: the second
-// under the last line of the header that says something, be it the counts or a limit of the
+// under the last line of the header that says something, be it the groups or a limit of the
 // plan. The list starts there with the heading of its first group, or with the line that
 // counts the rows above.
 func TestListAndDetailStartOnOneLine(t *testing.T) {
@@ -1164,12 +1164,12 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 	}{
 		{"the limits of the week", 169, 30, true, week, 3, "Fable"},
 		{"a limit before them", 169, 46, true, append([]claude.Limit{hours}, week...), 4, "Fable"},
-		{"one limit", 169, 46, true, week[:1], 3, "8 sessions open"},
-		{"no limit read", 169, 46, true, nil, 3, "8 sessions open"},
-		{"no limits", 169, 46, false, nil, 3, "8 sessions open"},
-		{"as narrow as the detail gets", 118, 46, true, week, 3, "Fable"},
+		{"one limit", 169, 46, true, week[:1], 3, "SESSIONS 8"},
+		{"no limit read", 169, 46, true, nil, 2, "SESSIONS 8"},
+		{"no limits", 169, 46, false, nil, 2, "SESSIONS 8"},
+		{"as narrow as the detail gets", 118, 46, true, week, 3, "+1 more"},
 		// The header of a low terminal is one line, and has no empty one under it.
-		{"a low terminal", 169, 20, true, week, 1, "8 sessions open"},
+		{"a low terminal", 169, 20, true, week, 1, "! needs you 3"},
 		{"a lower one", 169, 9, true, week, 0, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1185,22 +1185,22 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 				lines := strings.Split(ansi.Strip(m.render()), "\n")
 				top := m.headerHeight()
 				said := max(top-2, 0) // the last line that says something
-				if top != tt.header || top > 0 && !strings.Contains(lines[said], tt.last) || top > 1 && strings.TrimSpace(lines[top-1]) != "" {
+				if top != tt.header || top > 0 && !strings.Contains(strings.Join(lines[:said+1], ""), tt.last) || top > 1 && strings.TrimSpace(lines[top-1]) != "" {
 					t.Fatalf("the header has %d lines, want %d: the last that says something with %q, and an empty one after it:\n%s",
 						top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
 				}
 				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))
 				detail := ansi.Cut(lines[top], m.listWidth(), tt.width)
 				s, _ := m.chosenRow()
-				if !strings.Contains(list, first) || !strings.Contains(detail, " "+s.name+" ") {
+				if !strings.Contains(list, first) || !strings.Contains(detail, "  "+s.called()+" ") {
 					t.Errorf("the line under the header has %q in the list and %q in the detail, want %q and %q:\n%s",
-						list, detail, first, s.name, strings.Join(lines[:top+2], "\n"))
+						list, detail, first, s.called(), strings.Join(lines[:top+2], "\n"))
 				}
 			}
 			check(m, "NEEDS YOU 3")
 			// A list too high for its room starts with the count of the rows above.
 			if m = press(m, "G"); tt.height < 24 {
-				check(m, " more above, 3 need you")
+				check(m, " more above, ")
 			}
 		})
 	}

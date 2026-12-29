@@ -84,7 +84,7 @@ _Avoid_: about
 The step that a session's recap says comes next.
 _Avoid_: step, by itself
 
-**Waiting on**:
+**Waits on**:
 What a session's recap says the session waits on.
 _Avoid_: waiting, by itself
 

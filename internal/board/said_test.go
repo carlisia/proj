@@ -73,7 +73,7 @@ func TestSaidEmphasis(t *testing.T) {
 	did.Said = []string{"The shed is up. *(The door sticks.)*", "", "Paint it _green_?"}
 	look.did["s1"] = did
 	m = update(m, look)
-	if drawn := detailDrawn(m, detailWide, detailHigh); !strings.Contains(drawn, "\x1b[3;2m(The door sticks.)\x1b[m") || strings.Contains(ansi.Strip(drawn), "*(The") ||
+	if drawn := detailDrawn(m, detailWide, detailHigh); !strings.Contains(drawn, "\x1b[3m(The door sticks.)\x1b[m") || strings.Contains(ansi.Strip(drawn), "*(The") ||
 		!strings.Contains(ansi.Strip(drawn), "Paint it green?") {
 		t.Errorf("the detail draws the message as:\n%q", strings.Join(detailLines(m, detailWide, detailHigh), "\n"))
 	}
@@ -84,54 +84,19 @@ func TestSaidEmphasis(t *testing.T) {
 	}
 }
 
-// The latest message is quoted, so that nothing in it is taken for the detail's own: each
-// row is after a mark, in an ink a step dimmer than the terminal's text, which the detail's
-// own words are in. What sets its words apart stays.
-func TestSaidIsQuoted(t *testing.T) {
-	row := []span{{"plain ", normal}, {"strong", bold}, {" slanted", normal.Italic(true)}}
-	// While the terminal has not told both of its colors, the row is faint.
-	for name, unknown := range map[string]model{"no color": {}, "no background": {foreground: color.White}, "no text color": {background: color.Black}} {
-		if got, want := marked(unknown.quoted(row)), "~"+quoteMark+"~~plain ~*~strong~*/~ slanted~/"; got != want {
-			t.Errorf("with %s the row reads %q, want %q", name, got, want)
-		}
-	}
-	on := model{background: color.Black, foreground: color.White}
-	band := on.mix(on.ink(gray), codeShare)
-	ink := on.mix(color.RGBA{0xff, 0xff, 0xff, 0xff}, quoteShare)
-	got := on.quoted(append(row, span{"code", normal.Background(band)}))
-	if marked(got) != "~"+quoteMark+"~plain *strong*/ slanted/[code]" || got[4].style.GetBackground() != band {
-		t.Errorf("on known colors the row reads %q, with code on %v", marked(got), got[4].style.GetBackground())
-	}
-	for _, s := range got[1:] {
-		if s.style.GetForeground() != ink {
-			t.Errorf("%q is in %v, want %v", s.text, s.style.GetForeground(), ink)
-		}
-	}
-	// The ink is between the terminal's two colors, and nearer to that of its text.
-	if r, _, _, _ := ink.RGBA(); r>>8 <= 0x80 || r>>8 >= 0xf0 {
-		t.Errorf("the ink of a quoted row is %v on black, for white text", ink)
-	}
-	if empty := on.quoted(nil); len(empty) != 1 || empty[0].text != quoteMark {
-		t.Errorf("an empty row is quoted as %v", empty)
-	}
-
-	// The detail draws the message in the ink, once the terminal has told both of its colors.
+// The latest message is under its heading as any text of the detail is: at the same edge, with no
+// mark before it, and in the terminal's own ink.
+func TestSaidIsPlain(t *testing.T) {
 	m := detailBoard(t)
-	const inked = "38;2;183;183;183m"
-	for name, tt := range map[string]struct {
-		m    model
-		want []string
-	}{
-		"unknown colors": {m, []string{"\x1b[2m" + quoteMark + "\x1b[m\x1b[1;2mThe shed\x1b[m", "\x1b[2mThe kit has two paints:\x1b[m"}},
-		"known colors": {
-			update(update(m, tea.BackgroundColorMsg{Color: color.Black}), tea.ForegroundColorMsg{Color: color.White}),
-			[]string{"\x1b[2m" + quoteMark + "\x1b[m\x1b[1;" + inked + "The shed\x1b[m", "\x1b[" + inked + "The kit has two paints:\x1b[m"},
-		},
-	} {
-		drawn := detailDrawn(tt.m, detailWide, detailTall)
-		for _, want := range append(tt.want, "\x1b[1mGoal  \x1b[mWe're building the shed from the kit. ") {
-			if !strings.Contains(drawn, want) {
-				t.Errorf("on %s the detail lacks %q:\n%q", name, want, drawn)
+	for name, on := range map[string]model{"an unknown background": m, "a known one": update(m, tea.BackgroundColorMsg{Color: color.Black})} {
+		drawn := strings.Split(detailDrawn(on, detailWide, detailTall), "\n")
+		for text, attributes := range map[string]string{"  The shed": "1 ", "  The kit has two paints:": ""} {
+			at := slices.IndexFunc(drawn, func(line string) bool { return strings.TrimRight(ansi.Strip(line), " ") == text })
+			if at < 0 {
+				t.Fatalf("on %s no line reads %q:\n%s", name, text, ansi.Strip(strings.Join(drawn, "\n")))
+			}
+			if c := screenCells(drawn[at])[0][detailEdge]; c != (cell{text: "T", attributes: attributes}) {
+				t.Errorf("on %s %q starts with %+v", name, text, c)
 			}
 		}
 	}
