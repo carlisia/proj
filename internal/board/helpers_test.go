@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,15 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
 )
+
+// The tests make a lot of short-lived text and keep little of it, so with the usual setting the
+// collector runs without a pause, and takes more time than the tests do.
+func TestMain(m *testing.M) {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(200)
+	}
+	os.Exit(m.Run())
+}
 
 // atOneMoment runs a test at half past nine in the morning, see atHours.
 func atOneMoment(t *testing.T, test func(*testing.T)) {
