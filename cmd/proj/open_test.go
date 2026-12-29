@@ -241,7 +241,7 @@ func namedBack(t *testing.T, text string) []string {
 	return []string{found[1], "--session", found[2]}
 }
 
-// Whatever starts a project fresh tells how to go back, and so does the new tab. The command
+// Whatever starts a project fresh says how to go back, and so does the new tab. The command
 // that it names does go back: the next "proj open" is in the old session, also right away,
 // while the tab of the fresh one still starts.
 func TestFreshSaysHowToGoBack(t *testing.T) {

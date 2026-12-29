@@ -52,8 +52,8 @@ type Parent struct {
 	Block   string `json:"block,omitempty"`   // Rex pane, without the "block:" that leads its ID
 	PID     int    `json:"pid,omitempty"`     // the Claude Code process
 
-	// Born is when that process started, as process tells it. It keeps a later process that
-	// got the same ID from passing for this one. It is empty when it could not be told.
+	// Born is when that process started, as process gives it. It keeps a later process that
+	// got the same ID from passing for this one. It is empty when it could not be known.
 	Born string `json:"born,omitempty"`
 }
 
@@ -173,7 +173,7 @@ type Worker struct {
 	Model string `json:"model,omitempty"`
 
 	// PID is the process whose life is the worker's, and Born is when it started, as process
-	// tells it. Without a PID no process ends the worker.
+	// gives it. Without a PID no process ends the worker.
 	PID  int    `json:"pid,omitempty"`
 	Born string `json:"born,omitempty"`
 
@@ -221,7 +221,7 @@ func (w Worker) Alive(now time.Time) bool {
 // maxID is how long an ID can be, in bytes.
 const maxID = 200
 
-// CheckID tells why a text cannot be the ID of a worker.
+// CheckID says why a text cannot be the ID of a worker.
 func CheckID(id string) error {
 	switch {
 	case id == "":
@@ -443,7 +443,7 @@ func (s Store) List() ([]Worker, error) {
 		case unread == nil && w.Alive(now):
 			workers = append(workers, w)
 		// A file can be removed after it was listed, and what keeps one from being read can keep
-		// them all from it, so the first error tells enough.
+		// them all from it, so the first error says enough.
 		case unread != nil && !errors.Is(unread, ErrNone) && err == nil:
 			err = unread
 		}

@@ -34,7 +34,7 @@ func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 // OpenSession is a Claude Code session that is on a pane in Rex.
 type OpenSession struct {
 	Pane       string // the pane that it is on, by its ID
-	Claude     string // the Claude Code session, by its ID, or empty when nothing tells it
+	Claude     string // the Claude Code session, by its ID, or empty when nothing gives it
 	RexSession string // the Rex session that holds the pane
 	Tab        string // the tab that holds the pane
 	Here       bool   // whether that is the Rex session this process runs in
@@ -43,13 +43,13 @@ type OpenSession struct {
 	Hidden     bool   // whether the pane does not show in that tab, see hidden in panesScript
 	OnBoard    bool   // whether a board has the focus in that tab, and so gets the keys
 	Label      string // the pane's label
-	PID        int    // the Claude Code process, or zero when Rex does not tell
+	PID        int    // the Claude Code process, or zero when Rex does not say
 
 	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
 	// when there is no report.
 	State string
 
-	// Kind says what a blocked session waits for, when Claude Code tells: "permission",
+	// Kind says what a blocked session waits for, when Claude Code says: "permission",
 	// "question" or "auth".
 	Kind string
 
@@ -73,22 +73,22 @@ type Worker struct {
 	State string
 
 	// Note goes with the state. For a blocked worker it is what the worker waits for, when it
-	// tells.
+	// says.
 	Note string
 
 	// Model is the model that the worker runs on, such as "Opus 5.6". It is empty when no
-	// record tells.
+	// record says.
 	Model string
 
 	// Shell is whether the worker is a shell command, which no model runs.
 	Shell bool
 
-	// Since is when the worker began, as its record tells. A worker that Claude Code reports to
+	// Since is when the worker began, as its record says. A worker that Claude Code reports to
 	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
-	// zero when no record tells.
+	// zero when no record says.
 	Since time.Time
 
-	// Changed is when the worker came to its state. It is zero when no record tells, as for a
+	// Changed is when the worker came to its state. It is zero when no record says, as for a
 	// worker that Claude Code reports to Rex.
 	Changed time.Time
 }

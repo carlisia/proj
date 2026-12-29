@@ -25,7 +25,7 @@ func TestEveryStateHasItsTraits(t *testing.T) {
 	}
 }
 
-// A color tells one thing: yellow is a session that needs the user, whatever for, and green one to
+// A color shows one thing: yellow is a session that needs the user, whatever for, and green one to
 // read, and so on, on a terminal with fewer colors too. One of 16 tells a failure and a session at
 // rest from others by their marks alone.
 func TestEveryGroupHasAColorOfItsOwn(t *testing.T) {

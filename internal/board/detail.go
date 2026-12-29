@@ -47,7 +47,7 @@ const (
 	saidHeading = "Last message"
 	shellNote   = "shell" // is where the model of a worker stands, for a shell command
 
-	// The labels of what a recap tells of a session: what its work is, the step to take
+	// The labels of what a recap says about a session: what its work is, the step to take
 	// next, and what it waits on.
 	goalLabel, nextLabel, waitLabel = "Goal", "Next", "Waits on"
 
@@ -276,7 +276,7 @@ func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
 }
 
 // stateSince is when the time beside the state of a session counts from. A session at work
-// counts from when the session began, where its transcript tells: Claude Code reports that
+// counts from when the session began, where its transcript has that: Claude Code reports that
 // state again at each step it takes, so the time of the report is that of the latest step.
 // Any other state counts from its report, which is when the session came to it.
 func (s session) stateSince() time.Time {
@@ -287,7 +287,7 @@ func (s session) stateSince() time.Time {
 }
 
 // doing is the latest step of a session, in a turn or not: the last thing it did, by what
-// Claude said it is for where it said so. It is empty for a session with no step to tell.
+// Claude said it is for where it said so. It is empty for a session with no step to show.
 func doing(did claude.Activity) string {
 	for _, step := range slices.Backward(did.Steps) {
 		if !step.Said {
@@ -322,7 +322,7 @@ func byState(a, b rex.Worker) int {
 
 // workerSince is when the time beside a worker counts from. A worker at work counts from
 // when it began. Any other counts from when it came to its state, or from when it began
-// where no record tells of that.
+// where no record has that.
 func workerSince(worker rex.Worker) time.Time {
 	if state(worker.State) == stateWorking || worker.Changed.IsZero() {
 		return worker.Since
@@ -335,9 +335,9 @@ func workerSince(worker rex.Worker) time.Time {
 // note. Those that wait come first and say why.
 //
 // Before all else a worker has the mark of its state, in the color of that. Before its name it has
-// the time of workerSince, where its record tells: in a column as
+// the time of workerSince, where its record has it: in a column as
 // wide as the longest of those times, which the names line up after. A list in which no
-// worker tells has no such column. The model that a worker runs on is at the right end of its
+// worker has one gets no such column. The model that a worker runs on is at the right end of its
 // first row, where a shell command has shellNote.
 //
 // It takes no more rows than most. Each worker has one before any has a second for its note,
@@ -477,8 +477,8 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 }
 
 // renderDetail draws the detail of the selected session in a width, as lines of a height, and
-// tells which of them has its buttons. From the top it has the session's name, its state, where it
-// is, what it asks, and the keys that act on it. Under those comes what there is to tell of it,
+// says which of them has its buttons. From the top it has the session's name, its state, where it
+// is, what it asks, and the keys that act on it. Under those comes what there is to say about it,
 // each part under a label, and the end of its latest message, in the rows that the rest leaves.
 //
 // A detail too low for all of it gives up its latest message first, then the names of what it

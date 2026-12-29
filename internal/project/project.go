@@ -70,7 +70,7 @@ type Project struct {
 
 	Category string // the name of its category, empty for a project in none
 
-	// folder is what the disk told of Dir, which stays the same when the folder is moved or
+	// folder is what the disk said about Dir, which stays the same when the folder is moved or
 	// renamed. It is nil when that was not read.
 	folder fs.FileInfo
 
@@ -497,7 +497,7 @@ func (p Project) Renamed() (Project, bool) {
 		return p, false
 	}
 	all, _ := folders(p.root())
-	// The folder itself tells, whatever its name is now and wherever it lies.
+	// The folder itself decides, whatever its name is now and wherever it lies.
 	is := func(f folder) bool {
 		info, err := os.Stat(f.dir)
 		return err == nil && p.folder != nil && os.SameFile(info, p.folder)
@@ -731,7 +731,7 @@ func moment(text string) time.Time {
 	return time.Time{}
 }
 
-// changed returns when a file was last written, or the zero time when it cannot be told.
+// changed returns when a file was last written, or the zero time when it cannot be known.
 func changed(path string) time.Time {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -761,7 +761,7 @@ func owner(root, dir string) (home, within string) {
 }
 
 // spelled returns the name that parent lists for the folder at path, which can differ in its
-// letter case from the last name of path. That name is returned when parent cannot tell.
+// letter case from the last name of path. That name is returned when there is no match.
 func spelled(parent, path string) string {
 	typed := filepath.Base(path)
 	entries, err := os.ReadDir(parent)
@@ -818,7 +818,7 @@ func isDir(parent string, e fs.DirEntry) bool {
 	return isFolder(filepath.Join(parent, e.Name()))
 }
 
-// folder is a folder in the root, with what its place there tells.
+// folder is a folder in the root, with what its place there shows.
 type folder struct {
 	dir, category string
 	inactive      bool // whether it is an inactive folder, or in one
@@ -880,7 +880,7 @@ func folders(root string) ([]folder, error) {
 	return all, errors.Join(unreadable...)
 }
 
-// categoryOf returns the category of the numbered project in dir, which its path tells, or "".
+// categoryOf returns the category of the numbered project in dir, which its path gives, or "".
 func categoryOf(dir string) string {
 	home := Project{Dir: dir}.sequence()
 	if name := filepath.Base(home); number(filepath.Base(dir)) > 0 && isCategory(name) && filepath.Base(filepath.Dir(home)) == projectsDir {

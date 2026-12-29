@@ -1,4 +1,4 @@
-// Package amp tells what is left of the user's credit with Amp.
+// Package amp reads what is left of the user's credit with Amp.
 package amp
 
 import (
@@ -23,7 +23,7 @@ import (
 const keepFor = 24 * time.Hour
 
 // ReadLimits returns the balance of the last day that RefreshLimits kept, and the reason when
-// Amp told of none since. Amp tells of no limit and of no reset.
+// Amp has given none since. Amp reports no limit and no reset.
 func ReadLimits(time.Duration) usage.Limits {
 	last := kept()
 	if last.Known() && time.Since(last.At) < keepFor {
@@ -32,11 +32,11 @@ func ReadLimits(time.Duration) usage.Limits {
 	return usage.Limits{Unknown: last.Unknown, Looked: last.Looked}
 }
 
-// askLimit is how long Amp may take to tell of the balance.
+// askLimit is how long Amp may take to report the balance.
 var askLimit = 30 * time.Second
 
 // RefreshLimits asks Amp for the balance and keeps it. That starts no thread, so it uses none
-// of it. When Amp does not tell, the balance of before stays, with the reason.
+// of it. When Amp does not answer, the balance of before stays, with the reason.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
 // at once: what that one learns is for all of them. One whose context ends keeps nothing, so
@@ -71,7 +71,7 @@ func RefreshLimits(ctx context.Context) error {
 	return errors.Join(err, failed)
 }
 
-// keptFile holds the balance that Amp told of last. Its Unknown is why the last question had no
+// keptFile holds the last balance that Amp reported. Its Unknown is why the last question had no
 // answer, also while there is a balance of before.
 func keptFile() (string, error) {
 	cache, err := os.UserCacheDir()
@@ -104,7 +104,7 @@ func keep(limits usage.Limits) error {
 	return usage.Keep(file, limits)
 }
 
-// ask has Amp tell of the balance. With an error, the result is the reason for the user.
+// ask gets the balance from Amp. With an error, the result is the reason for the user.
 func ask(ctx context.Context) (usage.Limits, error) {
 	ctx, cancel := context.WithTimeout(ctx, askLimit)
 	defer cancel()

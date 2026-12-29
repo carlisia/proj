@@ -175,7 +175,7 @@ func (m *model) place(projects []project.Project) {
 		for _, p := range cards {
 			at[key(p)] = m.activity(p)
 		}
-		// A project that does not tell when it was done comes after those that do. The rank
+		// A project that does not say when it was done comes after those that do. The rank
 		// orders the cards of one time, and none of them otherwise.
 		slices.SortFunc(cards, func(a, b project.Project) int {
 			return cmp.Or(byCategory(a, b), b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
@@ -242,9 +242,9 @@ func byActivity(p project.Project) bool {
 
 // activity returns when a project was last active: when its open session last reported, or
 // else when the session that it has on record said its last message, or else when its
-// README.md was last written. A README.md that was written later than the session tells
+// README.md was last written. A README.md that was written later than the session says
 // counts for more: a move to another column writes it, so a card comes first where it is
-// moved to. It is the zero time for a project that tells none of them.
+// moved to. It is the zero time for a project that has none of them.
 func (m model) activity(p project.Project) time.Time {
 	at := m.said[p.Session]
 	if s, isOpen := m.session(p); isOpen && !s.since.IsZero() {

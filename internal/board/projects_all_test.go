@@ -191,7 +191,7 @@ func TestReorderingStaysInTheCategory(t *testing.T) {
 	if now := noted(t, root, "research/P-009 glaze") + noted(t, root, "career/P-004 kiln"); now != others {
 		t.Errorf("other notes were written:\n%s", now)
 	}
-	// At the end of the column there is nothing to tell, as in a single category.
+	// At the end of the column there is nothing to say, as in a single category.
 	if m = press(m, lastKey, moveDownKey); m.message != "" {
 		t.Errorf("at the end of the column it says %q", m.message)
 	}

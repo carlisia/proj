@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The commands that tell of this Mac, by their paths: what Rex starts can have a PATH that
+// The commands that describe this Mac, by their paths: what Rex starts can have a PATH that
 // lacks them.
 var (
 	lsappinfo = "/usr/bin/lsappinfo"
@@ -22,14 +22,14 @@ var (
 // answer in a few hundredths of a second, and later on a computer that is busy.
 var useLimit = time.Second
 
-// rexInFront is what lsappinfo tells of the app in front when that is Rex.
+// rexInFront is what lsappinfo says about the app in front when that is Rex.
 const rexInFront = `"CFBundleIdentifier"="com.superlogical.rex"`
 
-// idleTime finds the nanoseconds since the last key or mouse move in what ioreg tells.
+// idleTime finds the nanoseconds since the last key or mouse move in what ioreg prints.
 var idleTime = regexp.MustCompile(`"HIDIdleTime" = (\d+)`)
 
 // LastUse returns when a key or the mouse of this Mac was last used, while Rex is the app in
-// front. It is the zero time when another app is, and when anything keeps it from telling.
+// front. It is the zero time when another app is, and when anything keeps it from knowing.
 func LastUse() time.Time {
 	ctx, cancel := context.WithTimeout(context.Background(), useLimit)
 	defer cancel()

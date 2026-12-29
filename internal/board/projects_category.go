@@ -318,7 +318,7 @@ func (m *model) aimInactive() {
 // asking returns the lines that ask the user about aimed. It is nil while nothing is asked,
 // and when another card than the one that was asked about is selected: openKey moves no other.
 // A session that is open in the folder keeps the old path, and what it writes there makes the
-// folder again, so the question tells of one. That goes before what the move does, which is
+// folder again, so the question mentions one. That goes before what the move does, which is
 // what a narrow terminal cuts off.
 func (m model) asking() []string {
 	p := m.card()

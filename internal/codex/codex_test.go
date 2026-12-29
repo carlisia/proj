@@ -14,7 +14,7 @@ import (
 
 const month = 30 * 24 * time.Hour
 
-// recorded has what the real command answered, without what tells of the account.
+// recorded has what the real command answered, without what identifies the account.
 func recorded(t *testing.T, name string) string {
 	t.Helper()
 	text, err := os.ReadFile(filepath.Join("testdata", name))
@@ -25,7 +25,7 @@ func recorded(t *testing.T, name string) string {
 }
 
 // fakeCodex gives the test a home of its own and a codex command there, which runs a script. It
-// returns a function that tells what the command was called with and got on its input.
+// returns a function that says what the command was called with and got on its input.
 func fakeCodex(t *testing.T) (run func(script string), got func() string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -138,7 +138,7 @@ func TestReasonWhenThereAreNoLimits(t *testing.T) {
 	}
 }
 
-// A provider that stops telling keeps its last limits, with their age, for a day.
+// A provider that stops answering keeps its last limits, with their age, for a day.
 func TestLastLimitsAreKeptForADay(t *testing.T) {
 	run, _ := fakeCodex(t)
 	run(talk(recorded(t, "limits.jsonl")))

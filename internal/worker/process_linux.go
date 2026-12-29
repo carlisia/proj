@@ -7,7 +7,7 @@ import (
 )
 
 // process tells whether a process runs, and when it started, as a text that no other
-// process with the same ID has. The text is empty when it cannot be told.
+// process with the same ID has. The text is empty when it cannot be known.
 func process(pid int) (born string, runs bool) {
 	if pid <= 0 || gone(pid) {
 		return "", false

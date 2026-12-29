@@ -11,7 +11,7 @@ func TestSplitNext(t *testing.T) {
 		"Merge it. Still waiting for your review of the PR. It is #12.":                {"Merge it.", "Your review of the PR. It is #12."},
 		"Waiting on you to pick a colour.":                                             {"", "You to pick a colour."},
 		"Check the logs, e.g. the last run. Now awaiting the deploy.":                  {"Check the logs, e.g. the last run.", "The deploy."},
-		// A sentence that tells of waiting in other words, or not at its start, is a step.
+		// A sentence that speaks of waiting in other words, or not at its start, is a step.
 		"Tell the reviewers that it is waiting for them.": {"Tell the reviewers that it is waiting for them.", ""},
 		"Merge it, after waiting on the build.":           {"Merge it, after waiting on the build.", ""},
 		"Ask the waiting list. A waiter is fine.":         {"Ask the waiting list. A waiter is fine.", ""},

@@ -7,7 +7,7 @@ A change edits neither [CHANGELOG.md](../CHANGELOG.md) nor [README.md](../README
 - **The changelog entry:** what they can do now, or what no longer goes wrong, and whether that is added, changed or fixed. A change that goes on with a feature names that feature's entry, and the two share it.
 - **The README's facts:** what the README must now say, and the section it belongs to.
 
-For a refactor, tests, lint or CI, the note says that there is nothing to tell.
+For a refactor, tests, lint or CI, the note says that there is nothing to report.
 
 The two documents are written from the notes once the changes are put together, in commits of their own after the last commit of code. A changelog entry goes under `## Unreleased`, under `### Added`, `### Changed` or `### Fixed`.
 

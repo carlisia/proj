@@ -121,7 +121,7 @@ func TestEveryKeyHasItsLine(t *testing.T) {
 	}
 }
 
-// What the help line of a view names is not told in the listing as a key of the other view.
+// What the help line of a view names is not shown in the listing as a key of the other view.
 func TestTheListingHasTheHintsOfItsView(t *testing.T) {
 	for v, hints := range map[view][]shortcut{
 		sessionsView: append(slices.Clone(listKeys), leadKeys[1:]...),

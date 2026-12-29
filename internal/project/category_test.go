@@ -97,7 +97,7 @@ func TestAHalfMovedWorkspaceLosesNoProject(t *testing.T) {
 			t.Errorf("Find(%q) = %s, %v; want %s", query, got, err, want)
 		}
 	}
-	// Loading a project by its folder alone tells its category too.
+	// Loading a project by its folder alone gives its category too.
 	for dir, want := range map[string]string{"P-001 a": "", "personal/P-002 e": "personal", "personal/x_inActive/P-003 f": "personal", "x_inActive/P-004 d": "", "personal/notes/P-009 no project": "", "empty": ""} {
 		if p, err := Load(filepath.Join(root, dir)); err != nil || p.Category != want {
 			t.Errorf("Load(%q) is in %q, %v; want %q", dir, p.Category, err, want)
@@ -105,7 +105,7 @@ func TestAHalfMovedWorkspaceLosesNoProject(t *testing.T) {
 	}
 }
 
-// A category that cannot be read is told of, and hides no other project.
+// A category that cannot be read is reported, and hides no other project.
 func TestAnUnreadableCategoryHidesNoOther(t *testing.T) {
 	root := filed(t, "P-001 a", "locked", "work/P-001 g")
 	locked := filepath.Join(root, "locked")

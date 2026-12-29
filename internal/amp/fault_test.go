@@ -14,7 +14,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// A time that is still to come, as after the clock was set back, tells no age: its balance does
+// A time that is still to come, as after the clock was set back, gives no age: its balance does
 // not pass for a new one, and a new one is asked for.
 func TestBalanceOfAClockThatWasAhead(t *testing.T) {
 	const week = 7 * 24 * time.Hour

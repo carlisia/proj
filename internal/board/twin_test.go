@@ -67,7 +67,7 @@ func onTab(t *testing.T, m model, tab string) model {
 	return m
 }
 
-// A second tab on a session tells of that session what the first one does: on its row the
+// A second tab on a session says about that session what the first one does: on its row the
 // name of the project, and the folder and branch, and in its detail the model, the goal, the next
 // step and the last message.
 func TestSecondTabTellsOfItsSession(t *testing.T) {

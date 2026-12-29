@@ -110,7 +110,7 @@ func (m model) footer(name string) string {
 	return strings.Join(append(lines, "", help), "\n")
 }
 
-// selectedIn tells the category of what is selected, where the header does not: for a project's
+// selectedIn names the category of what is selected, where the header does not: for a project's
 // session in the list, which has those of every category, and on a board without a header.
 func (m model) selectedIn() string {
 	if s, listed := m.chosenRow(); listed && !isNoProject(s.project) {
@@ -129,7 +129,7 @@ func (m model) selectedIn() string {
 }
 
 // footerLines are what the footer has in place of the selection: what the board asks, or else
-// the latest message. A question goes first, since openKey answers it whatever else is told.
+// the latest message. A question goes first, since openKey answers it whatever else is said.
 // There are none while the board has neither.
 func (m model) footerLines() []string {
 	if asked := m.asking(); asked != nil || m.message == "" {
@@ -316,7 +316,7 @@ func (m model) clip(text string) string {
 func (m model) bodyHeight() int { return m.height - m.footerHeight() - m.headerHeight() }
 
 // footerHeight is how many lines the footer has: the floor and the keys, and an empty line and
-// those over it, but for a footer beside the detail that has nothing else to tell.
+// those over it, but for a footer beside the detail that has nothing else to say.
 func (m model) footerHeight() int {
 	lines := len(m.footerLines())
 	if lines == 0 && !m.finding && m.view == sessionsView && m.detailWidth() > 0 {

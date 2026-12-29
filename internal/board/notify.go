@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// Notice tells that a session started to need the user.
+// Notice says that a session started to need the user.
 type Notice struct {
 	Name  string // of the project, or of the session when it belongs to none
 	State string // "needs you" for one that asks, "commit ready" or "failed"
@@ -35,7 +35,7 @@ type attempt struct {
 // need names what a session needs the user for, by its session and its state, so that one
 // that goes from a commit to a question counts as new.
 //
-// A question in plain text and a commit to make are told by the transcript, which the tabs of
+// A question in plain text and a commit to make come from the transcript, which the tabs of
 // a session share: they go by the name of the first tab, unless that one waits for something
 // else. What a tab reports itself, such as an approval that it waits for, is its own.
 func (m model) need(s session) string {

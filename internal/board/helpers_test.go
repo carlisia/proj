@@ -62,7 +62,7 @@ func newBoard(t *testing.T, statuses map[string]string, opts Options) (model, st
 			t.Fatal(err)
 		}
 		if status != "" {
-			// The notes are all of one time and tell of no day when a project was done, so
+			// The notes are all of one time and have no day when a project was done, so
 			// the cards of every column are in the order of their ranks.
 			readme := filepath.Join(dir, "README.md")
 			if err := os.WriteFile(readme, []byte("---\nstatus: "+status+"\n---\n"), 0o644); err != nil {
@@ -158,7 +158,7 @@ func detailText(m model) []string {
 	return detail
 }
 
-// listLook is what Rex and Claude Code tell of eight open sessions: three of projects, and
+// listLook is what Rex and Claude Code say about eight open sessions: three of projects, and
 // five of none. Three need the user, one is unread, two work, one is idle, and one has
 // reported nothing.
 func listLook() sessionsMsg {

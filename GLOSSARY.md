@@ -63,7 +63,7 @@ One of the board's two screens: the sessions and the projects.
 _Avoid_: tab, mode
 
 **Card**:
-A project as it shows on the projects view: with an open session a box that tells of it, and else one line.
+A project as it shows on the projects view: with an open session a box that describes it, and else one line.
 _Avoid_: row
 
 **All**:
@@ -75,14 +75,14 @@ An open session as it shows on the sessions view.
 _Avoid_: card, line (a row can take several lines)
 
 **Detail**:
-The right side of the sessions view, which tells of the selected session.
+The right side of the sessions view, which describes the selected session.
 _Avoid_: pane, detail pane
 
 **Look**:
 One reading of what is open in Rex and of what each session reports. The board looks again every few seconds.
 _Avoid_: refresh, poll, and "look" for how the board appears (say colors)
 
-### What a session tells
+### What a session says
 
 **Recap**:
 Claude Code's own summary of a session, written when the user has been away.
@@ -115,7 +115,7 @@ The group of sessions that cannot go on until the user acts: one that asks, one 
 _Avoid_: blocked, waiting, needing attention, and "needs you" for the one state of a session that asks
 
 **Asks**:
-The state of a session that waits for what only the user can give: an answer, an approval or a sign-in. What it asks is told under the same word.
+The state of a session that waits for what only the user can give: an answer, an approval or a sign-in. What it asks goes by the same word.
 _Avoid_: needs you, blocked, prompt
 
 **Commit ready**:
@@ -133,11 +133,11 @@ _Avoid_: set aside
 ### What is used
 
 **Provider**:
-A service that models are used through, and that tells how much of it the user has used: Claude, Codex or Amp. The header shows what one of them tells.
+A service that models are used through, and that reports how much of it the user has used: Claude, Codex or Amp. The header shows what one of them reports.
 _Avoid_: plan, account, model, agent
 
 **Limit**:
-What a provider lets the user use in one window of time, such as a week, told as the share that is used. A provider can have several. One that tells of an amount that is left has a balance, and no limit.
+What a provider lets the user use in one window of time, such as a week, given as the share that is used. A provider can have several. One that reports an amount that is left has a balance, and no limit.
 _Avoid_: quota, meter (the bar that a limit is drawn as), window by itself
 
 ### Words of the projects alone

@@ -75,7 +75,7 @@ func TestGistFirstLine(t *testing.T) {
 	}
 }
 
-// What a message asks is its end when nothing comes after it. It is then told with the
+// What a message asks is its end when nothing comes after it. It is then given with the
 // Markdown of its words, without the mark of its line, and with how many lines it takes.
 func TestClosing(t *testing.T) {
 	fence := "```"

@@ -210,7 +210,7 @@ func capital(text string) string {
 }
 
 // SplitNext splits what a recap says is next, as Activity.Next has it, into the step to take
-// and what the session waits on. A recap tells the second from a sentence on that starts
+// and what the session waits on. A recap gives the second from a sentence on that starts
 // with "Awaiting", "Waiting on" or "Waiting for", as "Awaiting your answer on the colour."
 // does, and it is returned without those words. It is empty when no sentence starts so.
 func SplitNext(next string) (step, wait string) {

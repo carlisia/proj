@@ -10,7 +10,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// never is a use of Rex that nothing tells of.
+// never is a use of Rex that nothing shows.
 const never = -1 << 30
 
 // glance is a look at a session whose tab is up, in seconds after its turn ended.
@@ -30,7 +30,7 @@ func secondsAfter(from time.Time, seconds int) time.Time {
 }
 
 // A turn that ends in the tab that is up is read there once the user uses Rex with it in
-// sight, and stays unread while nothing tells that they did.
+// sight, and stays unread while nothing shows that they did.
 func TestATurnIsReadWhereItEnded(t *testing.T) {
 	const u, o = stateUnread, stateIdle
 	for what, tt := range map[string]struct {
@@ -220,7 +220,7 @@ func TestALookAsksForTheLastUse(t *testing.T) {
 	if floats := newModel(Options{Hide: func() error { return nil }}); floats.seen.unmet.last.Before(before) {
 		t.Errorf("a board that floats starts from %v", floats.seen.unmet.last)
 	}
-	// Without the field, a look goes on as it does with nothing to tell.
+	// Without the field, a look goes on as it does when that gives nothing.
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{Sessions: func() (map[string]rex.OpenSession, error) {
 		return map[string]rex.OpenSession{"s1": {State: "done", Since: end, Active: true, Front: true}}, nil
 	}})

@@ -16,7 +16,7 @@ import (
 
 // limitsWorld gives the test a home and a config folder of its own, and a claude command that
 // runs a script. It returns a function that keeps usage as Claude Code does, one that saves the
-// limits of a status line, and one that tells how often the command was called.
+// limits of a status line, and one that says how often the command was called.
 func limitsWorld(t *testing.T, script string) (keep func(at time.Time, usage string), save func(at time.Time), called func() int) {
 	t.Helper()
 	config, bin := t.TempDir(), t.TempDir()
@@ -62,7 +62,7 @@ func used(limits Limits) string {
 	return strings.Join(all, ", ")
 }
 
-// A time that is still to come, as after the clock was set back, tells no age: its limits do not
+// A time that is still to come, as after the clock was set back, gives no age: its limits do not
 // pass for new ones, and new ones are asked for.
 func TestLimitsOfAClockThatWasAhead(t *testing.T) {
 	keep, save, called := limitsWorld(t, "")

@@ -18,7 +18,7 @@ import (
 // names it.
 const detailWide, detailHigh, detailTall = 61, 23, 31
 
-// detailLook is what Rex and Claude Code tell of the sessions of the detail's world: three
+// detailLook is what Rex and Claude Code say about the sessions of the detail's world: three
 // of projects, and five of none. Three need the user, one is unread, two work, one is idle,
 // and one has reported nothing.
 func detailLook() sessionsMsg {

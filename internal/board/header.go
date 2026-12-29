@@ -203,7 +203,7 @@ func (m model) header() string {
 // of it alone.
 type headRow struct {
 	names []viewName
-	in    []span // the category that is up, where no line of the categories tells it
+	in    []span // the category that is up, where no line of the categories names it
 	chips []chip
 }
 
@@ -318,7 +318,7 @@ type usageRow struct {
 	words             string
 }
 
-// usageRows is what the table tells of a provider, in this many lines at most: its limits, but
+// usageRows is what the table shows for a provider, in this many lines at most: its limits, but
 // for those that have been reset since they were read, and then its balance. Where there are
 // more, those that warn come first, and the last ones are left out and counted.
 func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []usageRow, more int) {
@@ -379,7 +379,7 @@ const (
 // provider that is up. Its lines are of one width. With more than one provider its last column has
 // the name, and the place among them under it. Under those is how many limits the table leaves out,
 // if any.
-// The caller tells how much room there is for a table of so many lines. What does not fit goes in
+// The caller says how much room there is for a table of so many lines. What does not fit goes in
 // this order: the bars, what is to come of the limits that do not warn, and all the limits but
 // one, which then has what it has room for. The table is nil where not even that fits.
 func (m model) usageTable(room func(height int) int) [][]span {
@@ -595,7 +595,7 @@ func verdict(l usage.Limit, now time.Time) hue {
 }
 
 // outlook says in the usage table what is to come of a limit. It is empty for one that does not
-// tell when it resets.
+// say when it resets.
 func outlook(l usage.Limit, now time.Time) string {
 	if l.Resets.IsZero() {
 		return ""

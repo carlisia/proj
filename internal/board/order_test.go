@@ -74,7 +74,7 @@ func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 	}
 	load()
 	// The open session of d reported last. The session of c spoke after b was written, and
-	// that of a tells no time, so its note does.
+	// that of a has no time, so its note does.
 	if got := order(m); got != "d a c b" {
 		t.Errorf("active has %q, want d a c b", got)
 	}
@@ -109,7 +109,7 @@ func TestActiveAndWaitingAreInTheOrderOfActivity(t *testing.T) {
 		t.Errorf("J and K wrote %q", got)
 	}
 
-	// A session that told no time is asked again only while it is open.
+	// A session that gave no time is asked again only while it is open.
 	before := asked["s-a"]
 	load()
 	if load(); asked["s-a"] != before || asked["s-c"] <= 2 {

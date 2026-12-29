@@ -12,7 +12,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// session is an open session, with everything that the list, the detail and a card tell of
+// session is an open session, with everything that the list, the detail and a card show of
 // it: what draws one takes this value, and looks nothing up. The board makes its sessions
 // anew at each look and when the projects change. A session that is open in two tabs is two
 // of them, which share what Claude did.
@@ -52,7 +52,7 @@ type session struct {
 const onlyWorkers = "background"
 
 // claudeSession returns the Claude Code session ID of an open session that a look has under an
-// ID. One that tells no such ID goes by that one.
+// ID. One that has no such ID goes by that one.
 func claudeSession(id string, session rex.OpenSession) string { return cmp.Or(session.Claude, id) }
 
 // newSession returns the open session that a look has under an ID.
@@ -155,7 +155,7 @@ func (s session) preview() string {
 	return claude.Plain(s.asks())
 }
 
-// showsWorkers reports whether the board tells what the session started and still runs. It does
+// showsWorkers reports whether the board shows what the session started and still runs. It does
 // where an agent is among that. Shell commands alone show only where they are why the session
 // counts as working, its own turn being over.
 func (s session) showsWorkers() bool {

@@ -358,5 +358,5 @@ func TestCurrentLeavesOutInactive(t *testing.T) {
 	}
 }
 
-// never tells that no session can be resumed.
+// never says that no session can be resumed.
 func never(string) bool { return false }

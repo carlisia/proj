@@ -96,7 +96,7 @@ func TestListRows(t *testing.T) {
 	}
 }
 
-// A row counts the workers of its session that work or wait, and tells in yellow how many wait.
+// A row counts the workers of its session that work or wait, and shows in yellow how many wait.
 // One that rests is in neither number. Shell commands are counted beside an agent. Alone they are
 // where the session is at work for them, see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestListRowCountsWorkers(t *testing.T) {
@@ -174,7 +174,7 @@ func TestPreviewsHaveNoMarkdown(t *testing.T) {
 }
 
 // Bold is for the names of the sessions that need the user, or are unread and were not cleared. No
-// other text of the list has it. A color tells a state, and only the selected row has a ground, which
+// other text of the list has it. A color shows a state, and only the selected row has a ground, which
 // is behind its stripe too. A stripe is the left half of the first column, on both lines of a row.
 func TestListHasOneColorAndOneGround(t *testing.T) {
 	m, _ := listBoard(t)
@@ -789,7 +789,7 @@ func TestFolderHasNothingForATerminal(t *testing.T) {
 	}
 }
 
-// A capital R starts a project fresh in both views, also in a terminal that tells of it as
+// A capital R starts a project fresh in both views, also in a terminal that reports it as
 // shift with the small letter. The small letter opens nothing, nor does an f.
 func TestFreshKeyIsACapital(t *testing.T) {
 	for _, onto := range []func(model) model{func(m model) model { return m }, onProjects} {

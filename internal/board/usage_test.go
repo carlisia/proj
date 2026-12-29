@@ -21,7 +21,7 @@ func weekOf(name string, used int) usage.Limits {
 	}}
 }
 
-// providersBoard returns the board of listBoard with providers of these names, which have told of
+// providersBoard returns the board of listBoard with providers of these names, which have given
 // these limits.
 func providersBoard(t *testing.T, names string, limits ...usage.Limits) model {
 	t.Helper()

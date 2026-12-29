@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// A session began at the first time that its transcript tells, which comes after lines that
-// tell none. That time stays what it is while the transcript grows, and is looked for again
-// in a transcript that tells none so far.
+// A session began at the first time that its transcript has, which comes after lines that
+// have none. That time stays what it is while the transcript grows, and is looked for again
+// in a transcript that has none so far.
 func TestActivityBegan(t *testing.T) {
 	at := time.Date(2026, 12, 24, 8, 24, 37, 0, time.UTC)
 	stamp := func(at time.Time, line string) string {
@@ -40,7 +40,7 @@ func TestActivityBegan(t *testing.T) {
 		t.Errorf("after it grew, the session began at %v and said its last at %v", got.Began, got.SaidAt)
 	}
 
-	// A transcript that tells no time so far has none, and has one once it tells it.
+	// A session whose transcript has no time so far has none, and has one once that does.
 	path = writeTranscript(t, head+said+"\n")
 	r = new(Reader)
 	if got := r.Activity("s1"); !got.Began.IsZero() || got.Text != "Done." {

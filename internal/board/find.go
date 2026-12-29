@@ -102,7 +102,7 @@ func (m model) found(p project.Project, s session) bool {
 	})
 }
 
-// says is what a card tells of its open session besides the project's name: the label of its
+// says is what a card says about its open session besides the project's name: the label of its
 // tab, its folder and branch, what it asks for or said last, what it runs in the background,
 // and the goal and the next step that its recap has. It has no word for a session that is
 // not open. A word of a query that is in it names the card, as one in the project's name or

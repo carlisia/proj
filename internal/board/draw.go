@@ -25,7 +25,7 @@ var (
 )
 
 // hue is a color of the board's own, as it is on a dark terminal and on a light one. Each
-// one but gray tells one thing: a state of a session.
+// one but gray shows one thing: a state of a session.
 type hue struct{ dark, light color.RGBA }
 
 func rgb(v uint32) color.RGBA { return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 0xff} }
@@ -99,7 +99,7 @@ func (m model) strong(h hue) color.RGBA {
 	return c
 }
 
-// muted is the style of the lesser text of the two views. A terminal that does not tell its
+// muted is the style of the lesser text of the two views. A terminal that does not report its
 // background gets its own faint text, which reads on any.
 func (m model) muted() lipgloss.Style {
 	if m.background == nil {
@@ -108,7 +108,7 @@ func (m model) muted() lipgloss.Style {
 	return normal.Foreground(m.strong(slate))
 }
 
-// lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not tell
+// lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not report
 // its background, gets it as the lesser text.
 func (m model) lineStyle() lipgloss.Style {
 	if m.background == nil || fewColors() {
@@ -118,7 +118,7 @@ func (m model) lineStyle() lipgloss.Style {
 }
 
 // deepGround is the ground of what is selected in either view. A terminal that does not
-// tell its background gets a blue on which dark and light text both read, and one with 16 colors
+// report its background gets a blue on which dark and light text both read, and one with 16 colors
 // a blue of its own.
 func (m model) deepGround() color.Color {
 	switch {

@@ -14,7 +14,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// ofBefore keeps limits that were told of, and last asked for, this long ago.
+// ofBefore keeps limits that were given, and last asked for, this long ago.
 func ofBefore(t *testing.T, at, looked time.Duration, used int) {
 	t.Helper()
 	now := time.Now()
@@ -42,7 +42,7 @@ func TestAnAnswerWithoutLimitsKeepsTheLastOnes(t *testing.T) {
 	}
 }
 
-// A time that is still to come, as after the clock was set back, tells no age: its limits do not
+// A time that is still to come, as after the clock was set back, gives no age: its limits do not
 // pass for new ones, and new ones are asked for.
 func TestLimitsOfAClockThatWasAhead(t *testing.T) {
 	const week = 7 * 24 * time.Hour

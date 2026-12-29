@@ -15,7 +15,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// The detail tells of the selected session what a row has no room for.
+// The detail shows for the selected session what a row has no room for.
 func TestDetailOfTheSelectedSession(t *testing.T) {
 	m := detailBoard(t)
 	detail := detailLines(m, detailWide, detailTall)
@@ -89,7 +89,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 }
 
 // The state of a session is in its color, and so is the mark of a worker. What it asks is as the
-// terminal's own text: a color tells a state and nothing else. The name alone is in bold, and the labels are muted.
+// terminal's own text: a color shows a state and nothing else. The name alone is in bold, and the labels are muted.
 func TestDetailHasOneColor(t *testing.T) {
 	m := detailBoard(t)
 	look := detailLook()
@@ -282,8 +282,8 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	}
 }
 
-// A session at work tells how long ago the session began, and not how long ago it last
-// reported that it works, which it does at every step. One whose transcript tells no start
+// A session at work shows how long ago the session began, and not how long ago it last
+// reported that it works, which it does at every step. One whose transcript has no start
 // counts from its report, as a session in any other state does.
 func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 	m := detailBoard(t)
@@ -332,8 +332,8 @@ func TestDetailTimesAWorkingSessionFromItsStart(t *testing.T) {
 }
 
 // Before its name, a worker of the detail has how long ago it began: in a column as wide as
-// the longest of the times, and in dim for each of them. A worker whose record tells
-// no time leaves its place empty, and a list in which none tells has no column.
+// the longest of the times, and in dim for each of them. A worker whose record has
+// no time leaves its place empty, and a list in which none has one gets no column.
 func TestDetailTimesTheWorkersOfASession(t *testing.T) { atOneMoment(t, workerTimes) }
 
 func workerTimes(t *testing.T) {
@@ -440,7 +440,7 @@ func TestTheIdleWorkersStandApart(t *testing.T) {
 }
 
 // The time of a worker that waits or is idle counts from when it came to that state, and from
-// when it began where no record tells. That of a worker at work counts from when it began.
+// when it began where no record has that. That of a worker at work counts from when it began.
 func TestDetailTimesAWorkerInItsState(t *testing.T) {
 	m := detailBoard(t)
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
@@ -837,7 +837,7 @@ func TestLastLines(t *testing.T) {
 	}
 }
 
-// What a recap tells of a session is under three muted labels, each with its text wrapped
+// What a recap says about a session is under three muted labels, each with its text wrapped
 // beside it and none cut off.
 func TestDetailLabels(t *testing.T) {
 	plan := "Quit the editor, then run the plan that is saved under the notes of the first issue."
@@ -995,7 +995,7 @@ func TestDetailTextStartsAtOneColumn(t *testing.T) {
 }
 
 // Shell commands alone show in neither view, however many there are, unless they are why the session
-// counts as working: its own turn is over then. Beside an agent they show in any state that tells of
+// counts as working: its own turn is over then. Beside an agent they show in any state that shows
 // workers.
 func TestLoneShellsShowWhereTheyKeepASessionAtWork(t *testing.T) {
 	shell := rex.Worker{Name: "watch the oven", State: "working", Shell: true}

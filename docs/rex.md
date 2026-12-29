@@ -13,7 +13,7 @@ So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/r
 
 ## Who is looking
 
-Rex tells neither which app is in front on the Mac nor when a key or the mouse was used: no method and no event has it. `LastUse` in `internal/rex` asks macOS.
+Rex reports neither which app is in front on the Mac nor when a key or the mouse was used: no method and no event has it. `LastUse` in `internal/rex` asks macOS.
 
 - The app attaches to every Rex session that it has open, a quick terminal too. The active tab of each of them counts as in front, though the screen may show one alone.
 - The layers of a tab in `session.view` go from the back to the front. A floating layer that is hidden has the state `minimized`, and one that shows has no state.

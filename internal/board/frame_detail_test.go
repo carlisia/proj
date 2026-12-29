@@ -155,7 +155,7 @@ func TestFrameDetailTakesTheRoomThereIs(t *testing.T) {
 	if gone := update(m, tea.WindowSizeMsg{Width: 130, Height: 2}); strings.Contains(ansi.Strip(gone.render()), answerButton) {
 		t.Errorf("a board with no room for its body has a detail:\n%s", ansi.Strip(gone.render()))
 	}
-	// With no session in the list there is nothing to tell.
+	// With no session in the list there is nothing to show.
 	if empty := update(m, sessionsMsg{}); empty.detailWidth() != 0 {
 		t.Errorf("an empty list has a detail:\n%s", ansi.Strip(empty.render()))
 	}
@@ -193,7 +193,7 @@ func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 	}
 }
 
-// A card has the recap's next step as the recap tells it, with what it waits on, where the
+// A card has the recap's next step as the recap has it, with what it waits on, where the
 // detail has the two apart.
 func TestFrameDetailLabels(t *testing.T) {
 	m, _ := listBoard(t)

@@ -357,9 +357,9 @@ func TestWorkerRefusesWhatItCannotRecord(t *testing.T) {
 	}
 }
 
-// running starts "proj worker run" as a process with a group of its own. Its command tells its
+// running starts "proj worker run" as a process with a group of its own. Its command writes its
 // process ID and its environment and then runs a script. What returns is that process, what
-// the command told, and a wait for how it ended.
+// the command wrote, and a wait for how it ended.
 func running(t *testing.T, script string, flags ...string) (proj *os.Process, told []string, end func() (string, string)) {
 	t.Helper()
 	dir := t.TempDir()

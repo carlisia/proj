@@ -1,4 +1,4 @@
-// Package codex tells how much is used of what Codex lets the user use.
+// Package codex reads how much is used of what Codex lets the user use.
 package codex
 
 import (
@@ -28,7 +28,7 @@ import (
 const keepFor = 24 * time.Hour
 
 // ReadLimits returns the limits of the last day that RefreshLimits kept, and the reason when
-// Codex told of none since.
+// Codex has given none since.
 func ReadLimits(time.Duration) usage.Limits {
 	last := kept()
 	if last.Known() && time.Since(last.At) < keepFor {
@@ -37,11 +37,11 @@ func ReadLimits(time.Duration) usage.Limits {
 	return usage.Limits{Unknown: last.Unknown, Looked: last.Looked}
 }
 
-// askLimit is how long Codex may take to tell of the limits.
+// askLimit is how long Codex may take to report the limits.
 var askLimit = 30 * time.Second
 
 // RefreshLimits asks Codex for the limits and keeps them. That starts no conversation, so it
-// uses none of them. When Codex tells of none, the limits of before stay, with the reason.
+// uses none of them. When Codex gives none, the limits of before stay, with the reason.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
 // at once: what that one learns is for all of them. One whose context ends keeps nothing, so
@@ -76,7 +76,7 @@ func RefreshLimits(ctx context.Context) error {
 	return errors.Join(err, failed)
 }
 
-// keptFile holds the limits that Codex told of last. Its Unknown is why the last question had
+// keptFile holds the last limits that Codex reported. Its Unknown is why the last question had
 // no answer, also while there are limits of before.
 func keptFile() (string, error) {
 	cache, err := os.UserCacheDir()
@@ -109,7 +109,7 @@ func keep(limits usage.Limits) error {
 	return usage.Keep(file, limits)
 }
 
-// message is a line that the app server of Codex writes: an answer, or something that it tells
+// message is a line that the app server of Codex writes: an answer, or something that it says
 // or asks by itself, which has a method.
 type message struct {
 	ID     json.RawMessage `json:"id"`
@@ -120,7 +120,7 @@ type message struct {
 	} `json:"error"`
 }
 
-// ask has Codex tell of the limits. With an error, the result is the reason for the user.
+// ask gets the limits from Codex. With an error, the result is the reason for the user.
 func ask(ctx context.Context) (usage.Limits, error) {
 	ctx, cancel := context.WithTimeout(ctx, askLimit)
 	defer cancel()
@@ -217,7 +217,7 @@ type bucket struct {
 type window struct {
 	Used    *float64 `json:"usedPercent"`
 	Minutes int64    `json:"windowDurationMins"`
-	Resets  int64    `json:"resetsAt"` // in Unix seconds; zero when it is not told
+	Resets  int64    `json:"resetsAt"` // in Unix seconds; zero when it is not given
 }
 
 // parse reads the answer to account/rateLimits/read. The main group comes first, and then the
@@ -274,7 +274,7 @@ func nameOf(models string, window time.Duration) string {
 }
 
 // balance is what is left of the user's credits, in words. Codex counts them in a unit of its
-// own, and tells of parts of one that say nothing to a person.
+// own, and reports parts of one that say nothing to a person.
 func (b bucket) balance() string {
 	if b.Credits.Unlimited {
 		return "unlimited credits"

@@ -92,7 +92,7 @@ func keptLimits() Limits {
 			} `json:"utilization"`
 		} `json:"cachedUsageUtilization"`
 	}
-	// A field of another type is passed over, and the error tells of it once the rest is read.
+	// A field of another type is passed over, and the error reports it once the rest is read.
 	if err := json.Unmarshal(text, &state); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
 		return Limits{}
 	}
@@ -131,7 +131,7 @@ func savedLimits() Limits {
 	}
 	path := filepath.Join(config, "state", "rate-limits.json")
 	info, err := os.Stat(path)
-	// One from before the clock was set back does not tell how old they are.
+	// One from before the clock was set back does not say how old they are.
 	if err != nil || info.ModTime().After(time.Now()) {
 		return Limits{}
 	}

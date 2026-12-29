@@ -67,7 +67,7 @@ func moveCmd() *cobra.Command {
 }
 
 // warnOpen says when a project's session is open, because one that writes to the old folder
-// after a move makes that folder again. Outside Rex nothing tells which sessions are open.
+// after a move makes that folder again. Outside Rex nothing shows which sessions are open.
 func warnOpen(out io.Writer, p project.Project) {
 	if p.Session == "" || !rex.Available() {
 		return

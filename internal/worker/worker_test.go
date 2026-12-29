@@ -516,7 +516,7 @@ func TestRehomeAndFollow(t *testing.T) {
 	if got := workers[0].Parent; got != (Parent{Session: "s2", Block: "b9", PID: another}) {
 		t.Errorf("after the resume the parent is %+v", got)
 	}
-	// A pane that does not tell its process keeps what is known of the last one.
+	// A pane that does not name its process keeps what is known of the last one.
 	if got := second.Moved("s4", "block:b3", 0); got != (Parent{Session: "s4", Block: "b1", PID: nobody}) {
 		t.Errorf("moved to a pane without a process: %+v", got)
 	}

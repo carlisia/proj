@@ -19,7 +19,7 @@ const (
 	stateIdle    state = "idle"
 
 	// stateCommit is the state of a session whose turn ended with a command that commits its
-	// work, for the user to run. Rex has no such state: the board tells it from the transcript.
+	// work, for the user to run. Rex has no such state: the board reads it from the transcript.
 	stateCommit state = "commit"
 
 	// stateUnknown is the state of a session that Rex has no report of. What it does is not

@@ -49,7 +49,7 @@ type seen struct {
 	// read or written then. They are made again at every change until the file has them.
 	owed []func(all map[string]lastTurn) bool
 
-	// sights has what the looks of this board tell of the panes, by session. One of a session
+	// sights has what the looks of this board say about the panes, by session. One of a session
 	// that no look had before starts as unmet.
 	sights map[string]sight
 	unmet  sight
@@ -65,7 +65,7 @@ type sight struct {
 }
 
 // use is when a look was made, and when the user last used Rex, as in Options.Used. The zero one
-// tells nothing.
+// says nothing.
 type use struct{ at, last time.Time }
 
 // readAfter is how long what a session said has to be in sight before a key or the mouse is a
@@ -99,10 +99,10 @@ func mayBeRead(open rex.OpenSession, known session) bool {
 // now. An end that is not known is zero, and nothing is after it.
 //
 // Under a floating pane, such as a board, or a zoomed one, a session is out of sight, and keys
-// that go there tell nothing of it. But a key or the mouse brought that pane up, with the session
+// that go there say nothing about it. But a key or the mouse brought that pane up, with the session
 // still in sight. So a use after the last look that found it in sight counts as one at that look.
 //
-// The keys on a board beside a session that was cleared tell nothing of it either: the user
+// The keys on a board beside a session that was cleared say nothing about it either: the user
 // goes on with the board there.
 func (s *seen) read(one session, end time.Time) bool {
 	now := s.latest

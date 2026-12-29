@@ -57,7 +57,7 @@ type provider struct {
 	Provider
 	limits usage.Limits
 
-	// given tells that it has told of its limits since the board came up. One that has not is
+	// given means that it has given its limits since the board came up. One that has not is
 	// left out of the cycle, and one that has stays in it when it stops.
 	given bool
 

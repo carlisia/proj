@@ -32,7 +32,7 @@ func ofWindow(name string, used int, window, left time.Duration) usage.Limit {
 	return usage.Limit{Name: name, Used: used, Resets: time.Now().Add(left + 30*time.Second), Window: window}
 }
 
-// toldNow returns limits that a provider has just told of.
+// toldNow returns limits that a provider has just reported.
 func toldNow(each ...usage.Limit) usage.Limits {
 	return usage.Limits{At: time.Now(), Looked: time.Now(), Each: each}
 }
@@ -115,8 +115,8 @@ func TestLimitWithoutAKnownReset(t *testing.T) {
 	}
 }
 
-// What a provider tells in words has no bar, and one that has stopped is not known. The limits
-// that have all been reset tell nothing.
+// What a provider says in words has no bar, and one that has stopped is not known. The limits
+// that have all been reset say nothing.
 func TestProviderWithoutLimits(t *testing.T) {
 	claude, codex := toldNow(ofWindow("All models", 59, 7*aDay, 2*aDay)), toldNow(ofWindow("Large", 9, 30*aDay, 15*aDay))
 	both := codex
@@ -157,7 +157,7 @@ func TestProviderWithoutLimits(t *testing.T) {
 
 // Among several providers the usage table has the name of the one that is up at the right end of its
 // first line, and the place among them under it, in both views. Both start at one column, whichever
-// provider is up and whatever it tells. No provider makes the header another height or moves what is
+// provider is up and whatever it says. No provider makes the header another height or moves what is
 // beside the table or under it. A table that has room for one limit alone says under the name how
 // many it leaves out, and not the place.
 func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
@@ -492,7 +492,7 @@ type headerFrame struct {
 	view   view
 }
 
-// headerFrames has a frame for each thing that a provider can tell. All figures are made up.
+// headerFrames has a frame for each thing that a provider can report. All figures are made up.
 func headerFrames() []headerFrame {
 	week, month := ofWindow("All models", 59, 7*aDay, 38*time.Hour), ofWindow("All models", 9, 30*aDay, 15*aDay+11*time.Hour)
 	fable, hours, open := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour), month
@@ -526,7 +526,7 @@ func headerFrames() []headerFrame {
 	}
 }
 
-// board returns the board of a frame. Every provider has told of its limits before.
+// board returns the board of a frame. Every provider has given its limits before.
 func (f headerFrame) board(t *testing.T) model {
 	t.Helper()
 	names := []string{"Claude", "Codex", "Amp"}[:len(f.limits)]

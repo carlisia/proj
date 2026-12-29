@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// The whole of the latest message is there line by line, with the Markdown that tells what
+// The whole of the latest message is there line by line, with the Markdown that shows what
 // a line is or how it dresses its words, and without its links.
 func TestActivitySaid(t *testing.T) {
 	entry := func(text string) string {

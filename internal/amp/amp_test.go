@@ -12,7 +12,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// recorded returns a script that writes what the real command wrote, without what tells of the
+// recorded returns a script that writes what the real command wrote, without what identifies the
 // account.
 func recorded(t *testing.T, name string) string {
 	t.Helper()
@@ -24,7 +24,7 @@ func recorded(t *testing.T, name string) string {
 }
 
 // fakeAmp gives the test a home of its own and an amp command there, which runs a script. It
-// returns a function that tells what the command was called with.
+// returns a function that says what the command was called with.
 func fakeAmp(t *testing.T) (run func(script string), got func() string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -112,7 +112,7 @@ func TestReasonWhenThereIsNoBalance(t *testing.T) {
 	}
 }
 
-// A provider that stops telling keeps its last balance, with its age, for a day.
+// A provider that stops answering keeps its last balance, with its age, for a day.
 func TestLastBalanceIsKeptForADay(t *testing.T) {
 	run, _ := fakeAmp(t)
 	run(recorded(t, "usage.txt"))

@@ -50,7 +50,7 @@ func TestLastUse(t *testing.T) {
 	}
 }
 
-// Whatever keeps LastUse from telling gives the zero time, and soon.
+// Whatever keeps LastUse from knowing gives the zero time, and soon.
 func TestLastUseThatCannotBeTold(t *testing.T) {
 	woke, err := unix.SysctlTimeval("kern.waketime")
 	if err != nil {

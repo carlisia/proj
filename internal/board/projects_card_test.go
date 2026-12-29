@@ -60,7 +60,7 @@ func inkOf(c color.RGBA) string    { return fmt.Sprintf("38;2;%d;%d;%d", c.R, c.
 func groundOf(c color.RGBA) string { return fmt.Sprintf("48;2;%d;%d;%d", c.R, c.G, c.B) }
 
 // everyState returns a board that has the projects up, with a card for each thing that a card
-// can tell, and the names of what was opened from it since.
+// can show, and the names of what was opened from it since.
 func everyState(t *testing.T) (model, *[]string) {
 	t.Helper()
 	opened := new([]string)
@@ -163,7 +163,7 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 
 // What is selected has every character of its text in the ink that it had, on another ground, and
 // covers the same cells: the ground takes the place of the outline of a card, and leaves its stripe
-// as it is. It is so on a terminal that does not tell its background too.
+// as it is. It is so on a terminal that does not report its background too.
 func TestSelectionChangesTheGroundAlone(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
@@ -265,7 +265,7 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 	}
 }
 
-// Yellow tells of what needs the user and of a limit that is close, and of nothing else: it is on
+// Yellow is for what needs the user and for a limit that is close, and for nothing else: it is on
 // the stripe and the state of such a card, on the mark of their filter, and on the line of the
 // limit. A limit that will last has none, and neither has a failure, whose stripe is red.
 func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProjects, widestHours...) }

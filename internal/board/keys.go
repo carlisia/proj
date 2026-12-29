@@ -61,7 +61,7 @@ const (
 	shift = "shift+"
 )
 
-// keyNames has the name of each key that the terminal can tell of in another way: an arrow
+// keyNames has the name of each key that the terminal can report in another way: an arrow
 // or a key beside the arrows that does what a letter does, and a capital letter that comes
 // as shift with the small one.
 var keyNames = map[string]string{
@@ -84,7 +84,7 @@ var keyNames = map[string]string{
 	shift + rightArrow: moveRightKey,
 }
 
-// keyName returns the name of a key as the terminal tells of it.
+// keyName returns the name of a key as the terminal reports it.
 func keyName(told string) string {
 	if name, known := keyNames[told]; known {
 		return name
@@ -298,7 +298,7 @@ var taps = map[string]tea.KeyPressMsg{
 	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
 }
 
-// press takes a key on the board, as the terminal tells of it. The area that owns the view
+// press takes a key on the board, as the terminal reports it. The area that owns the view
 // that is up has it first, by its name, and a key that means the same in both views is done
 // here.
 func (m model) press(key string) (model, tea.Cmd) {

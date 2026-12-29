@@ -201,7 +201,7 @@ func TestAFreshStartHasNoCategory(t *testing.T) {
 const wayBack = "to go back to the session before it:\nproj record \"%s\" --session 11111111-1111-1111-1111-111111111111"
 
 // footerSays returns the lines that the footer has over the keys. It has none beside the detail
-// while the board has nothing to tell.
+// while the board has nothing to say.
 func footerSays(m model) []string {
 	if m.footerHeight() == 2 {
 		return nil

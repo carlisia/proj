@@ -38,7 +38,7 @@ type Activity struct {
 	// reads, and has nothing that a terminal would act on. An empty line is an empty string.
 	Said []string
 
-	// SaidAt is when Claude said that message. It is zero when the transcript does not tell.
+	// SaidAt is when Claude said that message. It is zero when the transcript does not say.
 	SaidAt time.Time
 
 	// Earlier is how many lines of the message come before those of Said. A fenced block
@@ -71,7 +71,7 @@ type Activity struct {
 	StaleNext string
 
 	// Began is when the session began: the time of the first entry of its transcript that
-	// has one. It is zero when the transcript tells none.
+	// has one. It is zero when the transcript has none.
 	Began time.Time
 }
 
@@ -304,7 +304,7 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 // newest is the newest recap in what it reads, and is zero where that holds none.
 //
 // It is the scan alone, from the last line back and from the last part of an entry back.
-// What a line tells of a fact is taken by the function of that fact.
+// What a line says about a fact is taken by the function of that fact.
 func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
@@ -352,7 +352,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 	return activity, newest, reached
 }
 
-// entry is a line of a transcript that tells what Claude said or did in the session itself.
+// entry is a line of a transcript that records what Claude said or did in the session itself.
 type entry struct {
 	Type      string    `json:"type"`
 	Cwd       string    `json:"cwd"`

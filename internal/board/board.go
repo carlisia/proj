@@ -32,7 +32,7 @@ type Options struct {
 
 	// Categories returns the categories of the projects, in the order that the board goes
 	// through them, with "" for the projects in none. When it is nil or returns none, the
-	// projects view shows all projects and tells of no category.
+	// projects view shows all projects and names no category.
 	Categories func() ([]string, error)
 
 	// CategoryFile is where the board keeps the category that it showed last, for later boards
@@ -44,8 +44,8 @@ type Options struct {
 	Sessions func() (map[string]rex.OpenSession, error)
 
 	// Used returns when the user last used a key or the mouse while the Rex app was in front,
-	// and the zero time when it was not or that cannot be told. A look waits for it, and
-	// asks only when it can show that an unread session was read. When it is nil, or tells
+	// and the zero time when it was not or that cannot be known. A look waits for it, and
+	// asks only when it can show that an unread session was read. When it is nil, or gives
 	// nothing, a session is seen by the other signs alone. It is never called concurrently.
 	Used func() time.Time
 
@@ -123,7 +123,7 @@ type model struct {
 	opts          Options
 	width, height int
 	background    color.Color        // nil until the terminal reports it
-	reported      string             // the status that the terminal was last told, see statusReport
+	reported      string             // the status that the terminal was last sent, see statusReport
 	told          map[string]bool    // what needed the user at the last look, see notify; nil before it
 	seen          *seen              // what the user has looked at, and what they cleared
 	drawn         *drawn             // the board as View last returned it
@@ -151,7 +151,7 @@ type model struct {
 	sessions []session
 
 	// said is when the last message of each session on record was said, by its ID. It is the
-	// zero time for a session that does not tell. It has the sessions of the cards that
+	// zero time for a session that does not say. It has the sessions of the cards that
 	// are in the order of activity.
 	said    map[string]time.Time
 	reading *sync.Mutex // held while Options.Activity is called
@@ -191,16 +191,16 @@ type model struct {
 
 	loaded bool
 
-	// finding tells that keys go into query, which then picks the cards in place of the filter.
+	// finding means that keys go into query, which then picks the cards in place of the filter.
 	finding bool
 	query   string
 
-	// helping tells that the listing of the keys is over the board, which then takes no key
+	// helping means that the listing of the keys is over the board, which then takes no key
 	// itself. helpTop is the topmost line of the listing that shows.
 	helping bool
 	helpTop int
 
-	// started tells that the view to start with is settled, by the first look at the
+	// started means that the view to start with is settled, by the first look at the
 	// sessions or by the user. It is the list of the sessions when any of them is open, or
 	// else the projects.
 	started bool
@@ -219,7 +219,7 @@ type model struct {
 	// next one of its kind succeeds.
 	loadError, sessionsError string
 
-	// hiding tells that Options.Hide is under way.
+	// hiding means that Options.Hide is under way.
 	hiding bool
 
 	// opening is the key of the card that is being opened, until that has succeeded or failed.
@@ -270,18 +270,18 @@ func (m model) loadProjects() tea.Cmd {
 	list, categories := m.opts.Categories, m.categories
 	return func() tea.Msg {
 		projects, err := load()
-		// What keeps the categories from being read keeps the projects too, whose error tells it.
+		// What keeps the categories from being read keeps the projects too, whose error says so.
 		if list != nil {
 			if now, err := list(); err == nil {
 				categories = now
 			}
 		}
 		said := map[string]time.Time{}
-		// The sessions on record tell when their projects were last worked on, for the order
+		// The sessions on record show when their projects were last worked on, for the order
 		// of the cards, whether they are open or not.
 		for _, p := range projects {
-			// A session that did not tell is asked again only while it is open: it has
-			// nothing new to tell before that.
+			// A session that did not say is asked again only while it is open: it has
+			// nothing new to say before that.
 			at, asked := known[p.Session]
 			if _, isOpen := open[p.Session]; read == nil || p.Session == "" || !byActivity(p) || asked && at.IsZero() && !isOpen {
 				continue
@@ -810,7 +810,7 @@ func (m *model) report(text string, err error) {
 	}
 	var lines []string
 	for line := range strings.Lines(text) {
-		// An error can name a folder that a transcript tells of.
+		// An error can name a folder that a transcript names.
 		lines = append(lines, claude.Shown(strings.Join(strings.Fields(line), " ")))
 	}
 	m.message = strings.Join(lines, "\n")

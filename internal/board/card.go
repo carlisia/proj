@@ -130,7 +130,7 @@ func (m model) renderClosed(p project.Project, width int, picked bool) string {
 	return row(width, ground, []span{{edge + title, normal}}, []span{{note, m.muted()}, {edge, normal}})
 }
 
-// closedNote is what the footer tells of a selected project whose session is not open: what there
+// closedNote is what the footer says about a selected project whose session is not open: what there
 // is of a session, a status that no column has, and the folder. It is empty for any other.
 func (m model) closedNote() string {
 	p := m.selected()
@@ -182,7 +182,7 @@ func folderOf(p project.Project, did claude.Activity) string {
 
 // locationOf is where a card's session is: the folder that its session works in, unless the
 // title names that folder already, and the branch that the folder is on, as in "proj/ @ main".
-// A session that has left the folder where it started tells no branch: the one it tells is
+// A session that has left the folder where it started shows no branch: the one it has is
 // that of where it is now. The line is empty when the card has no folder to name.
 func locationOf(p project.Project, did claude.Activity, title string) string {
 	folder := folderOf(p, did)
@@ -199,7 +199,7 @@ func locationOf(p project.Project, did claude.Activity, title string) string {
 	return strings.Join(parts, " ")
 }
 
-// sessionLines is what a card tells about its open session: what Claude asks for, or what it
+// sessionLines is what a card shows about its open session: what Claude asks for, or what it
 // said last, and what runs in the background.
 func (m model) sessionLines(s session, width int) [][]span {
 	did := s.did

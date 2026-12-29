@@ -98,17 +98,17 @@ func TestFindSessions(t *testing.T) {
 	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
-	// A worker has the time of its record, and none where Rex tells none.
+	// A worker has the time of its record, and none where Rex has none.
 	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
 	seen.Workers = []Worker{
 		{Name: "npm run dev", State: "working", Since: began}, {Name: "watch the log", State: "working"}, {Name: unnamed, State: "working"},
 		{Name: "review the diff", State: "blocked", Note: "approve Bash", Since: began.Add(30 * time.Minute)},
 	}
 	seen.Since = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
-	// Rex not telling who is attached costs no look: the tab then counts as not in front.
+	// Rex not saying who is attached costs no look: the tab then counts as not in front.
 	unwatched := seen
 	unwatched.Front = false
-	// Neither does Rex not telling what a pane with a session to resume reports. The reports
+	// Neither does Rex not saying what a pane with a session to resume reports. The reports
 	// of any other pane are what tells whether Claude Code runs there.
 	for failing, want := range map[string]*OpenSession{
 		"":                       &seen,
@@ -150,7 +150,7 @@ func TestSessionWithoutAReport(t *testing.T) {
 
 // A Claude Code that reports its status runs in its pane, whether or not Rex has a session to
 // resume there. Such a pane goes by the session that Claude Code keeps for its process, and by
-// its own ID when Claude Code keeps none or Rex does not tell the process.
+// its own ID when Claude Code keeps none or Rex does not name the process.
 func TestSessionWithoutAResumeRecord(t *testing.T) {
 	startServer(t)
 	config := t.TempDir()
@@ -539,7 +539,7 @@ func TestReadSessions(t *testing.T) {
 		})
 	}
 
-	// A pane names the process of its Claude Code, when Rex tells it.
+	// A pane names the process of its Claude Code, when Rex gives it.
 	me := os.Getpid()
 	sessions, err := readSessions(fmt.Appendf(nil, `{"sessions":1,"panes":[{"claude":"id1","pid":%d},{"claude":"id2"}]}`, me))
 	if err != nil || sessions["id1"].PID != me || sessions["id2"].PID != 0 {
@@ -593,7 +593,7 @@ func TestReadSessionsOnSeveralPanes(t *testing.T) {
 	}
 }
 
-// What Rex tells in text is shown as one line, with nothing in it for a terminal to obey.
+// What Rex gives in text is shown as one line, with nothing in it for a terminal to obey.
 func TestOneLine(t *testing.T) {
 	for text, want := range map[string]string{
 		"two  words\n and\tmore":                   "two words and more",

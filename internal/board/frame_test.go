@@ -313,7 +313,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	if m = press(m, filterKey); m.filter != everything {
 		t.Errorf("the filter after that of what is unread is %d", m.filter)
 	}
-	// The board still counts that session, and tells its tab of it.
+	// The board still counts that session, and reports it to its tab.
 	if m.countOpen(needsYou) != 1 || m.countOpen(open) != 3 || !strings.Contains(m.statusReport(), "state=blocked") {
 		t.Errorf("%d of %d sessions need you, and the board reports %q", m.countOpen(needsYou), m.countOpen(open), m.statusReport())
 	}
@@ -1096,7 +1096,7 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 	}
 }
 
-// A query also finds a card by what the card tells of its open session.
+// A query also finds a card by what the card says about its open session.
 func TestFindSearchesOpenSessions(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{
 		"P-001 Website": "active", "P-002 Bread": "active", "P-003 Garden": "backlog", "P-004 Closed": "backlog",

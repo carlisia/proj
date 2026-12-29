@@ -9,7 +9,7 @@ import (
 )
 
 // A look that comes with sessions and an error shows both: the sessions are as they are now,
-// and the footer tells what is missing from them.
+// and the footer says what is missing from them.
 func TestALookWithAnErrorShowsWhatItFound(t *testing.T) {
 	m, _ := newBoard(t, nil, Options{Sessions: func() (map[string]rex.OpenSession, error) {
 		return map[string]rex.OpenSession{"s1": {Label: "tax forms", State: "working"}}, errors.New("a worker on record cannot be read")

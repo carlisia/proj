@@ -162,7 +162,7 @@ func oneDistance(t *testing.T) {
 		{"Claude Codex Amp", []usage.Limits{toldNow(hours, week, fable), toldNow(month), {Balance: "$5.00 of credit left"}}, 161},
 		{"Claude Codex", []usage.Limits{toldNow(week, fable), long}, 161},
 	} {
-		before := slices.Repeat([]usage.Limits{toldNow(week)}, len(tt.each)) // so that each has told of some
+		before := slices.Repeat([]usage.Limits{toldNow(week)}, len(tt.each)) // so that each has given some
 		plain := tell(providersBoard(t, tt.names, before...), tt.each...)
 		for _, categories := range [][]string{nil, {"personal"}, {"personal", "work"}} {
 			from := 0
@@ -321,7 +321,7 @@ func TestTheFooterTellsWhatALineLeavesOut(t *testing.T) {
 }
 
 // The outlines and the lines have a gray of their own, and that of the lesser text on a terminal
-// that has 16 colors or does not tell its background.
+// that has 16 colors or does not report its background.
 func TestTheLinesAreGray(t *testing.T) {
 	if got := (model{}).lineStyle(); got.Render("x") != dim.Render("x") {
 		t.Errorf("without a background a line is %q", got.Render("x"))

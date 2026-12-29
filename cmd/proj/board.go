@@ -257,7 +257,7 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 }
 
 // committedBy reports whether a repository that Claude worked in has had a commit of the
-// offered title since, with in to tell of one repository. An offer with no title is made by
+// offered title since, with in to ask about one repository. An offer with no title is made by
 // any commit where the session was. It is false when in cannot tell.
 func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bool {
 	if c.At.IsZero() {

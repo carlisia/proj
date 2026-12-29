@@ -17,22 +17,22 @@ type Limits struct {
 	Each []Limit
 
 	// Balance is what is left to use in words, such as "$17.46 of credit left", for a provider
-	// that tells of an amount and not of a share.
+	// that reports an amount and not a share.
 	Balance string
 
-	// Unknown is why the provider told of nothing when it was last asked, in a few words for the
-	// user, such as "signed out". What it told of before can stand beside it. It is empty when
-	// the provider did tell, or when the reason is not known.
+	// Unknown is why the provider gave nothing when it was last asked, in a few words for the
+	// user, such as "signed out". What it gave before can stand beside it. It is empty when
+	// the provider did answer, or when the reason is not known.
 	Unknown string
 
-	At time.Time // about when the provider told of them
+	At time.Time // about when the provider gave them
 
-	// Looked is when the provider was last asked for all that it tells. It is before At when
+	// Looked is when the provider was last asked for all that it gives. It is before At when
 	// what is here came another way, which leaves something out.
 	Looked time.Time
 }
 
-// Kept reads the limits that a reader kept as JSON. A file that is damaged tells nothing, and
+// Kept reads the limits that a reader kept as JSON. A file that is damaged gives nothing, and
 // neither does a time still to come, which is from before the clock was set back. What is used
 // is held to a percentage, since the board draws it as a part of a bar.
 func Kept(text []byte) Limits {
@@ -96,7 +96,7 @@ type Limit struct {
 	Used int    // percent, from 0 to 100
 
 	// Resets is when the window ends and the next one begins. It is the zero time when the
-	// provider does not tell.
+	// provider does not say.
 	Resets time.Time
 
 	// Window is how long the window is, up to Resets. The title that a limit is shown under

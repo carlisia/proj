@@ -315,7 +315,7 @@ func overKeys(t *testing.T, m model) string {
 }
 
 // What enter will do stays on screen, whatever goes wrong meanwhile, and what went wrong is
-// told once the question is answered.
+// shown once the question is answered.
 func TestAnErrorDoesNotHideAQuestion(t *testing.T) {
 	const unread = "no folder that this board can read, "
 	faults := map[string]func(model) model{
@@ -499,7 +499,7 @@ func TestAColumnThatAMoveEmptiesGivesTheSelectionAway(t *testing.T) {
 	}
 }
 
-// The first line tells the category that is up only over the projects, and there only where no line
+// The first line names the category that is up only over the projects, and there only where no line
 // of the categories does. The sessions are of every category.
 func TestTheFirstLineTellsACategoryThatNoOtherLineTells(t *testing.T) {
 	for _, tt := range []struct {
