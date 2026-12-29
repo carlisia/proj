@@ -65,11 +65,13 @@ while read -r line; do
 		if [ -e "on-${pane%%\"*}" ]; then printf '{"found":%s}\n' "$(cat "on-${pane%%\"*}")"; else echo '{"failed":"gone (code=not_found)"}'; fi
 		continue ;;
 	session.new_layer*) echo new >>calls ;;
+	session.disown_block*) pane=${line#*\"block_ids\":\[\"}; echo "give up ${pane%%\"*}" >>calls ;;
 	session.close_layer*) echo "close ${layer%%\"*}" >>calls ;;
 	*) echo "${state%%\"*} ${layer%%\"*}" >>calls ;;
 	esac
 	case $method in
 	"`+breaks+`"\"*) echo '{"failed":"`+failure+`"}' ;;
+	session.new_layer*) echo '{"found":{"block_ids":["made"]}}' ;;
 	*) echo '{"found":{}}' ;;
 	esac
 done
@@ -86,27 +88,27 @@ done
 }
 
 // The key of the board shows one board over the tab that is up, or hides it, whatever is left
-// of others.
+// of others. It gives a new pane up before anything else, for the app to give it its size.
 func TestFloat(t *testing.T) {
 	for name, tt := range map[string]struct {
 		panes []floating
 		want  string
 	}{
-		"no board":                             {nil, "new"},
+		"no board":                             {nil, "new, give up made"},
 		"a board that shows":                   {[]floating{{"up", "a", "", aBoard}}, "minimized a"},
 		"a board that is hidden":               {[]floating{{"up", "a", minimized, aBoard}}, "normal a"},
-		"a board of the tab before":            {[]floating{{"before", "a", "", aBoard}}, "new, close a"},
-		"a board of the tab after":             {[]floating{{"after", "a", minimized, aBoard}}, "new, close a"},
+		"a board of the tab before":            {[]floating{{"before", "a", "", aBoard}}, "new, give up made, close a"},
+		"a board of the tab after":             {[]floating{{"after", "a", minimized, aBoard}}, "new, give up made, close a"},
 		"boards of this tab and another":       {[]floating{{"up", "a", "", aBoard}, {"after", "b", "", aBoard}}, "minimized a, close b"},
 		"two boards of this tab":               {[]floating{{"up", "a", "", aBoard}, {"up", "b", "", aBoard}}, "minimized b, close a"},
 		"a board that failed":                  {[]floating{{"up", "a", "", failed}}, "close a"},
-		"a board that failed while hidden":     {[]floating{{"up", "a", minimized, failed}}, "new, close a"},
-		"a board that failed in another tab":   {[]floating{{"before", "a", "", failed}}, "new, close a"},
-		"the shell that Rex put for a board":   {[]floating{{"up", "a", "", aShell}}, "new"},
+		"a board that failed while hidden":     {[]floating{{"up", "a", minimized, failed}}, "new, give up made, close a"},
+		"a board that failed in another tab":   {[]floating{{"before", "a", "", failed}}, "new, give up made, close a"},
+		"the shell that Rex put for a board":   {[]floating{{"up", "a", "", aShell}}, "new, give up made"},
 		"that shell and the board after it":    {[]floating{{"up", "a", "", aShell}, {"up", "b", "", aBoard}}, "minimized b"},
-		"a program of the user's":              {[]floating{{"up", "a", "", another}}, "new"},
-		"a program of the user's, another tab": {[]floating{{"before", "a", "", another}}, "new"},
-		"a board that has closed by now":       {[]floating{{"up", "a", "", closed}}, "new"},
+		"a program of the user's":              {[]floating{{"up", "a", "", another}}, "new, give up made"},
+		"a program of the user's, another tab": {[]floating{{"before", "a", "", another}}, "new, give up made"},
+		"a board that has closed by now":       {[]floating{{"up", "a", "", closed}}, "new, give up made"},
 		"Rex does not say what runs":           {[]floating{{"up", "a", "", "{}"}}, "minimized a"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -123,10 +125,13 @@ func TestFloatThatFailsHalfway(t *testing.T) {
 	if did, err := float(t, elsewhere, "session.new_layer", "timed out"); err == nil || did != "new" {
 		t.Errorf("no new board: did %q, %v; want an error and the old one left", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.close_layer", "timed out"); err == nil || did != "new, close a" {
+	if did, err := float(t, elsewhere, "session.close_layer", "timed out"); err == nil || did != "new, give up made, close a" {
 		t.Errorf("the old board stays: did %q, %v; want an error", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.close_layer", "gone (code=not_found)"); err != nil || did != "new, close a" {
+	if did, err := float(t, elsewhere, "session.disown_block", "timed out"); err != nil || did != "new, give up made, close a" {
+		t.Errorf("the new pane is not given up: did %q, %v; want the old board closed all the same", did, err)
+	}
+	if did, err := float(t, elsewhere, "session.close_layer", "gone (code=not_found)"); err != nil || did != "new, give up made, close a" {
 		t.Errorf("the old board has closed by itself: did %q, %v", did, err)
 	}
 }
@@ -175,6 +180,7 @@ while read -r line; do
 	case $line in
 	*session.view*) echo '{"found":{"active_window_id":"w"}}' ;;
 	*session.new_layer*) echo '{"found":{"block_ids":["new"]}}' ;;
+	*session.disown_block*) echo '{"found":{}}' ;;
 	*) echo asked >>"` + dir + `/asked"; sed -n "$(($(wc -l <"` + dir + `/asked")))p" "` + dir + `/answers" ;;
 	esac
 done

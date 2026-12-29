@@ -557,6 +557,11 @@ func (t *talk) float(label string, command []string, env map[string]string) erro
 				"options": map[string]any{"command": command, "env": env},
 			}},
 		}, &made)
+		// A new pane belongs to this command, and takes the size that the app has for it only once
+		// the command gives it up or ends. The calls below can take half a second.
+		for _, pane := range made.Panes {
+			_ = t.call("session.disown_block", map[string]any{"block_ids": []string{pane}}, nil)
+		}
 	case ended:
 		err = t.close(*here)
 	case here.State == minimized:
