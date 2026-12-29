@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 )
 
 // ErrNoTranscript means Claude Code holds no transcript for a session, so the session
@@ -80,7 +81,7 @@ func transcript(session string) (string, error) {
 		if err == nil {
 			return path, nil
 		}
-		if errors.Is(err, fs.ErrPermission) {
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) { // projects can hold a file
 			missing = fmt.Errorf("look for the transcript: %w", err)
 		}
 	}
@@ -90,7 +91,7 @@ func transcript(session string) (string, error) {
 // startDir reads a transcript's entries for the directory it is filed under. An entry's
 // cwd follows the session's cd commands, and the transcript's folder is named after the
 // start directory with every non-alphanumeric character replaced by "-", so the entry
-// whose cwd encodes to that name is the one. When none does, the first cwd is returned.
+// whose cwd encodes to that name is the one. Else it is the last move, or the first cwd.
 // Damaged lines are skipped, as is a last line that a running session left half written.
 func startDir(transcript string) (string, error) {
 	f, err := os.Open(transcript)
@@ -100,7 +101,7 @@ func startDir(transcript string) (string, error) {
 	defer f.Close()
 
 	folder := filepath.Base(filepath.Dir(transcript))
-	first := ""
+	first, moved := "", ""
 	lines := bufio.NewReader(f)
 	for {
 		line, readErr := lines.ReadBytes('\n')
@@ -108,16 +109,18 @@ func startDir(transcript string) (string, error) {
 			return "", readErr
 		}
 		var entry struct {
-			Cwd string `json:"cwd"`
+			Cwd   string `json:"cwd"`
+			Moved string `json:"relocatedCwd"`
 		}
-		if json.Unmarshal(line, &entry) == nil && entry.Cwd != "" {
-			if nonAlphanumeric.ReplaceAllString(entry.Cwd, "-") == folder {
+		if json.Unmarshal(line, &entry) == nil {
+			if entry.Cwd != "" && nonAlphanumeric.ReplaceAllString(entry.Cwd, "-") == folder {
 				return entry.Cwd, nil
 			}
-			first = cmp.Or(first, entry.Cwd)
+			first, moved = cmp.Or(first, entry.Cwd), cmp.Or(entry.Moved, moved)
 		}
 		if readErr == io.EOF {
-			return first, nil
+			// The name of a long path is cut short, and an emoji is two characters to Claude Code.
+			return cmp.Or(moved, first), nil
 		}
 	}
 }

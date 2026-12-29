@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +42,56 @@ func TestSessionDirBeforeTheFirstTranscript(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(config, "typo"))
 	if _, err := SessionDir("x"); err == nil || errors.Is(err, ErrNoTranscript) {
 		t.Errorf("no such setting: err = %v", err)
+	}
+}
+
+// A folder that cannot be looked in for another reason than its permissions may hold the
+// transcript too. A file beside the folders holds none.
+func TestSessionDirWhereNoLookIsPossible(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	projects := filepath.Join(config, "projects")
+	if err := os.Mkdir(projects, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projects, ".DS_Store"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SessionDir("s1"); !errors.Is(err, ErrNoTranscript) {
+		t.Errorf("a file among the folders: err = %v, want ErrNoTranscript", err)
+	}
+	if err := os.Symlink("-w", filepath.Join(projects, "-w")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SessionDir("s1"); err == nil || errors.Is(err, ErrNoTranscript) {
+		t.Errorf("a link to itself: err = %v, want what stopped the look", err)
+	}
+}
+
+// Claude Code files the transcript of a session that moves under the folder that it moves to. The
+// name of that can be one that no cwd encodes to: it cuts a long path short and adds a code, and
+// has two dashes for a character that takes two in JavaScript.
+func TestSessionDirOfASessionThatMoved(t *testing.T) {
+	long := "/w/" + strings.Repeat("deep/", 50) + "kiln"
+	for name, tc := range map[string]struct{ folder, transcript, want string }{
+		"to an emoji":     {"-w----kiln", `{"cwd":"/w/shed"}` + "\n" + `{"type":"relocated","relocatedCwd":"/w/🔥 kiln"}` + "\n" + `{"cwd":"/w/🔥 kiln/sub"}` + "\n", "/w/🔥 kiln"},
+		"to a long path":  {nonAlphanumeric.ReplaceAllString(long, "-")[:200] + "-1x2y3z", `{"cwd":"/w/shed"}` + "\n" + `{"relocatedCwd":"` + long + `"}` + "\n", long},
+		"twice":           {"-w----kiln", `{"cwd":"/w"}` + "\n" + `{"relocatedCwd":"/w/shed"}` + "\n" + `{"relocatedCwd":"/w/🔥 kiln"}` + "\n" + `{"cwd":"/w"}` + "\n", "/w/🔥 kiln"},
+		"there and back":  {"-w-shed", `{"cwd":"/w/shed"}` + "\n" + `{"relocatedCwd":"/w/🔥 kiln"}` + "\n" + `{"relocatedCwd":"/w/shed"}` + "\n", "/w/shed"},
+		"to a plain name": {"-w-kiln", `{"cwd":"/w/shed"}` + "\n" + `{"relocatedCwd":"/w/kiln"}` + "\n" + `{"cwd":"/w/kiln"}` + "\n", "/w/kiln"},
+		"never":           {"-w----kiln", `{"cwd":"/w/🔥 kiln"}` + "\n" + `{"cwd":"/w"}` + "\n", "/w/🔥 kiln"},
+	} {
+		config := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", config)
+		path := filepath.Join(config, "projects", tc.folder, "s1.jsonl")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(tc.transcript), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := SessionDir("s1"); err != nil || got != tc.want {
+			t.Errorf("%s: SessionDir = %q, %v; want %q", name, got, err, tc.want)
+		}
 	}
 }
