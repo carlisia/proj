@@ -34,6 +34,7 @@ func TestActivityCommit(t *testing.T) {
 		"only the first line":          {[]string{say(block("git commit -m \"one\n\nbody\""))}, "one"},
 		"outside a block":              {[]string{say("Run `git commit -m \"x\"` when ready.")}, ""},
 		"another command":              {[]string{say(block("git commit-graph write && git status"))}, ""},
+		"a block that does not end":    {[]string{say("Run:\n" + fence + "\ngit commit -m 'one'\n")}, ""},
 		"at work after the command":    {[]string{ready, run}, ""},
 		"an older message":             {[]string{ready, hello}, ""},
 

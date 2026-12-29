@@ -152,6 +152,7 @@ func TestCommitted(t *testing.T) {
 	offered := time.Now().Add(-time.Minute)
 	elsewhere, tree := t.TempDir(), filepath.Join(t.TempDir(), "tree")
 	git("worktree", "add", "-q", tree)
+	another := oldRepository(t, t.TempDir())
 	for name, tt := range map[string]struct {
 		commit claude.Commit
 		want   bool
@@ -169,6 +170,12 @@ func TestCommitted(t *testing.T) {
 		"no title, only in a worktree": {claude.Commit{Title: claude.Untitled, Dir: elsewhere,
 			Worked: []string{filepath.Join(tree, "a")}, At: offered}, false},
 		"no title, in the worktree of the session": {claude.Commit{Title: claude.Untitled, Dir: tree, At: offered}, true},
+		"no title, its block names a worktree": {claude.Commit{Title: claude.Untitled, Dir: repo,
+			Named: []string{tree}, At: offered}, true},
+		"no title, its block names a worktree alone": {claude.Commit{Title: claude.Untitled, Dir: elsewhere,
+			Named: []string{tree}, At: offered}, false},
+		"a title, its block names another place": {claude.Commit{Title: "fix: The old one", Dir: repo,
+			Named: []string{another}, At: offered}, true},
 		"a title, in a worktree": {claude.Commit{Title: "fix: The old one", Dir: elsewhere,
 			Worked: []string{tree}, At: offered}, true},
 		"a directory that is gone": {claude.Commit{Title: "fix: The old one",
@@ -289,54 +296,48 @@ func TestCommittedInByTheTitleOffered(t *testing.T) {
 	}
 }
 
-// An offer that gives no title, made with one command for several repositories, is taken by a
-// commit in the main folder of one that the session worked in, and not by one that a worker
-// makes in a worktree of it.
-func TestAnOfferWithoutATitleIsTakenElsewhere(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git command")
+// commitIn makes a commit in a repository, on a date where one is given.
+func commitIn(t *testing.T, dir, date string) {
+	t.Helper()
+	cmd := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+		"commit", "-q", "--allow-empty", "-F", "-")
+	cmd.Stdin = strings.NewReader("docs: Write it down")
+	if cmd.Env = os.Environ(); date != "" {
+		cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+date)
 	}
-	work, repo, tree := t.TempDir(), filepath.Join(t.TempDir(), "claudefiles"), filepath.Join(t.TempDir(), "lane")
-	commit := func(dir, message, date string) {
-		t.Helper()
-		cmd := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
-			"commit", "-q", "--allow-empty", "-F", "-")
-		cmd.Stdin = strings.NewReader(message)
-		if cmd.Env = os.Environ(); date != "" {
-			cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+date)
-		}
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("commit in %s: %v\n%s", dir, err, out)
-		}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("commit in %s: %v\n%s", dir, err, out)
 	}
-	for _, args := range [][]string{{"init", "-q", repo}, {"init", "-q", work}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		commit(args[2], "the first", "2020-01-01T00:00:00Z")
-	}
-	if out, err := exec.Command("git", "-C", repo, "worktree", "add", "-q", tree).CombinedOutput(); err != nil {
-		t.Fatalf("worktree: %v\n%s", err, out)
-	}
+}
 
-	fence := "```"
-	said := "Both parts are ready to commit.\n\n" + fence + "fish\nset p /tmp/messages; set r " + repo +
-		"\nfor i in 1 2; git -C $r commit -F $p/$i.txt; end\n" + fence + "\n"
+// oldRepository makes a repository whose one commit is an old one.
+func oldRepository(t *testing.T, dir string) string {
+	t.Helper()
+	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	commitIn(t, dir, "2020-01-01T00:00:00Z")
+	return dir
+}
+
+// offerOf reads the offer of a session in a directory that ran commands and then said a message.
+func offerOf(t *testing.T, dir, said string, commands ...string) claude.Commit {
+	t.Helper()
 	at := time.Now().Add(-time.Minute).Format(time.RFC3339Nano)
 	var lines []byte
-	for _, content := range []map[string]any{
-		{"type": "tool_use", "name": "Edit", "input": map[string]string{"file_path": filepath.Join(repo, "a.md")}},
-		{"type": "tool_use", "name": "Bash", "input": map[string]string{"command": "git -C " + tree + " status"}},
-		{"type": "text", "text": said},
-	} {
+	add := func(content map[string]any) {
 		line, err := json.Marshal(map[string]any{
-			"type": "assistant", "cwd": work, "timestamp": at, "message": map[string]any{"content": []any{content}},
+			"type": "assistant", "cwd": dir, "timestamp": at, "message": map[string]any{"content": []any{content}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		lines = append(append(lines, line...), '\n')
 	}
+	for _, command := range commands {
+		add(map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]string{"command": command}})
+	}
+	add(map[string]any{"type": "text", "text": said})
 	config := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	transcript := filepath.Join(config, "projects", "-work", "s1.jsonl")
@@ -346,20 +347,94 @@ func TestAnOfferWithoutATitleIsTakenElsewhere(t *testing.T) {
 	if err := os.WriteFile(transcript, lines, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	did := new(claude.Reader).Activity("s1")
-	if did.Commit.Title != claude.Untitled || did.Text != "Both parts are ready to commit." ||
-		!slices.Contains(did.Commit.Worked, repo) || !slices.Contains(did.Commit.Worked, tree) {
-		t.Fatalf("the offer is read as %+v, of %q", did.Commit, did.Text)
+	offer := new(claude.Reader).Activity("s1").Commit
+	if offer.Title != claude.Untitled {
+		t.Fatalf("the offer is read as %+v", offer)
 	}
+	return offer
+}
+
+// An offer that gives no title and names no repository is taken by a commit in the main folder
+// of one that the session worked in, and not by one that a worker makes in a worktree of it.
+func TestAnOfferWithoutATitleIsTakenElsewhere(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git command")
+	}
+	work, repo := oldRepository(t, t.TempDir()), oldRepository(t, filepath.Join(t.TempDir(), "dots"))
+	tree := filepath.Join(t.TempDir(), "lane")
+	if out, err := exec.Command("git", "-C", repo, "worktree", "add", "-q", tree).CombinedOutput(); err != nil {
+		t.Fatalf("worktree: %v\n%s", err, out)
+	}
+	offer := offerOf(t, work, "It is ready.\n\n```\ngit commit -F /tmp/message.txt\n```\n",
+		"R="+repo+"; git -C $R status", "git -C "+tree+" status")
 	k := &commits{}
-	if k.committed(did.Commit) {
+	if k.committed(offer) {
 		t.Fatal("committed before the commit")
 	}
-	if commit(tree, "fix: What a worker did", ""); k.committed(did.Commit) {
+	if commitIn(t, tree, ""); k.committed(offer) {
 		t.Error("a commit in a worktree takes the offer")
 	}
-	if commit(repo, "fix: What the user was asked for", ""); !k.committed(did.Commit) {
+	if commitIn(t, repo, ""); !k.committed(offer) {
 		t.Error("a commit in the main folder does not take the offer")
+	}
+}
+
+// An offer without a title whose block names its repositories, here through variables, is
+// taken by a commit in one of those, and by none elsewhere.
+func TestAnOfferIsTakenWhereItsBlockCommits(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git command")
+	}
+	const block = "Three commits, in two repositories.\n\n```fish\n" + `begin
+  set -l c ~/code/src/example.com
+  set -l r $c/me/garden
+  set -l f $c/me/dots
+  set -l p $c/tools/plans/data/land-13
+  set -l b /opt/homebrew/bin
+  set -l ok 1
+  git -C $f diff --cached --quiet
+  and git -C $f apply --check $p/cf.patch
+  and git -C $r diff --cached --binary \
+    -- site > $p/site.patch
+  and git -C $r restore --staged -- site
+  or set ok 0
+  for i in 1 2
+    test $ok = 1
+    and git -C $r apply $p/$i.patch
+    and git -C $r commit -F $p/$i.txt
+    or set ok 0
+  end
+  test $ok = 1
+  and git -C $f commit -F $p/cf.txt
+  and env GOBIN=$HOME/code/bin \
+    $b/go -C $r install ./cmd/garden
+  and echo "All in: 3 commits, garden installed"
+  or echo "Stopped: send me the output"
+end
+` + "```\n"
+	for _, taken := range []string{"me/garden", "me/dots"} {
+		t.Run(taken, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			code := filepath.Join(home, "code", "src", "example.com")
+			work, other := oldRepository(t, filepath.Join(code, "me/desk")), oldRepository(t, filepath.Join(code, "me/other"))
+			garden, dots := oldRepository(t, filepath.Join(code, "me/garden")), oldRepository(t, filepath.Join(code, "me/dots"))
+			offer := offerOf(t, work, block, "R="+garden+"; git -C $R status", "git -C "+other+" status")
+			for _, dir := range []string{garden, dots, other} {
+				if !slices.Contains(offer.Worked, dir) {
+					t.Errorf("%s is not among %q", dir, offer.Worked)
+				}
+			}
+			k := &commits{}
+			for _, dir := range []string{work, other} {
+				if commitIn(t, dir, ""); k.committed(offer) {
+					t.Errorf("a commit in %s takes the offer, whose block does not name it", dir)
+				}
+			}
+			if commitIn(t, filepath.Join(code, taken), ""); !k.committed(offer) {
+				t.Errorf("a commit in %s does not take the offer", taken)
+			}
+		})
 	}
 }
 

@@ -134,6 +134,9 @@ func (a *Activity) asked(message string) {
 func (a *Activity) offered(message string, e entry) {
 	if title := commitTitle(message); title != "" {
 		a.Commit = Commit{Title: title, Dir: e.Cwd, At: e.Timestamp}
+		for _, block := range blocks(message) {
+			a.Commit.Named = append(a.Commit.Named, dirsIn(block, e.Cwd)...)
+		}
 	}
 }
 
@@ -145,6 +148,9 @@ type Commit struct {
 	Title string    // the first line of its message, or Untitled
 	Dir   string    // where the session was when Claude offered it
 	At    time.Time // when Claude offered it
+
+	// Named has the directories that the fenced blocks of the message go to.
+	Named []string
 
 	// Worked has the other directories that Claude's steps name, from the offer to History
 	// before it, latest first. The commit can belong to the repository of any of them.
@@ -441,39 +447,6 @@ func (c content) step() Step {
 	return Step{Text: printable(c.Name + " " + c.Input.Description)}
 }
 
-var named = regexp.MustCompile(`(?:^|[\s;&|(])(?:cd|git\s+-C)\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|()]+))`)
-
-// dirs lists the directories that a step in cwd names: those its commands go to, and that of
-// the file it touches. One that only a shell could work out, such as $D, is left out.
-func (c content) dirs(cwd string) []string {
-	var dirs []string
-	add := func(dir string) {
-		if rest, ok := strings.CutPrefix(dir, "~"); ok && (rest == "" || rest[0] == '/') {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return
-			}
-			dir = home + rest
-		}
-		if dir == "" || strings.ContainsAny(dir, "$`*") {
-			return
-		}
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(cwd, dir)
-		}
-		if filepath.IsAbs(dir) {
-			dirs = append(dirs, filepath.Clean(dir))
-		}
-	}
-	for _, parts := range named.FindAllStringSubmatch(c.Input.Command+"\n"+c.Text, -1) {
-		add(parts[1] + parts[2] + parts[3])
-	}
-	if c.Input.FilePath != "" {
-		add(filepath.Dir(c.Input.FilePath))
-	}
-	return dirs
-}
-
 // branchName is the name of a branch as Claude Code records it, or nothing for "HEAD", which
 // it records where there is no branch to name.
 func branchName(recorded string) string {
@@ -555,20 +528,8 @@ var (
 // goes on after its quotes, as 'Don'"'"'t' does, and one that a command prints.
 func commitTitle(message string) string {
 	title := ""
-	var block strings.Builder
-	fenced := false
-	for line := range strings.Lines(message) {
-		if !strings.HasPrefix(strings.TrimSpace(line), "```") {
-			if fenced {
-				block.WriteString(line)
-			}
-			continue
-		}
-		if fenced = !fenced; fenced {
-			block.Reset()
-			continue
-		}
-		command := continued.ReplaceAllString(block.String(), " ")
+	for _, block := range blocks(message) {
+		command := continued.ReplaceAllString(block, " ")
 		at := commits.FindStringIndex(command)
 		if at == nil {
 			continue

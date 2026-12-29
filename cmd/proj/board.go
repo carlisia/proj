@@ -258,20 +258,32 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 
 // committedBy reports whether a repository that Claude worked in has had a commit of the
 // offered title since, with in to ask about one repository. An offer with no title is made by
-// any commit where the session was, or in the main folder of another repository that it worked
-// in: workers commit in linked worktrees of their own, which is not what the user was asked
-// for. It is false when in cannot tell.
+// any commit in a main folder that its command names. Where that names none, it is made by any
+// commit where the session was, or in the main folder of another repository that it worked in.
+// Workers commit in linked worktrees of their own, which is not what the user was asked for. It
+// is false when in cannot tell.
 func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bool {
 	if c.At.IsZero() {
 		return false
 	}
 	var repos []string
-	for i, dir := range append([]string{c.Dir}, c.Worked...) {
+	add := func(dir string, onlyMain bool) {
 		repo := repository(dir)
-		if repo == "" || slices.Contains(repos, repo) || i > 0 && c.Title == claude.Untitled && !isMainFolder(repo) {
-			continue
+		if repo != "" && !slices.Contains(repos, repo) && (!onlyMain || isMainFolder(repo)) {
+			repos = append(repos, repo)
 		}
-		repos = append(repos, repo)
+	}
+	untitled := c.Title == claude.Untitled
+	if untitled {
+		for _, dir := range c.Named {
+			add(dir, true)
+		}
+	}
+	if len(repos) == 0 {
+		add(c.Dir, false)
+		for _, dir := range c.Worked {
+			add(dir, untitled)
+		}
 	}
 	return slices.ContainsFunc(repos, func(repo string) bool { return in(repo, c) })
 }

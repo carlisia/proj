@@ -1,0 +1,166 @@
+package claude
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+const (
+	word     = `(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s;&|()<>"'\\])+`
+	variable = `[A-Za-z_]\w*`
+	gives    = variable + `\+?=(?:` + word + `)?`
+	starts   = `(?:^|[;&|({\n]|\b(?:begin|and|or|not|then|do|else|export)\s)[ \t]*`
+)
+
+var (
+	// naming matches what dirs reads in a command, each in a group of its own: the directory
+	// that a cd or a git -C goes to, the variable of a loop, the flags, the variable and the
+	// values of a set, and assignments one after the other, as in "A=/a B=/b".
+	naming = regexp.MustCompile(`(?s)(?:^|[\s;&|(])(?:cd|git\s+-C)\s+(` + word + `)` +
+		`|` + starts + `(?:for[ \t]+(` + variable + `)` +
+		`|set((?:[ \t]+-[\w-]+)*)[ \t]+(` + variable + `)((?:[ \t]+` + word + `)*)` +
+		`|(` + gives + `(?:[ \t]+` + gives + `)*))`)
+
+	words = regexp.MustCompile(`(?s)` + word)
+	given = regexp.MustCompile(`(?s)(` + variable + `)(\+?)=(` + word + `)?`)
+
+	// The flags of a set that only asks about a variable, and of one that adds to a list.
+	queries = regexp.MustCompile(`[ \t]-(?:\w*q\w*|-query)`)
+	adds    = regexp.MustCompile(`[ \t]-(?:\w*[ap]\w*|-append|-prepend)`)
+
+	pieces = regexp.MustCompile(`(?s)"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^"'\\]+`)
+	filled = regexp.MustCompile(`(?s)\\.|\$` + variable + `|\$\{` + variable + `\}`)
+)
+
+// dirs lists the directories that a step in cwd names: those its commands go to, and that of
+// the file it touches.
+func (c content) dirs(cwd string) []string {
+	dirs := dirsIn(c.Input.Command, cwd)
+	for _, part := range sections(c.Text) {
+		dirs = append(dirs, dirsIn(part, cwd)...)
+	}
+	if c.Input.FilePath != "" {
+		dirs = appendDir(dirs, filepath.Dir(c.Input.FilePath), cwd)
+	}
+	return dirs
+}
+
+// appendDir adds a directory that something in cwd names, and nothing where the two together
+// are no whole path.
+func appendDir(dirs []string, dir, cwd string) []string {
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(cwd, dir)
+	}
+	if !filepath.IsAbs(dir) {
+		return dirs
+	}
+	return append(dirs, filepath.Clean(dir))
+}
+
+// dirsIn lists the directories that a command in cwd goes to. A variable stands for the plain
+// value that the command gave it before, as sh or fish writes that. A directory that only a
+// shell could work out is left out: one with a glob, with the output of a command, or with a
+// variable that has a list or a value that is not known.
+func dirsIn(command, cwd string) []string {
+	var dirs []string
+	values := map[string]string{}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		values["HOME"] = home
+	}
+	give := func(name, to string, plain bool) {
+		value, known := valueOf(to, values)
+		if !plain || !known || value == "" {
+			delete(values, name)
+			return
+		}
+		values[name] = value
+	}
+	command = continued.ReplaceAllString(command, " ")
+	for _, at := range naming.FindAllStringSubmatchIndex(command, -1) {
+		group := func(n int) string {
+			if at[2*n] < 0 {
+				return ""
+			}
+			return command[at[2*n]:at[2*n+1]]
+		}
+		// A value goes on in brackets where fish puts the output of a command there.
+		plain := !strings.HasPrefix(strings.TrimLeft(command[at[1]:], " \t"), "(")
+		dir, loop, flags, set := group(1), group(2), group(3), group(4)
+		switch {
+		case dir != "":
+			dir, known := valueOf(dir, values)
+			if rest, ok := strings.CutPrefix(dir, "~"); ok && (rest == "" || rest[0] == '/') {
+				dir, known = home+rest, known && home != ""
+			}
+			if known && dir != "" {
+				dirs = appendDir(dirs, dir, cwd)
+			}
+		case loop != "":
+			delete(values, loop)
+		case set != "" && !queries.MatchString(flags):
+			list := words.FindAllString(group(5), -1)
+			give(set, strings.Join(list, " "), plain && len(list) == 1 && !adds.MatchString(flags))
+		default:
+			for _, one := range given.FindAllStringSubmatch(group(6), -1) {
+				give(one[1], one[3], plain && one[2] == "")
+			}
+		}
+	}
+	return dirs
+}
+
+// valueOf reads a word of a command without its quotes and with its variables filled in. known
+// is false when only a shell could work it out.
+func valueOf(word string, values map[string]string) (value string, known bool) {
+	known = true
+	for _, piece := range pieces.FindAllString(word, -1) {
+		if piece[0] == '\'' {
+			value += piece[1 : len(piece)-1]
+			continue
+		}
+		shells := "$`*?[{"
+		if piece[0] == '"' {
+			piece, shells = piece[1:len(piece)-1], "$`"
+		}
+		if strings.ContainsAny(filled.ReplaceAllString(piece, ""), shells) {
+			return "", false
+		}
+		value += filled.ReplaceAllStringFunc(piece, func(part string) string {
+			if part[0] == '\\' {
+				return part[1:]
+			}
+			has, ok := values[strings.Trim(part, "${}")]
+			known = known && ok
+			return has
+		})
+	}
+	return value, known
+}
+
+// sections splits a message at the lines that start or end a fenced block. Every second one is
+// a block, and the last one of all is a block that does not end where it is one.
+func sections(message string) []string {
+	var parts []string
+	from, at := 0, 0
+	for line := range strings.Lines(message) {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			parts = append(parts, message[from:at])
+			from = at + len(line)
+		}
+		at += len(line)
+	}
+	return append(parts, message[from:])
+}
+
+// blocks returns the fenced blocks of a message.
+func blocks(message string) []string {
+	var found []string
+	parts := sections(message)
+	for i := 1; i < len(parts)-1; i += 2 {
+		found = append(found, parts[i])
+	}
+	return found
+}
