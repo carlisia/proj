@@ -68,15 +68,33 @@ func (m model) render() string {
 }
 
 // floorLine closes the columns off from the footer, across the whole width. At its right it says
-// what the marks of the header mean, where the board is wide enough for that.
+// what the marks of the header mean, where the board is wide enough for that. The one that is lit
+// there has its color here.
 func (m model) floorLine() string {
 	const after = 2
-	words := " " + strings.Join(marksInWords(), "  ") + " "
+	marks := marksInWords()
+	words := " " + strings.Join(marks, "  ") + " "
 	before := m.width - lipgloss.Width(words) - after
 	if before < after {
 		return dim.Render(strings.Repeat(floor, m.width))
 	}
-	return dim.Render(strings.Repeat(floor, before) + words + strings.Repeat(floor, after))
+	line := strings.Repeat(floor, before) + words + strings.Repeat(floor, after)
+	lit, isLit := m.litGroup()
+	if !isLit || int(lit) >= len(marks) {
+		return dim.Render(line)
+	}
+	start, end, _ := strings.Cut(line, marks[lit])
+	return dim.Render(start) + m.litStyle(lit).Render(marks[lit]) + dim.Render(end)
+}
+
+// litStyle is the style of a group over the footer while it is lit. That of the idle ones is close to
+// faint text with 16 colors, and on a light terminal that does not report its background: they have
+// the color of the text there.
+func (m model) litStyle(g group) lipgloss.Style {
+	if groups[g].hue == slate && (m.background == nil || fewColors()) {
+		return normal
+	}
+	return normal.Foreground(m.strong(groups[g].hue))
 }
 
 // footer is a line that closes the columns off, a line for the selection, or the footerLines

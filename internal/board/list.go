@@ -703,10 +703,10 @@ func (m model) groupChips() []chip {
 		each[s.state.traits().group]++
 	}
 	each[groupNeedsYou] = len(m.needing())
-	selected, isUp := m.chosenRow()
+	lit, isLit := m.litGroup()
 	var chips []chip
 	for g := groupNeedsYou; g < groupUnknown; g++ {
-		chips = append(chips, chip{view: sessionsView, group: g, mark: groups[g].mark, count: each[g], lit: isUp && selected.state.traits().group == g})
+		chips = append(chips, chip{view: sessionsView, group: g, mark: groups[g].mark, count: each[g], lit: m.view == sessionsView && isLit && g == lit})
 	}
 	return chips
 }

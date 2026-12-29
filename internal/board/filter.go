@@ -138,9 +138,10 @@ var filterGroups = [filters]group{needsYou: groupNeedsYou, unread: groupUnread, 
 func (m model) filterChips() []chip {
 	var chips []chip
 	counts := m.counts()
+	lit, isLit := m.litGroup()
 	for f := needsYou; f < filters; f++ {
 		g := filterGroups[f]
-		chips = append(chips, chip{view: projectsView, filter: f, group: g, mark: groups[g].mark, count: counts[f], lit: m.view == projectsView && f == m.filter})
+		chips = append(chips, chip{view: projectsView, filter: f, group: g, mark: groups[g].mark, count: counts[f], lit: m.view == projectsView && isLit && g == lit})
 	}
 	return chips
 }
@@ -153,6 +154,16 @@ func (m model) layChips(chips []chip, x int) int {
 		x = chips[i].end()
 	}
 	return x
+}
+
+// litGroup returns the group that is lit in the header and over the footer: that of the selected
+// session, or on the projects that of the filter that is on.
+func (m model) litGroup() (g group, isLit bool) {
+	if m.view == sessionsView {
+		s, isUp := m.chosenRow()
+		return s.state.traits().group, isUp
+	}
+	return filterGroups[m.filter], m.filter != everything
 }
 
 // inWords is a group as its mark and its name, for a place that says what the marks mean.
