@@ -5,6 +5,7 @@ import (
 	"context"
 	"image/color"
 	"maps"
+	"os"
 	"os/signal"
 	"strings"
 	"sync"
@@ -110,13 +111,31 @@ func Run(opts Options) (*Choice, error) {
 	defer stop()
 	m := newModel(opts)
 	m.refreshes.ctx = ctx
-	final, err := tea.NewProgram(inMargins{model: m}, tea.WithContext(ctx)).Run()
+	final, err := run(ctx, inMargins{model: m})
 	end()
 	m.refreshes.wait()
 	if err != nil {
 		return nil, err
 	}
 	return final.(inMargins).choice, nil
+}
+
+// run runs a model in the terminal until it quits or ctx ends. Bubble Tea reads the size of the
+// terminal before it listens for changes of it, and Rex can give a new pane its size in between.
+// The first change since before that reading makes it read the size again.
+func run(ctx context.Context, m tea.Model, opts ...tea.ProgramOption) (tea.Model, error) {
+	resized := make(chan os.Signal, 1)
+	signal.Notify(resized, syscall.SIGWINCH)
+	defer signal.Stop(resized)
+	program := tea.NewProgram(m, append(opts, tea.WithContext(ctx))...)
+	go func() {
+		select {
+		case <-resized:
+			program.Send(tea.RequestWindowSize())
+		case <-ctx.Done():
+		}
+	}()
+	return program.Run()
 }
 
 type model struct {
