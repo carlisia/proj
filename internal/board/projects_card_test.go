@@ -468,16 +468,6 @@ func TestTextKeepsOffTheEdges(t *testing.T) {
 	}
 }
 
-// columnAt returns the column at a place of the screen, or -1 beside them.
-func columnAt(m model, x int) int {
-	for _, l := range m.lanes() {
-		if x >= l.x && x < l.x+l.width {
-			return l.column
-		}
-	}
-	return -1
-}
-
 // Unsorted has no column while it has no card, on a board without any card too. A key moves a
 // card there and back, and the column comes and goes with it.
 func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
@@ -515,87 +505,6 @@ func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
 	first := project.Project{Name: "P-001 a", Dir: filepath.Join(root, "P-001 a"), Status: project.Backlog}
 	if empty.place([]project.Project{first}); empty.selected() == nil {
 		t.Error("the first card of an empty board is not selected")
-	}
-}
-
-// A card can be dragged to an empty Unsorted: its column shows once the pointer has left the
-// card, and goes when the button is let go of. It comes in without putting another column under the
-// pointer, so that a card goes where the pointer was when the user let go of it.
-func TestDraggingToAnEmptyUnsorted(t *testing.T) {
-	t.Parallel()
-	for _, width := range []int{80, 100, 130, 200} {
-		t.Run(fmt.Sprintf("%d columns", width), func(t *testing.T) {
-			t.Parallel()
-			m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "active", "P-004 d": "waiting"}, Options{})
-			m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
-			top := m.headerHeight() + 2
-			has := func(m model) bool { return strings.Contains(ansi.Strip(m.render()), "UNSORTED 0") }
-			left := tea.MouseLeft
-
-			held := update(m, tea.MouseClickMsg{X: 15, Y: top, Button: left})
-			if has(held) || held.selected().Name != "P-002 b" {
-				t.Fatalf("%d columns: a click selects %s, and shows Unsorted: %v", width, held.selected().Name, has(held))
-			}
-			held = update(held, tea.MouseMotionMsg{X: 15, Y: top + 8, Button: left})
-			if !has(held) || columnAt(held, 3) != unsorted {
-				t.Fatalf("%d columns: Unsorted is not there for the card that is held:\n%s", width, ansi.Strip(held.render()))
-			}
-			if back := update(held, tea.MouseReleaseMsg{X: 15, Y: top + 8, Button: left}); has(back) {
-				t.Errorf("%d columns: Unsorted stays without a card", width)
-			}
-			held = update(held, tea.MouseMotionMsg{X: 3, Y: top + 8, Button: left})
-			if !strings.Contains(held.message, "unsorted") {
-				t.Errorf("%d columns: over Unsorted the board says %q", width, held.message)
-			}
-			held = update(held, tea.MouseReleaseMsg{X: 3, Y: top + 8, Button: left})
-			if p, err := project.Load(filepath.Join(root, "P-002 b")); err != nil || p.Status != "" || held.column != unsorted {
-				t.Errorf("%d columns: the card has the status %q, %v, in column %d", width, p.Status, err, held.column)
-			}
-
-			// From a place near the left edge, the way there is to that edge.
-			held = update(update(m, tea.MouseClickMsg{X: 4, Y: top, Button: left}), tea.MouseMotionMsg{X: 4, Y: top + 8, Button: left})
-			if has(held) {
-				t.Errorf("%d columns: Unsorted comes in under the pointer", width)
-			}
-			if held = update(held, tea.MouseMotionMsg{X: 0, Y: top + 8, Button: left}); columnAt(held, 0) != unsorted {
-				t.Errorf("%d columns: Unsorted does not come in at the edge", width)
-			}
-
-			// The way from each place to the others, the places by twenties.
-			for first := 0; first < width; first += 20 {
-				t.Run(fmt.Sprintf("from %d", first), func(t *testing.T) {
-					t.Parallel()
-					m := onItsOwn(m)
-					for from := first; from < min(first+20, width); from++ {
-						clicked := update(m, tea.MouseClickMsg{X: from, Y: top, Button: left})
-						for to := 1; to < width; to += 3 {
-							held := clicked
-							held.drag(to, top+8)
-							if was, now := columnAt(clicked, to), columnAt(held, to); was != now {
-								t.Fatalf("%d columns: from %d to %d, the pointer is over column %d and then over %d", width, from, to, was, now)
-							}
-						}
-					}
-				})
-			}
-		})
-	}
-}
-
-// A selected card is taller by its button, so to select another one can move that one under the
-// pointer. The pointer has then not left the card before it moves on.
-func TestAClickThatMovesTheCardsIsNoDrag(t *testing.T) {
-	m, _ := everyState(t)
-	for i := range m.all {
-		m.all[i].Status = project.Backlog
-	}
-	m.place(m.all)
-	m = pick(t, m, "ask")
-	for x, y := 5, m.headerHeight()+2; y < m.headerHeight()+m.bodyHeight(); y++ {
-		clicked := update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		if moved := update(clicked, tea.MouseMotionMsg{X: x + 1, Y: y, Button: tea.MouseLeft}); moved.held.key != "" && moved.held.moved {
-			t.Errorf("a click on line %d that slips by a cell drags %s", y, moved.selected().Name)
-		}
 	}
 }
 

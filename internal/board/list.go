@@ -632,9 +632,9 @@ func (m model) rowAt(x, y int) (row, scroll int) {
 	return -1, 0
 }
 
-// clickList selects the row under the pointer. A row selected before opens on the release.
-func (m model) clickList(x, y int) (model, tea.Cmd) {
-	row, by := m.rowAt(x, y)
+// clickList takes a click where rowAt has a row, or a way to scroll. It selects the row, and one that
+// was selected before opens on the release.
+func (m model) clickList(row, by int) (model, tea.Cmd) {
 	if by != 0 {
 		m.scrollList(by)
 		return m, nil
@@ -642,9 +642,10 @@ func (m model) clickList(x, y int) (model, tea.Cmd) {
 	if row < 0 {
 		return m, nil
 	}
-	opens := m.chosen == key(m.rows[row].target)
+	if m.chosen == key(m.rows[row].target) {
+		m.held.key = m.chosen
+	}
 	m.choose(row)
-	m.held.key, m.held.opens, m.held.moved, m.held.y = m.chosen, opens, false, y
 	return m, nil
 }
 
@@ -657,16 +658,6 @@ func (m *model) scrollList(by int) {
 	m.top = min(max(0, m.top+by), len(m.rows)-1)
 	_, from, to := m.listing(m.rowWidth(), m.bodyHeight(), -1)
 	m.choose(min(max(m.row(), from), to-1))
-}
-
-// stillOn reports whether the pointer is on the row with a key, where the button was pressed at y. The
-// press can move the rows, when it takes the message in the footer down.
-func (m model) stillOn(row string, pressed, x, y int) bool {
-	if x >= m.listWidth() {
-		return false
-	}
-	i, _ := m.rowAt(x, y)
-	return y == pressed || i >= 0 && key(m.rows[i].target) == row
 }
 
 // wheel scrolls what is under the pointer: the list of sessions, the last message in the detail

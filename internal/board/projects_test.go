@@ -494,62 +494,6 @@ func TestSelectionFollowsARenamedFolder(t *testing.T) {
 	}
 }
 
-func TestDraggingACard(t *testing.T) {
-	m, root := newBoard(t, map[string]string{
-		"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "backlog", "P-004 d": "active", "P-005 e": "done",
-	}, Options{Open: func(p project.Project, _ bool) (string, error) {
-		t.Errorf("a drag opened %s", p.Name)
-		return "", nil
-	}})
-	at := func(text string) (int, int) {
-		t.Helper()
-		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
-			if x := strings.Index(line, text); x >= 0 && y >= m.headerHeight() {
-				return ansi.StringWidth(line[:x]) + 2, y
-			}
-		}
-		t.Fatalf("%s is not on the board", text)
-		return 0, 0
-	}
-	drag := func(from, to string) {
-		t.Helper()
-		x, y := at(from)
-		m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		x, y = at(to)
-		m = update(m, tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseLeft})
-		next, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-		if cmd != nil {
-			cmd()
-		}
-		m = next.(model)
-	}
-	names := func(column int) string {
-		var all []string
-		for _, p := range m.cards[column] {
-			all = append(all, p.Name[4:5])
-		}
-		return strings.Join(all, "")
-	}
-	drag("  c ", "  a ")
-	if names(backlog) != "213" {
-		t.Errorf("down: %s", names(backlog))
-	}
-	drag("  c ", "  b ")
-	if names(backlog) != "321" {
-		t.Errorf("up: %s", names(backlog))
-	}
-	drag("  c ", "  d ")
-	if p, err := project.Load(filepath.Join(root, "P-003 c")); err != nil || p.Status != "active" {
-		t.Errorf("to another column: %q, %v", p.Status, err)
-	}
-	drag("  a ", "  a ")
-	// The project that was done last is the first of those that are done.
-	drag("  c ", "  e ")
-	if names(backlog) != "21" || names(len(columns)-1) != "35" {
-		t.Errorf("at the end: %s, %s", names(backlog), names(len(columns)-1))
-	}
-}
-
 func TestComingBackAfterAMoveSelectsTheNextCard(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{
 		"P-005 e": "", "P-004 d": "", "P-003 c": "", "P-002 b": "", "P-001 a": "backlog",

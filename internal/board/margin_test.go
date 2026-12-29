@@ -66,9 +66,6 @@ func TestTheMarginsAreEmpty(t *testing.T) {
 			m.column = column
 			m.selectCard(i)
 			boards["card "+p.Name] = m
-			held := m
-			held.held.key, held.held.moved, held.held.over, held.held.unsorted = m.picked, true, 0, true
-			boards["held "+p.Name] = held
 		}
 	}
 	for i := range rows.rows {
@@ -180,13 +177,6 @@ func TestThePointerIsOnWhatItShows(t *testing.T) {
 	}
 	if len(*opened) != 0 {
 		t.Errorf("a click on a card opened %v", *opened)
-	}
-
-	// A drag to the margin is one to the edge of the board, where Unsorted comes in.
-	x, y = seenAt(t, b, "sign", b.headerHeight())
-	b = send(b, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: 0, Y: y, Button: tea.MouseLeft})
-	if !b.held.unsorted || b.held.over != 0 {
-		t.Errorf("a card held in the margin is over column %d, with Unsorted there: %v", b.held.over, b.held.unsorted)
 	}
 
 	// The wheel turns what is under it, in the margin too.

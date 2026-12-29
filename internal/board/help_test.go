@@ -257,10 +257,10 @@ func TestTheListingTakesClicksOnItsHints(t *testing.T) {
 	}
 }
 
-// A card that the pointer holds when the listing comes up is not moved by the release.
+// A card that the pointer holds when the listing comes up is not opened by the release.
 func TestTheListingLetsGoOfACard(t *testing.T) {
 	m := update(helpBoards(t)["projects"], tea.WindowSizeMsg{Width: 160, Height: 40})
-	m.held.key, m.held.opens = m.picked, true
+	m.held.key, m.held.x, m.held.y = m.picked, 1, 1
 	m = openedHelp(t, m)
 	if _, cmd := m.handle(tea.MouseReleaseMsg{X: 1, Y: 1, Button: tea.MouseLeft}); cmd != nil || m.held.key != "" {
 		t.Error("the card is still held")
@@ -362,7 +362,7 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 func TestTheListingScrolls(t *testing.T) {
 	t.Parallel()
 	at := update(helpBoards(t)["projects"], tea.WindowSizeMsg{Width: 80, Height: 24})
-	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 35 ") {
+	if out := ansi.Strip(openedHelp(t, at).render()); !strings.Contains(out, "1-20 of 34 ") {
 		t.Errorf("the heading does not tell which lines show:\n%s", out)
 	}
 	boards, _, _ := hideBoards(t)

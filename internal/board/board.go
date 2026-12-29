@@ -213,20 +213,11 @@ type model struct {
 	// it is moved back.
 	was map[string]string
 
-	// held is the card under the pressed mouse button. Releasing the button there opens the
-	// card if opens is set, and moves it if the pointer has left it, to be over a column.
+	// held is the card or the row that a release opens, by its key: the one that was selected before
+	// the press on it, until the pointer leaves the cell of that press.
 	held struct {
-		key          string
-		opens, moved bool
-		over         int // -1 beside the columns
-
-		// under is the card that was under the pointer once this one was selected, which gives
-		// it another height. It is mostly this one.
-		under int
-
-		y int // where the button was pressed, on a row of the list
-
-		unsorted bool // whether Unsorted has a column for the card, though it is empty
+		key  string
+		x, y int
 	}
 
 	// The cards to select on the way into a filter and back out of it.
@@ -629,7 +620,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.reach(msg.X, msg.Y)
 			return m, m.pulls()
 		}
-		m.drag(msg.X, msg.Y)
+		if msg.X != m.held.x || msg.Y != m.held.y {
+			m.strayed()
+		}
 	case tea.MouseReleaseMsg:
 		return m.release(msg.X, msg.Y)
 	case tea.MouseWheelMsg:
@@ -693,8 +686,9 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	if m.grab(x, y) {
 		return m, nil
 	}
+	shown := m // what is under the pointer, before the footer gives up the lines of its message
 	m.hush()
-	m.held.key, m.held.unsorted, m.aimed = "", false, aim{}
+	m.held.key, m.held.x, m.held.y, m.aimed = "", x, y, aim{}
 	onViews := m.onNames(y, viewRow)
 	if onViews && m.clickViews(x) {
 		return m, nil
@@ -703,7 +697,7 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 		if onViews {
 			return m, nil
 		}
-		return m.clickList(x, y)
+		return m.clickList(shown.rowAt(x, y))
 	}
 	if category, found := m.categoryAt(x, y); found {
 		m.goToCategory(category)
@@ -727,12 +721,12 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	column, card := m.at(x, y)
+	column, card := shown.at(x, y)
 	if column < 0 {
 		return m, nil
 	}
 	if card < 0 {
-		if by := m.hidden(x, y); by != 0 {
+		if by := shown.hidden(x, y); by != 0 {
 			m.scroll(x, y, by)
 			return m, nil
 		}
@@ -740,45 +734,29 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	opens := card >= 0 && column == m.column && card == m.index()
+	if card >= 0 && column == m.column && card == m.index() {
+		m.held.key = m.picked
+	}
 	m.column = column
 	m.selectCard(max(card, m.first[column]))
-	if card >= 0 {
-		m.held.key, m.held.opens, m.held.moved = m.picked, opens, false
-		m.settle()
-		_, m.held.under = m.at(x, y)
-	}
 	return m, nil
 }
 
-// release ends what click, drag and grab have begun.
+// strayed notes that the pointer has left the cell that the button was pressed on: the release is no
+// click then, wherever it is.
+func (m *model) strayed() { m.held.key = "" }
+
+// release ends what click and grab have begun.
 func (m model) release(x, y int) (model, tea.Cmd) {
 	if m.copying != nil {
 		return m.letGo(x, y)
 	}
 	held := m.held
-	column, card := m.at(x, y) // while the columns are as they were for the held card
 	m.held.key = ""
-	if held.key == "" || held.key != m.current() {
+	if held.key == "" || held.key != m.current() || x != held.x || y != held.y {
 		return m, nil
 	}
-	if !held.moved {
-		if held.opens && (m.view == projectsView || m.stillOn(held.key, held.y, x, y)) {
-			return m.open(false)
-		}
-		return m, nil
-	}
-	m.report("", nil)
-	switch {
-	case column < 0:
-	case column != m.column:
-		m.move(column - m.column)
-	case card > m.index():
-		m.reorder(1, card)
-	case card >= 0 && card < m.index():
-		m.reorder(-1, card)
-	}
-	return m, nil
+	return m.open(false)
 }
 
 // meet takes in what a look found: the open sessions, and what Claude did in them.

@@ -255,7 +255,6 @@ var explained = []struct {
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
 		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
 		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text"},
-		{shown: "drag", projects: "a card to another column or place"},
 		{keys: []string{moveToKey}, projects: "to another category, once you say yes"},
 		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
 	}},

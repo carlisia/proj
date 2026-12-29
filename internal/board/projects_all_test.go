@@ -197,55 +197,6 @@ func TestReorderingStaysInTheCategory(t *testing.T) {
 	}
 }
 
-// A card that is dragged over those of another category lands in its own, and the board says so
-// before the release: in the footer, and with that heading in orange.
-func TestDraggingStaysInTheCategory(t *testing.T) {
-	for _, tt := range []struct {
-		from, over, says string
-		column           int
-		cards            []string
-	}{
-		{"press", "ash", "release to make it the last of the cards in career; a card stays in its category", backlog,
-			[]string{"career/P-004 kiln", "career/P-005 press", "research/P-009 glaze", "research/P-008 ash", "research/P-007 clay"}},
-		{"clay", "press", "release to make it the first of the cards in research; a card stays in its category", backlog,
-			[]string{"career/P-005 press", "career/P-004 kiln", "research/P-007 clay", "research/P-009 glaze", "research/P-008 ash"}},
-		{"glaze", "press", "it is the first of the cards in research; a card stays in its category", backlog,
-			[]string{"career/P-005 press", "career/P-004 kiln", "research/P-009 glaze", "research/P-008 ash", "research/P-007 clay"}},
-		{"ash", "grant", "release to move to active; it stays in research", active,
-			[]string{"career/P-006 grant", "research/P-008 ash", "research/P-004 salt"}},
-		{"press", "shed", "release to move to waiting; it stays in career", waiting,
-			[]string{"career/P-005 press", "personal/P-004 shed"}},
-	} {
-		m, root := allBoard(t, Options{}, three)
-		m = update(m, tea.WindowSizeMsg{Width: 130, Height: 50})
-		m = clickOn(t, m, tt.from)
-		name, category := m.card().Name, m.card().Category
-		x, y := point(t, m, tt.over)
-		m = update(m, tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseLeft})
-		if m.message != tt.says {
-			t.Errorf("%s over %s: %q, want %q", tt.from, tt.over, m.message, tt.says)
-		}
-		for column := range columns {
-			for _, group := range m.categories {
-				ink := m.chipInk()
-				if column == tt.column && group == category {
-					ink = m.ink(orange)
-				}
-				if got, want := m.groupHeading(column, group), bold.Foreground(ink).Render(edgeGap+group); got != want {
-					t.Errorf("%s over %s: the heading of %s in column %d is %q, want %q", tt.from, tt.over, group, column, got, want)
-				}
-			}
-		}
-		m = update(m, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-		if got := fullOrder(m, tt.column); !slices.Equal(got, tt.cards) || m.card().Name != name {
-			t.Errorf("%s dropped on %s: %q with %s selected, want %q", tt.from, tt.over, got, m.card().Name, tt.cards)
-		}
-		if _, err := os.Stat(filepath.Join(root, category, name)); err != nil {
-			t.Error(err)
-		}
-	}
-}
-
 // What the board says of a project has its category while all of them are shown.
 func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 	opts := openIn("n")

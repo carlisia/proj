@@ -37,9 +37,6 @@ var (
 	green  = hue{rgb(0x5bd08a), rgb(0x1c8048)}
 	red    = hue{rgb(0xf2616b), rgb(0xc92a3a)}
 
-	// orange is for the category that a dragged card stays in. No state has it.
-	orange = hue{rgb(0xf59e42), rgb(0xb8560a)}
-
 	// blue is for the headings of the categories in All. No state has it, but with 16 colors it is
 	// the same as cyan, so chipInk has another one there.
 	blue = hue{rgb(0x4f97f7), rgb(0x1f4fb0)}

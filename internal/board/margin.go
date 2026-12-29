@@ -17,6 +17,8 @@ const margin = 1
 type inMargins struct {
 	model
 	below int // how many rows are empty under the board
+
+	pressed struct{ x, y int } // the cell of the terminal that the button was pressed on
 }
 
 func (b inMargins) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -33,12 +35,19 @@ func (b inMargins) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		at.Height -= b.below
 		msg = at
 	case tea.MouseClickMsg:
+		b.pressed.x, b.pressed.y = at.X, at.Y
 		at.X, at.Y = b.inside(at.X, at.Y)
 		msg = at
 	case tea.MouseMotionMsg:
+		if at.X != b.pressed.x || at.Y != b.pressed.y {
+			b.strayed()
+		}
 		at.X, at.Y = b.inside(at.X, at.Y)
 		msg = at
 	case tea.MouseReleaseMsg:
+		if at.X != b.pressed.x || at.Y != b.pressed.y {
+			b.strayed()
+		}
 		at.X, at.Y = b.inside(at.X, at.Y)
 		msg = at
 	case tea.MouseWheelMsg:

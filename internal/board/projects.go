@@ -49,50 +49,6 @@ const (
 	moreLeft, moreRight = "< ", " >"
 )
 
-// drag notes that the pointer has left the held card, and says where a release would put it.
-func (m *model) drag(x, y int) {
-	if m.held.key == "" || m.held.key != m.picked || m.view != projectsView {
-		return
-	}
-	column, card := m.at(x, y)
-	if !m.held.moved && column == m.column && (card == m.index() || card == m.held.under) {
-		return
-	}
-	p, at := m.card(), m.index()
-	if p == nil {
-		return
-	}
-	m.held.moved, m.held.over = true, column
-	// Unsorted has no column while it is empty. It comes in for the card, once that puts nothing
-	// else under the pointer, or once the pointer is at the edge that it comes in at.
-	if with := *m; !m.held.unsorted {
-		with.held.unsorted = true
-		if c, i := with.at(x, y); c == column && i == card || x == 0 {
-			m.held.unsorted, m.held.over = true, c
-			column, card = c, i
-		}
-	}
-	from, to := m.group(at)
-	switch {
-	case column >= 0 && column != m.column && m.showsAll():
-		m.report("release to move to "+cmp.Or(columns[column], "unsorted")+"; it stays"+m.in(p.Category), nil)
-	case column >= 0 && column != m.column:
-		m.report("release to move to "+cmp.Or(columns[column], "unsorted"), nil)
-	case card >= 0 && (card < from || card >= to) && sorted[column] == "":
-		place, end := "first", from
-		if card >= to {
-			place, end = "last", to-1
-		}
-		says := "release to make it the "
-		if at == end {
-			says = "it is the "
-		}
-		m.report(says+place+" of the cards"+m.in(p.Category)+stays, nil)
-	default:
-		m.report("release on another card or column to move it there", nil)
-	}
-}
-
 // stays says why a card does not go past those of its category.
 const stays = "; a card stays in its category"
 
@@ -280,9 +236,9 @@ func (m *model) projectsKey(key string) bool {
 	case moveRightKey:
 		m.move(1)
 	case moveUpKey:
-		m.reorder(-1, m.index()-1)
+		m.reorder(-1)
 	case moveDownKey:
-		m.reorder(1, m.index()+1)
+		m.reorder(1)
 	case stateKey:
 		m.setFilter(m.filterBeside(1))
 	case backStateKey:
@@ -396,7 +352,7 @@ func (m *model) move(by int) {
 // reorder moves the selected card past its neighbor above (-1) or below (1), by giving it a
 // rank between those of its new neighbors. Cards of equal rank leave no room between them,
 // so the card then goes past all of them. It goes no further than the cards of its category do.
-func (m *model) reorder(by, past int) {
+func (m *model) reorder(by int) {
 	p := m.selected()
 	if p == nil {
 		return
@@ -409,8 +365,9 @@ func (m *model) reorder(by, past int) {
 	}
 	cards := m.cards[m.column]
 	start, end := m.group(m.index())
-	if past = min(max(past, start), end-1); past == m.index() {
-		if beyond := past + by; beyond >= 0 && beyond < len(cards) {
+	past := m.index() + by
+	if past < start || past >= end {
+		if past >= 0 && past < len(cards) {
 			place := map[int]string{-1: "first", 1: "last"}[by]
 			m.report(m.name(*p)+" is the "+place+" of the cards"+m.in(p.Category)+stays, nil)
 		}
@@ -452,11 +409,11 @@ type lane struct{ column, x, width int }
 // lanes lays out the columns from left to right. Empty ones fold to their heading, and the
 // others share the rest, with twice as much for those that have an open session. A narrow
 // terminal shows as many as fit, with the selected one. Unsorted is among them while it has a
-// card, and while the user drags one, see drag.
+// card.
 func (m model) lanes() []lane {
 	none := len(m.cards[unsorted]) == 0
 	first := unsorted
-	if none && (m.held.key == "" || !m.held.unsorted) {
+	if none {
 		first = backlog
 	}
 	share := func(c int) int {
@@ -563,19 +520,13 @@ func (m model) aboveCards(l lane, from int) string {
 	if from > 0 {
 		count = []span{{fmt.Sprintf(" %d above", from), m.muted()}, {edgeGap, normal}}
 	}
-	name := ansi.Truncate(m.groupHeading(l.column, m.cards[l.column][from].Category), max(0, width-spanWidth(count)), cutMark)
+	name := ansi.Truncate(m.groupHeading(m.cards[l.column][from].Category), max(0, width-spanWidth(count)), cutMark)
 	return row(width, nil, []span{{name, normal}}, count)
 }
 
-// groupHeading names a category over its cards in a column. While the user drags a card over
-// the column, the heading of the category that it stays in is orange.
-func (m model) groupHeading(column int, category string) string {
-	style := bold.Foreground(m.chipInk())
-	if p := m.card(); m.held.key != "" && m.held.moved && m.held.over == column && p != nil && p.Category == category &&
-		(column != m.column || sorted[column] == "") {
-		style = style.Foreground(m.ink(orange))
-	}
-	return style.Render(edgeGap + categoryLabel(category))
+// groupHeading names a category over its cards in a column.
+func (m model) groupHeading(category string) string {
+	return bold.Foreground(m.chipInk()).Render(edgeGap + categoryLabel(category))
 }
 
 // visible renders the cards of a lane, and returns the range of them to show, which has the
@@ -596,7 +547,7 @@ func (m model) visibleWith(l lane, picked int) (cards []string, from, to int) {
 	for i, p := range m.cards[l.column] {
 		card := m.renderCard(p, width, l.column == m.column && key(p) == m.picked)
 		if leads[i] = m.leads(l.column, i); leads[i] > 0 {
-			card = "\n" + ansi.Truncate(m.groupHeading(l.column, p.Category), width, cutMark) + "\n" + card
+			card = "\n" + ansi.Truncate(m.groupHeading(p.Category), width, cutMark) + "\n" + card
 		}
 		cards = append(cards, card)
 	}
