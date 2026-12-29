@@ -80,9 +80,11 @@ func (m *model) notify() tea.Cmd {
 	// The user looks at a session whose tab is in front, so it is no news to them. It gets
 	// its notice when it leaves the front and still needs them, unless it had one before.
 	front, since := map[string]bool{}, map[string]time.Time{}
+	shown := map[string]bool{} // what the user came to by clearing a commit, on this board or another
 	for _, s := range m.sessions {
 		key := m.need(s)
 		front[key], since[key] = front[key] || s.front, s.since
+		shown[key] = shown[key] || s.offer != nil
 	}
 	m.told = map[string]bool{}
 	if m.retries == nil {
@@ -92,7 +94,7 @@ func (m *model) notify() tea.Cmd {
 	for key, notice := range now {
 		// A look can miss a session, or what it said. Once that is back, a need that was
 		// reported at the same time as before is no new one.
-		known := before[key] || !since[key].IsZero() && since[key].Equal(m.since[key])
+		known := before[key] || shown[key] || !since[key].IsZero() && since[key].Equal(m.since[key])
 		if front[key] && !known {
 			continue
 		}

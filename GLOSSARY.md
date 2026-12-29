@@ -123,7 +123,7 @@ The state of a session that waits for what only the user can give: an answer, an
 _Avoid_: needs you, blocked, prompt
 
 **Commit ready**:
-The state of a session whose last message gives the command for a commit that has not been made. When that message asks something too, the session asks once the commit is made.
+The state of a session whose last message gives the command for a commit that has not been made. When that message asks something too, the session asks once the commit is made or cleared.
 _Avoid_: uncommitted, needs a commit
 
 **Unread**:

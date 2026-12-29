@@ -245,7 +245,7 @@ var explained = []struct {
 	}},
 	{"Needs you", []explainer{
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
-		{keys: []string{clearKey}, does: "clear what it asks; again, to take that back"},
+		{keys: []string{clearKey}, does: "clear what it asks or a commit; again, to undo"},
 	}},
 	{"Move", []explainer{
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},

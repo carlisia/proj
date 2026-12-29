@@ -212,7 +212,7 @@ func TestCommitGoesBeforeTheQuestion(t *testing.T) {
 	for _, step := range []struct {
 		made          bool
 		state         string
-		needs         int // once c is pressed
+		needs         int // once c is pressed, for the question that a commit leaves
 		detail, never string
 	}{
 		{false, "$ commit ready", 1, "  " + title, answerButton},
@@ -227,9 +227,14 @@ func TestCommitGoesBeforeTheQuestion(t *testing.T) {
 		if n := m.countOpen(needsYou); n != 1 {
 			t.Errorf("made %v: %d sessions need the user, want 1", made, n)
 		}
-		if n := press(m, clearKey).countOpen(needsYou); n != step.needs {
+		cleared := press(m, clearKey)
+		if n := cleared.countOpen(needsYou); n != step.needs {
 			t.Errorf("made %v: %d sessions need the user after %s, want %d", made, n, clearKey, step.needs)
 		}
+		if step.needs > 0 {
+			cleared = press(cleared, clearKey) // the question, which the commit leaves
+		}
+		press(cleared, clearKey) // takes it all back
 	}
 	if want := []string{"commit ready: " + title + ", 1", "needs you: " + question + ", 1"}; !slices.Equal(notices, want) {
 		t.Errorf("notices %q, want %q", notices, want)

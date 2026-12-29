@@ -38,6 +38,10 @@ type session struct {
 
 	did claude.Activity
 
+	// offer is the session as the look found it, with a commit ready, once the user cleared that
+	// commit and its message asks something too: the session itself then asks that. Else it is nil.
+	offer *session
+
 	label            string // of its tab, or empty when nobody gave it one
 	dir              string // where it runs, for one without a label, see rex.OpenSession
 	tab, name, title string // what it goes by, see of
@@ -175,6 +179,15 @@ func (s session) busy() bool { return s.state == stateWorking && s.kind != onlyW
 // to make, or a question in plain text. Its turn is over then.
 func (s session) offers() bool {
 	return s.reported == stateCommit || s.reported == stateAsks && s.did.Asks && s.message == s.did.Text
+}
+
+// behind returns the session as it is once the user cleared the commit that it has ready: it asks
+// what its message asks beside that commit, just as when the commit is made.
+func (s session) behind() session {
+	offer := s
+	s.offer = &offer
+	s.reported, s.state, s.kind, s.message = stateAsks, stateAsks, "question", s.did.Text
+	return s
 }
 
 // inTurn reports whether the session is in a turn of its own: at work, or waiting for something

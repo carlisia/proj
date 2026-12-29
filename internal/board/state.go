@@ -92,9 +92,9 @@ func (s state) wordHue() hue {
 	return s.traits().hue
 }
 
-// clearable reports whether a state is a wait that the user can clear: for an answer or an
-// approval, but not a commit to make or a failure.
-func (s state) clearable() bool { return s == stateAsks }
+// clearable reports whether a state is a wait that the user can clear: for an answer, an
+// approval or a commit to make, but not a failure.
+func (s state) clearable() bool { return s == stateAsks || s == stateCommit }
 
 // needsYou reports whether a state means that the session can go no further without the user.
 func (s state) needsYou() bool { return s.traits().group == groupNeedsYou }

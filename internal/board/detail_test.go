@@ -41,7 +41,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// Each has the name, the state and the place of its session first, and then these.
 	for tab, want := range map[string][]string{
 		"C1":  {"fence quote", "x failed", "C1", "", "API Error: 529", "", openButton + "  enter"},
-		"D1":  {"recipe book", "$ commit ready", "D1", "", "feat: Add the index", "", commitButton + "  enter"},
+		"D1":  {"recipe book", "$ commit ready", "D1", "", "feat: Add the index", "", commitButton + "  enter   Clear c"},
 		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R", "", saidHeading, "", "The kiln is booked for Friday."},
 		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {

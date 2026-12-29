@@ -531,7 +531,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		m.report(msg.text, msg.err)
 		if s, isOpen := m.sessionAt(msg.key); isOpen && msg.err == nil {
-			m.seen.opened(s.id)
+			m.seen.opened(s)
 		}
 		// The end of the board would cut off what is still being opened.
 		if msg.err == nil && m.opts.Once && m.opens == 0 {
@@ -732,6 +732,9 @@ func (m *model) meet(sessions map[string]rex.OpenSession, did map[string]claude.
 func (m *model) look() {
 	m.looked = maps.Clone(m.looked)
 	for id, s := range m.looked {
+		if s.offer != nil {
+			s = *s.offer
+		}
 		s.state, s.cleared = s.reported, false
 		m.looked[id] = s
 	}
@@ -777,6 +780,9 @@ func (m *model) goWith(p project.Project) {
 // clear clears what the session that is selected waits for: the card stays, and shows what
 // is asked, but no longer counts as one that needs the user. On a card that was cleared, it
 // takes that back. Either goes for each tab that waits for the same.
+//
+// A session whose message asks something beside its commit then waits for that. Once both are
+// cleared, both are taken back.
 func (m *model) clear() {
 	p := m.selected()
 	if p == nil {
@@ -786,25 +792,29 @@ func (m *model) clear() {
 	switch {
 	case isOpen && s.cleared:
 		for _, tab := range m.sharing(s) {
-			m.seen.restore(tab.id)
+			m.seen.restore(tab)
 		}
 		// The user sees it on the board, so it is not news to give a notice of.
 		if m.told != nil {
+			back := s
+			if s.offer != nil {
+				back = *s.offer
+			}
 			m.told = maps.Clone(m.told)
-			m.told[m.need(s)] = true
+			m.told[m.need(back)] = true
 		}
 		m.report(m.name(*p)+" needs you again", nil)
 	case isOpen && s.state.clearable():
 		for _, tab := range m.sharing(s) {
 			m.seen.clear(tab)
 		}
+		if s.state == stateCommit && s.did.Asks {
+			m.report("the commit of "+m.name(*p)+" is cleared, and now it asks something; "+clearKey+" clears that too", nil)
+			break
+		}
 		m.report(m.name(*p)+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	default:
-		says := "only a session that asks can be cleared"
-		if isOpen && s.state == stateCommit {
-			says += "; a commit goes once it is made, or at the next turn of its session"
-		}
-		m.report(says, nil)
+		m.report("only a session that asks or has a commit ready can be cleared", nil)
 		return
 	}
 	m.look()

@@ -31,10 +31,41 @@ type lastTurn struct {
 	ClearedAt time.Time `json:"cleared_at,omitzero"`
 }
 
+// A session has a record under its ID. One whose ready commit the user cleared has a record of
+// that under its ID after commitRecord. Where the message asks something too and the user cleared
+// that as well while the commit was ready, the record of that is under the ID after questionRecord.
+// The Since of these is when the user cleared it.
+//
+// A board that clears nothing but what a session asks can share the file. It drops a clearing
+// under the ID of a session that has a commit ready, and marks that one as seen. It leaves these
+// records alone, as those of sessions that it does not find.
+const (
+	commitRecord   = "commit:"
+	questionRecord = "question:"
+)
+
+// clearing is the key of the record that says that the user cleared what a session waits for.
+func (s session) clearing() string {
+	switch {
+	case s.offer != nil:
+		return questionRecord + s.id
+	case s.reported == stateCommit:
+		return commitRecord + s.id
+	}
+	return s.id
+}
+
 // waitOf names what a session waits for, so that a later wait of the same session has
 // another name: one with another state, kind or message, or reported at another time.
+//
+// A commit goes by when Claude offered it, where the transcript says so. The time of the report
+// changes when the session is resumed, and there is none where Rex has no report.
 func waitOf(s session) string {
-	said := []string{string(s.reported), s.kind, s.message, s.since.UTC().Format(time.RFC3339Nano)}
+	at := s.since
+	if s.reported == stateCommit && !s.did.Commit.At.IsZero() {
+		at = s.did.Commit.At
+	}
+	said := []string{string(s.reported), s.kind, s.message, at.UTC().Format(time.RFC3339Nano)}
 	sum := sha256.Sum256([]byte(strings.Join(said, "\x00")))
 	return hex.EncodeToString(sum[:8])
 }
@@ -155,8 +186,15 @@ func (s *seen) look(sessions map[string]session) {
 	// meanwhile. What such a look found can be from before that wait, so it settles nothing.
 	late := func(was lastTurn) bool { return !s.began.IsZero() && s.began.Before(was.ClearedAt) }
 	s.change(func(all map[string]lastTurn) (changed bool) {
+		for id, one := range sessions {
+			if one.state != stateUnknown {
+				changed = clearOffer(all, &one, late) || changed
+				sessions[id] = one
+			}
+		}
 		for id, was := range all {
-			now, open := sessions[id]
+			owner := strings.TrimPrefix(strings.TrimPrefix(id, commitRecord), questionRecord)
+			now, open := sessions[owner]
 			if !open {
 				if time.Since(was.Since) > keepClosed {
 					delete(all, id)
@@ -166,6 +204,14 @@ func (s *seen) look(sessions map[string]session) {
 			}
 			// Rex could not tell the state of this one, which says nothing new.
 			if now.state == stateUnknown {
+				continue
+			}
+			if owner != id {
+				// Another turn of the session ends what was said before it.
+				if now.busy() && !late(was) {
+					delete(all, id)
+					changed = true
+				}
 				continue
 			}
 			if was.Cleared != "" {
@@ -187,24 +233,28 @@ func (s *seen) look(sessions map[string]session) {
 			}
 		}
 		for id, one := range sessions {
-			end := one.since
+			at, end := id, one.since
 			if one.cleared {
-				end = all[id].ClearedAt
+				at = one.clearing()
+				end = all[at].ClearedAt
 			}
 			read := s.read(one, end)
 			if one.state != stateUnread && one.state != stateCommit {
 				continue
 			}
-			was, known := all[id]
+			was, known := all[at]
 			if late(was) {
 				continue
 			}
 			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active || read, Cleared: was.Cleared, ClearedAt: was.ClearedAt}
+			if at != id {
+				now.Since = was.Since
+			}
 			// Whoever makes the commit that a session offers has read the offer.
 			if one.state == stateCommit {
 				now.Seen = true
 			}
-			if all[id] = now; !known || now != was {
+			if all[at] = now; !known || now != was {
 				changed = true
 			}
 			if now.Seen && one.state == stateUnread {
@@ -216,36 +266,96 @@ func (s *seen) look(sessions map[string]session) {
 	})
 }
 
+// clearOffer takes in what the records say of the commit that a session has ready. One that was
+// cleared leaves the session unread, or asking what its message asks beside it, which can be
+// cleared as well. The record of that question goes under the ID of the session once the commit is
+// made, and back should the commit be ready again. It reports whether it changed the records.
+func clearOffer(all map[string]lastTurn, one *session, late func(lastTurn) bool) (changed bool) {
+	commit, question := commitRecord+one.id, questionRecord+one.id
+	from, to := question, one.id
+	if one.state == stateCommit {
+		was, known := all[commit]
+		switch {
+		case !known:
+			return false
+		case was.Cleared != waitOf(*one):
+			if late(was) {
+				return false
+			}
+			delete(all, commit)
+			delete(all, question)
+			return true
+		}
+		if !one.did.Asks {
+			// Whoever cleared the commit has read the offer, which counts once it is made.
+			if last := all[one.id]; !last.Seen || !last.Since.Equal(one.since) {
+				all[one.id] = lastTurn{Since: one.since, Seen: true}
+				changed = true
+			}
+			one.state, one.cleared = stateUnread, true
+			return changed
+		}
+		*one = one.behind()
+		from, to = to, from
+	}
+	if one.state != stateAsks {
+		return changed
+	}
+	if was := all[from]; was.Cleared == waitOf(*one) {
+		all[to] = was
+		delete(all, from)
+		changed = true
+	}
+	if one.offer != nil && all[question].Cleared == waitOf(*one) {
+		one.state, one.cleared = stateUnread, true
+	}
+	return changed
+}
+
 // clear notes that the user cleared what a session waits for.
 func (s *seen) clear(what session) {
 	if s == nil {
 		return
 	}
 	at := time.Now()
+	now := lastTurn{Since: what.since, Cleared: waitOf(what), ClearedAt: at}
+	if what.clearing() != what.id {
+		now.Since = at // a board that does not find the session keeps the record for that long
+	}
 	s.act(func(all map[string]lastTurn) bool {
-		all[what.id] = lastTurn{Since: what.since, Cleared: waitOf(what), ClearedAt: at}
+		all[what.clearing()] = now
 		return true
 	})
 }
 
-// restore takes back that the user cleared what a session waits for.
-func (s *seen) restore(id string) {
+// restore takes back a clearing; that of a commit goes with its question.
+func (s *seen) restore(what session) {
 	if s == nil {
 		return
 	}
-	s.act(func(all map[string]lastTurn) bool {
-		if all[id].Cleared == "" {
-			return false
+	keys := []string{what.id}
+	if what.clearing() != what.id {
+		keys = []string{commitRecord + what.id, questionRecord + what.id}
+	}
+	s.act(func(all map[string]lastTurn) (changed bool) {
+		for _, key := range keys {
+			if all[key].Cleared != "" {
+				delete(all, key)
+				changed = true
+			}
 		}
-		delete(all, id)
-		return true
+		return changed
 	})
 }
 
 // opened notes that the user went to a session's tab from the board.
-func (s *seen) opened(id string) {
+func (s *seen) opened(what session) {
 	if s == nil {
 		return
+	}
+	id := what.id
+	if what.cleared {
+		id = what.clearing()
 	}
 	s.change(func(all map[string]lastTurn) bool {
 		was, known := all[id]
