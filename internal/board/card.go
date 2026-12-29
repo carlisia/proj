@@ -337,8 +337,8 @@ func recapLines(label, text string, style lipgloss.Style, width, most int) [][]s
 }
 
 // workerLines names what a session runs in the background, one to a line, and counts those
-// that it has no line for. A worker that waits comes first and says so, and one that rests
-// has no line. There is none for a session whose workers do not show, see showsWorkers.
+// that it has no line for. A worker that waits comes first and says so, and an idle one is in the
+// count alone. There is none for a session whose workers do not show, see showsWorkers.
 func (m model) workerLines(s session, width int) [][]span {
 	if !s.showsWorkers() {
 		return nil
@@ -360,8 +360,8 @@ func (m model) workerLines(s session, width int) [][]span {
 	}
 	var lines [][]span
 	for i, name := range names {
-		if rest := len(names) - i; i == maxWorkerLines-1 && rest > 1 {
-			lines = append(lines, []span{{fmt.Sprintf("%s%d more in the background", workerMark, rest), m.muted()}})
+		if i == maxWorkerLines-1 && len(names)-i > 1 {
+			lines = append(lines, []span{{fmt.Sprintf("%s%d more in the background", workerMark, len(s.workers)-i), m.muted()}})
 			break
 		}
 		lines = append(lines, []span{{ansi.Truncate(workerMark+name, width, "..."), m.muted()}})

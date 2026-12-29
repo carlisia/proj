@@ -520,7 +520,7 @@ func TestMovingBackToUnsortedRestoresTheStatus(t *testing.T) {
 }
 
 // A worker that waits is named before the ones at work and says what it waits for.
-// One that rests has no line. Neither keeps a session at work, and neither makes it wait.
+// An idle one is counted and has no line. Neither keeps a session at work, and neither makes it wait.
 func TestWorkersThatWaitOrRest(t *testing.T) {
 	waiting := rex.Worker{Name: "beta", State: "blocked", Note: "approve push"}
 	resting := rex.Worker{Name: "gamma", State: "idle"}
@@ -548,13 +548,13 @@ func TestWorkersThatWaitOrRest(t *testing.T) {
 	if got := m.looked["s1"]; got.state != "working" || got.kind != onlyWorkers {
 		t.Errorf("a session with workers at work has the state %q of the kind %q", got.state, got.kind)
 	}
-	for _, want := range []string{workerMark + "beta" + waitsNote + ": approve push", workerMark + "2 more in the background"} {
+	for _, want := range []string{workerMark + "beta" + waitsNote + ": approve push", workerMark + "3 more in the background"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("no %q on the card:\n%s", want, card)
 		}
 	}
 	if strings.Contains(card, "gamma") {
-		t.Errorf("a worker that rests has a line:\n%s", card)
+		t.Errorf("an idle worker has a line:\n%s", card)
 	}
 
 	waiting.Note = ""

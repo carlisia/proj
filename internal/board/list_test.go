@@ -68,7 +68,7 @@ func TestListRows(t *testing.T) {
 		"\u2502 choir notes F1", "\u2502 + unread", "",
 		"WORKING 2",
 		spinner[0] + " Bread A2",
-		spinner[0] + " seed list  3 workers, 1 waits seeds/ @ main AA1", "",
+		spinner[0] + " seed list  4 workers, 1 waits seeds/ @ main AA1", "",
 		"IDLE 1",
 		"o tax forms A1", "",
 		"UNKNOWN 1",
@@ -94,8 +94,8 @@ func TestListRows(t *testing.T) {
 	}
 }
 
-// A row counts the workers of its session that work or wait, and shows in yellow how many wait.
-// One that rests is in neither number. Shell commands are counted beside an agent. Alone they are
+// A row counts the workers of its session, idle ones too, and shows in yellow how many wait.
+// Shell commands are counted beside an agent. Alone they are
 // where the session is at work for them, see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestListRowCountsWorkers(t *testing.T) {
 	m, _ := listBoard(t)
@@ -105,17 +105,18 @@ func TestListRowCountsWorkers(t *testing.T) {
 		workers     []rex.Worker
 		want, short string
 	}{
-		"none":                         {nil, "", ""},
-		"one":                          {atWork("a"), "~  1 worker~", "~  1 worker~"},
-		"five":                         {atWork("a", "b", "c", "d", "e"), "~  5 workers~", "~  5 workers~"},
-		"one that waits":               {[]rex.Worker{waits}, "~  1 worker, ~1 waits", "  1 waits"},
-		"two that wait":                {[]rex.Worker{waits, waits}, "~  2 workers, ~2 wait", "  2 wait"},
-		"some of each":                 {append(atWork("a", "b"), waits, rests), "~  3 workers, ~1 waits", "  1 waits"},
-		"one that rests":               {[]rex.Worker{rests}, "", ""},
-		"a shell alone":                {[]rex.Worker{shell}, "", ""},
-		"a shell that waits, alone":    {[]rex.Worker{asks}, "", ""},
-		"a shell beside an agent":      {append(atWork("a"), shell), "~  2 workers~", "~  2 workers~"},
-		"a shell and an agent at rest": {[]rex.Worker{shell, rests}, "~  1 worker~", "~  1 worker~"},
+		"none":                      {nil, "", ""},
+		"one":                       {atWork("a"), "~  1 worker~", "~  1 worker~"},
+		"five":                      {atWork("a", "b", "c", "d", "e"), "~  5 workers~", "~  5 workers~"},
+		"one that waits":            {[]rex.Worker{waits}, "~  1 worker, ~1 waits", "  1 waits"},
+		"two that wait":             {[]rex.Worker{waits, waits}, "~  2 workers, ~2 wait", "  2 wait"},
+		"some of each":              {append(atWork("a", "b"), waits, rests), "~  4 workers, ~1 waits", "  1 waits"},
+		"one that is idle":          {[]rex.Worker{rests}, "~  1 worker~", "~  1 worker~"},
+		"two that are idle":         {[]rex.Worker{rests, rests}, "~  2 workers~", "~  2 workers~"},
+		"a shell alone":             {[]rex.Worker{shell}, "", ""},
+		"a shell that waits, alone": {[]rex.Worker{asks}, "", ""},
+		"a shell beside an agent":   {append(atWork("a"), shell), "~  2 workers~", "~  2 workers~"},
+		"a shell and an idle agent": {[]rex.Worker{shell, rests}, "~  2 workers~", "~  2 workers~"},
 	} {
 		for _, state := range []string{"idle", "working", "blocked", "done", ""} {
 			read := func(short bool) string {
@@ -273,7 +274,7 @@ func listRowColumns(t *testing.T) {
 		100: {
 			"s3": "o a long name of a session that runs on           taxes/ @ 2026                          F1      3d ",
 			"s5": "o tax forms                                       taxes/ @ 2026                          A1      5m ",
-			"s6": spinner[0] + " seed list  3 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
+			"s6": spinner[0] + " seed list  4 workers, 1 waits                   seeds/ @ main                          AA1    40s ",
 			"s9": "? old notes  no report                                                                   E1         ",
 		},
 		// The widest folder just fits, and the longest name is cut.
@@ -345,7 +346,7 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 		"Kiln":        "  1 worker, 1 waits  ",
 		"tax forms":   "  2 workers, 2 wait  ",
 		"Garden shed": "  2 workers, 1 waits  ",
-		"old notes":   "  no report  ",
+		"old notes":   "  1 worker  no report  ",
 	} {
 		at := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) })
 		if at < 0 {

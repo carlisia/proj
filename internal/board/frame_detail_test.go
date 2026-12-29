@@ -169,11 +169,11 @@ func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 	look := listLook()
 	resting := rex.Worker{Name: "scan", State: "idle", Note: "between two batches"}
 	for name, workers := range map[string][]rex.Worker{
-		"no worker":                         nil,
-		"one that rests":                    {resting},
-		"one that waits":                    {{Name: "a", State: "blocked"}},
-		"one that works":                    atWork("a"),
-		"one that works and one that rests": {resting, {Name: "a", State: "working"}},
+		"no worker":                   nil,
+		"one that is idle":            {resting},
+		"one that waits":              {{Name: "a", State: "blocked"}},
+		"one that works":              atWork("a"),
+		"one that works and one idle": {resting, {Name: "a", State: "working"}},
 		"of each": {resting, {Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv"},
 			{Name: "bind", State: "working", Note: "page 3 of 9"}, {Name: "file them", State: "blocked"}},
 	} {
@@ -187,7 +187,7 @@ func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 			}
 		}
 		if row := strings.Split(listText(on), "\n")[on.headerHeight():]; chosenTab(on) != "A1" || !slices.ContainsFunc(row, func(line string) bool {
-			return strings.Contains(line, "tax forms") && strings.Contains(line, " worker") == (session.Count("working")+session.Count("blocked") > 0)
+			return strings.Contains(line, "tax forms") && strings.Contains(line, " worker") == (len(workers) > 0)
 		}) {
 			t.Errorf("the row of a session with %s:\n%s", name, listText(on))
 		}

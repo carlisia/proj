@@ -388,15 +388,15 @@ func (m model) nameSpans(s session, room int) []span {
 	return clip(append([]span{{name, normal}}, beside...), room)
 }
 
-// beside counts the workers of a session on its row, after its name: all that work or wait, and
-// then those that wait on the user, as in "5 workers, 1 waits", or the latter alone in short. One
-// that rests is in neither. It is nil for a session whose workers do not show, see showsWorkers.
+// beside counts the workers of a session on its row, after its name: all that it has, as its detail
+// does, and then those that wait on the user, as in "5 workers, 1 waits", or the latter alone in
+// short. It is nil for a session whose workers do not show, see showsWorkers.
 func (m model) beside(s session, short bool) []span {
-	if s.running+s.waiting == 0 || !s.showsWorkers() {
+	if !s.showsWorkers() {
 		return nil
 	}
-	count := fmt.Sprintf("  %d workers", s.running+s.waiting)
-	if s.running+s.waiting == 1 {
+	count := fmt.Sprintf("  %d workers", len(s.workers))
+	if len(s.workers) == 1 {
 		count = "  1 worker"
 	}
 	if s.waiting == 0 {
