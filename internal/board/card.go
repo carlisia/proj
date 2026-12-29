@@ -51,31 +51,27 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 	}
 	edge, ground := m.lineStyle(), color.Color(nil)
 	top, end, bottom := "\u2500\u256e", "\u2502", "\u2500\u256f"
-	left := [3]string{"\u256d", "\u2502", "\u2570"} // above, beside and below the text
+	side, left := edge, [3]string{"\u256d", "\u2502", "\u2570"} // above, beside and below the text
+	half := [3]string{"\u2597", "\u2590", "\u259d"}
 	if picked {
 		ground = m.deepGround()
 		edge = normal.Foreground(ground)
 		top, end, bottom = "\u2584\u2596", "\u258c", "\u2580\u2598"
-		left = [3]string{"\u2597", "\u2590", "\u259d"}
-	}
-	for i := range left {
-		left[i] = edge.Render(left[i])
+		side, left = edge, half
 	}
 	if s.state.needsYou() || s.state == stateUnread {
-		// It starts and ends in the middle of a cell, as the outline and the ground do, which
-		// keeps it from the stripe of the next card.
-		hue := m.strong(s.state.traits().hue)
-		ink := normal.Foreground(hue)
-		left = [3]string{ink.Render("\u2584"), normal.Background(hue).Render(" "), ink.Render("\u2580")}
+		// It is half a column wide, and starts and ends in the middle of a row, so it touches the
+		// outline and the ground, and not the stripe of the next card.
+		side, left = normal.Foreground(m.strong(s.state.traits().hue)), half
 	}
 	across := func(line string) string {
 		ends := []rune(line)
 		return edge.Render(strings.Repeat(string(ends[0]), max(0, width-2)) + string(ends[1]))
 	}
-	lines := []string{left[0] + across(top)}
+	lines := []string{side.Render(left[0]) + across(top)}
 	line := func(right []span, text ...span) {
 		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
-		lines = append(lines, left[1]+row(max(0, width-2), ground, text, right)+edge.Render(end))
+		lines = append(lines, side.Render(left[1])+row(max(0, width-2), ground, text, right)+edge.Render(end))
 	}
 
 	inner := max(1, width-2*cardEdge)
@@ -105,7 +101,7 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 		line(nil)
 		line(nil, span{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, span{"  " + openKey, muted})
 	}
-	return strings.Join(append(lines, left[2]+across(bottom)), "\n")
+	return strings.Join(append(lines, side.Render(left[2])+across(bottom)), "\n")
 }
 
 // renderClosed draws a project whose session is not open: its title, and at the right what there

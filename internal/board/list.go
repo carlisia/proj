@@ -271,7 +271,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	edge := span{badge.mark, ink}
 	switch {
 	case s.isTall():
-		edge = span{" ", normal.Background(m.strong(badge.hue))}
+		edge = span{"\u258c", normal.Foreground(m.strong(badge.hue))}
 	case s.busy():
 		edge.text = spinner[m.frame%len(spinner)]
 	}

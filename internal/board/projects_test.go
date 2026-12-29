@@ -311,8 +311,9 @@ func TestCardNamesItsFolder(t *testing.T) {
 	for name, want := range map[string]string{"open": "repo/", "Fix the login": "web/ @ fix/login", "bench": "lab/", "api": "@ v2"} {
 		found := false
 		for line := range strings.SplitSeq(rows, "\n") {
-			if before, _, has := strings.Cut(line, "   "+want); has && strings.HasPrefix(line[min(cardEdge, len(line)):], name+"  ") {
-				found, starts[len(before)] = true, true
+			_, row, _ := strings.Cut(line, " ")
+			if before, _, has := strings.Cut(line, "   "+want); has && strings.HasPrefix(row, name+"  ") {
+				found, starts[lipgloss.Width(before)] = true, true
 			}
 		}
 		if !found {
@@ -331,14 +332,14 @@ func TestCardNamesItsFolder(t *testing.T) {
 
 func TestProjectCardNamesItsPosition(t *testing.T) {
 	for _, c := range []struct{ name, label, want string }{
-		{"P-001 a plan", "K1 - Something else", "  K1  repo/ "},
-		{"P-001 a plan", "Something else", "  repo/ "},
+		{"P-001 a plan", "K1 - Something else", "\u2590 K1  repo/ "},
+		{"P-001 a plan", "Something else", "\u2590 repo/ "},
 	} {
 		m, _ := newBoard(t, map[string]string{c.name: "active"}, Options{})
 		m.all[0].Session, m.all[0].Cwd = "s1", "/work/repo"
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Label: c.label}}})
 		lines := strings.Split(ansi.Strip(m.renderCard(*m.selected(), 40, false)), "\n")
-		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[1], "  a plan ") || !strings.HasPrefix(last, c.want) {
+		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[1], "\u2590 a plan ") || !strings.HasPrefix(last, c.want) {
 			t.Errorf("under the label %q the card goes from %q to %q, want %q", c.label, lines[1], last, c.want)
 		}
 	}

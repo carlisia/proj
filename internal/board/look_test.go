@@ -242,7 +242,7 @@ func TestAColumnHasOneLeftEdge(t *testing.T) {
 						if line[l.x+1].text != " " {
 							t.Errorf("%d columns: line %d of column %d starts with %q", width, y, l.column, first)
 						}
-					case "\u256d", "\u2570", "\u2597", "\u259d", "\u2584", "\u2580": // a corner, or an end of a stripe
+					case "\u256d", "\u2570", "\u2597", "\u259d":
 					default:
 						t.Errorf("%d columns: line %d of column %d starts with %q", width, y, l.column, first)
 					}

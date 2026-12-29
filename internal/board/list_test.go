@@ -62,12 +62,12 @@ func TestListRows(t *testing.T) {
 	body := strings.Split(listText(m), "\n")[m.headerHeight():]
 	want := []string{
 		"NEEDS YOU 3",
-		"  Garden shed B1", "  ! asks  Paint it green?", "",
-		"  fence quote C1", "  x failed  API Error: 529", "",
-		"  recipe book D1", "  $ commit ready  feat: Add the index", "",
+		"\u258c Garden shed B1", "\u258c ! asks  Paint it green?", "",
+		"\u258c fence quote C1", "\u258c x failed  API Error: 529", "",
+		"\u258c recipe book D1", "\u258c $ commit ready  feat: Add the index", "",
 		"UNREAD 2",
-		"  Kiln A10", "  The kiln is booked for Friday.", "",
-		"  choir notes F1", "  + unread", "",
+		"\u258c Kiln A10", "\u258c The kiln is booked for Friday.", "",
+		"\u258c choir notes F1", "\u258c + unread", "",
 		"WORKING 2",
 		spinner[0] + " Bread A2",
 		spinner[0] + " seed list  3 workers, 1 waits seeds/ @ main AA1", "",
@@ -174,7 +174,8 @@ func TestPreviewsHaveNoMarkdown(t *testing.T) {
 }
 
 // Bold is for the names of the sessions that need the user, or are unread and were not cleared. No
-// other text of the list has it. A color tells a state, and only the selected row has a ground, but for stripes.
+// other text of the list has it. A color tells a state, and only the selected row has a ground, which
+// is behind its stripe too. A stripe is the left half of the first column, on both lines of a row.
 func TestListHasOneColorAndOneGround(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
@@ -205,13 +206,13 @@ func TestListHasOneColorAndOneGround(t *testing.T) {
 						if r, g, b, _ := m.deepGround().RGBA(); picked {
 							want = groundOf(color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 0xff})
 						}
-						if stripe {
-							want = groundOf(m.strong(s.state.traits().hue))
-						}
 						if c.ground != want {
 							t.Fatalf("on %v, row %d, selected %v: %+v at %d of line %d, want the ground %q", ground, i, picked, c, x, y, want)
 						}
-						if c.text == " " {
+						if stripe != (c.text == "\u258c") || stripe && c.ink != inkOf(m.strong(s.state.traits().hue)) {
+							t.Fatalf("on %v, row %d, selected %v: %+v at %d of line %d, want a stripe there: %v", ground, i, picked, c, x, y, stripe)
+						}
+						if c.text == " " || stripe {
 							continue
 						}
 						if isBold := strings.HasPrefix(c.attributes, "1 "); isBold != (isName && (s.state.needsYou() || s.state == stateUnread && !s.cleared)) {
@@ -352,7 +353,7 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 		if at < 0 {
 			t.Fatalf("no row of %s:\n%s", name, out)
 		}
-		if !strings.HasPrefix(lines[at][cardEdge:], name+want) {
+		if _, row, _ := strings.Cut(lines[at], " "); !strings.HasPrefix(row, name+want) {
 			t.Errorf("the row of %s is %q, want %q after the name", name, lines[at], want)
 		}
 	}

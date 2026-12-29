@@ -219,10 +219,11 @@ func TestSelectionChangesTheGroundAlone(t *testing.T) {
 func striped(s session) bool { return s.state.needsYou() || s.state == stateUnread }
 
 // A card has a stripe in the color of its state when it needs the user or is unread, cleared or not.
-// It is the first column of the card and one line without a gap: from the middle of the top row,
-// where the outline and the ground of a selected card start, to the middle of the last one. So the
-// stripes of two cards never meet. Any other card has its outline there, and a line of the list has
-// nothing. The stripe takes no room: the text is where it is without one.
+// It is the right half of the first column of the card, next to the outline and to the ground of a
+// selected one, and one line without a gap: from the middle of the top row, where those two start, to
+// the middle of the last one. So the stripes of two cards never meet. Any other card has its outline
+// there, and a line of the list has nothing. The stripe takes no room: the text is where it is
+// without one.
 func TestACardHasTheStripeOfItsState(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
@@ -240,12 +241,12 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 					cells := screenCells(m.renderCard(p, 40, picked))
 					hue := m.strong(s.state.traits().hue)
 					for y, line := range cells {
-						want := cell{text: " ", ground: groundOf(hue)}
+						want := cell{text: "\u2590", ink: inkOf(hue)}
 						switch y {
 						case 0:
-							want = cell{text: "\u2584", ink: inkOf(hue)}
+							want.text = "\u2597"
 						case len(cells) - 1:
-							want = cell{text: "\u2580", ink: inkOf(hue)}
+							want.text = "\u259d"
 						}
 						if got := line[0]; isOpen && striped(s) != (got == want) || !isOpen && got.text != " " {
 							t.Errorf("on %v, %s in state %q, selected %v: line %d starts with %+v, a stripe is %+v", background, p.Name, s.state, picked, y, got, want)
@@ -287,12 +288,15 @@ func yellowOnTheProjects(t *testing.T) {
 				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
 					word := ""
 					for _, c := range line {
-						isEnd := c.text == "\u2584" || c.text == "\u2580"
-						if c.ground == groundOf(amber) || isEnd && c.ink == inkOf(amber) {
+						isStripe := c.text == "\u2597" || c.text == "\u2590" || c.text == "\u259d"
+						if c.ground == groundOf(amber) || c.ground == groundOf(alarm) {
+							t.Errorf("on %v, %q is on the color of a state", background, c.text)
+						}
+						if isStripe && c.ink == inkOf(amber) {
 							stripes++
 							continue
 						}
-						if c.ground == groundOf(alarm) || isEnd && c.ink == inkOf(alarm) {
+						if isStripe && c.ink == inkOf(alarm) {
 							failed++
 						}
 						if c.ink == inkOf(amber) {
