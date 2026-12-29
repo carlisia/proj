@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -46,6 +47,33 @@ func TestClaim(t *testing.T) {
 	must(Release("x", ""))
 	if !free() {
 		t.Error("a claim without a note cannot be released")
+	}
+}
+
+// A note that does not fit on the disk leaves the claim as it stands.
+func TestNoteOnAFullDisk(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := Claim("x", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	var was syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	full := was
+	full.Cur = 0
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &full); err != nil {
+		t.Fatal(err)
+	}
+	noted := Note("x", "tab")
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &was); err != nil {
+		t.Fatal(err)
+	}
+	if noted == nil {
+		t.Fatal("the note was written past the limit")
+	}
+	if err := Claim("x", time.Minute); !errors.As(err, new(Taken)) {
+		t.Errorf("after a note that failed, the name is free: %v", err)
 	}
 }
 

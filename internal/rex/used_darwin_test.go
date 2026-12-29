@@ -50,6 +50,17 @@ func TestLastUse(t *testing.T) {
 	}
 }
 
+// A use is at no later time than LastUse was asked at, however late macOS answers: a later one could
+// be of another app, and count as a sign that the user read what they had no time to.
+func TestLastUseOfASlowMac(t *testing.T) {
+	usedWorld(t, inFront, twoSeconds+"\nexec /bin/sleep 0.5")
+	useLimit = 20 * time.Second
+	asked := time.Now()
+	if used := LastUse(); used.IsZero() || used.After(asked.Add(-1900*time.Millisecond)) {
+		t.Errorf("used %v before it was asked, want 2 s", asked.Sub(used))
+	}
+}
+
 // Whatever keeps LastUse from knowing gives the zero time, and soon.
 func TestLastUseThatCannotBeTold(t *testing.T) {
 	woke, err := unix.SysctlTimeval("kern.waketime")

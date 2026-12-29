@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -46,6 +47,89 @@ func TestOpenTwiceMakesOneTab(t *testing.T) {
 		}
 		if err := w.open(w.p, fresh); err != nil {
 			t.Errorf("fresh %v, later: %v", fresh, err)
+		}
+	}
+}
+
+// A Rex that takes longer over a new tab than a claim holds gets no second one to make: not while
+// the first is on its way, and not right after Rex failed to say whether it made it.
+func TestOpenWhileRexIsSlow(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		for _, meanwhile := range []bool{true, false} {
+			t.Run(fmt.Sprintf("fresh %v, meanwhile %v", fresh, meanwhile), func(t *testing.T) { openWhileRexIsSlow(t, fresh, meanwhile) })
+		}
+	}
+}
+
+// openWhileRexIsSlow opens a project again once the first tab has come, and before too when
+// meanwhile is set.
+func openWhileRexIsSlow(t *testing.T, fresh, meanwhile bool) {
+	w := newWorld(t)
+	// The made-up rex answers "window new" once the file "go" is there.
+	slow := t.TempDir()
+	w.write(filepath.Join(slow, "rex"), `#!/bin/sh
+if [ "$1" = window ]; then
+  echo >>"$FAKE_REX/asked"
+  while [ ! -e "$FAKE_REX/go" ]; do /bin/sleep 0.02; done
+fi
+exec "`+filepath.Join(os.Getenv("PATH"), "rex")+`" "$@"
+`)
+	if err := os.Chmod(filepath.Join(slow, "rex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", slow+string(os.PathListSeparator)+os.Getenv("PATH"))
+	w.write(filepath.Join(w.fake, "silent"), "")
+	start := func() chan error {
+		ended := make(chan error, 1)
+		go func() { ended <- open(io.Discard, w.p, fresh) }()
+		return ended
+	}
+	until := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !done(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s took too long", what)
+			}
+		}
+	}
+	first := start()
+	until("the first tab", func() bool { return w.read("asked") != "" })
+	w.age(startup + time.Second)
+	if meanwhile {
+		second := start()
+		until("the second run", func() bool { return len(w.read("asked")) > 1 || len(second) > 0 })
+		if len(second) == 0 {
+			t.Error("a second tab is asked for while the first is on its way")
+		} else if err := <-second; err == nil || !strings.Contains(err.Error(), "its tab may still be starting; try again in 15 seconds") {
+			t.Errorf("while the first tab is on its way: %v", err)
+		}
+	}
+	w.write(filepath.Join(w.fake, "go"), "")
+	if err := <-first; err == nil || !strings.Contains(err.Error(), "if no tab appeared, try again in 15 seconds") {
+		t.Errorf("the first run: %v", err)
+	}
+	if err := w.open(w.load(w.p.Dir), fresh); err == nil || !strings.Contains(err.Error(), "its tab may still be starting") {
+		t.Errorf("right after the first run failed: %v", err)
+	}
+	if tabs := w.tabs(); len(tabs) != 1 {
+		t.Errorf("tabs = %q, want one", tabs)
+	}
+}
+
+// age makes every claim older.
+func (w *world) age(by time.Duration) {
+	w.t.Helper()
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(cache, "proj", "*"))
+	if err != nil || len(files) == 0 {
+		w.t.Fatalf("no claim to age: %v", err)
+	}
+	for _, file := range files {
+		if err := os.Chtimes(file, time.Time{}, time.Now().Add(-by)); err != nil {
+			w.t.Fatal(err)
 		}
 	}
 }

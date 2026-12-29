@@ -191,10 +191,11 @@ func read(f *os.File) (note string, ago time.Duration, err error) {
 	return note, ago, nil
 }
 
+// write puts text in the place of what the file holds. What a full disk has no room for leaves
+// the claim that was there.
 func write(f *os.File, text string) error {
-	if err := f.Truncate(0); err != nil {
+	if _, err := f.WriteAt([]byte(text), 0); err != nil {
 		return err
 	}
-	_, err := f.WriteAt([]byte(text), 0)
-	return err
+	return f.Truncate(int64(len(text)))
 }

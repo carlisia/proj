@@ -31,6 +31,9 @@ var idleTime = regexp.MustCompile(`"HIDIdleTime" = (\d+)`)
 // LastUse returns when a key or the mouse of this Mac was last used, while Rex is the app in
 // front. It is the zero time when another app is, and when anything keeps it from knowing.
 func LastUse() time.Time {
+	// macOS can take its time, and Rex may not be in front by the end of it. So the count goes
+	// back from before the first question, which gives a use too early, and never too late.
+	asked := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), useLimit)
 	defer cancel()
 	tell := func(name string, args ...string) string {
@@ -55,7 +58,7 @@ func LastUse() time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	used := time.Now().Add(-time.Duration(idle))
+	used := asked.Add(-time.Duration(idle))
 	// The count can stand still while the Mac sleeps, and then puts a use from before the sleep
 	// too late. Only one since the Mac woke has a sure time.
 	woke, err := unix.SysctlTimeval("kern.waketime")

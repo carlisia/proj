@@ -267,10 +267,22 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}
 	if rex.Available() {
-		err := lock.Claim(claimName(p), startup)
+		// A claim stands for as long as the run that made it waits for Rex, which can be longer
+		// than startup.
+		hold := startup
+		turn, err := lock.Try("opening " + claimName(p))
+		if err != nil {
+			return err
+		}
+		if turn == nil {
+			hold = math.MaxInt64
+		} else {
+			defer turn.Close()
+		}
+		err = lock.Claim(claimName(p), hold)
 		if taken, ok := errors.AsType[lock.Taken](err); ok {
 			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
-				p.FullName(), taken.Ago.Seconds(), math.Ceil(taken.Left.Seconds()))
+				p.FullName(), taken.Ago.Seconds(), math.Ceil(min(taken.Left, startup).Seconds()))
 		}
 		if err != nil {
 			return err
@@ -283,7 +295,8 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		}
 		pane, err := rex.OpenTab(p.Name, cwd, note, command)
 		if err != nil {
-			// The claim stays, because Rex can fail to answer after it made the tab.
+			// The claim starts anew, because Rex can fail to answer after it made the tab.
+			_ = lock.Note(claimName(p), "")
 			return fmt.Errorf("%w; if no tab appeared, try again in %.0f seconds", err, startup.Seconds())
 		}
 		claim := pane
