@@ -463,6 +463,11 @@ type process struct {
 	Exit *struct{} `json:"last_exit"`
 }
 
+// runs reports whether the pane runs a program, by its name: an upgrade can move it.
+func (on process) runs(program string) bool {
+	return on.Child != nil && filepath.Base(on.Child.Name) == filepath.Base(program)
+}
+
 func processOn(id string) (on process, err error) {
 	err = query(&on, "block", "call", "-s", id, "-b", id, "process")
 	return on, err
@@ -479,10 +484,10 @@ func find(id string) (OpenSession, error) {
 	var here struct {
 		Session string `json:"session_id"`
 	}
-	if err := query(&pane, "block", "inspect", id, "--json"); err != nil {
-		return OpenSession{}, err
-	}
-	if err := query(&here, "whoami", "--json"); err != nil {
+	asked := make(chan error, 1)
+	go func() { asked <- query(&here, "whoami", "--json") }()
+	err := query(&pane, "block", "inspect", id, "--json")
+	if err := cmp.Or(err, <-asked); err != nil {
 		return OpenSession{}, err
 	}
 	return OpenSession{Pane: id, RexSession: pane.Session, Tab: pane.Block.Window, Here: pane.Session == here.Session}, nil
@@ -491,7 +496,8 @@ func find(id string) (OpenSession, error) {
 // Float shows or hides a floating pane, known by its label and the name of the program that it
 // runs. A Rex session has one such pane at most: when it belongs to another tab, a new one opens
 // over the current tab and the other is closed, in that order, so that a failure leaves one.
-// Calls take turns, so that each one sees the pane that the one before it opened.
+// Calls take turns, so that each one sees the pane that the one before it opened, and the
+// command that runs there.
 //
 // The pane closes when the command exits. Rex keeps one whose command failed at once, with the
 // error in it: that one is closed where another is hidden, and replaced where another is shown.
@@ -503,7 +509,11 @@ func Float(label string, command []string, env map[string]string) error {
 		return err
 	}
 	defer turn.Close()
-	view, err := currentView()
+	return talking(func(t *talk) error { return t.float(label, command, env) })
+}
+
+func (t *talk) float(label string, command []string, env map[string]string) error {
+	view, err := t.view()
 	if err != nil {
 		return err
 	}
@@ -515,8 +525,8 @@ func Float(label string, command []string, env map[string]string) error {
 			if !l.floats(label) {
 				continue
 			}
-			on, err := processOn(l.Blocks[0].ID)
-			if errors.Is(err, errNotFound) || on.Child != nil && filepath.Base(on.Child.Name) != filepath.Base(command[0]) {
+			on, err := t.process(l.Blocks[0].ID)
+			if errors.Is(err, errNotFound) || on.Child != nil && !on.runs(command[0]) {
 				continue
 			}
 			if err != nil {
@@ -533,9 +543,12 @@ func Float(label string, command []string, env map[string]string) error {
 			here, ended = &l, failed
 		}
 	}
+	var made struct {
+		Panes []string `json:"block_ids"`
+	}
 	switch {
 	case here == nil:
-		err = call("session.new_layer", map[string]any{
+		err = t.call("session.new_layer", map[string]any{
 			"bounds": []float64{0.05, 0.08, 0.9, 0.84},
 			"focus":  true,
 			"layout": map[string]any{"block": map[string]any{
@@ -543,20 +556,37 @@ func Float(label string, command []string, env map[string]string) error {
 				"label":   label,
 				"options": map[string]any{"command": command, "env": env},
 			}},
-		})
+		}, &made)
 	case ended:
-		err = here.close()
+		err = t.close(*here)
 	case here.State == minimized:
-		err = call("session.set_layer_state", map[string]any{"layer_id": here.ID, "state": "normal", "focus": true})
+		err = t.call("session.set_layer_state", map[string]any{"layer_id": here.ID, "state": "normal", "focus": true}, nil)
 	default:
-		err = here.hide()
+		err = t.hide(*here)
 	}
 	for _, l := range rest {
 		if err == nil {
-			err = l.close()
+			err = t.close(l)
 		}
 	}
+	for _, pane := range made.Panes {
+		t.starts(pane, command[0])
+	}
 	return err
+}
+
+// startLimit is how long Float keeps its turn for a new pane whose command does not start.
+const startLimit = 3 * time.Second
+
+// starts waits until a new pane runs its command, or has ended it. The user's login shell runs in
+// the pane first, and the next call of Float would take that for a program of the user's.
+func (t *talk) starts(pane, command string) {
+	for began := time.Now(); time.Since(began) < startLimit; time.Sleep(5 * time.Millisecond) {
+		on, err := t.process(pane)
+		if err != nil || on.runs(command) || on.Child == nil && on.Exit != nil {
+			return
+		}
+	}
 }
 
 // Hide hides the pane that this process runs in, as Float does, when it is the floating pane
@@ -567,18 +597,20 @@ func Hide(label string) error {
 		return err
 	}
 	defer turn.Close()
-	view, err := currentView()
-	if err != nil {
-		return err
-	}
-	for _, w := range view.Windows {
-		for _, l := range w.Layers {
-			if l.floats(label) && l.Blocks[0].ID == os.Getenv("REX_BLOCK") && l.State != minimized {
-				return l.hide()
+	return talking(func(t *talk) error {
+		view, err := t.view()
+		if err != nil {
+			return err
+		}
+		for _, w := range view.Windows {
+			for _, l := range w.Layers {
+				if l.floats(label) && l.Blocks[0].ID == os.Getenv("REX_BLOCK") && l.State != minimized {
+					return t.hide(l)
+				}
 			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // floatTurn waits for the turn to show or hide the floating pane with a label.
@@ -593,8 +625,8 @@ type view struct {
 	} `json:"windows"`
 }
 
-func currentView() (v view, err error) {
-	err = query(&v, "api", "call", "-s", os.Getenv("REX_BLOCK"), "session.view")
+func (t *talk) view() (v view, err error) {
+	err = t.call("session.view", map[string]any{}, &v)
 	if err == nil && v.Active == "" {
 		err = errors.New("rex api: the answer names no tab, not even the one this runs in")
 	}
@@ -621,26 +653,21 @@ func (l layer) floats(label string) bool {
 		(l.Blocks[0].Label == label || strings.HasSuffix(l.Blocks[0].Label, " - "+label))
 }
 
-func (l layer) hide() error {
-	return call("session.set_layer_state", map[string]any{"layer_id": l.ID, "state": minimized})
+func (t *talk) process(pane string) (on process, err error) {
+	err = t.call("block.method", map[string]any{"block_id": pane, "method": "process"}, &on)
+	return on, err
 }
 
-// close closes the layer, with the pane in it. One that has closed by itself is no error.
-func (l layer) close() error {
-	err := call("session.close_layer", map[string]any{"layer_id": l.ID})
+func (t *talk) hide(l layer) error {
+	return t.call("session.set_layer_state", map[string]any{"layer_id": l.ID, "state": minimized}, nil)
+}
+
+// close closes a layer, with the pane in it. One that has closed by itself is no error.
+func (t *talk) close(l layer) error {
+	err := t.call("session.close_layer", map[string]any{"layer_id": l.ID}, nil)
 	if errors.Is(err, errNotFound) {
 		return nil
 	}
-	return err
-}
-
-// call runs a method of Rex's API on the current Rex session.
-func call(method string, input map[string]any) error {
-	args, err := json.Marshal(input)
-	if err != nil {
-		return err
-	}
-	_, err = run("api", "call", "-s", os.Getenv("REX_BLOCK"), method, string(args))
 	return err
 }
 
@@ -683,10 +710,15 @@ func within(ctx context.Context, env []string, args ...string) ([]byte, error) {
 func output(cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		if exit.ExitCode() == exitNotFound {
-			return nil, fmt.Errorf("rex %s: %w", cmd.Args[1], errNotFound)
-		}
-		return nil, fmt.Errorf("rex %s: %s", cmd.Args[1], strings.TrimSpace(string(exit.Stderr)))
+		return nil, failure(cmd.Args[1], exit, exit.Stderr)
 	}
 	return out, err
+}
+
+// failure is the error of a rex command that ended with an exit code, and what it said.
+func failure(command string, exit *exec.ExitError, said []byte) error {
+	if exit.ExitCode() == exitNotFound {
+		return fmt.Errorf("rex %s: %w", command, errNotFound)
+	}
+	return fmt.Errorf("rex %s: %s", command, strings.TrimSpace(string(said)))
 }

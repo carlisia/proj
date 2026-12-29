@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,7 +19,7 @@ const old = "11111111-1111-1111-1111-111111111111"
 // The test binary stands in for the rex command when it runs under that name.
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "rex" {
-		os.Exit(fakeRex(os.Args[1:]))
+		os.Exit(fakeRex(os.Args[1:], os.Stdout))
 	}
 	os.Exit(m.Run())
 }
@@ -32,11 +33,32 @@ func TestMain(m *testing.M) {
 //
 // As in Rex, the server's active tab, $FAKE_REX/active, and the one that the app shows,
 // $FAKE_REX/screen, are apart: focus and new tabs change the first, session.select both.
-func fakeRex(args []string) int {
+func fakeRex(args []string, out io.Writer) int {
 	dir, line := os.Getenv("FAKE_REX"), strings.Join(args, " ")
 	if fail, err := os.ReadFile(filepath.Join(dir, "fail")); err == nil && strings.Contains(line, string(fail)) {
 		fmt.Fprintln(os.Stderr, "Error: timed out")
 		return 1
+	}
+	// A script that calls one method after another, see talk in internal/rex.
+	if strings.HasPrefix(line, "do -s ") {
+		for asks := json.NewDecoder(os.Stdin); ; {
+			var ask struct {
+				Method string          `json:"method"`
+				Input  json.RawMessage `json:"input"`
+			}
+			if asks.Decode(&ask) != nil {
+				return 0
+			}
+			var found bytes.Buffer
+			switch fakeRex([]string{"api", "call", "-s", args[2], ask.Method, string(ask.Input)}, &found) {
+			case 0:
+				fmt.Fprintf(out, "{\"found\":%s}\n", bytes.TrimSpace(found.Bytes()))
+			case 3:
+				fmt.Fprintln(out, `{"failed":"gone (code=not_found)"}`)
+			default:
+				fmt.Fprintln(out, `{"failed":"timed out"}`)
+			}
+		}
 	}
 	names := func(folder string) (all []string) {
 		entries, _ := os.ReadDir(filepath.Join(dir, folder))
@@ -91,7 +113,7 @@ func fakeRex(args []string) int {
 		at := slices.Index(args, "claude")
 		fmt.Fprintln(f, args[4], args[at+2])
 		set("note", args[at-1])
-	case strings.HasSuffix(line, "session.view"):
+	case strings.Contains(line, "session.view"):
 		layers := []any{}
 		for _, id := range names("layers") {
 			state, _ := os.ReadFile(filepath.Join(dir, "layers", id))
@@ -111,7 +133,7 @@ func fakeRex(args []string) int {
 		}
 		set(filepath.Join("layers", to.Layer), strings.TrimPrefix(to.State, "normal"))
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(answer)
+	_ = json.NewEncoder(out).Encode(answer)
 	return 0
 }
 

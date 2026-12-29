@@ -22,8 +22,9 @@ const (
 type floating struct{ tab, id, state, runs string }
 
 // float calls Float with a made-up rex command, and returns what that changed. A call of the
-// method breaks ends with the exit code.
-func float(t *testing.T, panes []floating, breaks, code string) (string, error) {
+// method breaks has the failure for its answer. Float starts the command once, however many
+// calls it makes: that is what a press of the key waits on.
+func float(t *testing.T, panes []floating, breaks, failure string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name, text string, mode os.FileMode) {
@@ -54,24 +55,33 @@ func float(t *testing.T, panes []floating, breaks, code string) (string, error) 
 	}
 	write("rex", `#!/bin/sh
 cd "`+dir+`" || exit
-case "$*" in
-*session.view) cat view; exit ;;
-"block call"*) [ -e "on-$4" ] || exit 3; cat "on-$4"; exit ;;
-esac
-layer=${6#*\"layer_id\":\"} state=${6#*\"state\":\"}
-case $5 in
-session.new_layer) echo new ;;
-session.close_layer) echo "close ${layer%%\"*}" ;;
-*) echo "${state%%\"*} ${layer%%\"*}" ;;
-esac >>calls
-[ "$5" != "`+breaks+`" ] || { echo "Error: timed out" >&2; exit `+code+`; }
-echo '{}'
+echo started >>starts
+while read -r line; do
+	method=${line#*\"method\":\"} method=${method##*\"method\":\"}
+	pane=${line#*\"block_id\":\"} layer=${line#*\"layer_id\":\"} state=${line#*\"state\":\"}
+	case $method in
+	session.view*) printf '{"found":%s}\n' "$(cat view)"; continue ;;
+	block.method*)
+		if [ -e "on-${pane%%\"*}" ]; then printf '{"found":%s}\n' "$(cat "on-${pane%%\"*}")"; else echo '{"failed":"gone (code=not_found)"}'; fi
+		continue ;;
+	session.new_layer*) echo new >>calls ;;
+	session.close_layer*) echo "close ${layer%%\"*}" >>calls ;;
+	*) echo "${state%%\"*} ${layer%%\"*}" >>calls ;;
+	esac
+	case $method in
+	"`+breaks+`"\"*) echo '{"failed":"`+failure+`"}' ;;
+	*) echo '{"found":{}}' ;;
+	esac
+done
 `, 0o755)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("REX_BLOCK", "b")
 	err = Float("Projects", []string{"/now/proj", "board"}, nil)
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	if starts, _ := os.ReadFile(filepath.Join(dir, "starts")); string(starts) != "started\n" {
+		t.Errorf("the rex command started %d times, want once", strings.Count(string(starts), "\n"))
+	}
 	return strings.Join(strings.Split(strings.TrimSpace(string(calls)), "\n"), ", "), err
 }
 
@@ -100,7 +110,7 @@ func TestFloat(t *testing.T) {
 		"Rex does not say what runs":           {[]floating{{"up", "a", "", "{}"}}, "minimized a"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if did, err := float(t, tt.panes, "", "0"); err != nil || did != tt.want {
+			if did, err := float(t, tt.panes, "none", ""); err != nil || did != tt.want {
 				t.Errorf("did %q, %v; want %q", did, err, tt.want)
 			}
 		})
@@ -110,13 +120,13 @@ func TestFloat(t *testing.T) {
 // A board of another tab goes only once there is one over this tab.
 func TestFloatThatFailsHalfway(t *testing.T) {
 	elsewhere := []floating{{"before", "a", "", aBoard}}
-	if did, err := float(t, elsewhere, "session.new_layer", "1"); err == nil || did != "new" {
+	if did, err := float(t, elsewhere, "session.new_layer", "timed out"); err == nil || did != "new" {
 		t.Errorf("no new board: did %q, %v; want an error and the old one left", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.close_layer", "1"); err == nil || did != "new, close a" {
+	if did, err := float(t, elsewhere, "session.close_layer", "timed out"); err == nil || did != "new, close a" {
 		t.Errorf("the old board stays: did %q, %v; want an error", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.close_layer", "3"); err != nil || did != "new, close a" {
+	if did, err := float(t, elsewhere, "session.close_layer", "gone (code=not_found)"); err != nil || did != "new, close a" {
 		t.Errorf("the old board has closed by itself: did %q, %v", did, err)
 	}
 }
@@ -146,5 +156,44 @@ func TestFocusRunningNeedsAnAnswer(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if on, err := FocusRunning("p"); on || err == nil {
 		t.Errorf("got %v, %v; want an error", on, err)
+	}
+}
+
+// The login shell of a new pane runs before the command does, and a press of the key in that time
+// must not take the pane for one of the user's: Float ends its turn once the command runs.
+func TestFloatKeepsItsTurnUntilTheCommandRuns(t *testing.T) {
+	const shell, board, failed = `{"found":{"child":{"argv0":"/usr/bin/login"}}}`, `{"found":{"child":{"argv0":"/some/folder/proj"}}}`, `{"found":{"last_exit":{}}}`
+	for name, answers := range map[string][]string{
+		"it starts":                 {`{"found":{}}`, shell, shell, board},
+		"it fails at once":          {shell, failed},
+		"its pane has closed again": {shell, `{"failed":"gone (code=not_found)"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := `#!/bin/sh
+while read -r line; do
+	case $line in
+	*session.view*) echo '{"found":{"active_window_id":"w"}}' ;;
+	*session.new_layer*) echo '{"found":{"block_ids":["new"]}}' ;;
+	*) echo asked >>"` + dir + `/asked"; sed -n "$(($(wc -l <"` + dir + `/asked")))p" "` + dir + `/answers" ;;
+	esac
+done
+`
+			for file, text := range map[string]string{"rex": script, "answers": strings.Join(answers, "\n") + "\n"} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("REX_BLOCK", "b")
+			if err := Float("Projects", []string{"/bin/proj"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
+			if got := strings.Count(string(asked), "\n"); got != len(answers) {
+				t.Errorf("it asked %d times what runs in the new pane, want %d", got, len(answers))
+			}
+		})
 	}
 }

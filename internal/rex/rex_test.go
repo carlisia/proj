@@ -463,6 +463,35 @@ func TestOpenTabWithAnyName(t *testing.T) {
 	}
 }
 
+// Two commands say where a new tab is, and neither needs the other's answer: each waits here until
+// the other one runs.
+func TestFindAsksSideBySide(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+cd "` + dir + `" || exit
+case $1 in block) mine=block other=whoami ;; *) mine=whoami other=block ;; esac
+echo >"$mine"
+tries=0
+until [ -e "$other" ]; do
+	tries=$((tries + 1))
+	[ $tries -lt 200 ] || { echo "Error: $mine ran alone" >&2; exit 1; }
+	sleep 0.01
+done
+case $1 in
+block) echo '{"session_id":"s1","block":{"window_id":"w1"}}' ;;
+*) echo '{"session_id":"s1"}' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	got, err := find("p1")
+	if want := (OpenSession{Pane: "p1", RexSession: "s1", Tab: "w1", Here: true}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
+}
+
 // A rex command that hangs must not end the looks of the board for good, nor leave "proj open"
 // without an end.
 func TestCallsEndWhenRexHangs(t *testing.T) {
