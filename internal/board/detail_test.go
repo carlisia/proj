@@ -45,9 +45,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R", "", saidHeading, "", "The kiln is booked for Friday."},
 		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list", "* working", "AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle",
-			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev", "",
-			"          o  sort the packets",
+			"seed list", "* working", "AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle   Show w",
+			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev",
 		},
 		"A1": {"tax forms", "o idle", "A1", "", openButton + "  enter", "", "Goal      We filed the forms."},
 		"E1": {"old notes", "? no report", "E1", "", openButton + "  enter"},
@@ -232,6 +231,7 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 // what waits and for what, then what works, and last what is idle, which no count of a row has.
 func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	m := detailBoard(t)
+	m.idling = true
 	look := detailLook()
 	show := func(workers ...rex.Worker) []string {
 		t.Helper()
@@ -245,7 +245,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		rex.Worker{Name: "bind", State: "working", Note: "page 3 of 9"}, rex.Worker{Name: "file them", State: "blocked"})
 	// The count is in words beside the label, and the names are under it, where its text starts.
 	if got, want := under(detail, workersLabel), []string{
-		"1 running, 2 wait, 1 idle", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
+		"1 running, 2 wait, 1 idle   Hide w", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(detail, "\n"))
 	}
@@ -260,7 +260,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		"3 running, 2 wait":  append(atWork("a", "b", "c"), rex.Worker{Name: "d", State: "blocked"}, rex.Worker{Name: "e", State: "blocked"}),
 		"1 running, 1 idle":  {resting, {Name: "a", State: "working"}},
 	} {
-		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || got[0] != want {
+		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || strings.TrimSuffix(got[0], "   Hide w") != want {
 			t.Errorf("the count of %d workers reads %q, want %q", len(workers), got, want)
 		}
 	}
@@ -340,6 +340,7 @@ func TestDetailTimesTheWorkersOfASession(t *testing.T) { atOneMoment(t, workerTi
 
 func workerTimes(t *testing.T) {
 	m := detailBoard(t)
+	m.idling = true
 	look := detailLook()
 	show := func(workers ...rex.Worker) (model, []string) {
 		t.Helper()
@@ -358,7 +359,7 @@ func workerTimes(t *testing.T) {
 		rex.Worker{Name: "press", State: "working", Since: ago(50 * time.Hour)},
 	)
 	if want := []string{
-		"2 running, 2 wait, 1 idle",
+		"2 running, 2 wait, 1 idle   Hide w",
 		"!   9m  sort the receipts: approve Bash: mv",
 		"!       file them",
 		"*   3h  bind: page 3 of 9",
@@ -415,6 +416,7 @@ func TestTheIdleWorkersStandApart(t *testing.T) {
 		"none idle":      {[]rex.Worker{works, waits}, 0},
 	} {
 		s := newSession("s1", rex.OpenSession{State: "idle", Workers: tt.workers}, claude.Activity{})
+		m.idling = true
 		text := func(most int) (rows []string) {
 			for _, row := range m.workerDetail(s, 50, most) {
 				var line strings.Builder
@@ -445,6 +447,7 @@ func TestTheIdleWorkersStandApart(t *testing.T) {
 // when it began where no record has that. That of a worker at work counts from when it began.
 func TestDetailTimesAWorkerInItsState(t *testing.T) {
 	m := detailBoard(t)
+	m.idling = true
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
 	began, came := ago(9*time.Hour), ago(5*time.Minute)
 	for name, tt := range map[string]struct {
@@ -475,6 +478,7 @@ func TestDetailTimesAWorkerInItsState(t *testing.T) {
 // in yellow.
 func TestDetailMarksTheWorkers(t *testing.T) {
 	m := detailBoard(t)
+	m.idling = true
 	look := detailLook()
 	session := look.sessions["s5"]
 	began := time.Now().Add(-9*time.Hour - time.Minute)
@@ -570,10 +574,10 @@ func spareLook(workers, lines, earlier int) sessionsMsg {
 	return look
 }
 
-// The rows that the detail has to spare go to its workers until each is named, and then to its
-// latest message until that is whole: the message waits for the last name at every height.
+// The rows that the detail has to spare go to its latest message until that has saidRows, or all
+// it needs, then to its workers until each is named, and then to the message until that is whole.
 // Neither is cut short while a row is empty, and the buttons are where they are whatever the two
-// take.
+// take. A detail too low for any of the message has the workers in its rows.
 func TestDetailSpareRows(t *testing.T) {
 	m := detailBoard(t)
 	for _, workers := range []int{0, 1, 3, 7, 12} {
@@ -618,15 +622,18 @@ func TestDetailSpareRows(t *testing.T) {
 						fail(fmt.Sprintf("the message says that %d lines come earlier", before))
 					}
 					// A taller detail has no less of either.
-					if named < wasNamed {
+					if named < wasNamed && (said == 0 || wasSaid > 0) {
 						fail(fmt.Sprintf("%d workers are named, and %d were in a row less", named, wasNamed))
 					}
 					if said < wasSaid {
 						fail(fmt.Sprintf("%d lines of the message are there, and %d were in a row less", said, wasSaid))
 					}
 					wasNamed, wasSaid = named, said
-					if named < workers && len(quoted) > 0 {
-						fail("the message is there before each worker is named")
+					if named > 0 && said > 0 && said < min(lines, saidRows) {
+						fail("a worker is named before the message has its rows")
+					}
+					if named < workers && said > saidRows {
+						fail("the message has more than its rows before each worker is named")
 					}
 					if height > 11 && detail[height-1] == "" && (named < workers || said > 0 && said < lines) {
 						fail("a row is empty, and something is left out")
@@ -639,18 +646,19 @@ func TestDetailSpareRows(t *testing.T) {
 		}
 	}
 
-	// Seven workers show with room for them, over the least of a long message.
+	// Seven workers show with room for them, over the rows that a long message has first.
 	seven := update(m, spareLook(7, 40, 0))
-	detail := detailLines(seven, detailWide, 24)
+	detail := detailLines(seven, detailWide, 29)
 	if got := under(detail, workersLabel); len(got) != 8 || got[7] != "*  crewmate: lane 7" {
 		t.Errorf("under %s the detail has %q", workersLabel, got)
 	}
-	if got, before := saidText(t, detail); before != 37 || !slices.Equal(got, []string{"Line 38 of it.", "Line 39 of it.", "Line 40 of it."}) {
+	if got, before := saidText(t, detail); before != 32 || !slices.Equal(got, numbered(40)[32:]) {
 		t.Errorf("under seven workers the message is %q after %d lines", got, before)
 	}
-	// In fewer rows the workers keep their names, and the message has what it needs or is gone.
+	// In fewer rows the message keeps its own and the workers lose their names. One that would have
+	// less than minDetailSaid leaves its rows to them.
 	for height, want := range map[int]struct{ named, quoted int }{
-		14: {2, 0}, 15: {3, 0}, 16: {4, 0}, 17: {5, 0}, 18: {7, 0}, 19: {7, 0}, 20: {7, 0}, 23: {7, 0}, 24: {7, 3}, 25: {7, 4},
+		14: {2, 0}, 16: {4, 0}, 17: {0, 3}, 18: {0, 4}, 22: {0, 8}, 23: {0, 8}, 24: {1, 8}, 28: {5, 8}, 29: {7, 8}, 30: {7, 9},
 	} {
 		detail := detailLines(seven, detailWide, height)
 		said, _ := saidText(t, detail)
@@ -660,13 +668,14 @@ func TestDetailSpareRows(t *testing.T) {
 				height, named, quoted, want.named, want.quoted, strings.Join(detail, "\n"))
 		}
 	}
-	// A worker keeps its name over the message where its note has to give up its second row.
+	// A worker has its name before the message has more than its rows, and before a second row for
+	// its note.
 	noted7 := spareLook(7, 40, 0)
 	for i := range noted7.sessions["s1"].Workers {
 		noted7.sessions["s1"].Workers[i].Note = strings.Repeat("mixing the paint ", 5)
 	}
-	detail = detailLines(update(m, noted7), detailWide, 24)
-	if said, _ := saidText(t, detail); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(said) != 3 {
+	detail = detailLines(update(m, noted7), detailWide, 29)
+	if said, _ := saidText(t, detail); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(said) != saidRows {
 		t.Errorf("seven workers with notes over a message:\n%s", strings.Join(detail, "\n"))
 	}
 	// Rows past the workers are the message's, down to the last one.
@@ -757,6 +766,7 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 // see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	m := detailBoard(t)
+	m.idling = true
 	show := func(workers ...rex.Worker) (model, []string) {
 		t.Helper()
 		look := detailLook()
@@ -791,7 +801,7 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 		}
 	}
 	// An agent that is idle is one that the session gave work to.
-	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
+	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   Hide w", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
 		t.Errorf("a shell beside an agent that is idle has %q", got)
 	}
 	if _, got := show(bare); !slices.Equal(got[1:], []string{"*  2h  count the cups"}) {
@@ -1220,7 +1230,7 @@ func TestDetailSpareRowsUnderAPastStep(t *testing.T) {
 		rows, _ := saidText(t, detail)
 		named, said = strings.Count(strings.Join(detail, "\n"), "crewmate: lane "), len(rows)
 		if len(detail) != height || detail[6] != buttonsText || len(under(detail, doingLabel)) > maxDoingRows ||
-			named < wasNamed || said < wasSaid || named < 7 && said > 0 {
+			named < wasNamed && (said == 0 || wasSaid > 0) || said < wasSaid || named > 0 && said > 0 && said < saidRows || named < 7 && said > saidRows {
 			t.Errorf("in %d rows %d workers are named over %d rows of the message:\n%s", height, named, said, strings.Join(detail, "\n"))
 		}
 	}

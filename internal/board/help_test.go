@@ -142,13 +142,18 @@ func TestTheListingHasTheHintsOfItsView(t *testing.T) {
 }
 
 // A key that the listing gives to the projects alone does nothing in the list of sessions but
-// say so.
+// say so, and one that it gives to the sessions alone does nothing among the projects.
 func TestMarkedKeysDoNothingInTheList(t *testing.T) {
 	m := helpBoards(t)["sessions"]
 	var marked []string
 	for _, e := range allLines() {
 		if e.text(projectsView) == "" {
-			t.Errorf("%q is of the sessions alone, which no test presses in the projects", e.press())
+			for _, key := range e.keys {
+				on := helpBoards(t)["projects"]
+				if next, cmd := on.press(key); cmd != nil || next.render() != on.render() {
+					t.Errorf("%q is marked in the listing of the projects, and does something there", key)
+				}
+			}
 		}
 		if e.text(sessionsView) != "" {
 			continue
@@ -326,7 +331,7 @@ func TestTheListingIsDrawnOverTheBoard(t *testing.T) {
 			// The keys and the words of every line are as bright, and the mark alone is quiet.
 			mark := ""
 			if lines[i].text(up.view) == "" {
-				mark = "projects"
+				mark = viewWords[up.other()]
 			}
 			if _, quiet, _ := strings.Cut(line, "\x1b[2m"); ansi.Strip(quiet) != mark {
 				t.Errorf("%s: %q is faint, want %q, in %q", name, ansi.Strip(quiet), mark, line)

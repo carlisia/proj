@@ -172,6 +172,9 @@ func (s session) showsWorkers() bool {
 	return slices.ContainsFunc(s.workers, func(w rex.Worker) bool { return !w.Shell || s.state == stateWorking && !s.busy() })
 }
 
+// idle is how many workers of the session neither work nor wait.
+func (s session) idle() int { return len(s.workers) - s.running - s.waiting }
+
 // busy reports whether the session's own turn is at work, and not only what it started.
 func (s session) busy() bool { return s.state == stateWorking && s.kind != onlyWorkers }
 

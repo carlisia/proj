@@ -136,7 +136,7 @@ func TestTheListingTellsOfEsc(t *testing.T) {
 			if !strings.Contains(floats, "esc "+hides) || strings.Replace(floats, " esc "+hides, "", 1) != tabbed {
 				t.Errorf("%s in %d columns: the listing of a floating board is\n%s\nand in a tab\n%s", name, width, floats, tabbed)
 			}
-			for _, want := range []string{" q quit the board ", "esc leave the search, and keep what is selected", "? these keys; ?, q or esc closes them"} {
+			for _, want := range []string{" q ctrl+c quit the board; ", "esc leave the search, and keep what is selected", "? these keys; ?, q or esc closes them"} {
 				if !strings.Contains(tabbed, want) {
 					t.Errorf("%s in %d columns: no %q in\n%s", name, width, want, tabbed)
 				}

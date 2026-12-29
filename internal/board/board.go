@@ -192,6 +192,9 @@ type model struct {
 	// the zero value at the end of the message, where every message comes up.
 	scrolled scrolled
 
+	// idling means that the detail names the workers that are idle too, for every session.
+	idling bool
+
 	// was holds the status of each card that was moved out of Unsorted, by its key, for when
 	// it is moved back.
 	was map[string]string

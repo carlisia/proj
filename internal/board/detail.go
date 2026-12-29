@@ -30,11 +30,11 @@ const (
 	// detailEdge is how many columns of the detail are empty before its text.
 	detailEdge = 2
 
-	// The rows of the detail that are to spare go to what it runs in the background until all
-	// of that shows, and then to its latest message, which has none before each of the workers
-	// is named. minDetailSaid is how many rows the message has under its heading at least, or
-	// it is left out. A message that needs fewer has those.
-	minDetailSaid = 3
+	// The latest message has saidRows under its heading before the workers have any but that of
+	// their count, and after them what they leave. Where the detail is too low for that many, it
+	// has what there is, and with less than minDetailSaid it is left out. A message that needs
+	// fewer rows has all that it needs, in either case.
+	saidRows, minDetailSaid = 8, 3
 
 	// saidHeadRows is how many rows the heading of the message takes, with an empty one on each side.
 	saidHeadRows = 3
@@ -257,24 +257,43 @@ func (m model) detailButtons(s session) []detailButton {
 	return buttons
 }
 
-// clickDetail presses the key of the button of the detail under the pointer, and reports
+// clickDetail presses the key of the button or of the count under the pointer, and reports
 // whether there is one.
 func (m model) clickDetail(x, y int) (model, tea.Cmd, bool) {
 	s, isUp := m.chosenRow()
 	if !isUp || m.detailWidth() == 0 {
 		return m, nil, false
 	}
-	if _, line := m.renderDetail(m.detailWidth()-ruleWidth, m.bodyHeight()); line < 0 || y != m.headerHeight()+line {
-		return m, nil, false
-	}
-	x -= m.listWidth() + ruleWidth + detailEdge
-	for _, b := range m.detailButtons(s) {
-		if x >= b.x && x < b.x+spanWidth(b.spans) {
-			next, cmd := m.press(b.key)
-			return next, cmd, true
+	at := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	x, y = x-m.listWidth()-ruleWidth-detailEdge, y-m.headerHeight()
+	switch {
+	case y < 0:
+	case y == at.buttons:
+		for _, b := range m.detailButtons(s) {
+			if x >= b.x && x < b.x+spanWidth(b.spans) {
+				next, cmd := m.press(b.key)
+				return next, cmd, true
+			}
 		}
+	case y == at.count && x >= labelColumn && x < labelColumn+spanWidth(m.workerCount(s)) && s.idle() > 0:
+		next, cmd := m.press(idleKey)
+		return next, cmd, true
 	}
 	return m, nil, false
+}
+
+// showIdle has the detail name the workers that are idle too, or no longer. It stays as it is on a
+// session that has none, where neither would show.
+func (m *model) showIdle() {
+	s, isUp := m.chosenRow()
+	if !isUp || m.detailWidth() == 0 {
+		return
+	}
+	if !s.showsWorkers() || s.idle() == 0 {
+		m.report("this session has no idle workers", nil)
+		return
+	}
+	m.idling = !m.idling
 }
 
 // stateSince is when the time beside the state of a session counts from, on its row, on its
@@ -338,9 +357,45 @@ func workerSince(worker rex.Worker) time.Time {
 	return worker.Changed
 }
 
+// workerCount says how many workers of a session are at work, wait and are idle. Those that are
+// idle have the key beside them that shows them, or takes them away again.
+func (m model) workerCount(s session) []span {
+	muted := m.muted()
+	var count []span
+	for _, of := range []struct {
+		n         int
+		one, many string
+		style     lipgloss.Style
+	}{
+		{s.running, "running", "running", normal},
+		{s.waiting, "waits", "wait", normal.Foreground(m.strong(yellow))},
+		{s.idle(), "idle", "idle", muted},
+	} {
+		if of.n == 0 {
+			continue
+		}
+		if len(count) > 0 {
+			count = append(count, span{", ", muted})
+		}
+		word := of.many
+		if of.n == 1 {
+			word = of.one
+		}
+		count = append(count, span{strconv.Itoa(of.n) + " " + word, of.style})
+	}
+	switch {
+	case s.idle() == 0:
+	case m.idling:
+		count = append(count, span{keyGap + "Hide " + idleKey, muted})
+	default:
+		count = append(count, span{keyGap + "Show " + idleKey, muted})
+	}
+	return count
+}
+
 // workerDetail has what a session started and that runs apart from its own turn, as rows of a
-// width: how many are at work, wait and are idle, in words, and then each worker by name with its
-// note. Those that wait come first and say why.
+// width: the count of them, and then each worker by name with its note. Those that wait come first
+// and say why. Those that are idle are only in the count, unless the user has them shown.
 //
 // Before all else a worker has the mark of its state, in the color of that. Before its name it has
 // the time of workerSince, where its record has it: in a column as
@@ -356,31 +411,12 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		return nil
 	}
 	muted, calls := m.muted(), normal.Foreground(m.strong(yellow))
-	var count []span
-	for _, of := range []struct {
-		n         int
-		one, many string
-		style     lipgloss.Style
-	}{
-		{s.running, "running", "running", normal},
-		{s.waiting, "waits", "wait", calls},
-		{len(s.workers) - s.running - s.waiting, "idle", "idle", muted},
-	} {
-		if of.n == 0 {
-			continue
-		}
-		if len(count) > 0 {
-			count = append(count, span{", ", muted})
-		}
-		word := of.many
-		if of.n == 1 {
-			word = of.one
-		}
-		count = append(count, span{strconv.Itoa(of.n) + " " + word, of.style})
-	}
 	workers := slices.Clone(s.workers)
+	if !m.idling {
+		workers = slices.DeleteFunc(workers, func(w rex.Worker) bool { return workerState(w) == stateIdle })
+	}
 	slices.SortStableFunc(workers, byState)
-	lines := [][]span{count}
+	lines := [][]span{m.workerCount(s)}
 	now, times, column := time.Now(), make([]string, len(workers)), 0
 	models, named := make([]string, len(workers)), 0
 	for i, worker := range workers {
@@ -490,20 +526,33 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 // each part under a label, and its latest message, in the rows that the rest leaves: the end of
 // it, or the part that the user scrolled to.
 //
-// A detail too low for all of it gives up its latest message first, then the names of what it
-// runs, then what the work is, and then the lines under its name. The buttons stay.
+// A detail too low for all of it gives up the names of what it runs first, then its latest
+// message, then what the work is, and then the lines under its name. The buttons stay.
 func (m model) renderDetail(width, height int) (lines []string, buttons int) {
-	lines, buttons, _, _ = m.drawDetail(width, height)
-	return lines, buttons
+	drawn := m.drawDetail(width, height)
+	return drawn.lines, drawn.buttons
 }
 
-// drawDetail is renderDetail, and says which line of the message shows first and which one does
-// at its end. Both are 0 where all of the message shows, or none.
-func (m model) drawDetail(width, height int) (lines []string, buttons, top, end int) {
+// detailDrawing is the detail as renderDetail draws it.
+type detailDrawing struct {
+	lines []string
+
+	// These are the lines with the buttons and with the count of the workers, or -1.
+	buttons, count int
+
+	// top is the line of the message that shows first, and end the one that does at its end. Both
+	// are 0 where all of the message shows, or none.
+	top, end int
+}
+
+// drawDetail is renderDetail, and says where the parts of the detail are.
+func (m model) drawDetail(width, height int) detailDrawing {
 	s, isUp := m.chosenRow()
 	if !isUp || height <= 0 {
-		return nil, -1, 0, 0
+		return detailDrawing{buttons: -1, count: -1}
 	}
+	var lines []string
+	top, end, count := 0, 0, -1
 	did, badge, muted := s.did, s.state.traits(), m.muted()
 	text := max(1, min(width-detailEdge, maxDetailText))
 	add := func(spans ...span) {
@@ -552,7 +601,7 @@ func (m model) drawDetail(width, height int) (lines []string, buttons, top, end 
 		}
 	}
 	lines = append(lines, make([]string, gap)...)
-	buttons = len(lines)
+	buttons := len(lines)
 	var keys []span
 	for i, b := range m.detailButtons(s) {
 		if i > 0 {
@@ -607,16 +656,16 @@ func (m model) drawDetail(width, height int) (lines []string, buttons, top, end 
 	}
 	layOut()
 
-	// What it runs and its message share the rows that the rest leaves. None of the message is
-	// there before each worker has a row for its name, under the count of them.
+	// What it runs and its message share the rows that the rest leaves. The workers have that
+	// of their count and no more before the message has as many as saidRows.
 	free := height - len(lines) - parted(texts)
 	all := m.laidOut(message, text)
-	least := saidHeadRows + min(len(all), minDetailSaid)
-	isSaid := len(message) > 0 && free >= least+parted(workers[:min(len(workers), 1+len(s.workers))])
+	least := free - saidHeadRows - parted(workers[:min(len(workers), 1)]) // that the message has
+	isSaid := len(message) > 0 && least >= min(len(all), minDetailSaid)
 	if len(workers) > 0 {
 		room := free - 1
 		if isSaid {
-			room -= least
+			room -= saidHeadRows + min(len(all), saidRows, least)
 		}
 		// The count of what it runs stays, also where the texts above it are cut for it.
 		if room = max(1, room); len(workers) > room {
@@ -631,9 +680,12 @@ func (m model) drawDetail(width, height int) (lines []string, buttons, top, end 
 			texts = texts[:len(texts)-1]
 		}
 	}
-	for _, part := range [][][]span{texts, workers} {
+	for i, part := range [][][]span{texts, workers} {
 		if len(part) > 0 {
 			add()
+			if i == 1 {
+				count = len(lines)
+			}
 		}
 		for _, spans := range part {
 			add(spans...)
@@ -655,7 +707,7 @@ func (m model) drawDetail(width, height int) (lines []string, buttons, top, end 
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
-	return lines[:height], buttons, top, end
+	return detailDrawing{lines[:height], buttons, count, top, end}
 }
 
 // apart is the width of something that is set apart from what is before it, and 0 for

@@ -56,12 +56,12 @@ func (m *model) scrollSaid(by int) {
 	if !isUp || m.detailWidth() == 0 {
 		return
 	}
-	_, _, top, end := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
-	if end == 0 {
+	drawn := m.drawDetail(m.detailWidth()-ruleWidth, m.bodyHeight())
+	if drawn.end == 0 {
 		return
 	}
 	m.scrolled = scrolled{}
-	if top = max(0, top+by); top < end {
+	if top := max(0, drawn.top+by); top < drawn.end {
 		m.scrolled = scrolled{key(s.target), s.did.Said, s.did.SaidAt, top}
 	}
 }

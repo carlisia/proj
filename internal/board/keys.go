@@ -29,6 +29,8 @@ const (
 	moveUpKey    = "K"
 	moveRightKey = "L"
 
+	idleKey = "w" // shows the idle workers of the sessions in the detail, or takes them away
+
 	stateKey     = "tab"            // the next filter of the projects, or group of the list
 	backStateKey = shift + stateKey // the one before
 
@@ -263,6 +265,7 @@ var explained = []struct {
 	}},
 	{"View", []explainer{
 		{keys: []string{viewKey}, sessions: "the projects", projects: "the sessions"},
+		{keys: []string{idleKey}, sessions: "idle workers in the detail, or not"},
 		{keys: []string{usageKey}, does: "next provider's limits, if there are several"},
 		{keys: []string{escKey}, floating: true, does: "hide the board as it is; its key brings it back"},
 	}},
@@ -273,8 +276,7 @@ var explained = []struct {
 		{keys: []string{escKey}, does: "leave the search, and keep what is selected"},
 	}},
 	{"Quit", []explainer{
-		{keys: []string{quitKey}, does: "quit the board"},
-		{keys: []string{stopKey}, does: "quit the board, from a search as well"},
+		{keys: []string{quitKey, stopKey}, does: "quit the board; from a search with ctrl+c"},
 		{keys: []string{helpKey}, does: "these keys; ?, q or esc closes them"},
 		{shown: "tap or click", does: "a key of the bottom line, to press it"},
 	}},

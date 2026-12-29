@@ -186,6 +186,8 @@ func (m *model) listKey(key string) bool {
 		m.scrollSaid(-1)
 	case moveDownKey:
 		m.scrollSaid(1)
+	case idleKey:
+		m.showIdle()
 	case moveLeftKey, moveRightKey:
 		if s, isUp := m.chosenRow(); isUp && isNoProject(s.project) {
 			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
