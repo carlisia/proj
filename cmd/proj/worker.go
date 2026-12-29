@@ -21,9 +21,9 @@ import (
 const aboutWorkers = `Tell the board about work that a session handed to another process.
 
 Claude Code reports its own subagents and background shells, and the board
-shows them on the session's card. A worker that something else starts, such
-as a script or tmux, is unknown to Claude Code. Report it here, and the card
-of the session that started it says "working" while the worker is in a turn.
+shows them with their session. A worker that something else starts, such as a
+script or tmux, is unknown to Claude Code. Report it here, and the session that
+started it says "working" while the worker is in a turn.
 
 A worker is known by an ID that you choose, such as "fm/api-tests". It is over
 after "done", or when the process given as --pid is gone, or when its --ttl
@@ -43,12 +43,18 @@ func workerCmd() *cobra.Command {
 		Long:  aboutWorkers,
 	}
 	cmd.AddCommand(workerRunCmd(), workerStartCmd(), workerSetCmd(), workerDoneCmd(), workerParentCmd(), workerListCmd())
+	// None of these takes a file, which the shell would offer. A command without the flag refuses it.
+	for _, sub := range cmd.Commands() {
+		for _, flag := range []string{"parent", "id", "title", "note", "model", "pid", "ttl"} {
+			_ = sub.RegisterFlagCompletionFunc(flag, cobra.NoFileCompletions)
+		}
+	}
 	return cmd
 }
 
 // Texts of the flags that several commands have.
 const (
-	parentFlag = "the session to report to (default $" + worker.ParentEnv + ", or the Claude Code that runs this)"
+	parentFlag = "the session to report to, such as session:ID (default $" + worker.ParentEnv + ", or the Claude Code that runs this)"
 	titleFlag  = "what the board calls the worker"
 	stateFlag  = worker.States
 	noteFlag   = "one line on what it does or waits for"
@@ -62,9 +68,16 @@ func workerStartCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "start ID",
 		Short: "Report a worker, or report it again in place of what was reported",
-		Args:  cobra.ExactArgs(1),
+		Args:  takes(cobra.ExactArgs(1)),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
+		// It runs before cobra looks at the two, whose own error names them as a group of flags.
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("pid") && cmd.Flags().Changed("ttl") {
+				return errors.New("pass --pid or --ttl, not both: a worker ends with its process, or when its time has run out")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := worker.CheckID(args[0]); err != nil {
 				return err
@@ -103,8 +116,9 @@ func workerStartCmd() *cobra.Command {
 	cmd.Flags().StringVar(&note, "note", "", noteFlag)
 	cmd.Flags().StringVar(&model, "model", "", modelFlag)
 	cmd.Flags().IntVar(&pid, "pid", 0, "the process whose end ends the worker")
-	cmd.Flags().DurationVar(&ttl, "ttl", 0, "how long the worker lasts unless it is reported again, such as 10m")
+	cmd.Flags().DurationVar(&ttl, "ttl", 0, "how long the worker lasts unless it is reported again, such as 10m or 72h")
 	cmd.MarkFlagsMutuallyExclusive("pid", "ttl")
+	completeState(cmd)
 	return cmd
 }
 
@@ -121,7 +135,7 @@ func workerSetCmd() *cobra.Command {
 		Long: "Change what a worker is reported to do.\n\n" +
 			"Only what a flag names changes, except that a new state without --note drops\n" +
 			"the note, which went with the state before it.",
-		Args: cobra.ExactArgs(1),
+		Args: takes(cobra.ExactArgs(1)),
 
 		ValidArgsFunction: completeWorker,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -156,14 +170,21 @@ func workerSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", stateFlag)
 	cmd.Flags().StringVar(&note, "note", "", noteFlag)
 	cmd.Flags().StringVar(&title, "title", "", titleFlag)
+	completeState(cmd)
 	return cmd
+}
+
+// completeState offers the states for --state, where the shell would offer file names.
+func completeState(cmd *cobra.Command) {
+	_ = cmd.RegisterFlagCompletionFunc("state", cobra.FixedCompletions(
+		[]string{worker.Working, worker.Blocked, worker.Idle}, cobra.ShellCompDirectiveNoFileComp))
 }
 
 func workerDoneCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "done ID",
 		Short: "Report a worker as over; one that is not on record is no error",
-		Args:  cobra.ExactArgs(1),
+		Args:  takes(cobra.ExactArgs(1)),
 
 		ValidArgsFunction: completeWorker,
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -207,6 +228,9 @@ func workerListCmd() *cobra.Command {
 			}
 			workers, unread := store.List()
 			if len(workers) == 0 {
+				if unread == nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "no worker runs")
+				}
 				return unread
 			}
 			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
@@ -222,7 +246,11 @@ func workerListCmd() *cobra.Command {
 // ends says what ends a worker besides "proj worker done".
 func ends(w worker.Worker) string {
 	// The record has the time zone of whoever reported the worker.
-	until := w.Until.Local().Format(time.TimeOnly)
+	at := w.Until.Local()
+	until := at.Format(time.TimeOnly)
+	if today := time.Now().Format(time.DateOnly); at.Format(time.DateOnly) != today {
+		until = at.Format(time.DateTime)
+	}
 	switch {
 	case w.PID > 0 && !w.Until.IsZero():
 		return fmt.Sprintf("with process %d, or at %s", w.PID, until)
@@ -258,9 +286,8 @@ func workerRunCmd() *cobra.Command {
 			"as the same process, so it gets the signals and ends with its own exit code.\n\n" +
 			"A command that has no session to report to runs all the same, with a note.",
 		Example: "  proj worker run --title 'api tests' -- ./run-worker.sh",
-		Args:    cobra.MinimumNArgs(1),
+		Args:    takes(cobra.MinimumNArgs(1)),
 
-		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if id == "" {
 				id = "run-" + strconv.Itoa(os.Getpid())

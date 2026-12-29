@@ -66,7 +66,7 @@ func TestNewMakesTheFirstProjectOfAWorkspace(t *testing.T) {
 	}
 	missing := filepath.Join(workspace, "typo")
 	t.Setenv("REXPROJ", missing)
-	if err := run(); err == nil || !strings.Contains(err.Error(), "the folder that REXPROJ names is not there: "+missing) {
+	if err := run(); err == nil || !strings.Contains(err.Error(), "the folder that REXPROJ names is not there: "+missing+"; make it") {
 		t.Errorf("err = %v", err)
 	}
 	if _, err := os.Stat(missing); err == nil {
@@ -84,6 +84,19 @@ func TestNewOpens(t *testing.T) {
 	}
 	if tabs := w.tabs(); len(tabs) != 1 || !strings.Contains(tabs[0], "P-002 y") {
 		t.Errorf("tabs = %q", tabs)
+	}
+}
+
+// The project is there when it does not open, and the error says how to go on with that one.
+func TestNewThatDoesNotOpenNamesTheProject(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "fail"), "window new")
+	out, _, err := ran(newCmd(), "y", "--open")
+	if err == nil || !strings.Contains(err.Error(), "the project is made, and did not open") || !strings.HasSuffix(err.Error(), `proj open "P-002"`) {
+		t.Errorf("err = %v, want one that names the project", err)
+	}
+	if !strings.Contains(out, "P-002 y\n") {
+		t.Errorf("out = %q", out)
 	}
 }
 

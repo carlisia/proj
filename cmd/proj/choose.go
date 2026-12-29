@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,6 +81,29 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	return offers, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
 }
 
+// there returns an error for a path that leads nowhere. One such as "wrok/26" can be meant for a
+// category, so the error then names the ones there are.
+func there(path string) error {
+	_, err := os.Stat(path)
+	first, _, _ := strings.Cut(path, "/")
+	if !errors.Is(err, fs.ErrNotExist) || first == "" || strings.ContainsAny(first[:1], ".~") {
+		return err
+	}
+	root, _ := project.Root()
+	categories, _ := project.Categories(root)
+	if len(categories) == 0 {
+		return err
+	}
+	return fmt.Errorf("there is no file or folder %q, and no category %q; there is %s", path, first, strings.TrimPrefix(strings.Join(categories, ", "), ", "))
+}
+
+// isCategory reports whether a word is the name of a category.
+func isCategory(root, word string) bool {
+	categories, _ := project.Categories(root)
+	name, known := spelled(categories, word)
+	return known && name != ""
+}
+
 func isFolder(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
@@ -88,7 +112,7 @@ func isFolder(path string) bool {
 // choose finds the project the arguments name, and asks when several match.
 func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
 	if len(args) == 1 && isPath(args[0]) {
-		if _, err := os.Stat(args[0]); err != nil {
+		if err := there(args[0]); err != nil {
 			return project.Project{}, err
 		}
 		return project.Load(args[0])
@@ -105,6 +129,7 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	if len(args) == 0 {
 		question = "Projects:"
 		found = slices.DeleteFunc(found, project.Project.Inactive)
+		elsewhere = slices.DeleteFunc(elsewhere, project.Project.Inactive)
 	}
 	all, err := project.Find(root, nil)
 	if err != nil {
@@ -113,12 +138,16 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	switch {
 	case len(all) == 0:
 		return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
+	case len(found) == 0 && len(elsewhere) > 0 && len(args) == 0:
+		return project.Project{}, fmt.Errorf("the category that the board showed last has no projects to pick from; there is %s", someNames(elsewhere))
 	case len(found) == 0 && len(elsewhere) > 0:
 		return project.Project{}, fmt.Errorf("no project matches %q in the category that the board showed last; there is %s", strings.Join(args, " "), someNames(elsewhere))
 	case len(found) == 0 && len(args) == 0:
 		return project.Project{}, fmt.Errorf("every project in %s is inactive; name one to open it", root)
 	case len(found) == 0 && len(args) == 1 && isFolder(args[0]):
 		return project.Project{}, fmt.Errorf("no project matches %q; for the folder of that name here, write %q", args[0], "./"+args[0])
+	case len(found) == 0 && isCategory(root, args[0]):
+		return project.Project{}, fmt.Errorf("no project matches %q; %q is a category, so write %q", strings.Join(args, " "), args[0], args[0]+"/"+strings.Join(args[1:], " "))
 	case len(found) == 0:
 		return project.Project{}, fmt.Errorf("no project matches %q; \"proj open\" lists them", strings.Join(args, " "))
 	case len(found) == 1 && len(args) > 0:

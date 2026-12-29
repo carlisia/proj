@@ -1,5 +1,5 @@
 // Package worker keeps the work that a Claude Code session has handed to a process outside of
-// it, such as a script in tmux, for the board to show on that session's card.
+// it, such as a script in tmux, for the board to show in that session's row.
 package worker
 
 import (
@@ -118,7 +118,7 @@ func ParseParent(text string) (Parent, error) {
 			}
 			p.PID = pid
 		case kind != "" || value != "":
-			return Parent{}, fmt.Errorf("%q in %q names neither a session, a pane nor a process", part, text)
+			return Parent{}, fmt.Errorf("%q in %q names neither a session, a pane nor a process; write session:ID, or block:PANE,pid:PROCESS", part, text)
 		}
 	}
 	p, ok := p.known()
@@ -158,7 +158,8 @@ func ParentHere(named string) (Parent, error) {
 	if p, ok := p.known(); ok {
 		return p, nil
 	}
-	return Parent{}, errors.New("no session to report to: pass --parent, set " + ParentEnv + ", or run this from Claude Code")
+	return Parent{}, errors.New("no session to report to: run this from Claude Code, " +
+		"or pass what \"proj worker parent\" prints there as --parent or in " + ParentEnv)
 }
 
 // followed returns the parent that ParentEnv names as the worker around this process, which

@@ -54,7 +54,11 @@ func newCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return open(cmd.OutOrStdout(), p, false)
+			if err := open(cmd.OutOrStdout(), p, false); err != nil {
+				// The same command again would make a second project.
+				return fmt.Errorf("the project is made, and did not open: %w; to open it: proj open %q", err, argument(root, p))
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVarP(&category, "category", "c", "", "the category that the project goes into")

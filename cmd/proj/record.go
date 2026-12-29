@@ -32,6 +32,11 @@ func recordCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(args) == 1 && isPath(args[0]) {
+				if err := there(args[0]); err != nil {
+					return err
+				}
+			}
 			if session == "" {
 				// A checkpoint needs no session, so a plain terminal can set one.
 				if len(args) == 1 && isPath(args[0]) {

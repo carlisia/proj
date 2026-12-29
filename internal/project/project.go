@@ -104,13 +104,16 @@ func Root() (string, error) {
 	if workspace == "" {
 		return "", errors.New(`REXPROJ is not set; it must name the directory that holds all your projects, as in: export REXPROJ="$HOME/path/to/workspace"`)
 	}
+	if err := misnamed(workspace); err != nil {
+		return "", err
+	}
 	root, err := filepath.Abs(filepath.Join(workspace, projectsDir))
 	if err != nil {
 		return "", err
 	}
 	if info, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 		if _, err := os.Stat(workspace); err != nil {
-			return "", fmt.Errorf("the folder that REXPROJ names is not there: %s", workspace)
+			return "", fmt.Errorf("the folder that REXPROJ names is not there: %s; make it, or name another", workspace)
 		}
 		return "", fmt.Errorf("there are no projects in %s yet; proj new TITLE makes the first one", workspace)
 	} else if err != nil {
@@ -119,6 +122,21 @@ func Root() (string, error) {
 		return "", fmt.Errorf("%s is not a directory", root)
 	}
 	return root, nil
+}
+
+// misnamed says how to write a workspace that has no projects folder because of how REXPROJ
+// names it: with a ~ that the shell left as it is, or by the projects folder itself.
+func misnamed(workspace string) error {
+	if _, err := os.Stat(filepath.Join(workspace, projectsDir)); err == nil {
+		return nil
+	}
+	if rest, home := strings.CutPrefix(workspace, "~/"); home {
+		return fmt.Errorf(`REXPROJ is %q, and a shell keeps a ~ inside quotes as it is; write it as "$HOME/%s"`, workspace, rest)
+	}
+	if clean := filepath.Clean(workspace); filepath.Base(clean) == projectsDir {
+		return fmt.Errorf("REXPROJ names %q itself; it must name the folder that holds it: %s", projectsDir, filepath.Dir(clean))
+	}
+	return nil
 }
 
 // Titled returns the full name of a project with this title, whatever its case, or "" if none
@@ -228,6 +246,9 @@ func NewCategory(root, name string) (string, error) {
 // none.
 func NewRoot() (string, error) {
 	workspace := os.Getenv("REXPROJ")
+	if err := misnamed(workspace); err != nil {
+		return "", err
+	}
 	if info, err := os.Stat(workspace); err == nil && info.IsDir() {
 		root := filepath.Join(workspace, projectsDir)
 		if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {

@@ -69,7 +69,7 @@ func TestABareNumberMeansTheCategoryShownLast(t *testing.T) {
 	for arg, want := range map[string]string{
 		"7":       "personal/P-007 only here",
 		"work/7":  "no project matches",
-		"other/7": "no such file",
+		"other/7": `no category "other"`,
 	} {
 		if p, err := choose(strings.NewReader(""), io.Discard, []string{arg}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q is %q, %v; want an error with %q", arg, p.FullName(), err, want)
@@ -177,6 +177,45 @@ func TestAMatchInAnotherCategoryIsTold(t *testing.T) {
 	}
 }
 
+func TestAMistypedCategoryIsNamed(t *testing.T) {
+	w := newWorld(t)
+	w.filed("personal", "personal/P-026 shed", "work/P-027 parser")
+	t.Chdir(t.TempDir())
+	const none = `there is no file or folder "wrok/27", and no category "wrok"; there is personal, work`
+	for name, test := range map[string]struct {
+		cmd  *cobra.Command
+		args []string
+		want string
+	}{
+		"open":                    {openCmd(), []string{"wrok/27"}, none},
+		"record":                  {recordCmd(), []string{"wrok/27", "--session", old}, none},
+		"unlink":                  {recordCmd(), []string{"wrok/27", "--session", "none"}, none},
+		"a checkpoint":            {recordCmd(), []string{"wrok/27", "--session", ""}, none},
+		"a path with a dot":       {openCmd(), []string{"./wrok/27"}, "stat ./wrok/27: no such file or directory"},
+		"a full path":             {openCmd(), []string{"/wrok/27"}, "stat /wrok/27: no such file or directory"},
+		"a category as a word":    {openCmd(), []string{"Work", "27"}, `no project matches "Work 27"; "Work" is a category, so write "Work/27"`},
+		"a category and no more":  {openCmd(), []string{"work"}, `no project matches "work"; "work" is a category, so write "work/"`},
+		"a number that none has":  {openCmd(), []string{"work/99"}, `no project matches "work/99"; "proj open" lists them`},
+		"no category of the name": {openCmd(), []string{"wrok", "27"}, `no project matches "wrok 27"; "proj open" lists them`},
+	} {
+		if _, _, err := ran(test.cmd, test.args...); err == nil || err.Error() != test.want {
+			t.Errorf("%s: %v, want %q", name, err, test.want)
+		}
+	}
+}
+
+func TestOpenAloneInACategoryWithoutProjects(t *testing.T) {
+	w := newWorld(t)
+	w.filed("empty", "empty", "work/P-027 parser", "work/x_inActive/P-003 old thing")
+	if err := os.RemoveAll(w.p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	const want = "the category that the board showed last has no projects to pick from; there is work/P-027 parser"
+	if _, _, err := ran(openCmd()); err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
 // A path that is there is a path, though a category has the name of its first folder.
 func TestAPathThatIsThereIsNoCategory(t *testing.T) {
 	w := newWorld(t)
@@ -265,10 +304,12 @@ func TestMoveCommand(t *testing.T) {
 		t.Errorf("out = %q, %v; want %q", out, err, want)
 	}
 	for want, args := range map[string][]string{
-		"no category":    {"work/5", "home"},
-		"already":        {"work/5", "work/"},
-		"drag":           {"1", "work"},
-		"no project mat": {"32", "work"},
+		"no category":                     {"work/5", "home"},
+		"already":                         {"work/5", "work/"},
+		"drag":                            {"1", "work"},
+		"no project mat":                  {"32", "work"},
+		`"wrok"; there is personal, work`: {"wrok/5", "personal"},
+		"move PROJECT CATEGORY":           {"work/5"},
 	} {
 		if out, _, err := ran(moveCmd(), args...); err == nil || out != "" || !strings.Contains(err.Error(), want) {
 			t.Errorf("move %q: %q, %v; want an error with %q", args, out, err, want)

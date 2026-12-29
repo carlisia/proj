@@ -139,7 +139,7 @@ func TestWorkerIsReportedStepByStep(t *testing.T) {
 		}
 		return out
 	}
-	if out := must("list"); out != "" {
+	if out := must("list"); out != "no worker runs\n" {
 		t.Errorf("an empty list prints %q", out)
 	}
 	must("start", "fm/api", "--title", "api tests", "--model", "Opus 5.6", "--pid", strconv.Itoa(process.Pid))
@@ -278,7 +278,7 @@ func TestWorkerEndsUnreported(t *testing.T) {
 func TestWorkerNeedsASessionOnlyToStart(t *testing.T) {
 	store := workersOf(t, "")
 	for _, args := range [][]string{{"start", "x"}, {"parent"}} {
-		if out, err := projWorker(args...); err == nil || !strings.Contains(err.Error(), "no session to report to") || !strings.Contains(err.Error(), worker.ParentEnv) {
+		if out, err := projWorker(args...); err == nil || !strings.Contains(err.Error(), "no session to report to: run this from Claude Code") || !strings.Contains(err.Error(), `"proj worker parent"`) || !strings.Contains(err.Error(), worker.ParentEnv) {
 			t.Errorf("proj worker %s without a session: %v\n%s", args[0], err, out)
 		}
 	}
@@ -335,16 +335,18 @@ func TestWorkerRefusesWhatItCannotRecord(t *testing.T) {
 		"a state that is none":       {[]string{"start", "x", "--state", "busy"}, "--state takes working, blocked or idle"},
 		"a process that is gone":     {[]string{"start", "x", "--pid", strconv.Itoa(gone.Process.Pid)}, "does not run"},
 		"no process":                 {[]string{"start", "x", "--pid", "0"}, "does not run"},
-		"a process and a time":       {[]string{"start", "x", "--pid", "1", "--ttl", "1m"}, "[pid ttl]"},
+		"a process and a time":       {[]string{"start", "x", "--pid", "1", "--ttl", "1m"}, "--pid or --ttl, not both"},
 		"a time that is past":        {[]string{"start", "x", "--ttl", "-1m"}, "--ttl takes a time to come"},
 		"an ID of nothing":           {[]string{"start", ""}, "needs an ID"},
 		"an ID with a line break":    {[]string{"start", "a\nb"}, "cannot be the ID"},
 		"a parent that names none":   {[]string{"start", "x", "--parent", "tab:2"}, "names neither"},
-		"no ID":                      {[]string{"start"}, "accepts 1 arg"},
+		"no ID":                      {[]string{"start"}, "worker start ID"},
+		"an ID in two words":         {[]string{"start", "api", "tests"}, "worker start ID"},
+		"a parent without its kind":  {[]string{"start", "x", "--parent", "s1"}, "write session:ID"},
 		"a change of nothing":        {[]string{"set", "ok"}, "nothing to change"},
 		"a change to no state":       {[]string{"set", "ok", "--state", "done"}, "--state takes working, blocked or idle"},
 		"a change to an unknown one": {[]string{"set", "none", "--state", "idle"}, `no worker "none" runs`},
-		"a run of nothing":           {[]string{"run"}, "requires at least 1 arg"},
+		"a run of nothing":           {[]string{"run"}, "worker run [flags] -- COMMAND..."},
 		"a run for no parent":        {[]string{"run", "--parent", "tab:2", "--", "true"}, "names neither"},
 		"a run under no ID":          {[]string{"run", "--id", " ", "--", "true"}, "cannot be the ID"},
 	} {
@@ -859,5 +861,41 @@ func TestWorkerListIsSafeToPrintAndLocal(t *testing.T) {
 	away := now.In(time.FixedZone("away", offset+3*60*60))
 	if got, want := ends(worker.Worker{Until: away}), "at "+now.Format(time.TimeOnly); got != want {
 		t.Errorf("a worker that was reported in another time zone ends %q, want %q", got, want)
+	}
+	later := now.Add(90 * time.Hour)
+	if got, want := ends(worker.Worker{Until: later}), "at "+later.Format(time.DateTime); got != want {
+		t.Errorf("a worker that lasts for days ends %q, want %q", got, want)
+	}
+}
+
+func TestWorkerCompletesStates(t *testing.T) {
+	for _, command := range []string{"start", "set"} {
+		if out, err := projWorker("__complete", command, "x", "--state", ""); err != nil || !strings.HasPrefix(out, "working\nblocked\nidle\n:4\n") {
+			t.Errorf("%s --state offers %q, %v", command, out, err)
+		}
+	}
+}
+
+// What "proj worker run" takes is a command, which is often a script in the folder.
+func TestWorkerRunCompletesItsCommand(t *testing.T) {
+	for _, args := range [][]string{{"run", "./run-w"}, {"run", "--title", "x", "--", "./run-w"}, {"run", "--", "make", "./run-w"}} {
+		if out, err := projWorker(append([]string{"__complete"}, args...)...); err != nil || !strings.HasPrefix(out, ":0\n") {
+			t.Errorf("%q offers %q, %v; want the files of the shell", args, out, err)
+		}
+	}
+}
+
+func TestWorkerFlagsOfferNoFiles(t *testing.T) {
+	for command, flags := range map[string]string{
+		"run":     "--parent --id --title --model",
+		"start x": "--parent --title --note --model --pid --ttl",
+		"set x":   "--title --note",
+	} {
+		for flag := range strings.FieldsSeq(flags) {
+			args := append(append([]string{"__complete"}, strings.Fields(command)...), flag, "")
+			if out, err := projWorker(args...); err != nil || !strings.HasPrefix(out, ":4\n") {
+				t.Errorf("%s %s offers %q, %v; want nothing", command, flag, out, err)
+			}
+		}
 	}
 }

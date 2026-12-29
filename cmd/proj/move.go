@@ -25,7 +25,7 @@ func moveCmd() *cobra.Command {
 			"then moves the project all the same.",
 		Example: "  proj move 32 work\n" +
 			"  proj move work/7 personal",
-		Args:              cobra.MinimumNArgs(2),
+		Args:              takes(cobra.MinimumNArgs(2)),
 		ValidArgsFunction: completeMove,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := project.Root()

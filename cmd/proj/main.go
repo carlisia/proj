@@ -25,8 +25,41 @@ func main() {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
 	})
 	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd())
+	root.InitDefaultCompletionCmd()
+	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
+		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
+		bash.Long = strings.Replace(bash.Long, "source <(proj completion bash)", `eval "$(proj completion bash)"`, 1)
+	}
+	for _, cmd := range root.Commands() {
+		if cmd.HasSubCommands() {
+			cmd.Args, cmd.RunE, cmd.DisableFlagsInUseLine = cobra.ArbitraryArgs, group, true
+		}
+	}
 	if root.Execute() != nil {
 		os.Exit(1)
+	}
+}
+
+// group runs a command that does nothing but hold others, such as "proj worker": it shows the
+// help, and fails for a name that none of them has, where cobra alone would exit 0.
+func group(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return cmd.Help()
+	}
+	var names []string
+	for _, sub := range cmd.Commands() {
+		names = append(names, sub.Name())
+	}
+	return fmt.Errorf("unknown command %q for %q; it has %s", args[0], cmd.CommandPath(), strings.Join(names, ", "))
+}
+
+// takes has a command that was given a wrong number of arguments show what it takes.
+func takes(right cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if right(cmd, args) != nil {
+			return fmt.Errorf("wrong number of arguments: %d; the command is: %s", len(args), cmd.UseLine())
+		}
+		return nil
 	}
 }
 
@@ -41,7 +74,7 @@ Requirements:
   - Claude Code, to open projects; other coding agents are not supported
 
 Optional:
-  - Rex, for open sessions, alerts and plan usage
+  - Rex, for open sessions, alerts and usage limits
   - Git, to clear "commit ready" on the board once you commit
 
 Environment:
@@ -56,4 +89,5 @@ Files:
                                     one kind: with numbers and an x_inActive
                                     of its own
   <project>/README.md               The only project file proj writes:
-                                    status, rank, session and checkpoint`
+                                    status, rank, session, checkpoint, and
+                                    when it was done`
