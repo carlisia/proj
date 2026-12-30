@@ -119,7 +119,7 @@ func TestAReadyCommitCanBeCleared(t *testing.T) {
 		if help := m.help(); !strings.Contains(help, clearKey+" clear") {
 			t.Errorf("view %d: on a ready commit the keys read %q", up, help)
 		}
-		if out := ansi.Strip(m.render()); up == sessionsView && !strings.Contains(out, "Clear "+clearKey) {
+		if out := ansi.Strip(m.render()); up == sessionsView && !strings.Contains(out, clearKey+" Clear") {
 			t.Errorf("the detail has no button to clear with:\n%s", out)
 		}
 		m = w.press(m, clearKey)

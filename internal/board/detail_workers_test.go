@@ -44,7 +44,7 @@ func crewBoard(t *testing.T, workers []rex.Worker, lines int) model {
 func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 	m := crewBoard(t, idleWorkers(17), 60)
 	folded := panel(m)
-	if got, want := under(folded, workersLabel), []string{"17 idle   Show w"}; !slices.Equal(got, want) {
+	if got, want := under(folded, workersLabel), []string{"17 idle   w Show"}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(folded, "\n"))
 	}
 	if said, _ := saidText(t, folded); len(said) != 18 || said[17] != "Line 60 of it." {
@@ -54,7 +54,7 @@ func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 	m = press(m, idleKey)
 	named := panel(m)
 	got := under(named, workersLabel)
-	if len(got) != 11 || got[0] != "17 idle   Hide w" || !strings.HasPrefix(got[1], "o  crewmate: lane 1 ") || got[10] != "   8 more" {
+	if len(got) != 11 || got[0] != "17 idle   w Hide" || !strings.HasPrefix(got[1], "o  crewmate: lane 1 ") || got[10] != "   8 more" {
 		t.Errorf("with %s the detail has %q:\n%s", idleKey, got, strings.Join(named, "\n"))
 	}
 	if said, before := saidText(t, named); len(said) != saidRows || before != 60-saidRows {
@@ -73,9 +73,9 @@ func TestIdleWorkersBesideTheOthers(t *testing.T) {
 		folded, full []string
 	}{
 		"none":       {nil, nil, nil},
-		"one idle":   {idleWorkers(1), []string{"1 idle   Show w"}, []string{"1 idle   Hide w", "o  crewmate: lane 1"}},
+		"one idle":   {idleWorkers(1), []string{"1 idle   w Show"}, []string{"1 idle   w Hide", "o  crewmate: lane 1"}},
 		"none idle":  {[]rex.Worker{works, waits}, []string{"1 running, 1 waits", "!  sort: approve Bash: mv", "*  bind"}, []string{"1 running, 1 waits", "!  sort: approve Bash: mv", "*  bind"}},
-		"among them": {append(idleWorkers(2), works, waits), []string{"1 running, 1 waits, 2 idle   Show w", "!  sort: approve Bash: mv", "*  bind"}, []string{"1 running, 1 waits, 2 idle   Hide w", "!  sort: approve Bash: mv", "*  bind", "", "o  crewmate: lane 1", "o  crewmate: lane 2"}},
+		"among them": {append(idleWorkers(2), works, waits), []string{"1 running, 1 waits, 2 idle   w Show", "!  sort: approve Bash: mv", "*  bind"}, []string{"1 running, 1 waits, 2 idle   w Hide", "!  sort: approve Bash: mv", "*  bind", "", "o  crewmate: lane 1", "o  crewmate: lane 2"}},
 	} {
 		m := crewBoard(t, tt.workers, 60)
 		rows := func(m model) []string {
@@ -127,7 +127,7 @@ func TestAClickOnTheCountOfTheWorkers(t *testing.T) {
 	m := crewBoard(t, append(idleWorkers(4), rex.Worker{Name: "bind", State: "working"}), 60)
 	y := slices.IndexFunc(panel(m), func(line string) bool { return strings.HasPrefix(line, "  "+workersLabel) })
 	start := m.listWidth() + ruleWidth + detailEdge + labelColumn
-	width := len("1 running, 4 idle   Show w")
+	width := len("1 running, 4 idle   w Show")
 	for x, want := range map[int]bool{start - 1: false, start: true, start + width - 1: true, start + width: false} {
 		at := tea.MouseClickMsg{X: x, Y: m.headerHeight() + y, Button: tea.MouseLeft}
 		if on := update(update(m, at), tea.MouseReleaseMsg(at)); on.idling != want {
@@ -167,7 +167,7 @@ func TestTheMessageKeepsItsRows(t *testing.T) {
 func TestTheKeyOfTheIdleWorkersIsQuiet(t *testing.T) {
 	m := crewBoard(t, idleWorkers(2), 5)
 	for _, line := range strings.Split(detailDrawn(m, 89, 38), "\n") {
-		if strings.Contains(ansi.Strip(line), "Show w") && !strings.Contains(line, m.muted().Render(keyGap+"Show "+idleKey)) {
+		if strings.Contains(ansi.Strip(line), "w Show") && !strings.Contains(line, m.muted().Render(keyGap+idleKey+" Show")) {
 			t.Errorf("the key of the idle workers is not muted: %q", line)
 		}
 	}

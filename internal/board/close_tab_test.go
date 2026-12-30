@@ -109,7 +109,7 @@ func TestCloseAsksFirst(t *testing.T) {
 		"the key on a row":  func(_ *testing.T, m model) (model, tea.Cmd) { return m.press(closeKey) },
 		"the key on a card": func(_ *testing.T, m model) (model, tea.Cmd) { return press(m, viewKey).press(closeKey) },
 		"the button of the detail": func(t *testing.T, m model) (model, tea.Cmd) {
-			return clickText(t, update(m, tea.WindowSizeMsg{Width: 200, Height: 30}), "Close the tab d")
+			return clickText(t, update(m, tea.WindowSizeMsg{Width: 200, Height: 30}), "d Close the tab")
 		},
 		"the hint under the list": func(t *testing.T, m model) (model, tea.Cmd) {
 			return clickText(t, update(m, tea.WindowSizeMsg{Width: 170, Height: 30}), "d close the tab")

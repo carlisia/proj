@@ -68,7 +68,7 @@ func saidBelow(m model) string { return ansi.Strip(strings.Join(m.footerLines(),
 func TestAProjectFromASession(t *testing.T) {
 	m, made := newProjects(t, nil)
 	m = onTab(t, m, "A1") // tax forms
-	if row := buttonsOf(m, detailWide, detailHigh); row != "  "+openButton+"  enter"+keyGap+"New project P"+keyGap+"Mark unread c" {
+	if row := buttonsOf(m, detailWide, detailHigh); row != "  "+" enter"+openButton+keyGap+"P New project"+keyGap+"c Mark unread" {
 		t.Errorf("the detail has %q", row)
 	}
 	m = press(m, newKey)
@@ -101,7 +101,7 @@ func TestAProjectFromASession(t *testing.T) {
 	}
 
 	// The key with shift reported apart, and a click on the hint, ask the same. escKey takes it back.
-	x, last, y := cellOf(t, onTab(t, after, "E1"), "New project P")
+	x, last, y := cellOf(t, onTab(t, after, "E1"), "P New project")
 	for at := x; at <= last; at++ {
 		if on := letGoAt(pressAt(onTab(t, after, "E1"), at, y), at, y); saidBelow(on) != "new project: old notes_" {
 			t.Errorf("a click at %d of the hint: %q", at-x, saidBelow(on))

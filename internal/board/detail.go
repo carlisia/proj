@@ -228,18 +228,19 @@ type action struct {
 // actions are the actions on a line, from its left, keyGap apart.
 type actions []action
 
-// openAction is the button that opens a session, with its label.
+// openAction is the button that opens a session: its key and then its label, as the footer has
+// its keys.
 func (m model) openAction(label string) action {
-	return action{key: openKey, spans: []span{{label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}, {"  " + openKey, m.muted()}}}
+	return action{key: openKey, spans: []span{{" " + openKey + label, normal.Foreground(m.ink(solid)).Background(m.ink(paper))}}}
 }
 
-// withAction returns the actions with one more at their end: what it does, and its key.
+// withAction returns the actions with one more at their end: its key, and what it does.
 func (m model) withAction(on actions, key, does string) actions {
 	x := 0
 	if len(on) > 0 {
 		x = on.width() + len(keyGap)
 	}
-	return append(slices.Clip(on), action{key, x, []span{{does, normal}, {" " + key, m.muted()}}})
+	return append(slices.Clip(on), action{key, x, []span{{key, normal}, {" " + does, m.muted()}}})
 }
 
 // withLast is withAction for the one that goes first where a line is too narrow for all of them.
@@ -499,9 +500,9 @@ func (m model) workerCount(s session) []span {
 	switch {
 	case s.idle() == 0:
 	case m.idling:
-		count = append(count, span{keyGap + "Hide " + idleKey, muted})
+		count = append(count, span{keyGap + idleKey + " Hide", muted})
 	default:
-		count = append(count, span{keyGap + "Show " + idleKey, muted})
+		count = append(count, span{keyGap + idleKey + " Show", muted})
 	}
 	return count
 }

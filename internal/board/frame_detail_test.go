@@ -43,7 +43,7 @@ func TestDetailButtonsTakeClicks(t *testing.T) {
 		t.Fatalf("the detail has no %q near its top:\n%s", text, strings.Join(lines, "\n"))
 		return 0, 0
 	}
-	const answer = answerButton + "  enter"
+	const answer = " enter" + answerButton
 	x, y := find(m, answer)
 	for _, miss := range [][2]int{{x - 1, y}, {x + len(answer), y}, {x, y - 1}, {x, y + 1}} {
 		if next, did := click(m, miss[0], miss[1]); did || chosenTab(next) != "B1" || next.looked["s1"].cleared {
@@ -59,8 +59,8 @@ func TestDetailButtonsTakeClicks(t *testing.T) {
 		}
 	}
 	m = withCheckpoints(m)
-	x, y = find(m, "Fresh "+freshKey)
-	for at := range len("Fresh R") {
+	x, y = find(m, freshKey+" Fresh")
+	for at := range len("R Fresh") {
 		if *opened = nil; true {
 			click(m, x+at, y)
 		}
@@ -68,12 +68,12 @@ func TestDetailButtonsTakeClicks(t *testing.T) {
 			t.Errorf("a click at %d of Fresh opened %v", at, *opened)
 		}
 	}
-	x, y = find(m, "Clear "+clearKey)
+	x, y = find(m, clearKey+" Clear")
 	cleared, _ := click(m, x, y)
 	if !cleared.looked["s1"].cleared || chosenTab(cleared) != "B1" {
 		t.Fatal("a click on Clear does not clear the question")
 	}
-	x, y = find(cleared, "Needs you again "+clearKey)
+	x, y = find(cleared, clearKey+" Needs you again")
 	if back, _ := click(cleared, x, y); back.looked["s1"].cleared {
 		t.Error("a click on Needs you again does not take the clearing back")
 	}
@@ -81,7 +81,7 @@ func TestDetailButtonsTakeClicks(t *testing.T) {
 	// A session that waits for nothing opens from its detail too. One of no project has no Fresh.
 	*opened = nil
 	last := press(m, "G")
-	x, y = find(last, openButton+"  enter")
+	x, y = find(last, " enter"+openButton)
 	if click(last, x, y); !slices.Equal(*opened, []string{"E1 - old notes"}) {
 		t.Errorf("a click on the button of a session with no report opened %v", *opened)
 	}

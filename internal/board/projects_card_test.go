@@ -132,7 +132,7 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 			if of == name {
 				want = 1
 			}
-			if got := strings.Contains(screen, button+"  "+openKey); got != (of == name) {
+			if got := strings.Contains(screen, " "+openKey+button); got != (of == name) {
 				t.Errorf("with %s selected, the button%sis there: %v", name, button, got)
 			}
 		}

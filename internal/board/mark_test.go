@@ -61,9 +61,9 @@ func TestTheClearKeyMarksReadAndUnread(t *testing.T) {
 			w.on.Active, w.on.Front = true, true
 			m, now := w.board(up), state(reports)
 			for range 4 {
-				button, says := "Mark read c", "marked as read"
+				button, says := "c Mark read", "marked as read"
 				if now == stateIdle {
-					button, says = "Mark unread c", "marked as unread"
+					button, says = "c Mark unread", "marked as unread"
 				}
 				if out := ansi.Strip(update(m, m.loadSessions()()).render()); up == sessionsView && !strings.Contains(out, button) {
 					t.Errorf("the detail lacks %q:\n%s", button, out)
@@ -292,7 +292,7 @@ func TestTheMarkButtonsTakeAClick(t *testing.T) {
 	for _, step := range []struct {
 		button string
 		want   state
-	}{{"Mark read c", stateIdle}, {"Mark unread c", stateUnread}} {
+	}{{"c Mark read", stateIdle}, {"c Mark unread", stateUnread}} {
 		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 			if before, _, found := strings.Cut(line, step.button); found && y < m.height-1 {
 				m, _ = m.click(ansi.StringWidth(before), y)

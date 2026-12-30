@@ -40,16 +40,16 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 
 	// Each has the name, the state and the place of its session first, and then these.
 	for tab, want := range map[string][]string{
-		"C1":  {"fence quote", "x failed", "no project   C1", "", openButton + "  enter", "", "API Error: 529"},
-		"D1":  {"recipe book", "$ commit ready", "no project   D1", "", commitButton + "  enter   Clear c", "", "feat: Add the index"},
-		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Project p   Mark read c   Fresh R", "", saidHeading, "", "The kiln is booked for Friday."},
-		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Project p   Fresh R", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
+		"C1":  {"fence quote", "x failed", "no project   C1", "", " enter" + openButton, "", "API Error: 529"},
+		"D1":  {"recipe book", "$ commit ready", "no project   D1", "", " enter" + commitButton + "   c Clear", "", "feat: Add the index"},
+		"A10": {"Kiln", "+ unread", "P-004   A10", "", " enter" + openButton + "   p Project   c Mark read   R Fresh", "", saidHeading, "", "The kiln is booked for Friday."},
+		"A2":  {"Bread", "* working", "P-002   A2", "", " enter" + openButton + "   p Project   R Fresh", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list", "* working", "no project   AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle   Show w",
+			"seed list", "* working", "no project   AA1   seeds/ @ main", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Show",
 			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev",
 		},
-		"A1": {"tax forms", "o idle", "no project   A1", "", openButton + "  enter   Mark unread c", "", "Goal      We filed the forms."},
-		"E1": {"old notes", "? no report", "no project   E1", "", openButton + "  enter"},
+		"A1": {"tax forms", "o idle", "no project   A1", "", " enter" + openButton + "   c Mark unread", "", "Goal      We filed the forms."},
+		"E1": {"old notes", "? no report", "no project   E1", "", " enter" + openButton},
 	} {
 		detail := detailLines(detailOn(t, m, tab), detailWide, detailTall)
 		for i, line := range want {
@@ -65,7 +65,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if want := []string{
-		"  o idle", "  P-001   B1", "", "  " + openButton + "  enter   Project p   Needs you again c   Fresh R", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
+		"  o idle", "  P-001   B1", "", "  " + " enter" + openButton + "   p Project   c Needs you again   R Fresh", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
 	}; !slices.Equal(cleared[1:1+len(want)], want) {
 		t.Errorf("the detail of a cleared session reads:\n%s", strings.Join(cleared, "\n"))
 	}
@@ -252,7 +252,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		rex.Worker{Name: "bind", State: "working", Note: "page 3 of 9"}, rex.Worker{Name: "file them", State: "blocked"})
 	// The count is in words beside the label, and the names are under it, where its text starts.
 	if got, want := under(detail, workersLabel), []string{
-		"1 running, 2 wait, 1 idle   Hide w", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
+		"1 running, 2 wait, 1 idle   w Hide", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(detail, "\n"))
 	}
@@ -267,7 +267,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		"3 running, 2 wait":  append(atWork("a", "b", "c"), rex.Worker{Name: "d", State: "blocked"}, rex.Worker{Name: "e", State: "blocked"}),
 		"1 running, 1 idle":  {resting, {Name: "a", State: "working"}},
 	} {
-		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || strings.TrimSuffix(got[0], "   Hide w") != want {
+		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || strings.TrimSuffix(got[0], "   w Hide") != want {
 			t.Errorf("the count of %d workers reads %q, want %q", len(workers), got, want)
 		}
 	}
@@ -366,7 +366,7 @@ func workerTimes(t *testing.T) {
 		rex.Worker{Name: "press", State: "working", Since: ago(50 * time.Hour)},
 	)
 	if want := []string{
-		"2 running, 2 wait, 1 idle   Hide w",
+		"2 running, 2 wait, 1 idle   w Hide",
 		"!   9m  sort the receipts: approve Bash: mv",
 		"!       file them",
 		"*   3h  bind: page 3 of 9",
@@ -812,7 +812,7 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 		}
 	}
 	// An agent that is idle is one that the session gave work to.
-	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   Hide w", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
+	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   w Hide", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
 		t.Errorf("a shell beside an agent that is idle has %q", got)
 	}
 	if _, got := show(bare); !slices.Equal(got[1:], []string{"*  2h  count the cups"}) {

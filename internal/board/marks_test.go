@@ -62,7 +62,7 @@ func TestAMarkGoesToRex(t *testing.T) {
 	w.on.Pane, w.opts.Mark = "p1", r.mark
 	m := w.board(sessionsView)
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
-		if before, _, found := strings.Cut(line, "Mark read c"); found && y < m.height-1 {
+		if before, _, found := strings.Cut(line, "c Mark read"); found && y < m.height-1 {
 			m, _ = m.click(ansi.StringWidth(before), y)
 			if _, cmd := m.release(ansi.StringWidth(before), y); cmd != nil {
 				cmd()

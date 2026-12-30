@@ -120,7 +120,7 @@ func TestTheNameAndThePlaceHaveALineEach(t *testing.T) {
 		m.chosen = key(on.target)
 		detail := detailLines(m, detailWide, detailHigh)
 		if name := on.called(); ansi.StringWidth(name) > detailWide-detailEdge != strings.HasSuffix(detail[0], "...") ||
-			!strings.HasPrefix("  "+name, strings.TrimSuffix(detail[0], "...")) || detail[3] != "" || !strings.Contains(detail[4], "  enter") {
+			!strings.HasPrefix("  "+name, strings.TrimSuffix(detail[0], "...")) || detail[3] != "" || !strings.Contains(detail[4], " enter ") {
 			t.Errorf("%s: the detail starts with:\n%s", on.id, strings.Join(detail[:6], "\n"))
 		}
 		if on.id == "no tab" && detail[2] != "  no project" {
@@ -172,7 +172,7 @@ func TestADragLeavesTheButtonsOut(t *testing.T) {
 		"up to the name":           {last, end, left, top, longName + "\n! asks\nno project C1\n\nPaint the fence?", 4},
 		"down from the name":       {left, top, last, end, longName + "\n! asks\nno project C1\n\nPaint the fence?", 4},
 		"up to the buttons":        {last, end, left, buttons, "Paint the fence?", 1},
-		"down from the buttons":    {left, buttons, last, end, "Answer enter Clear c\n\nPaint the fence?", 2},
+		"down from the buttons":    {left, buttons, last, end, "enter Answer c Clear\n\nPaint the fence?", 2},
 		"the name to its end":      {left, top, m.width - 1, top, longName, 1},
 		"the first word of a name": {left, top, left + 2, top, "The", 1},
 	} {

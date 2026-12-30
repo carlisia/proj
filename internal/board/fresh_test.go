@@ -64,8 +64,8 @@ func TestFreshAsksWithoutACheckpoint(t *testing.T) {
 		"the key on a row":          {onTab(t, board, "B1"), key},
 		"the key on another tab":    {onTab(t, board, "B2"), key},
 		"the key on a card":         {press(onTab(t, board, "B1"), viewKey), key},
-		"the button of the detail":  {onTab(t, board, "B1"), click("Fresh " + freshKey)},
-		"the button of another tab": {onTab(t, board, "B2"), click("Fresh " + freshKey)},
+		"the button of the detail":  {onTab(t, board, "B1"), click(freshKey + " Fresh")},
+		"the button of another tab": {onTab(t, board, "B2"), click(freshKey + " Fresh")},
 		"the hint under the list":   {onTab(t, board, "B1"), click(freshKey + " fresh")},
 		"the hint under the cards":  {press(onTab(t, board, "B1"), viewKey), click(freshKey + " fresh")},
 	} {

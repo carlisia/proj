@@ -13,7 +13,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-const toDetail, toCard = "Details " + viewKey, "Project " + viewKey
+const toDetail, toCard = viewKey + " Details", viewKey + " Project"
 
 // cardRow returns the line of the actions of the selected card, without its sides, or "" for none.
 func cardRow(m model) string {
@@ -50,7 +50,7 @@ func TestTheSelectedCardLeadsToTheDetail(t *testing.T) {
 		case "-":
 			want = ""
 		default:
-			want = button + "  " + openKey + keyGap + toDetail
+			want = " " + openKey + button + keyGap + toDetail
 		}
 		if got := cardRow(on); got != want {
 			t.Errorf("%s: the card has %q, want %q:\n%s", name, got, want, screen)
@@ -88,7 +88,7 @@ func TestTheWayToTheOtherViewGoesFirst(t *testing.T) {
 		for _, tt := range []struct {
 			p         project.Project
 			all, less string
-		}{{ask, answerButton + "  enter   " + toDetail, answerButton + "  enter"}, {read, toDetail, ""}} {
+		}{{ask, " enter" + answerButton + "   " + toDetail, " enter" + strings.TrimRight(answerButton, " ")}, {read, toDetail, ""}} {
 			want := tt.all
 			if ansi.StringWidth(tt.all) > width-2*cardEdge {
 				want = tt.less
@@ -212,7 +212,7 @@ func TestAClickOnTheHint(t *testing.T) {
 		}
 	}
 	clipboard = ""
-	if done := letGoAt(dragTo(pressAt(list, x, y), x+6, y), x+6, y+1); done.view != sessionsView || !strings.HasPrefix(clipboard, "Project") {
+	if done := letGoAt(dragTo(pressAt(list, x, y), x+6, y), x+6, y+1); done.view != sessionsView || !strings.HasPrefix(clipboard, toCard) {
 		t.Errorf("a drag over %q copies %q on view %d", toCard, clipboard, done.view)
 	}
 	if len(*opened) > 0 {
