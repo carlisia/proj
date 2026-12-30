@@ -119,7 +119,7 @@ func TestAClickThatMovesTheCardsOpens(t *testing.T) {
 	cards.place(cards.all)
 	cards = update(cards, tea.WindowSizeMsg{Width: 100, Height: 24})
 	rows, _ := listBoard(t)
-	rows = update(rows, tea.WindowSizeMsg{Width: 100, Height: 20})
+	rows = update(rows, tea.WindowSizeMsg{Width: 100, Height: 16})
 	under := map[string]func(m model, y int) string{ // the key of what is on a line
 		"cards": func(m model, y int) string {
 			if column, card := m.at(5, y); card >= 0 {

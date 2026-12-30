@@ -297,16 +297,10 @@ func modelText(name string) string {
 	return strings.ToLower(name)
 }
 
-// isTall reports whether the row of a session has a second line and a stripe: that of one that
-// needs the user, and of one to read. A cleared one says so on its one line.
-func (s session) isTall() bool {
-	return s.state.needsYou() || s.state == stateUnread
-}
-
 // rowLines draws the row of a session in the list. In columns it has its name, its folder and
-// branch, the position of its tab, and its time in its state. One that isTall has a stripe in the
-// color of that state, and a line of what it asks or of what it said last. Any other has the mark
-// of its state where the stripe would be. The selected row has a ground of its own.
+// branch, the position of its tab, and its time in its state. One that needs the user has a stripe
+// in the color of its state, and a second line with that state and what it asks. Any other has the
+// mark of its state where the stripe would be. The selected row has a ground of its own.
 func (m model) rowLines(s session, width int, cols widths, picked bool) []string {
 	badge, muted := s.state.traits(), m.muted()
 	var ground color.Color
@@ -316,7 +310,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	ink := normal.Foreground(m.strong(s.state.wordHue()))
 	edge := span{badge.mark, ink}
 	switch {
-	case s.isTall():
+	case s.state.needsYou():
 		edge = span{"\u2502", normal.Foreground(m.strong(badge.hue))}
 	case s.state == stateWorking:
 		edge.text = spinner[m.frame%len(spinner)]
@@ -352,18 +346,10 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 		left = append(left, span{s.tab, muted})
 	}
 	lines := []string{row(width, ground, left, right)}
-	if !s.isTall() {
+	if !s.state.needsYou() {
 		return lines
 	}
-	under := []span{edge, {" ", normal}}
-	if said := cmp.Or(s.did.Text, s.did.Goal); s.state == stateUnread && said != "" {
-		under = append(under, span{said, muted})
-	} else {
-		under = append(under, span{badge.mark + " " + badge.word, ink})
-		if s.state.needsYou() {
-			under = append(under, span{"  " + s.preview(), normal})
-		}
-	}
+	under := []span{edge, {" ", normal}, {badge.mark + " " + badge.word, ink}, {"  " + s.preview(), normal}}
 	return append(lines, row(width, ground, under, []span{{" ", normal}}))
 }
 
@@ -468,7 +454,7 @@ func (m model) listing(width, height, picked int) (entries []entry, from, to int
 		var lines []string
 		g := m.groupAt(i)
 		starts := i == 0 || g != m.groupAt(i-1)
-		if i > 0 && (starts || s.isTall() || m.rows[i-1].isTall()) {
+		if i > 0 && (starts || s.state.needsYou() || m.rows[i-1].state.needsYou()) {
 			lines = append(lines, "")
 		}
 		gaps = append(gaps, len(lines))

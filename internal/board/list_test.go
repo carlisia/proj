@@ -51,7 +51,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	}
 }
 
-// A row is as high as its state calls for: two lines for one to answer or to read, with an empty
+// A row is as high as its state calls for: two lines for one that needs the user, with an empty
 // line on both sides, and one for any other.
 func TestListRows(t *testing.T) {
 	m, _ := listBoard(t)
@@ -68,8 +68,8 @@ func TestListRows(t *testing.T) {
 		spinner[0] + " Bread A2",
 		spinner[0] + " seed list  4 workers, 1 waits seeds/ @ main AA1", "",
 		"UNREAD 2",
-		"\u2502 Kiln A10", "\u2502 The kiln is booked for Friday.", "",
-		"\u2502 choir notes F1", "\u2502 + unread", "",
+		"+ Kiln A10",
+		"+ choir notes F1", "",
 		"IDLE 1",
 		"o tax forms A1", "",
 		"UNKNOWN 1",
@@ -83,14 +83,65 @@ func TestListRows(t *testing.T) {
 	}
 
 	// No row says the goal of its session, its step, its model or the number of its project: the
-	// detail of the session does. Nor does one that says nothing of its own say its last message.
+	// detail of the session does. Nor does one that needs nobody say its last message.
 	for session, did := range look.did {
 		did.Model = "Opus 5.6"
 		look.did[session] = did
 	}
-	for _, said := range []string{"We're building the shed", "We filed the forms.", "Kneading now.", "Read recipe.md", "opus 5.6", "P-001", "watch the tray", "count the seeds", "sort the packets"} {
+	for _, said := range []string{"We're building the shed", "We filed the forms.", "Kneading now.", "The kiln is booked", "Read recipe.md", "opus 5.6", "P-001", "watch the tray", "count the seeds", "sort the packets"} {
 		if out := listText(update(m, look)); strings.Contains(out, said) {
 			t.Errorf("the list says %q:\n%s", said, out)
+		}
+	}
+}
+
+// An unread session has one line and its mark, whether its turn ended or the user marked it, selected
+// or not, in every size and on either ground. The next one is on the line under it, and a click on a
+// line selects the session that is there.
+func TestAnUnreadRowIsOneLine(t *testing.T) {
+	m, _ := listBoard(t)
+	look := listLook()
+	look.sessions["s10"] = rex.OpenSession{Label: "F1 - choir notes", State: "done"}
+	m = press(update(m, look), "G", "k")
+	if m = press(m, clearKey); chosenTab(m) != "A1" || tabs(m) != "B1 C1 D1 A2 AA1 A1 A10 F1 E1" {
+		t.Fatalf("after marking the tax forms: %s selected of %s", chosenTab(m), tabs(m))
+	}
+	for _, ground := range []color.Color{color.Black, color.White} {
+		m := update(m, tea.BackgroundColorMsg{Color: ground})
+		r, g, b, _ := m.deepGround().RGBA()
+		filled := groundOf(color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 0xff})
+		for _, width := range []int{36, 100, 200} {
+			for _, height := range []int{12, 24, 40} {
+				m := update(m, tea.WindowSizeMsg{Width: width, Height: height})
+				for picked := range m.rows {
+					m.choose(picked)
+					text, cells := strings.Split(listText(m), "\n"), screenCells(m.render())
+					seen, last := 0, 0 // how many unread rows show, and the line of the latest
+					for y := range text {
+						i, _ := m.rowAt(1, y)
+						if i < 0 || m.rows[i].state != stateUnread {
+							continue
+						}
+						if seen++; seen > 1 && y != last+1 {
+							t.Errorf("%dx%d: line %d has an unread row, and the one before is on line %d:\n%s", width, height, y, last, strings.Join(text, "\n"))
+						}
+						last = y
+						if want := "+ " + m.rows[i].called() + " "; !strings.HasPrefix(text[y]+" ", want) || cells[y][0].ink != inkOf(m.strong(green)) {
+							t.Errorf("%dx%d on %v: line %d is %q in %q, want %q in green", width, height, ground, y, text[y], cells[y][0].ink, want)
+						}
+						if isFilled := cells[y][0].ground == filled; isFilled != (i == picked) {
+							t.Errorf("%dx%d on %v: line %d has row %d, filled: %v, with row %d selected", width, height, ground, y, i, isFilled, picked)
+						}
+						clicked := update(m, tea.MouseClickMsg{X: 1, Y: y, Button: tea.MouseLeft})
+						if clicked.row() != i {
+							t.Errorf("%dx%d: a click on line %d selects row %d, want %d", width, height, y, clicked.row(), i)
+						}
+					}
+					if m.rows[picked].state == stateUnread && seen == 0 || height == 40 && seen != 3 {
+						t.Errorf("%dx%d: with row %d selected %d unread rows show:\n%s", width, height, picked, seen, strings.Join(text, "\n"))
+					}
+				}
+			}
 		}
 	}
 }
@@ -144,8 +195,8 @@ func TestListRowCountsWorkers(t *testing.T) {
 	}
 }
 
-// The text of a row is without the marks of Markdown, on the list as on a card: what a session
-// asks, and what it said last. The marks of a command or a name are its own, and they stay.
+// What a session asks is without the marks of Markdown, on the list as on a card, and so is what it
+// said last on a card. The marks of a command or a name are its own, and they stay.
 func TestPreviewsHaveNoMarkdown(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
@@ -161,12 +212,14 @@ func TestPreviewsHaveNoMarkdown(t *testing.T) {
 	command.State, command.Kind, command.Message = "blocked", "permission", "approve Bash: grep -v '^# ' **/*.md `which_file`"
 	look.sessions["s8"] = command
 	m = update(m, look)
-	for name, on := range map[string]string{"the list": listText(update(m, tea.WindowSizeMsg{Width: 169, Height: 40})), "the cards": ansi.Strip(onProjects(update(m, tea.WindowSizeMsg{Width: 300, Height: 40})).render())} {
-		for _, want := range []string{"Paint both doors of the shed?", "The kiln is hot, see the log for bake_all_day."} {
-			if !strings.Contains(on, want) {
-				t.Errorf("%s has no line %q:\n%s", name, want, on)
-			}
+	cards := ansi.Strip(onProjects(update(m, tea.WindowSizeMsg{Width: 300, Height: 40})).render())
+	for _, want := range []string{"Paint both doors of the shed?", "The kiln is hot, see the log for bake_all_day."} {
+		if !strings.Contains(cards, want) {
+			t.Errorf("the cards have no line %q:\n%s", want, cards)
 		}
+	}
+	if want, list := "! asks  Paint both doors of the shed?", listText(update(m, tea.WindowSizeMsg{Width: 169, Height: 40})); !strings.Contains(list, want) || strings.Contains(list, "The kiln is hot") {
+		t.Errorf("the list has no line %q, or has what an unread session said:\n%s", want, list)
 	}
 	if want := "! asks  " + command.Message; !strings.Contains(listText(m), want) {
 		t.Errorf("the list has no line %q:\n%s", want, listText(m))
@@ -175,7 +228,7 @@ func TestPreviewsHaveNoMarkdown(t *testing.T) {
 
 // Every name is in the usual weight, whatever its session does, and so is all other text of the list.
 // A color shows a state, and only the selected row has a ground, which is behind its stripe too. A
-// stripe is a thin line in the first column, on both lines of a row.
+// stripe is a thin line in the first column, on both lines of a row that needs the user.
 func TestListHasOneColorAndOneGround(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
@@ -201,7 +254,7 @@ func TestListHasOneColorAndOneGround(t *testing.T) {
 				for y, cells := range screenCells(strings.Join(lines, "\n")) {
 					for x, c := range cells {
 						isName := y == 0 && x >= cardEdge && x < cardEdge+len(s.called())
-						stripe := x == 0 && s.isTall()
+						stripe := x == 0 && s.state.needsYou()
 						want := ""
 						if r, g, b, _ := m.deepGround().RGBA(); picked {
 							want = groundOf(color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 0xff})
