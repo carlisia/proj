@@ -74,8 +74,10 @@ Optional:
   - Git, to clear "commit ready" on the board once you commit
 
 Environment:
-  REXPROJ      Directory that holds "01 Projects" (required)
-  PROJ_NOTIFY  Command the board runs when a session needs you
+  REXPROJ            Directory that holds "01 Projects" (required for the
+                     board and for every command on projects)
+  PROJ_NOTIFY        Command the board runs when a session needs you
+  CLAUDE_CONFIG_DIR  Claude Code's own directory, if it is not ~/.claude
 
 Files:
   $REXPROJ/01 Projects/             Folders named "P-<number> <title>"
@@ -86,4 +88,8 @@ Files:
                                     of its own
   <project>/README.md               The only project file proj writes:
                                     status, rank, session, checkpoint, and
-                                    when it was done`
+                                    when it was done
+  ~/Library/Caches/proj/            What the board remembers, the workers and
+                                    the usage limits
+  ~/.claude/skills/proj/            The /proj skill, once "proj skill setup"
+                                    has installed it`

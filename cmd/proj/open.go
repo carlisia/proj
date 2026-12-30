@@ -33,8 +33,8 @@ func openCmd() *cobra.Command {
 			"To resume goes on with the same conversation, in its tab when it is open. A fresh\n" +
 			"session is another conversation for the same project, which reads the project's\n" +
 			"checkpoint first if there is one: the notes that the /proj skill writes about\n" +
-			"where the work stands. A project whose session cannot be resumed, or that has\n" +
-			"none, starts fresh by itself.",
+			"where the work stands. When the transcript of the session is gone, the session\n" +
+			"before it is resumed. A numbered project that has neither starts fresh by itself.",
 		Example: "  proj open 26\n" +
 			"  proj open 21 nvim       # number plus part of the title\n" +
 			"  proj open work/26       # in a category that the board did not show last\n" +
