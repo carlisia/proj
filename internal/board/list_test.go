@@ -226,7 +226,8 @@ func TestPreviewsHaveNoMarkdown(t *testing.T) {
 	}
 }
 
-// Every name is in the usual weight, whatever its session does, and so is all other text of the list.
+// The name of a project's session is bold and every other name is in the usual weight, whatever its
+// session does, and so is all other text of the list.
 // A color shows a state, and only the selected row has a ground, which is behind its stripe too. A
 // stripe is a thin line in the first column, on both lines of a row that needs the user.
 func TestListHasOneColorAndOneGround(t *testing.T) {
@@ -268,8 +269,8 @@ func TestListHasOneColorAndOneGround(t *testing.T) {
 						if c.text == " " || stripe {
 							continue
 						}
-						if strings.HasPrefix(c.attributes, "1 ") {
-							t.Fatalf("on %v, row %d: %+v at %d of line %d is bold", ground, i, c, x, y)
+						if isBold := strings.HasPrefix(c.attributes, "1 "); isBold != (isName && !isNoProject(s.project)) {
+							t.Fatalf("on %v, row %d: %+v at %d of line %d is bold: %v", ground, i, c, x, y, isBold)
 						}
 						isState := x == 0 || y == 1 && s.state.needsYou() && x < cardEdge+len(s.state.traits().mark+" "+s.state.traits().word)
 						waits := s.waiting > 0 && y == 0 && c.ink == inkOf(m.strong(yellow))

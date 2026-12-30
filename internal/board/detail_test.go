@@ -40,16 +40,16 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 
 	// Each has the name, the state and the place of its session first, and then these.
 	for tab, want := range map[string][]string{
-		"C1":  {"fence quote", "x failed", "C1", "", openButton + "  enter", "", "API Error: 529"},
-		"D1":  {"recipe book", "$ commit ready", "D1", "", commitButton + "  enter   Clear c", "", "feat: Add the index"},
+		"C1":  {"fence quote", "x failed", "no project   C1", "", openButton + "  enter", "", "API Error: 529"},
+		"D1":  {"recipe book", "$ commit ready", "no project   D1", "", commitButton + "  enter   Clear c", "", "feat: Add the index"},
 		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R   Mark read c   Project p", "", saidHeading, "", "The kiln is booked for Friday."},
 		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R   Project p", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list", "* working", "AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle   Show w",
+			"seed list", "* working", "no project   AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle   Show w",
 			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev",
 		},
-		"A1": {"tax forms", "o idle", "A1", "", openButton + "  enter   Mark unread c", "", "Goal      We filed the forms."},
-		"E1": {"old notes", "? no report", "E1", "", openButton + "  enter"},
+		"A1": {"tax forms", "o idle", "no project   A1", "", openButton + "  enter   Mark unread c", "", "Goal      We filed the forms."},
+		"E1": {"old notes", "? no report", "no project   E1", "", openButton + "  enter"},
 	} {
 		detail := detailLines(detailOn(t, m, tab), detailWide, detailTall)
 		for i, line := range want {
@@ -755,7 +755,7 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	// No model has a color, that of the session included, on a known background too.
 	for name, on := range map[string]model{"unknown": on, "black": update(on, tea.BackgroundColorMsg{Color: color.Black})} {
 		drawn := detailDrawn(on, detailWide, detailHigh)
-		for _, model := range []string{"A1   fable 5.2", "opus 5.6", "sonnet 5.6"} {
+		for _, model := range []string{"no project   A1   fable 5.2", "opus 5.6", "sonnet 5.6"} {
 			if !strings.Contains(drawn, on.muted().Render(model)) {
 				t.Errorf("on a background that is %s the detail lacks a muted %q:\n%q", name, model, drawn)
 			}

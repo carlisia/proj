@@ -294,15 +294,16 @@ func (m model) buttonsAt(height int) int {
 }
 
 // whereabouts is where a session is, in one line of a width: the number of its project with the
-// category, its tab, its folder and its model. Where it is too long the model is cut first, and then
+// category, or that it has no project, its tab, its folder and its model. Where it is too long the model is cut first, and then
 // the folder and the category, before the tab and the number.
 func (m model) whereabouts(s session, width int) string {
 	const dots = "..."
 	join := func(parts ...string) string {
 		return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), keyGap)
 	}
-	number, category := "", ""
+	number, category := noProject, ""
 	if !isNoProject(s.project) {
+		number = ""
 		if parts := namePattern.FindStringSubmatch(claude.Shown(s.project.Name)); parts != nil {
 			number = parts[1]
 		}

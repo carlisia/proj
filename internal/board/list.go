@@ -353,7 +353,11 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	return append(lines, row(width, ground, under, []span{{" ", normal}}))
 }
 
-// nameSpans is the name of a session on its row, in a room, and after it what runs beside the
+// noProject is what the detail has in place of a project's number for a session of no project.
+const noProject = "no project"
+
+// nameSpans is the name of a session on its row, in a room, in bold when the session is a project's,
+// as the title of its card is, and after it what runs beside the
 // session, and that the user cleared it or that the board does not know its state, or that its
 // tab closes once it has saved a checkpoint. The name is
 // cut first, down to minNameWidth.
@@ -375,7 +379,11 @@ func (m model) nameSpans(s session, room int) []span {
 	}
 	beside = append(beside, note...)
 	name = ansi.Truncate(name, max(least, room-spanWidth(beside)), "...")
-	return clip(append([]span{{name, normal}}, beside...), room)
+	weight := normal
+	if !isNoProject(s.project) {
+		weight = bold
+	}
+	return clip(append([]span{{name, weight}}, beside...), room)
 }
 
 // beside counts the workers of a session on its row, after its name: all that it has, as its detail
