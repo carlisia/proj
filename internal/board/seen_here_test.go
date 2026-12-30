@@ -97,66 +97,26 @@ func TestTheNextTurnIsUnread(t *testing.T) {
 	}
 }
 
-// A session that was cleared is read by the same sign, counted from the clearing. The key
-// that clears it is none, and neither are those that go to a board, over it or beside it.
-func TestAClearedSessionIsReadWhereItIs(t *testing.T) {
-	for _, tt := range []struct {
-		what            string
-		hidden, onBoard bool // while the board has the keys
-	}{{"a board over it", true, true}, {"a board beside it", false, true}, {"a board elsewhere", false, false}} {
-		file := filepath.Join(t.TempDir(), "seen.json")
-		m, pick := clearBoard(t, Options{SeenFile: file})
-		asked := time.Now().Add(-time.Hour)
-		sees := func(m model, at, used time.Time, hidden, onBoard bool) model {
-			return update(m, sessionsMsg{at: at, used: used, sessions: map[string]rex.OpenSession{
-				"s1": {State: "blocked", Message: "ok?", Since: asked, Active: true, Front: true, Hidden: hidden, OnBoard: onBoard},
-			}})
-		}
-		now := time.Now()
-		m = sees(m, now.Add(-time.Second), now.Add(-time.Second), tt.hidden, tt.onBoard)
-		m = press(pick(onProjects(m), "P-001 a"), clearKey)
-		is := func(when string, want state) {
-			t.Helper()
-			if s := m.looked["s1"]; s.state != want || !s.cleared {
-				t.Errorf("%s, %s: %s, cleared %v, want %s", tt.what, when, s.state, s.cleared, want)
-			}
-		}
-		is("right after", stateUnread)
-		now = time.Now()
-		m = sees(m, secondsAfter(now, 2), now, tt.hidden, tt.onBoard)
-		is("with the press of the key", stateUnread)
-		if tt.onBoard {
-			m = sees(m, secondsAfter(now, 9), secondsAfter(now, 8), tt.hidden, tt.onBoard)
-			is("with keys on the board", stateUnread)
-			m = sees(m, secondsAfter(now, 12), secondsAfter(now, 11), false, false)
-			is("with the key that left the board", stateUnread)
-		}
-		m = sees(m, secondsAfter(now, 30), secondsAfter(now, 29), false, false)
-		is("with a use there", stateIdle)
-	}
-}
-
-// A board that does not keep when a session was cleared leaves a record without that time. Such
-// a session is seen by the other signs alone, and the record is read as before.
-func TestAClearingOfNoKnownTime(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "seen.json")
+// The records of a clearing that other boards leave can lack its time, or that it was seen. The
+// session is idle and cleared by each, wherever the user is.
+func TestAClearingOfAnotherBoard(t *testing.T) {
 	asked := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	one := session{reported: stateAsks, message: "ok?", since: asked}
-	text := fmt.Sprintf(`{"s1":{"since":%q,"cleared":%q}}`, asked.Format(time.RFC3339), waitOf(one))
-	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m, _ := clearBoard(t, Options{SeenFile: file})
-	for i, step := range []struct {
-		active bool
-		want   state
-	}{{true, stateUnread}, {true, stateUnread}, {false, stateUnread}, {true, stateIdle}} {
-		at := asked.Add(time.Duration(i+1) * time.Minute)
-		m = update(m, sessionsMsg{at: at, used: at, sessions: map[string]rex.OpenSession{
-			"s1": {State: "blocked", Message: "ok?", Since: asked, Active: step.active, Front: step.active},
-		}})
-		if s := m.looked["s1"]; !s.cleared || s.state != step.want {
-			t.Errorf("look %d: cleared %v and %s, want %s", i+1, s.cleared, s.state, step.want)
+	wait := waitOf(session{reported: stateAsks, message: "ok?", since: asked})
+	for _, more := range []string{"", `,"left":true`, `,"seen":true`, `,"cleared_at":"` + asked.Format(time.RFC3339) + `"`} {
+		file := filepath.Join(t.TempDir(), "seen.json")
+		text := fmt.Sprintf(`{"s1":{"since":%q,"cleared":%q%s}}`, asked.Format(time.RFC3339), wait, more)
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m, _ := clearBoard(t, Options{SeenFile: file})
+		for i, active := range []bool{true, false, true} {
+			at := asked.Add(time.Duration(i+1) * time.Minute)
+			m = update(m, sessionsMsg{at: at, used: at, sessions: map[string]rex.OpenSession{
+				"s1": {State: "blocked", Message: "ok?", Since: asked, Active: active, Front: active},
+			}})
+			if s := m.looked["s1"]; !s.cleared || s.state != stateIdle {
+				t.Errorf("%s: look %d: cleared %v and %s, want idle", text, i+1, s.cleared, s.state)
+			}
 		}
 	}
 }
@@ -199,7 +159,7 @@ func TestALookAsksForTheLastUse(t *testing.T) {
 			look(0, "again")
 			if tt.open.State == "blocked" {
 				m = press(pick(onProjects(m), "P-001 a"), clearKey)
-				look(1, "once it was cleared")
+				look(0, "once it was cleared")
 			}
 			continue
 		}

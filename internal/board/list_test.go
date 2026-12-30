@@ -432,11 +432,11 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	}
 
 	m = press(m, "g", clearKey)
-	if chosenTab(m) != "B1" || tabs(m) != "D1 A2 C1 AA1 A10 B1 A1 E1" {
+	if chosenTab(m) != "B1" || tabs(m) != "D1 A2 C1 AA1 A10 A1 B1 E1" {
 		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"SESSIONS 8  ! 1  * 3  + 2  o 1  ", "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
+	for _, want := range []string{"SESSIONS 8  ! 1  * 3  + 1  o 2  ", "o Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
 		if !strings.Contains(viewsText(m)+out, want) {
 			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
 		}
@@ -445,7 +445,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	// What it asks is in the detail, under its label, and no longer on the row.
 	rows := strings.Split(listText(m), "\n")
 	at := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, "Garden shed") })
-	if at < 0 || !strings.HasPrefix(rows[at], "+ Garden shed  "+clearedNote) || strings.TrimSpace(rows[at+1]) != "" {
+	if at < 0 || !strings.HasPrefix(rows[at], "o Garden shed  "+clearedNote) || strings.TrimSpace(rows[at+1]) != "" {
 		t.Errorf("the cleared row and the one under it are:\n%s", strings.Join(rows[max(at, 0):], "\n"))
 	}
 	if list := strings.Join(rows[m.headerHeight():m.headerHeight()+m.bodyHeight()], "\n"); strings.Contains(list, "Paint it green?") || strings.Count(list, clearedNote) != 1 {
@@ -462,7 +462,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	shed, _ := m.chosenRow()
 	for width := 34; width <= 120; width++ {
 		lines := m.rowLines(shed, width, m.widths(width), false)
-		if text := ansi.Strip(lines[0]); len(lines) != 1 || lipgloss.Width(lines[0]) != width || !strings.HasPrefix(text, "+ Garden shed  "+clearedNote+"  ") {
+		if text := ansi.Strip(lines[0]); len(lines) != 1 || lipgloss.Width(lines[0]) != width || !strings.HasPrefix(text, "o Garden shed  "+clearedNote+"  ") {
 			t.Fatalf("in %d columns the cleared row has %d lines, the first %d wide:\n%s", width, len(lines), lipgloss.Width(lines[0]), text)
 		}
 	}

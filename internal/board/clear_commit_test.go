@@ -2,6 +2,7 @@ package board
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -107,7 +108,7 @@ func is(t *testing.T, what string, m model, want state, cleared bool) {
 	}
 }
 
-// In both views, clearKey clears a ready commit as it does a question: the session is unread and
+// In both views, clearKey clears a ready commit as it does a question: the session is idle and
 // says that it was cleared, nothing counts it as one that needs the user, and the key again takes
 // that back. The footer and the detail offer the key for each.
 func TestAReadyCommitCanBeCleared(t *testing.T) {
@@ -122,11 +123,11 @@ func TestAReadyCommitCanBeCleared(t *testing.T) {
 			t.Errorf("the detail has no button to clear with:\n%s", out)
 		}
 		m = w.press(m, clearKey)
-		is(t, "cleared", m, stateUnread, true)
+		is(t, "cleared", m, stateIdle, true)
 		m = w.look(m)
-		is(t, "at the next look", m, stateUnread, true)
+		is(t, "at the next look", m, stateIdle, true)
 		out := ansi.Strip(m.render())
-		for _, want := range []string{"+ unread", clearedNote, readyTitle, "+ 1  o"} {
+		for _, want := range []string{"o idle", clearedNote, readyTitle, "+ 0  o 1"} {
 			if !strings.Contains(closer(out), want) && !strings.Contains(out, want) {
 				t.Errorf("view %d: cleared, the board lacks %q:\n%s", up, want, out)
 			}
@@ -137,7 +138,7 @@ func TestAReadyCommitCanBeCleared(t *testing.T) {
 		if next := w.press(m, needsYouKey); !strings.Contains(next.message, "nothing needs you") {
 			t.Errorf("view %d: n goes to a cleared commit, and says %q", up, next.message)
 		}
-		is(t, "on a later board", w.board(t, up), stateUnread, true)
+		is(t, "on a later board", w.board(t, up), stateIdle, true)
 		m = w.look(w.press(m, clearKey))
 		is(t, "taken back", m, stateCommit, false)
 		is(t, "taken back, on a later board", w.board(t, up), stateCommit, false)
@@ -167,21 +168,21 @@ func TestAClearedCommitLastsUntilALaterMessage(t *testing.T) {
 	said := w.did
 	pane := w.open["s1"]
 	for _, step := range []struct {
-		what string
-		does func()
-		want state
+		what    string
+		does    func()
+		cleared bool
 	}{
-		{"the commit is made", func() { w.made = true }, stateIdle},
-		{"its branch is left", func() { w.made = false }, stateUnread},
-		{"a look misses the message", func() { w.did = claude.Activity{} }, stateIdle},
-		{"the next one has it", func() { w.did = said }, stateUnread},
-		{"Rex could not tell the state", func() { w.open["s1"] = rex.OpenSession{Claude: "s1"} }, stateUnread},
-		{"the session was resumed", func() { pane.Since = pane.Since.Add(time.Minute); w.open["s1"] = pane }, stateUnread},
+		{"the commit is made", func() { w.made = true }, false},
+		{"its branch is left", func() { w.made = false }, true},
+		{"a look misses the message", func() { w.did = claude.Activity{} }, false},
+		{"the next one has it", func() { w.did = said }, true},
+		{"Rex could not tell the state", func() { w.open["s1"] = rex.OpenSession{Claude: "s1"} }, true},
+		{"the session was resumed", func() { pane.Since = pane.Since.Add(time.Minute); w.open["s1"] = pane }, true},
 	} {
 		step.does()
 		m = w.look(m)
-		is(t, step.what, m, step.want, step.want == stateUnread)
-		is(t, step.what+", on a later board", w.board(t, projectsView), step.want, step.want == stateUnread)
+		is(t, step.what, m, stateIdle, step.cleared)
+		is(t, step.what+", on a later board", w.board(t, projectsView), stateIdle, step.cleared)
 	}
 	if len(w.given) != 0 {
 		t.Errorf("the boards gave notices: %v", w.given)
@@ -215,16 +216,16 @@ func TestClearingACommitShowsTheQuestionBehindIt(t *testing.T) {
 		w.made = false
 
 		m = w.look(w.press(w.look(m), clearKey))
-		is(t, "both cleared", m, stateUnread, true)
+		is(t, "both cleared", m, stateIdle, true)
 		second = w.look(second)
-		is(t, "both, on the other board", second, stateUnread, true)
+		is(t, "both, on the other board", second, stateIdle, true)
 		w.made = true
 		m, second = w.look(m), w.look(second)
-		is(t, "both, and the commit made", m, stateUnread, true)
-		is(t, "both, and the commit made, on the other board", second, stateUnread, true)
+		is(t, "both, and the commit made", m, stateIdle, true)
+		is(t, "both, and the commit made, on the other board", second, stateIdle, true)
 		w.made = false
 		m = w.look(m)
-		is(t, "both, and the branch left", m, stateUnread, true)
+		is(t, "both, and the branch left", m, stateIdle, true)
 
 		m = w.look(w.press(m, clearKey))
 		is(t, "both taken back", m, stateCommit, false)
@@ -339,11 +340,12 @@ func TestClearKeyOnceTheCommitIsMade(t *testing.T) {
 	m = w.press(w.look(m), clearKey)
 	is(t, "the question taken back", m, stateAsks, false)
 	is(t, "at the next look", w.look(m), stateAsks, false)
-	is(t, "cleared again", w.look(w.press(m, clearKey)), stateUnread, true)
+	is(t, "cleared again", w.look(w.press(m, clearKey)), stateIdle, true)
 }
 
-// A cleared commit is seen like any unread session, counted from the clearing, and by opening it.
-func TestAClearedCommitIsUnreadUntilItsTabIsSeen(t *testing.T) {
+// A cleared commit is idle, and stays cleared whether the user goes to its tab, comes back to it, or
+// opens it from the board.
+func TestAClearedCommitStaysIdleWhereverTheUserIs(t *testing.T) {
 	for _, asks := range []bool{false, true} {
 		w := newOfferWorld(t)
 		keys := []string{clearKey}
@@ -351,27 +353,16 @@ func TestAClearedCommitIsUnreadUntilItsTabIsSeen(t *testing.T) {
 			w.asking()
 			keys = append(keys, clearKey)
 		}
-		up := func(active bool) {
+		m := w.press(w.board(t, projectsView), keys...)
+		is(t, "cleared", m, stateIdle, true)
+		m = w.look(update(m, openedMsg{key: key(m.all[0])}))
+		is(t, "opened from the board", m, stateIdle, true)
+		for _, active := range []bool{true, false, true} {
 			s := w.open["s1"]
 			s.Active = active
 			w.open["s1"] = s
-		}
-		up(true)
-		m := w.press(w.board(t, projectsView), keys...)
-		opened := w.look(update(m, openedMsg{key: key(m.all[0])}))
-		if got := opened.looked["s1"]; got.state != stateIdle || !got.cleared {
-			t.Errorf("asks %v: opened from the board, it is %q, cleared %v", asks, got.state, got.cleared)
-		}
-		m = w.press(w.look(opened), clearKey) // takes it back
-		m = w.press(w.look(m), keys...)
-		for _, step := range []struct {
-			active bool
-			want   state
-		}{{true, stateUnread}, {false, stateUnread}, {true, stateIdle}, {false, stateIdle}} {
-			up(step.active)
-			if m = w.look(m); m.looked["s1"].state != step.want || !m.looked["s1"].cleared {
-				t.Errorf("asks %v: with its tab up %v it is %q, cleared %v; want %q", asks, step.active, m.looked["s1"].state, m.looked["s1"].cleared, step.want)
-			}
+			m = w.look(m)
+			is(t, fmt.Sprintf("asks %v, with its tab up %v", asks, active), m, stateIdle, true)
 		}
 	}
 }
@@ -407,7 +398,9 @@ func earlierLook(t *testing.T, w *offerWorld) (shows state) {
 		}
 		if was.Cleared != "" {
 			if shows == stateAsks && waitOf(one) == was.Cleared {
-				shows = stateUnread
+				if shows = stateUnread; was.Seen {
+					shows = stateIdle
+				}
 				continue
 			}
 			delete(all, id)
@@ -448,13 +441,13 @@ func TestAnEarlierBoardKeepsAClearedCommit(t *testing.T) {
 				t.Errorf("asks %v: the earlier board shows %q", asks, shows)
 			}
 			m = w.look(m)
-			is(t, "beside an earlier board", m, stateUnread, true)
+			is(t, "beside an earlier board", m, stateIdle, true)
 		}
-		is(t, "on a later board", w.board(t, projectsView), stateUnread, true)
+		is(t, "on a later board", w.board(t, projectsView), stateIdle, true)
 		w.made = true
 		earlierLook(t, w)
 		m = w.look(m)
-		if want := stateUnread; asks {
+		if want := stateIdle; asks {
 			is(t, "the commit made", m, want, true)
 			if shows := earlierLook(t, w); shows != want {
 				t.Errorf("once the commit is made the earlier board shows %q, want %q", shows, want)
@@ -472,7 +465,7 @@ func TestAnEarlierBoardsClearingHolds(t *testing.T) {
 	m := w.press(w.board(t, projectsView), clearKey, clearKey)
 	w.made = true
 	m = w.look(m)
-	is(t, "the question", m, stateUnread, true)
+	is(t, "the question", m, stateIdle, true)
 	records := seenRecords(t, w.file)
 	delete(records, "s1") // as clearKey does there
 	data, err := json.Marshal(records)
@@ -522,34 +515,6 @@ func TestALookWithNothingNewWritesNothing(t *testing.T) {
 			}
 			if !os.SameFile(before, after) {
 				t.Errorf("asks %v: %s, the next look writes the file again", asks, what)
-			}
-		}
-	}
-}
-
-// A cleared commit is read by a use of Rex with its tab in sight, counted from the clearing.
-func TestAClearedCommitIsReadWhereItIs(t *testing.T) {
-	for _, asks := range []bool{false, true} {
-		w := newOfferWorld(t)
-		tab := w.open["s1"]
-		tab.Active, tab.Front = true, true
-		w.open["s1"] = tab
-		keys := []string{clearKey}
-		if asks {
-			w.asking()
-			keys = append(keys, clearKey)
-		}
-		m := w.press(w.board(t, projectsView), keys...)
-		now := time.Now()
-		for _, step := range []struct {
-			used int
-			want state
-		}{{-60, stateUnread}, {0, stateUnread}, {29, stateIdle}} {
-			found := m.loadSessions()().(sessionsMsg)
-			found.at, found.used = secondsAfter(now, step.used+1), secondsAfter(now, step.used)
-			m = update(m, found)
-			if s := m.looked["s1"]; s.state != step.want || !s.cleared {
-				t.Errorf("asks %v, used %d seconds after: %s, cleared %v, want %s", asks, step.used, s.state, s.cleared, step.want)
 			}
 		}
 	}

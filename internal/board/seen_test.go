@@ -154,7 +154,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	idles := func(what string, m model) {
 		t.Helper()
 		out := viewsText(m) + "\n" + aboveFloor(m)
-		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, "PROJECTS 2  ! 1  * 0  + 1  o 0\n"} {
+		for _, want := range []string{"o idle", "approve Bash: ls", clearedNote, "PROJECTS 2  ! 1  * 0  + 0  o 1\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: the board lacks %q:\n%s", what, want, out)
 			}
@@ -311,7 +311,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 	m = press(m, clearKey)
 	m = update(m, m.loadSessions()())
-	if out := aboveFloor(m); m.count(needsYou) != 0 || !strings.Contains(out, "+ unread") || !strings.Contains(out, "Want the rest?") {
+	if out := aboveFloor(m); m.count(needsYou) != 0 || !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
 		t.Errorf("cleared, %d need you:\n%s", m.count(needsYou), out)
 	}
 	next, cmd := m.press("enter")
@@ -326,7 +326,6 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	if !m.looked["s1"].cleared || m.count(needsYou) != 0 {
 		t.Errorf("after it was opened, the card is cleared: %v, and %d need you", m.looked["s1"].cleared, m.count(needsYou))
 	}
-	// Opening it from the board is a way to see it, as for any unread card.
 	if out := ansi.Strip(m.renderCard(m.all[0], 40, false)); !strings.Contains(out, "o idle") || !strings.Contains(out, "Want the rest?") {
 		t.Errorf("after it was opened, the card is not idle with what it asks:\n%s", out)
 	}
@@ -337,10 +336,9 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	}
 }
 
-// A cleared card is unread, and is seen like any unread one, counted from the clearing: it
-// stays unread while its tab has been up ever since, and is idle once the user has left that
-// tab and come back.
-func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
+// A cleared card is idle and says that it was cleared, whether its tab has been up ever since, or
+// the user has left that tab and come back.
+func TestClearedCardStaysIdleWhereverTheUserIs(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
 	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
 	m, pick := clearBoard(t, opts)
@@ -368,9 +366,9 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 		active bool
 		want   string
 	}{
-		{"right after, with its tab up", true, "+ unread"},
-		{"its tab is still up", true, "+ unread"},
-		{"the user went elsewhere", false, "+ unread"},
+		{"right after, with its tab up", true, "o idle"},
+		{"its tab is still up", true, "o idle"},
+		{"the user went elsewhere", false, "o idle"},
 		{"and came to its tab", true, "o idle"},
 		{"and left again", false, "o idle"},
 	} {
@@ -381,7 +379,7 @@ func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 			t.Errorf("%s: the card lacks what it asks:\n%s", step.what, out)
 		}
 	}
-	// A board that starts later knows both that it was cleared and that it was seen.
+	// A board that starts later knows that it was cleared.
 	later, _ := clearBoard(t, opts)
 	if later = look(later, false); badge(later) != "o idle" || !later.looked["s1"].cleared {
 		t.Errorf("a board that starts later: %s, cleared %v", badge(later), later.looked["s1"].cleared)

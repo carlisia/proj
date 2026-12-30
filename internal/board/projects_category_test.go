@@ -323,7 +323,7 @@ func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
 	states = map[string]rex.OpenSession{"a": {State: "blocked"}, "c": {State: "blocked"}}
 	asks := onChip(update(m, m.loadSessions()()), needsYou)
 	says("one that asks", asks, "personal", needsYou, 1, "only ! needs you 1 in personal")
-	says("cleared", press(asks, clearKey, upKey), "personal", unread, 1, "only + unread 1 in personal")
+	says("cleared", press(asks, clearKey, upKey), "personal", idle, 1, "only o idle 1 in personal")
 	// Once no category has any of it, the filter gives way.
 	states = map[string]rex.OpenSession{"a": {State: "idle"}}
 	if gone := update(none, none.loadSessions()()); gone.filter != everything || gone.category != "personal" || gone.card() == nil {

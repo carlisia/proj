@@ -196,20 +196,20 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	if m = update(press(m, "k"), look); m.selected().Name != "P-002 b" || order(m) != "b" {
 		t.Errorf("with the other card selected: %s selected, %q shown", m.selected().Name, order(m))
 	}
-	// The last one that needs you: the view goes with it to what is unread.
+	// The last one that needs you: the view goes with it to what is idle.
 	m = press(m, clearKey)
 	for _, what := range []string{"right after", "at the next look"} {
-		if m.filter != unread || m.selected().Name != "P-002 b" || order(m) != "b a" || m.count(needsYou) != 0 {
+		if m.filter != idle || m.selected().Name != "P-002 b" || order(m) != "b a" || m.count(needsYou) != 0 {
 			t.Errorf("the last one cleared, %s: filter %d shows %q with %s selected", what, m.filter, order(m), m.selected().Name)
 		}
 		m = update(m, look)
 	}
-	// Taking one back there leaves the view with the other unread card.
-	if m = press(m, clearKey); m.filter != unread || m.selected().Name != "P-002 b" || m.count(needsYou) != 1 {
+	// Taking one back there leaves the view with the other idle card.
+	if m = press(m, clearKey); m.filter != idle || m.selected().Name != "P-002 b" || m.count(needsYou) != 1 {
 		t.Errorf("one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(needsYou))
 	}
-	// Taking back the last unread one takes the view along, to what needs you.
-	m.setFilter(unread)
+	// Taking back the last idle one takes the view along, to what needs you.
+	m.setFilter(idle)
 	m = press(m, clearKey)
 	if m.filter != needsYou || m.selected().Name != "P-001 a" || m.count(needsYou) != 2 {
 		t.Errorf("the last one taken back: filter %d, %s selected, %d need you", m.filter, m.selected().Name, m.count(needsYou))

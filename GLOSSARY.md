@@ -131,7 +131,7 @@ A session whose turn is over and that the user has not looked at since, or that 
 _Avoid_: done, finished
 
 **Cleared**:
-A session of which the user has told the board that they have seen what it needs. It stops counting as one that needs them until it says something new.
+A session of which the user has told the board that they have seen what it needs. It is idle, and does not need them, until it says something new.
 _Avoid_: set aside
 
 ### What is used

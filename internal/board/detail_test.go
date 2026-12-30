@@ -65,7 +65,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if want := []string{
-		"  + unread", "  P-001   B1", "", "  " + openButton + "  enter   Fresh R   Needs you again c   Project p", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
+		"  o idle", "  P-001   B1", "", "  " + openButton + "  enter   Fresh R   Needs you again c   Project p", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
 	}; !slices.Equal(cleared[1:1+len(want)], want) {
 		t.Errorf("the detail of a cleared session reads:\n%s", strings.Join(cleared, "\n"))
 	}
@@ -993,8 +993,8 @@ func TestLoneShellsShowWhereTheyKeepASessionAtWork(t *testing.T) {
 		"it asks in plain text":        {"done", false, claude.Activity{Text: "Is it up?", Asks: true}, stateAsks, false},
 		"it has a commit ready":        {"done", false, claude.Activity{Commit: claude.Commit{Title: "fix: Bake"}}, stateCommit, false},
 		"it failed":                    {"error", false, claude.Activity{Text: "It is up."}, stateFailed, false},
-		"it asked and was cleared":     {"blocked", true, claude.Activity{Text: "It is up."}, stateUnread, false},
-		"it asked in text and cleared": {"done", true, claude.Activity{Text: "Is it up?", Asks: true}, stateUnread, false},
+		"it asked and was cleared":     {"blocked", true, claude.Activity{Text: "It is up."}, stateIdle, false},
+		"it asked in text and cleared": {"done", true, claude.Activity{Text: "Is it up?", Asks: true}, stateIdle, false},
 	} {
 		for beside, workers := range map[string][]rex.Worker{"one": {shell}, "two": {shell, asks}, "an agent and one": append(atWork("knead"), shell)} {
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{

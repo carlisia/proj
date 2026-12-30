@@ -300,7 +300,7 @@ func modelText(name string) string {
 // isTall reports whether the row of a session has a second line and a stripe: that of one that
 // needs the user, and of one to read. A cleared one says so on its one line.
 func (s session) isTall() bool {
-	return s.state.needsYou() || s.state == stateUnread && !s.cleared
+	return s.state.needsYou() || s.state == stateUnread
 }
 
 // rowLines draws the row of a session in the list. In columns it has its name, its folder and
