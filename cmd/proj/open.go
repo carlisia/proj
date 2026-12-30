@@ -182,7 +182,7 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 
 // freshAdvice says how to go on without the recorded session.
 func freshAdvice(p project.Project) string {
-	return fmt.Sprintf("proj open %q --fresh starts a fresh one", p.FullName())
+	return fmt.Sprintf("proj open %s --fresh starts a fresh one", quoted(p.FullName()))
 }
 
 // startFresh records a fresh session as the one to resume, and starts it from the project's
@@ -240,7 +240,7 @@ func wayBack(root string, p project.Project) string {
 	if _, err := claude.SessionDir(p.Session); err != nil {
 		return ""
 	}
-	return fmt.Sprintf("to go back to the session before it:\nproj record %q --session %s", argument(root, p), p.Session)
+	return fmt.Sprintf("to go back to the session before it:\nproj record %s --session %s", quoted(argument(root, p)), p.Session)
 }
 
 // argument returns what names a project to a command: its number, with its category, where no

@@ -69,26 +69,33 @@ func recordCmd() *cobra.Command {
 				}
 			}
 			var readme string
+			var p project.Project // as it was before
 			if len(args) != 1 || !isPath(args[0]) {
-				p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
-				if err != nil {
+				if p, err = choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args); err != nil {
 					return err
 				}
-				readme, err = p.SetSession(session, cwd, resumable)
-				if err != nil {
+				if readme, err = p.SetSession(session, cwd, resumable); err != nil {
 					return err
 				}
-				// The tab of the session that this one replaces can still be starting, and opening
-				// the project would go there.
-				if p.Session != session {
-					for _, name := range claimNames(p, "") {
-						if note, err := lock.Claimed(name, startup); err == nil && note != "" {
-							_ = lock.Release(name, note)
-						}
+			} else {
+				if p, err = project.Load(folder(args[0])); err != nil {
+					return err
+				}
+				if p, err = project.Containing(p); err != nil {
+					return err
+				}
+				if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
+					return err
+				}
+			}
+			// The tab of the session that this one replaces can still be starting, and opening
+			// the project would go there.
+			if p.Session != session {
+				for _, name := range claimNames(p, "") {
+					if note, err := lock.Claimed(name, startup); err == nil && note != "" {
+						_ = lock.Release(name, note)
 					}
 				}
-			} else if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
-				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, claude.Shown(cwd), readme)
 			describe(cmd.OutOrStdout(), root, filepath.Dir(readme))
@@ -162,9 +169,9 @@ func describe(out io.Writer, root, dir string) {
 		}
 	}
 	if p.Previous != "" && p.Previous != p.Session && resumable(p.Previous) {
-		fmt.Fprintf(out, "to go back to the session before it: proj record %q --session %s\n", name, p.Previous)
+		fmt.Fprintf(out, "to go back to the session before it: proj record %s --session %s\n", quoted(name), p.Previous)
 	} else if p.Previous == "" {
-		fmt.Fprintf(out, "to unlink it: proj record %q --session none\n", name)
+		fmt.Fprintf(out, "to unlink it: proj record %s --session none\n", quoted(name))
 	}
 }
 

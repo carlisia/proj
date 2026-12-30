@@ -56,7 +56,7 @@ func newCmd() *cobra.Command {
 			}
 			if err := open(cmd.OutOrStdout(), p, false); err != nil {
 				// The same command again would make a second project.
-				return fmt.Errorf("the project is made, and did not open: %w; to open it: proj open %q", err, argument(root, p))
+				return fmt.Errorf("the project is made, and did not open: %w; to open it: proj open %s", err, quoted(argument(root, p)))
 			}
 			return nil
 		},

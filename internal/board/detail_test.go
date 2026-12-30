@@ -116,7 +116,8 @@ func TestDetailHasOneColor(t *testing.T) {
 				on = update(on, tea.BackgroundColorMsg{Color: ground})
 			}
 			state, muted := inkOf(on.strong(tt.hue)), screenCells(on.muted().Render("a"))[0][0].ink
-			drawn, buttons := on.renderDetail(detailWide, detailTall)
+			detail := on.drawDetail(detailWide, detailTall)
+			drawn, buttons := detail.lines, detail.buttons
 			for y, cells := range screenCells(strings.Join(drawn, "\n")) {
 				text := strings.TrimSpace(ansi.Strip(drawn[y]))
 				for x, c := range cells {
@@ -163,7 +164,7 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 		look.sessions["s1"], look.did["s1"] = session, did
 		on := update(m, look)
 		detail := detailLines(on, detailWide, detailTall)
-		_, buttons := on.renderDetail(detailWide, detailTall)
+		buttons := on.drawDetail(detailWide, detailTall).buttons
 		// What it asks is between two empty rows, under the buttons.
 		under := detail[buttons+2:]
 		end := slices.Index(under, "")
@@ -221,7 +222,8 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 	session, did := look.sessions["s1"], look.did["s1"]
 	session.Message, did.Text, did.Said = "Paint the door green?", "Paint the door green?", []string{"Paint the **door** _green_?"}
 	look.sessions["s1"], look.did["s1"] = session, did
-	lines, buttons := update(on, look).renderDetail(detailWide, detailTall)
+	drawn := update(on, look).drawDetail(detailWide, detailTall)
+	lines, buttons := drawn.lines, drawn.buttons
 	if asked := ansi.Strip(lines[buttons+2]); !strings.Contains(asked, "Paint the door green?") {
 		t.Fatalf("under the buttons is %q", asked)
 	}
@@ -519,7 +521,7 @@ func TestDetailMarksTheWorkers(t *testing.T) {
 func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	m := detailBoard(t)
 	for _, width := range []int{49, 61, 81, 203} {
-		drawn, _ := m.renderDetail(width, detailHigh)
+		drawn := m.drawDetail(width, detailHigh).lines
 		if len(drawn) != detailHigh {
 			t.Errorf("in %d columns the detail has %d lines, in a height of %d", width, len(drawn), detailHigh)
 		}
@@ -1205,7 +1207,7 @@ func TestDetailButtonsAreApart(t *testing.T) {
 			on := update(m, spareLook(workers, lines, 0))
 			for height := 1; height <= 70; height++ {
 				detail := detailLines(on, detailWide, height)
-				_, at := on.renderDetail(detailWide, height)
+				at := on.drawDetail(detailWide, height).buttons
 				want, isLow := map[int]int{1: 0, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 2, 9: 3}[height]
 				if !isLow {
 					want = 4

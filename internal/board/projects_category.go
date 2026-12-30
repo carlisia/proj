@@ -1,12 +1,10 @@
 package board
 
 import (
-	"errors"
 	"fmt"
 	"image/color"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
@@ -46,9 +45,9 @@ func (m model) stops() []string {
 // all of them are shown, as in "career/P-004 Kiln", since two projects can then have one number.
 func (m model) name(p project.Project) string {
 	if m.showsAll() {
-		return p.FullName()
+		return claude.Shown(p.FullName())
 	}
-	return p.Name
+	return claude.Shown(p.Name)
 }
 
 // in says which category a project of this one is in, for after another word. It is empty in a
@@ -62,7 +61,7 @@ func (m model) in(category string) string {
 	case category == project.All:
 		return " in all categories"
 	}
-	return " in " + category
+	return " in " + claude.Shown(category)
 }
 
 // categoryLabel is a category as the header and the headings of the columns have it. One with
@@ -74,9 +73,9 @@ func categoryLabel(category string) string {
 	case category == project.All:
 		return allLabel
 	case strings.EqualFold(category, allLabel):
-		return category + folderMark
+		return claude.Shown(category) + folderMark
 	}
-	return category
+	return claude.Shown(category)
 }
 
 // categoryEntry is a part of the line of the categories: one of them, or the count of those that
@@ -199,24 +198,7 @@ func (m *model) showCategory(category string) {
 	m.picks[m.category] = m.picked
 	m.category, m.picked = category, m.picks[category]
 	m.home, m.landed = "", ""
-	file := m.opts.CategoryFile
-	if file == "" {
-		return
-	}
-	// One that cannot be written costs the next board its start, which is not worth an error.
-	if os.MkdirAll(filepath.Dir(file), 0o755) != nil {
-		return
-	}
-	// Each board writes a file of its own first, since two that share one mix their names.
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".category-*")
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(category)
-	if errors.Join(err, tmp.Close()) == nil {
-		_ = os.Rename(tmp.Name(), file)
-	}
+	keepChoice(m.opts.CategoryFile, category)
 }
 
 // keepCategory settles which category is up, and reports whether that is another one. The
@@ -288,12 +270,12 @@ func (m *model) aim(after string) {
 		return
 	}
 	if p.Category == "" {
-		m.report(p.Name+" is in no category yet; drag its folder into one, which keeps its number", nil)
+		m.report(m.name(*p)+" is in no category yet; drag its folder into one, which keeps its number", nil)
 		return
 	}
 	to := m.aims(*p)
 	if len(to) == 0 {
-		m.report("there is no category but "+p.Category+"; a folder beside it makes one", nil)
+		m.report("there is no category but "+claude.Shown(p.Category)+"; a folder beside it makes one", nil)
 		return
 	}
 	refused := p.CanMoveTo(to[0])
@@ -358,7 +340,7 @@ func (a aim) question(name string) (asks, does string) {
 	if a.to == "" {
 		return "make " + name + " inactive?", " Its folder goes to x_inActive, and it leaves the board."
 	}
-	return "move " + name + " to " + a.to + "?", " It gets the next number there."
+	return "move " + name + " to " + claude.Shown(a.to) + "?", " It gets the next number there."
 }
 
 // aims returns the categories that a project can move to.
@@ -423,9 +405,10 @@ func (m *model) moveTo(aimed aim) {
 		m.report("", err)
 		return
 	}
-	said := was.FullName() + " is now " + now.FullName()
+	name := claude.Shown(was.FullName())
+	said := name + " is now " + claude.Shown(now.FullName())
 	if now.Inactive() {
-		said = was.FullName() + " is inactive now; \"proj open\" still finds it"
+		said = name + " is inactive now; \"proj open\" still finds it"
 	}
 	if _, isOpen := m.session(was); isOpen {
 		said += "; its open session still has the old folder"

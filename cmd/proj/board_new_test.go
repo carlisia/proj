@@ -111,7 +111,7 @@ func TestCreateFromWithoutTheLink(t *testing.T) {
 		t.Fatalf("made %+v, %v", p, err)
 	}
 	lines := strings.Split(said, "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "P-002 y is made, without its session: ") || lines[1] != `to link it: proj record "P-002" --session `+other {
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "P-002 y is made, without its session: ") || lines[1] != `to link it: proj record 'P-002' --session `+other {
 		t.Fatalf("said %q", said)
 	}
 	if err := os.Chmod(p.Dir, 0o755); err != nil {

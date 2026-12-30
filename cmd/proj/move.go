@@ -76,7 +76,7 @@ func warnOpen(out io.Writer, p project.Project) {
 	if err != nil {
 		fmt.Fprintf(out, "note: cannot tell whether its session is open: %v\n", err)
 	} else if _, open := sessions[p.Session]; open {
-		fmt.Fprintln(out, "Its session is open: close it first.")
+		fmt.Fprintln(out, "Its session is open and keeps the old folder: tell it the new one.")
 	}
 }
 

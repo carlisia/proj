@@ -105,7 +105,8 @@ func layTable(t claude.Table, edge, width int, band color.Color, refs claude.Ref
 				case claude.Center:
 					at += free / 2
 				}
-				line = append(append(line, span{strings.Repeat(" ", at-x), normal}), part...)
+				// Some emoji are wider in two styles than in one, and then the cell before ends past at.
+				line = append(append(line, span{strings.Repeat(" ", max(0, at-x)), normal}), part...)
 				x = at + spanWidth(part)
 				shown = append(shown, cellRow{readRow(part), c, at})
 			}

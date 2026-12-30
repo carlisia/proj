@@ -881,7 +881,7 @@ func homes(root string) []folder {
 }
 
 // folders lists the numbered project folders in root and its inactive folder, and in those of
-// each category. The error names a category that cannot be read, and the folders of the others
+// each category. The error names one but root that cannot be read, and the folders of the others
 // are returned all the same.
 func folders(root string) ([]folder, error) {
 	var all []folder
@@ -891,7 +891,7 @@ func folders(root string) ([]folder, error) {
 		if errors.Is(err, fs.ErrNotExist) && home.dir != root {
 			continue
 		}
-		if err != nil && home.category == "" {
+		if err != nil && home.dir == root {
 			return nil, err
 		}
 		if err != nil {

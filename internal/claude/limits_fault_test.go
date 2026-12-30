@@ -291,7 +291,7 @@ func TestAFailureThatCannotBeRead(t *testing.T) {
 // A reason that cannot be written is shown by the board that asked.
 func TestAFailureThatCannotBeKeptIsShown(t *testing.T) {
 	limitsWorld(t, "[ -e \"$BIN/well\" ] || exit 1\n"+lookWell)
-	t.Cleanup(func() { unkept.Store(nil) })
+	t.Cleanup(func() { store.Unkept.Store(nil) })
 	folder := filepath.Dir(failure(t))
 	if err := os.Chmod(folder, 0o555); err != nil {
 		t.Fatal(err)
@@ -309,9 +309,9 @@ func TestAFailureThatCannotBeKeptIsShown(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(os.Getenv("BIN"), "well"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	unkept.Load().Looked = time.Time{}
-	if err := RefreshLimits(t.Context()); err != nil || unkept.Load() != nil {
-		t.Errorf("once it can be written: %v, %+v", err, unkept.Load())
+	store.Unkept.Load().Looked = time.Time{}
+	if err := RefreshLimits(t.Context()); err != nil || store.Unkept.Load() != nil {
+		t.Errorf("once it can be written: %v, %+v", err, store.Unkept.Load())
 	}
 	if got := ReadLimits(10 * time.Minute); used(got) != "All models 44" || got.Unknown != "" {
 		t.Errorf("once it can be written: %+v", got)
@@ -344,9 +344,9 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 		if after, err := os.ReadFile(failure(t)); err != nil || string(after) != before {
 			t.Errorf("it kept %s, %v", after, err)
 		}
-		if unkept.Load() != nil {
-			t.Errorf("it holds %+v", unkept.Load())
-			unkept.Store(nil)
+		if store.Unkept.Load() != nil {
+			t.Errorf("it holds %+v", store.Unkept.Load())
+			store.Unkept.Store(nil)
 		}
 	}
 }

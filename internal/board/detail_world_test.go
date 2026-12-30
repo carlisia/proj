@@ -91,7 +91,7 @@ func detailOn(t *testing.T, m model, tab string) model {
 // its lines as text: each without its styles, and without the spaces that end it.
 func detailLines(m model, width, height int) []string {
 	var lines []string
-	drawn, _ := m.renderDetail(width, height)
+	drawn := m.drawDetail(width, height).lines
 	for _, line := range drawn {
 		lines = append(lines, strings.TrimRight(ansi.Strip(line), " "))
 	}
@@ -101,7 +101,7 @@ func detailLines(m model, width, height int) []string {
 // detailDrawn draws the detail of the selected session in a width and a height, and returns
 // it as the terminal gets it, with its styles.
 func detailDrawn(m model, width, height int) string {
-	drawn, _ := m.renderDetail(width, height)
+	drawn := m.drawDetail(width, height).lines
 	return strings.Join(drawn, "\n")
 }
 
@@ -148,7 +148,7 @@ const buttonsText = "  " + answerButton + "  enter   Fresh R   Clear c   Project
 
 // buttonsOf returns the line of the detail that has its buttons.
 func buttonsOf(m model, width, height int) string {
-	_, at := m.renderDetail(width, height)
+	at := m.drawDetail(width, height).buttons
 	return detailLines(m, width, height)[at]
 }
 

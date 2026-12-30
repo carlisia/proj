@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
 )
@@ -199,7 +200,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	}
 	if !missing {
 		defer was.Close()
-		if data, err = io.ReadAll(was); err != nil {
+		if data, err = readFilled(was); err != nil {
 			return false, err
 		}
 	}
@@ -262,12 +263,13 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	}
 	// A program that writes the note in place can have done so since the comparison. Its text
 	// is in the file that was replaced, and goes back to the path for the next try.
-	late, err := io.ReadAll(io.NewSectionReader(was, 0, 1<<62))
+	late, err := readFilled(was)
 	if err != nil || bytes.Equal(late, data) {
 		return err == nil, err
 	}
 	// What was added at the end goes to the end of the new note, which can have more by now.
-	if added, only := bytes.CutPrefix(late, data); only && appendTo(path, added) == nil {
+	// To an empty one nothing is added: that is a save which had only emptied the note by then.
+	if added, only := bytes.CutPrefix(late, data); only && len(data) > 0 && appendTo(path, added) == nil {
 		return true, nil
 	}
 	if swapped == nil {
@@ -278,6 +280,23 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	}
 	keepSigns(path, tmp)
 	return false, os.Rename(tmp, path)
+}
+
+// fillTime is how long an empty note gets to fill.
+const fillTime = 100 * time.Millisecond
+
+// readFilled reads a note from its start. Many editors empty a note and then write it, so one that
+// is empty gets fillTime.
+//
+// shortcut: an editor that writes a note in several parts can be read between two, read it until it
+// stays the same if one does.
+func readFilled(note *os.File) ([]byte, error) {
+	for end := time.Now().Add(fillTime); ; time.Sleep(fillTime / 20) {
+		text, err := io.ReadAll(io.NewSectionReader(note, 0, 1<<62))
+		if err != nil || len(text) > 0 || time.Now().After(end) {
+			return text, err
+		}
+	}
 }
 
 // swap is swapFiles, for a test to have a disk that does not offer it.

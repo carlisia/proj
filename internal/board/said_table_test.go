@@ -212,3 +212,14 @@ func TestADragCopiesATable(t *testing.T) {
 		t.Errorf("the line under the heading is copied as %q", *clipboard)
 	}
 }
+
+// Some emoji take more columns in two styles than in one, so a cell can end past its column.
+func TestATableWithEmojiInTwoStyles(t *testing.T) {
+	cell := strings.Repeat("`\U0001f44d`\U0001f3fd", 8)
+	said := []string{"| a | b |", "| - | - |", "| " + cell + " | " + cell + " |"}
+	for width := 14; width <= 80; width++ {
+		if len((model{background: color.Black}).saidLines(said, width).lines) == 0 {
+			t.Errorf("in %d there are no lines", width)
+		}
+	}
+}

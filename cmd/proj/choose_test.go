@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,6 +103,21 @@ func TestCompleteProjectFindsAnInactiveOne(t *testing.T) {
 	for typed, want := range map[string]bool{"": false, "0": false, "X": false, "old": true} {
 		if got, _ := completeProject(nil, nil, typed); slices.Contains(got, "P-002 old thing") != want || !slices.Contains(got, "P-001 x") {
 			t.Errorf("%q offers %q", typed, got)
+		}
+	}
+}
+
+// A name in a command that the user pastes is one word, and no shell acts on what is in it.
+func TestQuotedIsOneWordInAShell(t *testing.T) {
+	for _, shell := range []string{"sh", "zsh", "fish"} {
+		path, err := exec.LookPath(shell)
+		if err != nil {
+			continue
+		}
+		for _, name := range []string{"P-001 a b", "`echo RAN` $HOME $(echo RAN)", `it's "so"`, `back\slash\\ and an end\`, "*?[a]{b,c}~;&|#!"} {
+			if out, err := exec.Command(path, "-c", "printf '<%s>' "+quoted(name)).Output(); err != nil || string(out) != "<"+name+">" {
+				t.Errorf("%s has %q for %q, %v", shell, out, name, err)
+			}
 		}
 	}
 }

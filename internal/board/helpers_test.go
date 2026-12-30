@@ -346,3 +346,14 @@ func aboveFloor(m model) string {
 func viewsText(m model) string {
 	return closer(ansi.Cut(ansi.Strip(strings.Split(m.render(), "\n")[namesRow(m)]), 0, m.headRow().end))
 }
+
+// countOpen returns how many open sessions a filter lets through, those of no project too.
+func (m model) countOpen(f filter) int {
+	n := 0
+	for _, s := range m.sessions {
+		if s.passes(f) {
+			n++
+		}
+	}
+	return n
+}

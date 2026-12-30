@@ -120,7 +120,12 @@ func (m *model) nextProvider() {
 	}
 	providers, at := m.cycle()
 	m.shown = providers[(at+1)%len(providers)].Name
-	file := m.opts.ProviderFile
+	keepChoice(m.opts.ProviderFile, m.shown)
+}
+
+// keepChoice writes what the user chose to a file, for the next board to come up on. Without a file
+// it does nothing.
+func keepChoice(file, choice string) {
 	if file == "" {
 		return
 	}
@@ -129,12 +134,12 @@ func (m *model) nextProvider() {
 		return
 	}
 	// Each board writes a file of its own first, since two that share one mix their names.
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".provider-*")
+	tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+"-*")
 	if err != nil {
 		return
 	}
 	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(m.shown)
+	_, err = tmp.WriteString(choice)
 	if errors.Join(err, tmp.Close()) == nil {
 		_ = os.Rename(tmp.Name(), file)
 	}

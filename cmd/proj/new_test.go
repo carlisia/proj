@@ -92,7 +92,7 @@ func TestNewThatDoesNotOpenNamesTheProject(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.fake, "fail"), "window new")
 	out, _, err := ran(newCmd(), "y", "--open")
-	if err == nil || !strings.Contains(err.Error(), "the project is made, and did not open") || !strings.HasSuffix(err.Error(), `proj open "P-002"`) {
+	if err == nil || !strings.Contains(err.Error(), "the project is made, and did not open") || !strings.HasSuffix(err.Error(), `proj open 'P-002'`) {
 		t.Errorf("err = %v, want one that names the project", err)
 	}
 	if !strings.Contains(out, "P-002 y\n") {

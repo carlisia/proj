@@ -70,7 +70,7 @@ func TestRecordSaysWhatChanged(t *testing.T) {
 func TestRecordOffersTheWayBack(t *testing.T) {
 	w := newWorld(t)
 	w.session(other)
-	want := fmt.Sprintf("to go back to the session before it: proj record %q --session %s\n", w.p.Name, old)
+	want := fmt.Sprintf("to go back to the session before it: proj record '%s' --session %s\n", w.p.Name, old)
 	for _, arg := range []string{"1", w.p.Dir, "1"} {
 		if out, err := w.record(other, arg); err != nil || !strings.HasSuffix(out, want) {
 			t.Errorf("record %s: %q, %v", arg, out, err)
@@ -140,7 +140,7 @@ func TestRecordTakesWhatNamesTheFolder(t *testing.T) {
 func TestRecordNoneUnlinks(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.p.Dir, "README.md"), "# X\n")
-	if out, err := w.record(old, "1"); err != nil || !strings.HasSuffix(out, "to unlink it: proj record \"P-001 x\" --session none\n") {
+	if out, err := w.record(old, "1"); err != nil || !strings.HasSuffix(out, "to unlink it: proj record 'P-001 x' --session none\n") {
 		t.Errorf("out = %q, %v", out, err)
 	}
 	sub := filepath.Join(w.p.Dir, "c-1", "README.md")
@@ -226,5 +226,29 @@ func TestRecordShowsAFolderAsText(t *testing.T) {
 	}
 	if p := w.load(w.p.Dir); p.Cwd != w.cwd {
 		t.Errorf("the folder on record is %q, want %q", p.Cwd, w.cwd)
+	}
+}
+
+// The tab that an open just made is not where the project opens once it has another session, whether
+// the record names it by its number, its folder or a checkpoint in it.
+func TestRecordEndsTheWayToTheStartingTab(t *testing.T) {
+	for _, name := range []string{"number", "folder", "checkpoint"} {
+		w := newWorld(t)
+		w.session(other)
+		w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+		w.write(filepath.Join(w.p.Dir, "c-1", "README.md"), "# C\n")
+		if err := w.open(w.p, false); err != nil {
+			t.Fatal(err)
+		}
+		arg := map[string]string{"number": "1", "folder": w.p.Dir, "checkpoint": filepath.Join(w.p.Dir, "c-1")}[name]
+		if out, err := w.record(other, arg); err != nil {
+			t.Fatalf("%s: %v", out, err)
+		}
+		if err := w.open(w.load(w.p.Dir), false); err != nil {
+			t.Fatal(err)
+		}
+		if tabs := w.tabs(); len(tabs) != 2 || !strings.HasSuffix(tabs[1], other) {
+			t.Errorf("by its %s: tabs = %q", name, tabs)
+		}
 	}
 }

@@ -52,3 +52,15 @@ func TestActivitySaidKeepsCode(t *testing.T) {
 		t.Errorf("of the long lines %v and %v are cut", IsCut(rest[0]), IsCut(rest[1]))
 	}
 }
+
+// A line is cut as it is shown, so one that lacks its middle always says so.
+func TestActivitySaidCutsWhatItShows(t *testing.T) {
+	wide := strings.Repeat("word"+strings.Repeat(" ", 20), 300)
+	lines, _ := said("| " + wide + "|\n" + strings.Repeat(wide, 5))
+	if IsCut(lines[0]) || strings.Count(lines[0], "word") != 300 {
+		t.Errorf("a line that is short without its spaces has %d of 300 words", strings.Count(lines[0], "word"))
+	}
+	if !IsCut(lines[1]) || !strings.Contains(lines[1], " ... ") {
+		t.Errorf("a long line of %d bytes is not cut", len(lines[1]))
+	}
+}

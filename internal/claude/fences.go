@@ -50,12 +50,17 @@ func Fences(lines []string) []Fenced {
 	for i, line := range lines {
 		fences[i] = readFence(line)
 	}
+	ends := map[fence][]int{} // what ends returns, by what of a fence it goes by
 	for i := 0; i < len(lines); i++ {
 		if fences[i].marks == "" {
 			continue
 		}
 		at[i] = Opens
-		end := i + 1 + fences[i].end(fences[i+1:])
+		start := fence{indent: fences[i].indent, marks: fences[i].marks}
+		if ends[start] == nil {
+			ends[start] = start.ends(fences)
+		}
+		end := ends[start][i+1]
 		for i++; i < end; i++ {
 			at[i] = Inside
 		}
@@ -66,22 +71,30 @@ func Fences(lines []string) []Fenced {
 	return at
 }
 
-// end returns which of the lines after the start of a block ends it, or their number when none
-// does.
-func (f fence) end(lines []fence) int {
-	first, shown := len(lines), 0 // first is the end as Markdown has it
-	for i, g := range lines {
-		switch {
+// ends returns, for each line, which one ends a block with the marks of f that has that line as its
+// first, or the number of lines when none does. It goes through the lines once, from the last to the
+// first, since a message can have thousands of blocks.
+func (f fence) ends(lines []fence) []int {
+	ends := make([]int, len(lines)+1)
+	ends[len(lines)] = len(lines)
+	first := len(lines)     // the nearest end as Markdown has it
+	shown := 0              // how many more blocks start than end, from the last line back to this one
+	closed := map[int]int{} // the nearest end after which shown is this
+	for i := len(lines) - 1; i >= 0; i-- {
+		switch g := lines[i]; {
 		case g.marks == "" || g.marks[0] != f.marks[0] || len(g.marks) < len(f.marks):
 		case g.info != "":
 			shown++
 		case g.listed || g.indent > f.indent+3:
-		case shown == 0:
-			return i
 		default:
-			first = min(first, i)
+			first, closed[shown] = i, i
 			shown--
 		}
+		ends[i] = first
+		// The end of its own is the first one that ends more blocks than start from here on.
+		if own, has := closed[shown+1]; has {
+			ends[i] = own
+		}
 	}
-	return first
+	return ends
 }

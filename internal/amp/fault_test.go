@@ -22,7 +22,7 @@ func TestBalanceOfAClockThatWasAhead(t *testing.T) {
 		run, _ := fakeAmp(t)
 		run(recorded(t, "usage.txt"))
 		now := time.Now()
-		if err := keep(usage.Limits{Balance: "$1 of credit left", At: now.Add(at), Looked: now.Add(week)}); err != nil {
+		if err := store.Keep(usage.Limits{Balance: "$1 of credit left", At: now.Add(at), Looked: now.Add(week)}); err != nil {
 			t.Fatal(err)
 		}
 		if limits := ReadLimits(time.Hour); limits.Known() != (at < 0) || !limits.Looked.IsZero() {
@@ -65,7 +65,7 @@ func TestAmpThatWritesWithoutEnd(t *testing.T) {
 func TestABalanceThatCannotBeKeptIsShown(t *testing.T) {
 	run, _ := fakeAmp(t)
 	run(recorded(t, "usage.txt"))
-	file, err := keptFile()
+	file, err := store.File()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +86,9 @@ func TestABalanceThatCannotBeKeptIsShown(t *testing.T) {
 	if err := os.Chmod(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unkept.Load().Looked = time.Time{}
-	if err := RefreshLimits(t.Context()); err != nil || unkept.Load() != nil {
-		t.Errorf("once it can be written: %v, %+v", err, unkept.Load())
+	store.Unkept.Load().Looked = time.Time{}
+	if err := RefreshLimits(t.Context()); err != nil || store.Unkept.Load() != nil {
+		t.Errorf("once it can be written: %v, %+v", err, store.Unkept.Load())
 	}
 }
 
@@ -99,10 +99,10 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 		run, got := fakeAmp(t)
 		child := filepath.Join(t.TempDir(), "child")
 		run("sleep 20 &\necho $! > '" + child + "'\nwait\n")
-		if err := keep(usage.Limits{Balance: "$1 of credit left", Looked: time.Now().Add(-time.Hour)}); err != nil {
+		if err := store.Keep(usage.Limits{Balance: "$1 of credit left", Looked: time.Now().Add(-time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
-		file, err := keptFile()
+		file, err := store.File()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,9 +139,9 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 		if after, err := os.ReadFile(file); err != nil || string(after) != string(before) {
 			t.Errorf("it kept %s, %v", after, err)
 		}
-		if unkept.Load() != nil {
-			t.Errorf("it holds %+v", unkept.Load())
-			unkept.Store(nil)
+		if store.Unkept.Load() != nil {
+			t.Errorf("it holds %+v", store.Unkept.Load())
+			store.Unkept.Store(nil)
 		}
 	}
 }

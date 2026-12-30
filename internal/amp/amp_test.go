@@ -47,9 +47,9 @@ func fakeAmp(t *testing.T) (run func(script string), got func() string) {
 // age makes what is kept older, both the balance and the last question.
 func age(t *testing.T, by time.Duration) {
 	t.Helper()
-	limits := kept()
+	limits := store.Last()
 	limits.At, limits.Looked = limits.At.Add(-by), limits.Looked.Add(-by)
-	if err := keep(limits); err != nil {
+	if err := store.Keep(limits); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -120,7 +120,7 @@ func TestLastBalanceIsKeptForADay(t *testing.T) {
 		t.Fatal(err)
 	}
 	age(t, time.Hour)
-	told := kept().At
+	told := store.Last().At
 	run("echo 'Error: Invalid or missing API key.' >&2; exit 1\n")
 	if RefreshLimits(t.Context()) == nil {
 		t.Error("a refusal gives no error")
@@ -129,15 +129,15 @@ func TestLastBalanceIsKeptForADay(t *testing.T) {
 	if !limits.Known() || limits.Unknown != "signed out" || !limits.At.Equal(told) || time.Since(limits.Looked) > time.Minute {
 		t.Errorf("an hour later: %+v", limits)
 	}
-	age(t, keepFor)
+	age(t, 24*time.Hour)
 	if limits = ReadLimits(time.Hour); limits.Known() || limits.Unknown != "signed out" {
 		t.Errorf("a day later: %+v", limits)
 	}
 	run(recorded(t, "usage.txt"))
-	if err := RefreshLimits(t.Context()); err != nil || !ReadLimits(time.Hour).Known() || kept().Unknown != "" {
-		t.Errorf("once it tells again: %+v, %v", kept(), err)
+	if err := RefreshLimits(t.Context()); err != nil || !ReadLimits(time.Hour).Known() || store.Last().Unknown != "" {
+		t.Errorf("once it tells again: %+v, %v", store.Last(), err)
 	}
-	file, err := keptFile()
+	file, err := store.File()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -120,3 +120,31 @@ func TestQuittingWaitsForAProjectThatIsMade(t *testing.T) {
 		}
 	}
 }
+
+// Neither way to quit cuts off a project that is being made: stopKey, or an earlier open that ends on
+// a board that closes once it has opened something.
+func TestNeitherQuitCutsOffAProject(t *testing.T) {
+	for name, end := range map[string]tea.Msg{
+		"the key":  tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl},
+		"the open": openedMsg{text: "opened"},
+	} {
+		begun, goOn := make(chan struct{}), make(chan struct{})
+		m, _ := newProjects(t, func(New) (project.Project, string, error) {
+			close(begun)
+			<-goOn
+			return project.Project{Name: "P-050 x", Dir: "/w/P-050 x"}, "P-050 x: linked.", nil
+		})
+		m.opts.Once, m.opens = true, 1
+		m, create := press(onTab(t, m, "A1"), newKey).nameKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		go create()
+		<-begun
+		if _, quit := m.Update(end); quit == nil {
+			t.Fatalf("%s does not end the board", name)
+		}
+		time.AfterFunc(20*time.Millisecond, func() { close(goOn) })
+		var got lates
+		if m.calls.wait(got.add); !slices.Equal(got, lates{"P-050 x: linked./<nil>"}) {
+			t.Errorf("%s: the caller hears %q", name, got)
+		}
+	}
+}

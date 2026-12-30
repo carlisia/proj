@@ -338,7 +338,7 @@ func (f *firstWrite) Write(text []byte) (int, error) {
 }
 
 func TestMoveSaysFirstThatTheSessionIsOpen(t *testing.T) {
-	const warning = "Its session is open: close it first.\n"
+	const warning = "Its session is open and keeps the old folder: tell it the new one.\n"
 	for name, test := range map[string]struct {
 		pane, fail, block string
 		want              string

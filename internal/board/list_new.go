@@ -51,7 +51,7 @@ func (m *model) ask() {
 	case !listed:
 		m.report("no session is selected to make a project from", nil)
 	case !isNoProject(s.project):
-		m.report("this session belongs to "+s.project.FullName()+" already", nil)
+		m.report("this session belongs to "+claude.Shown(s.project.FullName())+" already", nil)
 	case !s.isNamed():
 		m.report("this session has no ID yet to link a project to; send it a message, and try again", nil)
 	case m.opts.Create == nil:
@@ -124,7 +124,7 @@ func (m model) create() (model, tea.Cmd) {
 		return m, nil
 	case !isNoProject(s.project):
 		m.naming = naming{}
-		m.report("this session belongs to "+s.project.FullName()+" now, so nothing was made", nil)
+		m.report("this session belongs to "+claude.Shown(s.project.FullName())+" now, so nothing was made", nil)
 		return m, nil
 	case strings.TrimSpace(asked.title) == "":
 		m.naming.refused = "a project needs a title"
@@ -165,7 +165,9 @@ func (m *model) created(msg createdMsg) {
 		m.chosen = key(msg.project)
 	}
 	m.edits++
-	m.place(append(m.all[:len(m.all):len(m.all)], msg.project))
+	// A load can have found the folder already.
+	others := slices.DeleteFunc(slices.Clone(m.all), func(p project.Project) bool { return p.Dir == msg.project.Dir })
+	m.place(append(others, msg.project))
 	m.report(msg.said, nil)
 	m.failed = msg.err != nil
 }

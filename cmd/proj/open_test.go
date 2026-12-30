@@ -320,7 +320,7 @@ func TestOpenInsideAProject(t *testing.T) {
 // namedBack returns the arguments of the "proj record" that a text names as the way back.
 func namedBack(t *testing.T, text string) []string {
 	t.Helper()
-	found := regexp.MustCompile(`(?m)^to go back to the session before it:\nproj record "(.+)" --session (\S+)$`).FindStringSubmatch(text)
+	found := regexp.MustCompile(`(?m)^to go back to the session before it:\nproj record '(.+)' --session (\S+)$`).FindStringSubmatch(text)
 	if found == nil {
 		t.Fatalf("no way back in %q", text)
 	}

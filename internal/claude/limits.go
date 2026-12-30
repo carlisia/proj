@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -39,7 +38,7 @@ type (
 // are returned instead if they are newer. When the last look failed, Unknown is why.
 func ReadLimits(old time.Duration) Limits {
 	limits := lastLimits(old)
-	if last := kept(); last.Looked.After(limits.Looked) {
+	if last := store.Last(); last.Looked.After(limits.Looked) {
 		limits.Looked, limits.Unknown = last.Looked, last.Unknown
 	}
 	return limits
@@ -153,7 +152,12 @@ func savedLimits() Limits {
 	limits := Limits{At: info.ModTime()}
 	add := func(name string, w window, length time.Duration) {
 		if w.Used != nil {
-			limits.Each = append(limits.Each, Limit{Name: name, Used: percent(*w.Used), Resets: time.Unix(int64(w.Resets), 0), Window: length})
+			l := Limit{Name: name, Used: percent(*w.Used), Window: length}
+			// One past the year 5000 is no count of seconds.
+			if w.Resets > 0 && w.Resets < 1e11 {
+				l.Resets = time.Unix(int64(w.Resets), 0)
+			}
+			limits.Each = append(limits.Each, l)
 		}
 	}
 	add("5h", saved.FiveHour, fiveHours)
@@ -192,47 +196,12 @@ func RefreshLimits(ctx context.Context) error {
 	if reason != "" {
 		last = Limits{Unknown: reason, Looked: time.Now()}
 	}
-	failed := keep(last)
-	if failed != nil {
-		unkept.Store(&last)
-	} else {
-		unkept.Store(nil)
-	}
-	return errors.Join(err, failed)
+	return errors.Join(err, store.Keep(last))
 }
 
-// keptFile holds why the last look failed, and when that was. It holds no limits, since Claude
-// Code keeps those, and is zero after a look that succeeded.
-func keptFile() (string, error) {
-	cache, err := os.UserCacheDir()
-	return filepath.Join(cache, "proj", "claude.json"), err
-}
-
-// unkept has what could not be written, as on a full disk, for this process alone.
-var unkept atomic.Pointer[Limits]
-
-func kept() Limits {
-	if last := unkept.Load(); last != nil {
-		return *last
-	}
-	file, err := keptFile()
-	if err != nil {
-		return Limits{}
-	}
-	text, err := os.ReadFile(file)
-	if err != nil {
-		return Limits{}
-	}
-	return usage.Kept(text)
-}
-
-func keep(last Limits) error {
-	file, err := keptFile()
-	if err != nil {
-		return err
-	}
-	return usage.Keep(file, last)
-}
+// store has why the last look failed, and when that was. It has no limits, since Claude Code
+// keeps those, and is zero after a look that succeeded.
+var store = usage.Store{Name: "claude"}
 
 // signedOut finds what `claude -p` is documented to print when it has no sign-in, or one that
 // has ended.

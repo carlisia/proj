@@ -19,7 +19,7 @@ func ofBefore(t *testing.T, at, looked time.Duration, used int) {
 	t.Helper()
 	now := time.Now()
 	limits := usage.Limits{At: now.Add(-at), Looked: now.Add(-looked), Each: []usage.Limit{{Name: "All models", Used: used}}}
-	if err := keep(limits); err != nil {
+	if err := store.Keep(limits); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -36,7 +36,7 @@ func TestAnAnswerWithoutLimitsKeepsTheLastOnes(t *testing.T) {
 	if len(limits.Each) != 1 || limits.Unknown != "Codex names no limit" || time.Since(limits.At) < time.Hour || time.Since(limits.Looked) > time.Minute {
 		t.Errorf("an hour later: %+v", limits)
 	}
-	age(t, keepFor)
+	age(t, 24*time.Hour)
 	if limits = ReadLimits(time.Hour); limits.Known() || limits.Unknown != "Codex names no limit" {
 		t.Errorf("a day later: %+v", limits)
 	}
@@ -90,7 +90,7 @@ func TestAKeptShareIsAPercentage(t *testing.T) {
 func TestLimitsThatCannotBeKeptAreShown(t *testing.T) {
 	run, _ := fakeCodex(t)
 	run(talk(recorded(t, "limits.jsonl")))
-	file, err := keptFile()
+	file, err := store.File()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +112,9 @@ func TestLimitsThatCannotBeKeptAreShown(t *testing.T) {
 	if err := os.Chmod(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unkept.Load().Looked = time.Time{}
-	if err := RefreshLimits(t.Context()); err != nil || unkept.Load() != nil {
-		t.Errorf("once it can be written: %v, %+v", err, unkept.Load())
+	store.Unkept.Load().Looked = time.Time{}
+	if err := RefreshLimits(t.Context()); err != nil || store.Unkept.Load() != nil {
+		t.Errorf("once it can be written: %v, %+v", err, store.Unkept.Load())
 	}
 }
 
@@ -126,7 +126,7 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 		child := filepath.Join(t.TempDir(), "child")
 		run("sleep 20 &\necho $! > '" + child + "'\nwait\n")
 		ofBefore(t, time.Hour, time.Hour, 7)
-		file, err := keptFile()
+		file, err := store.File()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -163,9 +163,9 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 		if after, err := os.ReadFile(file); err != nil || string(after) != string(before) {
 			t.Errorf("it kept %s, %v", after, err)
 		}
-		if unkept.Load() != nil {
-			t.Errorf("it holds %+v", unkept.Load())
-			unkept.Store(nil)
+		if store.Unkept.Load() != nil {
+			t.Errorf("it holds %+v", store.Unkept.Load())
+			store.Unkept.Store(nil)
 		}
 	}
 }

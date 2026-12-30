@@ -303,7 +303,7 @@ func (m model) whereabouts(s session, width int) string {
 	}
 	number, category := "", ""
 	if !isNoProject(s.project) {
-		if parts := namePattern.FindStringSubmatch(s.project.Name); parts != nil {
+		if parts := namePattern.FindStringSubmatch(claude.Shown(s.project.Name)); parts != nil {
 			number = parts[1]
 		}
 		category = m.in(s.project.Category)
@@ -613,20 +613,7 @@ func (m model) question(s session, note string, width int) (rows [][]span, messa
 	return capped(wrapSpans(append(lead, plain(asks)...), width), maxAskLines, width), message
 }
 
-// renderDetail draws the detail of the selected session in a width, as lines of a height, and
-// says which of them has its buttons. From the top it has the session's name, its state, where it
-// is, the keys that act on it, and what it asks. Under those comes what there is to say about it,
-// each part under a label, and its latest message, in the rows that the rest leaves: the end of
-// it, or the part that the user scrolled to.
-//
-// A detail too low for all of it gives up the names of what it runs first, then its latest
-// message, then what the work is, and then the lines under its name. The buttons stay.
-func (m model) renderDetail(width, height int) (lines []string, buttons int) {
-	drawn := m.drawDetail(width, height)
-	return drawn.lines, drawn.buttons
-}
-
-// detailDrawing is the detail as renderDetail draws it.
+// detailDrawing is the detail as drawDetail draws it.
 type detailDrawing struct {
 	lines []string
 
@@ -652,7 +639,14 @@ type detailDrawing struct {
 	message   []string
 }
 
-// drawDetail is renderDetail, and says where the parts of the detail are.
+// drawDetail draws the detail of the selected session in a width, as lines of a height, and
+// says which of them has its buttons. From the top it has the session's name, its state, where it
+// is, the keys that act on it, and what it asks. Under those comes what there is to say about it,
+// each part under a label, and its latest message, in the rows that the rest leaves: the end of
+// it, or the part that the user scrolled to.
+//
+// A detail too low for all of it gives up the names of what it runs first, then its latest
+// message, then what the work is, and then the lines under its name. The buttons stay.
 func (m model) drawDetail(width, height int) detailDrawing {
 	s, isUp := m.detailed()
 	if !isUp || height <= 0 {

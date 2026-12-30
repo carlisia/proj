@@ -242,9 +242,10 @@ type model struct {
 	loaded bool
 
 	// finding means that keys go into query, which then picks the cards in place of the filter.
-	finding bool
-	query   string
-	before  string // key of what was selected when the search began
+	finding  bool
+	query    string
+	searched string // the query that the rows and cards are of, see place
+	before   string // key of what was selected when the search began
 
 	// helping means that the listing of the keys is over the board, which then takes no key
 	// itself. helpTop is the topmost line of the listing that shows.

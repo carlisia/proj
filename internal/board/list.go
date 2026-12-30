@@ -71,11 +71,12 @@ func byTab(a, b string) int {
 
 // listed returns the open sessions in the order of the list: group by group, and within a
 // group by their time, the latest first. During a search in the list it has only those the
-// query names.
-func (m model) listed() []session {
+// query names. While the query stays the same, sameSearch, the selected one stays too, so that no
+// other row takes its place right before a key opens it.
+func (m model) listed(sameSearch bool) []session {
 	var rows []session
 	for _, s := range m.sessions {
-		if m.view != sessionsView || m.found(s.target, s) {
+		if m.view != sessionsView || m.found(s.target, s) || sameSearch && key(s.target) == m.chosen {
 			rows = append(rows, s)
 		}
 	}

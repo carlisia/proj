@@ -151,7 +151,7 @@ func (m model) footer(name string) string {
 // session in the list, which has those of every category, and on a board without a header.
 func (m model) selectedIn() string {
 	if s, listed := m.chosenRow(); listed && !isNoProject(s.project) {
-		if m.name(s.project) != s.project.Name {
+		if m.showsAll() && s.project.Category != "" {
 			return "" // the name has it
 		}
 		return m.in(s.project.Category)

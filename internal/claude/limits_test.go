@@ -70,6 +70,11 @@ func TestReadLimits(t *testing.T) {
 	check("new ones and older saved ones", now, all...)
 	keep(now.Add(-3*time.Hour), full)
 	check("old ones and newer saved ones", saved, fallback...)
+	none := time.Time{}.Local()
+	noTime := []Limit{{Name: "5h", Used: 9, Resets: none, Window: fiveHours}, {Name: "All models", Used: 8, Resets: none, Window: week}}
+	write(`{"five_hour":{"used_percentage":9},"seven_day":{"used_percentage":8,"resets_at":1e12}}`, saved, "state", "rate-limits.json")
+	check("saved ones without a reset", saved, noTime...)
+	write(`{"five_hour":{"used_percentage":-1,"resets_at":1800000000},"seven_day":{"used_percentage":104,"resets_at":1800000000}}`, saved, "state", "rate-limits.json")
 	if got := ReadLimits(time.Hour).Looked; !got.Equal(now.Add(-3 * time.Hour)) {
 		t.Errorf("with saved ones, the last look at all limits was at %v", got)
 	}

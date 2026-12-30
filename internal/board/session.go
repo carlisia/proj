@@ -94,8 +94,9 @@ func (s session) of(p project.Project) session {
 	}
 	s.title = s.name
 	if !isNoProject(p) {
-		s.name, s.title = p.Name, p.Name
-		if parts := namePattern.FindStringSubmatch(p.Name); parts != nil {
+		s.name = claude.Shown(p.Name)
+		s.title = s.name
+		if parts := namePattern.FindStringSubmatch(s.name); parts != nil {
 			s.title = parts[2]
 		}
 	}

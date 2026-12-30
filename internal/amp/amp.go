@@ -7,102 +7,27 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// keepFor is how old a balance may be that ReadLimits returns. An older one says little about
-// today, and why there is no newer one says more.
-const keepFor = 24 * time.Hour
+// store has the balance that Amp reported last.
+var store = usage.Store{Name: "amp"}
 
 // ReadLimits returns the balance of the last day that RefreshLimits kept, and the reason when
 // Amp has given none since. Amp reports no limit and no reset.
-func ReadLimits(time.Duration) usage.Limits {
-	last := kept()
-	if last.Known() && time.Since(last.At) < keepFor {
-		return last
-	}
-	return usage.Limits{Unknown: last.Unknown, Looked: last.Looked}
-}
+func ReadLimits(time.Duration) usage.Limits { return store.Recent() }
 
 // askLimit is how long Amp may take to report the balance.
 var askLimit = 30 * time.Second
 
-// RefreshLimits asks Amp for the balance and keeps it. That starts no thread, so it uses none
-// of it. When Amp does not answer, the balance of before stays, with the reason.
-//
-// One process asks at a time. While another does, and where one has just done so, it returns
-// at once: what that one learns is for all of them. One whose context ends keeps nothing, so
-// that the next one asks at once.
-func RefreshLimits(ctx context.Context) error {
-	// A lock that cannot be had for another reason is no reason to go without a new balance.
-	if turn, err := lock.Try("amp limits"); err == nil {
-		if turn == nil {
-			return nil
-		}
-		defer turn.Close()
-		if time.Since(kept().Looked) < askLimit {
-			return nil
-		}
-	}
-	limits, err := ask(ctx)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		reason := limits.Unknown
-		limits = kept()
-		limits.Unknown = reason
-	}
-	limits.Looked = time.Now()
-	failed := keep(limits)
-	if failed != nil {
-		unkept.Store(&limits)
-	} else {
-		unkept.Store(nil)
-	}
-	return errors.Join(err, failed)
-}
-
-// keptFile holds the last balance that Amp reported. Its Unknown is why the last question had no
-// answer, also while there is a balance of before.
-func keptFile() (string, error) {
-	cache, err := os.UserCacheDir()
-	return filepath.Join(cache, "proj", "amp.json"), err
-}
-
-// unkept has what could not be written, as on a full disk, for this process alone.
-var unkept atomic.Pointer[usage.Limits]
-
-func kept() usage.Limits {
-	if limits := unkept.Load(); limits != nil {
-		return *limits
-	}
-	file, err := keptFile()
-	if err != nil {
-		return usage.Limits{}
-	}
-	text, err := os.ReadFile(file)
-	if err != nil {
-		return usage.Limits{}
-	}
-	return usage.Kept(text)
-}
-
-func keep(limits usage.Limits) error {
-	file, err := keptFile()
-	if err != nil {
-		return err
-	}
-	return usage.Keep(file, limits)
-}
+// RefreshLimits asks Amp for the balance and keeps it, see usage.Store.Refresh. That starts no
+// thread, so it uses none of it.
+func RefreshLimits(ctx context.Context) error { return store.Refresh(ctx, askLimit, ask) }
 
 // ask gets the balance from Amp. With an error, the result is the reason for the user.
 func ask(ctx context.Context) (usage.Limits, error) {

@@ -11,103 +11,28 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// keepFor is how old limits may be that ReadLimits returns. Older ones say little about today,
-// and why there are no newer ones says more.
-const keepFor = 24 * time.Hour
+// store has the limits that Codex reported last.
+var store = usage.Store{Name: "codex"}
 
 // ReadLimits returns the limits of the last day that RefreshLimits kept, and the reason when
 // Codex has given none since.
-func ReadLimits(time.Duration) usage.Limits {
-	last := kept()
-	if last.Known() && time.Since(last.At) < keepFor {
-		return last
-	}
-	return usage.Limits{Unknown: last.Unknown, Looked: last.Looked}
-}
+func ReadLimits(time.Duration) usage.Limits { return store.Recent() }
 
 // askLimit is how long Codex may take to report the limits.
 var askLimit = 30 * time.Second
 
-// RefreshLimits asks Codex for the limits and keeps them. That starts no conversation, so it
-// uses none of them. When Codex gives none, the limits of before stay, with the reason.
-//
-// One process asks at a time. While another does, and where one has just done so, it returns
-// at once: what that one learns is for all of them. One whose context ends keeps nothing, so
-// that the next one asks at once.
-func RefreshLimits(ctx context.Context) error {
-	// A lock that cannot be had for another reason is no reason to go without new limits.
-	if turn, err := lock.Try("codex limits"); err == nil {
-		if turn == nil {
-			return nil
-		}
-		defer turn.Close()
-		if time.Since(kept().Looked) < askLimit {
-			return nil
-		}
-	}
-	limits, err := ask(ctx)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if !limits.Known() {
-		reason := limits.Unknown
-		limits = kept()
-		limits.Unknown = reason
-	}
-	limits.Looked = time.Now()
-	failed := keep(limits)
-	if failed != nil {
-		unkept.Store(&limits)
-	} else {
-		unkept.Store(nil)
-	}
-	return errors.Join(err, failed)
-}
-
-// keptFile holds the last limits that Codex reported. Its Unknown is why the last question had
-// no answer, also while there are limits of before.
-func keptFile() (string, error) {
-	cache, err := os.UserCacheDir()
-	return filepath.Join(cache, "proj", "codex.json"), err
-}
-
-// unkept has what could not be written, as on a full disk, for this process alone.
-var unkept atomic.Pointer[usage.Limits]
-
-func kept() usage.Limits {
-	if limits := unkept.Load(); limits != nil {
-		return *limits
-	}
-	file, err := keptFile()
-	if err != nil {
-		return usage.Limits{}
-	}
-	text, err := os.ReadFile(file)
-	if err != nil {
-		return usage.Limits{}
-	}
-	return usage.Kept(text)
-}
-
-func keep(limits usage.Limits) error {
-	file, err := keptFile()
-	if err != nil {
-		return err
-	}
-	return usage.Keep(file, limits)
-}
+// RefreshLimits asks Codex for the limits and keeps them, see usage.Store.Refresh. That starts no
+// conversation, so it uses none of them.
+func RefreshLimits(ctx context.Context) error { return store.Refresh(ctx, askLimit, ask) }
 
 // message is a line that the app server of Codex writes: an answer, or something that it says
 // or asks by itself, which has a method.

@@ -136,7 +136,7 @@ func TestAQuestionInALowDetail(t *testing.T) {
 	m := update(detailBoard(t), placeLook()) // on the session in B1
 	for height := 1; height <= 14; height++ {
 		detail := detailLines(m, detailWide, height)
-		_, at := m.renderDetail(detailWide, height)
+		at := m.drawDetail(detailWide, height).buttons
 		rows := 0
 		for _, line := range detail[at+1:] {
 			if strings.Contains(line, "paint") || strings.Contains(line, "Shall") {

@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
@@ -131,13 +132,14 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 		found = slices.DeleteFunc(found, project.Project.Inactive)
 		elsewhere = slices.DeleteFunc(elsewhere, project.Project.Inactive)
 	}
-	all, err := project.Find(root, nil)
-	if err != nil {
-		return project.Project{}, err
+	if len(found)+len(elsewhere) == 0 {
+		if all, err := project.Find(root, nil); err != nil {
+			return project.Project{}, err
+		} else if len(all) == 0 {
+			return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
+		}
 	}
 	switch {
-	case len(all) == 0:
-		return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
 	case len(found) == 0 && len(elsewhere) > 0 && len(args) == 0:
 		return project.Project{}, fmt.Errorf("the category that the board showed last has no projects to pick from; there is %s", someNames(elsewhere))
 	case len(found) == 0 && len(elsewhere) > 0:
@@ -214,4 +216,11 @@ func pick(found []project.Project, answer []string) []project.Project {
 		}
 	}
 	return picked
+}
+
+// quoted is a name as one word of a command that the user pastes into sh, zsh or fish. In single
+// quotes none of them acts on a "$" or a backtick. A quote and a backslash, which fish acts on there
+// too, go in double ones.
+func quoted(name string) string {
+	return "'" + strings.NewReplacer("'", `'"'"'`, `\`, `'"\\"'`).Replace(claude.Shown(name)) + "'"
 }

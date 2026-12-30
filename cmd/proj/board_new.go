@@ -48,8 +48,8 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 	p, loadErr := project.Load(dir)
 	if err = cmp.Or(err, loadErr); err != nil {
 		p = project.Project{Name: filepath.Base(dir), Dir: dir, Category: n.Category}
-		return p, fmt.Sprintf("%s is made, without its session: %v\nto link it: proj record %q --session %s",
-			p.FullName(), briefly(err), argument(root, p), n.Session), err
+		return p, fmt.Sprintf("%s is made, without its session: %v\nto link it: proj record %s --session %s",
+			p.FullName(), briefly(err), quoted(argument(root, p)), n.Session), err
 	}
 	said := p.FullName() + ": linked. Type /proj in the session to save a checkpoint."
 	if twin, err := project.Titled(root, n.Title, dir); err == nil && twin != "" {

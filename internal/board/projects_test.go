@@ -701,3 +701,34 @@ func TestRecapIsCutOff(t *testing.T) {
 		t.Errorf("%d lines of the goal and %d of the next step", goal, next)
 	}
 }
+
+// The name of a folder, of a category and a status come from outside, and reach the terminal without
+// what it would act on. The project itself keeps them, since they lead to the folder.
+func TestNamesHaveNothingForATerminal(t *testing.T) {
+	m, _ := listBoard(t)
+	const mark = "\x1b]2;"
+	m.categories = []string{"wo" + mark + "rk", "home"}
+	m.category = m.categories[0]
+	for i := range m.all {
+		p := &m.all[i]
+		p.Name, p.Category = p.Name+"\n"+mark+"x", m.categories[0]
+		if p.Session == "" {
+			p.Status = "od\n" + mark + "d"
+		}
+	}
+	m = update(m, tea.WindowSizeMsg{Width: 160, Height: 40})
+	for _, m := range []model{m, onProjects(m), press(onProjects(m), "m")} {
+		m.place(m.all)
+		m.settle()
+		for range 6 {
+			lines := strings.Split(m.render(), "\n")
+			if strings.Contains(m.render(), mark) || len(lines) != 40 {
+				t.Fatalf("%d lines, with what the terminal acts on: %v", len(lines), strings.Contains(m.render(), mark))
+			}
+			m = press(m, "l", "j")
+		}
+	}
+	if !strings.Contains(m.all[0].Name, mark) {
+		t.Error("the project lost its name")
+	}
+}

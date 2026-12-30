@@ -82,7 +82,10 @@ func (m *model) place(projects []project.Project) {
 	// The selected row of the list stays so wherever its session now is in it. When the
 	// session has closed, the row that took its place is selected.
 	at := m.row()
-	m.rows = m.listed()
+	m.followPane(at)
+	sameSearch := m.query == m.searched
+	m.searched = m.query
+	m.rows = m.listed(sameSearch)
 	if !slices.ContainsFunc(m.rows, func(s session) bool { return key(s.target) == m.chosen }) {
 		m.choose(at)
 	}
@@ -107,7 +110,7 @@ func (m *model) place(projects []project.Project) {
 	// The selected card stays when its session changes, so that no other one takes its place
 	// right before a key opens it. It leaves with the selection.
 	shows := func(p project.Project) bool {
-		return m.shows(p) || m.query == "" && m.filter == before && key(p) == m.picked
+		return m.shows(p) || (m.query == "" || sameSearch) && m.filter == before && key(p) == m.picked
 	}
 	bare := !slices.ContainsFunc(m.cards, func(c []project.Project) bool { return len(c) > 0 })
 	m.cards = make([][]project.Project, len(columns))
@@ -171,6 +174,22 @@ func (m *model) place(projects []project.Project) {
 		m.column = m.firstFull()
 	}
 	m.selectCard(0)
+}
+
+// followPane keeps the selection on the pane of the selected row, which is at a place in the list,
+// when the session there goes by another key now: one that Claude Code just gave its ID, or that a
+// project was linked to.
+func (m *model) followPane(at int) {
+	if at >= len(m.rows) || key(m.rows[at].target) != m.chosen || m.rows[at].pane == "" {
+		return
+	}
+	if _, isOpen := m.sessionAt(m.chosen); isOpen {
+		return
+	}
+	pane := m.rows[at].pane
+	if i := slices.IndexFunc(m.sessions, func(s session) bool { return s.pane == pane }); i >= 0 {
+		m.chosen = key(m.sessions[i].target)
+	}
 }
 
 // firstFull returns the first column that has cards, or the one of the backlog when none has.

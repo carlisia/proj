@@ -302,3 +302,20 @@ func TestALongTitleInANarrowTerminal(t *testing.T) {
 		}
 	}
 }
+
+// A load that finds the new folder before the board hears of it leaves one card of the project.
+func TestANewProjectShowsOnce(t *testing.T) {
+	m, _ := newProjects(t, nil)
+	made := project.Project{Name: "P-050 x", Dir: "/w/P-050 x", Status: project.Active}
+	m = update(m, projectsMsg{projects: append(slices.Clone(m.all), made), edits: m.edits})
+	m = update(m, createdMsg{key: "s5", project: made})
+	n := 0
+	for _, p := range m.all {
+		if p.Dir == made.Dir {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the board has it %d times", n)
+	}
+}

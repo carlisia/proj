@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -944,5 +945,63 @@ func TestASessionWithoutALabel(t *testing.T) {
 				t.Errorf("the notices are %+v, want one of %q", notices, tt.name)
 			}
 		})
+	}
+}
+
+// The selection stays on its pane when the session there goes by another key: once Claude Code gives
+// it an ID, or once it has a project.
+func TestTheSelectionStaysOnItsPane(t *testing.T) {
+	look := listLook()
+	for id, s := range look.sessions {
+		s.Pane = "pane " + id
+		look.sessions[id] = s
+	}
+	m, _ := listBoard(t)
+	m = onTab(t, update(m, look), "A1")
+
+	named := listLook()
+	named.sessions = maps.Clone(look.sessions)
+	s := named.sessions["s5"]
+	s.State = "working" // which moves its row
+	named.sessions["new"] = s
+	delete(named.sessions, "s5")
+	if got := update(m, named); chosenTab(got) != "A1" || got.chosen != "new" {
+		t.Errorf("with an ID %s is selected, as %q", chosenTab(got), got.chosen)
+	}
+	linked := slices.Clone(m.all)
+	for i := range linked {
+		if linked[i].Name == "P-003 Bike" {
+			linked[i].Session = "s5"
+		}
+	}
+	if got := update(m, projectsMsg{projects: linked, edits: m.edits}); chosenTab(got) != "A1" || got.selected().Name != "P-003 Bike" {
+		t.Errorf("with a project %s is selected", chosenTab(got))
+	}
+}
+
+// What a session says changes while the user looks at what a search found. The selected row or card
+// stays then, right before openKey opens it, and leaves with the next letter.
+func TestASearchKeepsTheSelectionWhileSessionsChange(t *testing.T) {
+	list, _ := listBoard(t)
+	for name, m := range map[string]model{"list": list, "projects": onProjects(list)} {
+		m = typed(press(m, findKey), "green")
+		if m.selected() == nil || m.selected().Name != "P-001 Garden shed" {
+			t.Fatalf("%s: green finds %+v", name, m.selected())
+		}
+		look := listLook()
+		s := look.sessions["s1"]
+		s.State, s.Message = "working", ""
+		look.sessions["s1"] = s
+		s = look.sessions["s2"]
+		s.State, s.Message = "blocked", "Is green rye fine?"
+		look.sessions["s2"] = s
+		look.did = map[string]claude.Activity{}
+		m = update(m, look)
+		if m.selected() == nil || m.selected().Name != "P-001 Garden shed" {
+			t.Errorf("%s: after a look %+v is selected", name, m.selected())
+		}
+		if m = typed(m, " "); m.selected() == nil || m.selected().Name != "P-002 Bread" {
+			t.Errorf("%s: after a letter %+v is selected", name, m.selected())
+		}
 	}
 }

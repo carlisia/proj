@@ -74,17 +74,6 @@ func (m model) counts() (each [filters]int) {
 	return each
 }
 
-// countOpen returns how many open sessions a filter lets through, those of no project too.
-func (m model) countOpen(f filter) int {
-	n := 0
-	for _, s := range m.sessions {
-		if s.passes(f) {
-			n++
-		}
-	}
-	return n
-}
-
 // setFilter changes the filter. All projects come back with the card that was selected
 // before, unless another one was selected meanwhile.
 func (m *model) setFilter(f filter) {

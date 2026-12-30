@@ -656,3 +656,59 @@ func TestWriteWithoutASwap(t *testing.T) {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
+
+// An editor can empty the note, and write it only after proj has read it or replaced it. One that is
+// slow can leave it empty for longer than proj waits.
+func TestWriteWaitsForAnEmptiedNote(t *testing.T) {
+	const text = "---\nstatus: active\n---\n"
+	for name, swaps := range map[string]func(a, b string) error{
+		"with a swap":    swapFiles,
+		"without a swap": func(string, string) error { return syscall.ENOTSUP },
+	} {
+		for _, when := range []string{"before it is read", "just before it is replaced", "slowly"} {
+			path := filepath.Join(t.TempDir(), "README.md")
+			write(t, path, text+"old\n")
+			saved := make(chan error, 1)
+			save := func() {
+				f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.AfterFunc(20*time.Millisecond, func() {
+					_, err := f.WriteString(text + "saved\n")
+					saved <- errors.Join(err, f.Close())
+				})
+			}
+			var once sync.Once
+			swap, beforeRename = swaps, func() { once.Do(save) }
+			t.Cleanup(func() { swap, beforeRename = swapFiles, func() {} })
+			switch when {
+			case "before it is read":
+				once.Do(save)
+			case "slowly":
+				write(t, path, "")
+				beforeRename = func() { once.Do(func() { write(t, path, text+"saved\n"); saved <- nil }) }
+			}
+			err := writeFields(path, only(field{keyStatus, Done}))
+			if err := <-saved; err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, path); err != nil || got != "---\nstatus: done\n---\nsaved\n" {
+				t.Errorf("%s, %s: got %q, %v", name, when, got, err)
+			}
+		}
+	}
+}
+
+// A folder of inactive projects that cannot be read hides those alone.
+func TestAnUnreadableFolderHidesNoOther(t *testing.T) {
+	root := filed(t, "P-001 a", "x_inActive/P-002 b", "work/P-001 c")
+	closed := filepath.Join(root, "x_inActive")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
+	if found, err := Current(root); err == nil || fullNames(found) != fullNames([]Project{{Name: "P-001 a"}, {Name: "P-001 c", Category: "work"}}) {
+		t.Errorf("found %s, %v", fullNames(found), err)
+	}
+}
