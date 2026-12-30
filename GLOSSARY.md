@@ -127,7 +127,7 @@ The state of a session whose last message gives the command for a commit that ha
 _Avoid_: uncommitted, needs a commit
 
 **Unread**:
-A session whose turn is over and that the user has not looked at since.
+A session whose turn is over and that the user has not looked at since, or that they marked as unread. One that they marked as read is idle.
 _Avoid_: done, finished
 
 **Cleared**:

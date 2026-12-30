@@ -874,6 +874,9 @@ func (m *model) goWith(p project.Project) {
 //
 // A session whose message asks something beside its commit then waits for that. Once both are
 // cleared, both are taken back.
+//
+// A session that waits for nothing and does nothing is marked: an unread one as read, and an idle one
+// as unread. That goes for the selected one alone, and not for another tab of it.
 func (m *model) clear() {
 	p := m.selected()
 	if p == nil {
@@ -904,8 +907,14 @@ func (m *model) clear() {
 			break
 		}
 		m.report(m.name(*p)+" cleared until it says something new; "+clearKey+" takes that back", nil)
+	case isOpen && s.state == stateUnread:
+		m.seen.mark(s, true)
+		m.report(m.name(*p)+" marked as read; "+clearKey+" marks it as unread", nil)
+	case isOpen && s.state == stateIdle:
+		m.seen.mark(s, false)
+		m.report(m.name(*p)+" marked as unread until you look at it; "+clearKey+" marks it as read", nil)
 	default:
-		m.report("only a session that asks or has a commit ready can be cleared", nil)
+		m.report(m.name(*p)+" "+s.unmarked(isOpen), nil)
 		return
 	}
 	m.look()
@@ -916,6 +925,19 @@ func (m *model) clear() {
 		m.goWith(*p)
 	}
 	m.place(m.all)
+}
+
+// unmarked says why clearKey does nothing to a session.
+func (s session) unmarked(isOpen bool) string {
+	switch {
+	case !isOpen:
+		return "has no open session to clear or to mark as read or unread"
+	case s.state == stateFailed:
+		return "failed, so it needs you until it goes on; it cannot be cleared or marked as read"
+	case s.state == stateWorking:
+		return "is working; it can be marked as read or unread once that is over"
+	}
+	return "gives no report that the board knows, so it cannot be marked as read or unread"
 }
 
 // sharing returns the open sessions that need the user for the same as one of them does, that

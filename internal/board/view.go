@@ -204,20 +204,28 @@ func (m model) footerLines() []string {
 func (m model) mostLines() int { return min(maxMessageLines, max(1, m.height-8)) }
 
 // clears says what clearKey does to the selected card: it clears one that needs the user,
-// and takes that back on one that was cleared. It is empty for any other card.
-func (m model) clears() string {
+// takes that back on one that was cleared, and marks an unread or an idle one. It is empty for any
+// other card.
+//
+// The rank is that in the help line: to clear goes where needsYouKey does, and to mark is the first
+// to go, for the sake of the keys that have no button on a card or in the detail.
+func (m model) clears() (does string, rank int) {
 	p := m.selected()
 	if p == nil {
-		return ""
+		return "", 0
 	}
 	s, isOpen := m.session(*p)
 	switch {
 	case isOpen && s.cleared:
-		return "needs you again"
+		return "needs you again", 1
 	case isOpen && s.state.clearable():
-		return "clear"
+		return "clear", 1
+	case isOpen && s.state == stateUnread:
+		return "mark read", markRank
+	case isOpen && s.state == stateIdle:
+		return "mark unread", markRank
 	}
-	return ""
+	return "", 0
 }
 
 // hint is a key of the help line as it is on screen: from x, as wide as its own text. A
@@ -317,9 +325,8 @@ func (m model) shownKeys() []shortcut {
 	}
 	most := rankThatFits(slices.Concat(leadKeys, beside), m.width)
 	lead := upTo(most, leadKeys)
-	// clearKey goes where needsYouKey does, which has the same rank.
-	if does := m.clears(); does != "" && most > 0 {
-		keys = slices.Insert(slices.Clone(keys), 0, shortcut{clearKey, does, 1})
+	if does, rank := m.clears(); does != "" && most > 0 {
+		keys = slices.Insert(slices.Clone(keys), 0, shortcut{clearKey, does, rank})
 	}
 	room := m.width
 	for _, k := range lead {

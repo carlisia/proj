@@ -68,7 +68,7 @@ func saidBelow(m model) string { return ansi.Strip(strings.Join(m.footerLines(),
 func TestAProjectFromASession(t *testing.T) {
 	m, made := newProjects(t, nil)
 	m = onTab(t, m, "A1") // tax forms
-	if row := buttonsOf(m, detailWide, detailHigh); row != "  "+openButton+"  enter"+keyGap+"New project P" {
+	if row := buttonsOf(m, detailWide, detailHigh); row != "  "+openButton+"  enter"+keyGap+"Mark unread c"+keyGap+"New project P" {
 		t.Errorf("the detail has %q", row)
 	}
 	m = press(m, newKey)

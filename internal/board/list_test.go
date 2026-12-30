@@ -504,7 +504,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	if m = press(m, clearKey); chosenTab(m) != "B1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
 		t.Errorf("after taking that back: selected %s of %s", chosenTab(m), tabs(m))
 	}
-	if m = press(m, "G", clearKey); !strings.Contains(m.message, "only a session that asks or has a commit ready can be cleared") {
+	if m = press(m, "G", clearKey); !strings.Contains(m.message, "E1 - old notes gives no report") {
 		t.Errorf("c on a session that has no report: the board says %q", m.message)
 	}
 

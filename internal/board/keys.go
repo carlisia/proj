@@ -45,7 +45,7 @@ const (
 	freshKey    = "R"         // starts the project fresh, once the user has said yes to losing what is not in a checkpoint
 	findKey     = "/"         // starts a search
 	needsYouKey = "n"         // selects the next session that waits for the user
-	clearKey    = "c"         // clears what the selected session waits for
+	clearKey    = "c"         // clears what the selected session waits for, or marks it as read or unread
 	viewKey     = "p"         // goes from one view to the other
 	newKey      = "P"         // makes a project from a session of no project, once the user gave it a title
 	usageKey    = "u"         // shows the limits of the next provider
@@ -109,6 +109,9 @@ type shortcut struct {
 
 // lastRank is the rank of the key that stays when there is no room for any other.
 const lastRank = -1
+
+// markRank is above the rank of every key of projectsKeys and listKeys.
+const markRank = 8
 
 // The keys that select a card of the projects, and a row of the list.
 const (
@@ -262,7 +265,7 @@ var explained = []struct {
 	}},
 	{"Needs you", []explainer{
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
-		{keys: []string{clearKey}, does: "clear what it asks or a commit; again, to undo"},
+		{keys: []string{clearKey}, does: "clear a question or commit, or mark read/unread"},
 	}},
 	{"Move", []explainer{
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},

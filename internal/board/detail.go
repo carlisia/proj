@@ -334,6 +334,10 @@ func (m model) detailButtons(s session, width int) actions {
 		buttons = m.withAction(buttons, clearKey, "Needs you again")
 	case s.state.clearable():
 		buttons = m.withAction(buttons, clearKey, "Clear")
+	case s.state == stateUnread:
+		buttons = m.withAction(buttons, clearKey, "Mark read")
+	case s.state == stateIdle:
+		buttons = m.withAction(buttons, clearKey, "Mark unread")
 	}
 	switch {
 	case m.leadsToCard(s):

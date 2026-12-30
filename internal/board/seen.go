@@ -26,8 +26,8 @@ type lastTurn struct {
 	// the session reported it.
 	Cleared string `json:"cleared,omitempty"`
 
-	// ClearedAt is when the user did that. It is zero in a record of a board that does not
-	// keep it.
+	// ClearedAt is when the user did that, or in a record after markRecord when they marked the
+	// session. It is zero in a record of a board that does not keep it.
 	ClearedAt time.Time `json:"cleared_at,omitzero"`
 }
 
@@ -36,13 +36,28 @@ type lastTurn struct {
 // that as well while the commit was ready, the record of that is under the ID after questionRecord.
 // The Since of these is when the user cleared it.
 //
+// What the user marked a session as is under its ID after markRecord: read when that is Seen, and
+// else unread. Since is then the time of the report that the session had. For as long as this
+// record is there it goes before the one under the ID.
+//
 // A board that clears nothing but what a session asks can share the file. It drops a clearing
 // under the ID of a session that has a commit ready, and marks that one as seen. It leaves these
 // records alone, as those of sessions that it does not find.
 const (
 	commitRecord   = "commit:"
 	questionRecord = "question:"
+	markRecord     = "mark:"
 )
+
+// owner is the ID of the session that a record is of.
+func owner(record string) string {
+	for _, kind := range []string{commitRecord, questionRecord, markRecord} {
+		if id, is := strings.CutPrefix(record, kind); is {
+			return id
+		}
+	}
+	return record
+}
 
 // clearing is the key of the record that says that the user cleared what a session waits for.
 func (s session) clearing() string {
@@ -121,22 +136,25 @@ func mayBeRead(open rex.OpenSession, known session) bool {
 		return false
 	case now == stateUnread:
 		return known.state != stateIdle || known.reported != now || !known.since.Equal(open.Since)
+	case now == stateIdle:
+		return known.state == stateUnread
 	default:
 		return now.clearable() && known.cleared && known.state == stateUnread
 	}
 }
 
 // read reports whether the user used Rex with a session in sight, readAfter or more after its
-// turn ended or they cleared it, which is the end. It takes in whether the session is in sight
-// now. An end that is not known is zero, and nothing is after it.
+// turn ended or they cleared or marked it, which is the end: byHand is whether it was one of the
+// last two. It takes in whether the session is in sight now. An end that is not known is zero, and
+// nothing is after it.
 //
 // Under a floating pane, such as a board, or a zoomed one, a session is out of sight, and keys
 // that go there say nothing about it. But a key or the mouse brought that pane up, with the session
 // still in sight. So a use after the last look that found it in sight counts as one at that look.
 //
-// The keys on a board beside a session that was cleared say nothing about it either: the user
-// goes on with the board there.
-func (s *seen) read(one session, end time.Time) bool {
+// The keys on a board beside a session that was cleared or marked say nothing about it either: the
+// user goes on with the board there.
+func (s *seen) read(one session, end time.Time, byHand bool) bool {
 	now := s.latest
 	if now.at.IsZero() {
 		return false
@@ -145,7 +163,7 @@ func (s *seen) read(one session, end time.Time) bool {
 	if !met {
 		was = s.unmet
 	}
-	if one.front && !one.hidden && (!one.cleared || !one.onBoard) {
+	if one.front && !one.hidden && (!byHand || !one.onBoard) {
 		if was.lost {
 			was.from = now.at
 		}
@@ -176,7 +194,8 @@ const keepClosed = 30 * 24 * time.Hour
 //
 // A session whose wait the user cleared gets the state unread, for as long as it waits for
 // that same thing, and is marked as cleared. It is seen like any unread one, by what the user
-// did since it was cleared.
+// did since it was cleared. So is one that the user marked as unread, which has that state whether
+// it reports the end of a turn or that it is idle.
 func (s *seen) look(sessions map[string]session) {
 	if s == nil {
 		return
@@ -193,8 +212,7 @@ func (s *seen) look(sessions map[string]session) {
 			}
 		}
 		for id, was := range all {
-			owner := strings.TrimPrefix(strings.TrimPrefix(id, commitRecord), questionRecord)
-			now, open := sessions[owner]
+			now, open := sessions[owner(id)]
 			if !open {
 				if time.Since(was.Since) > keepClosed {
 					delete(all, id)
@@ -206,7 +224,14 @@ func (s *seen) look(sessions map[string]session) {
 			if now.state == stateUnknown {
 				continue
 			}
-			if owner != id {
+			if strings.HasPrefix(id, markRecord) {
+				if marksNoMore(was, now, late(was)) {
+					delete(all, id)
+					changed = true
+				}
+				continue
+			}
+			if owner(id) != id {
 				// Another turn of the session ends what was said before it.
 				if now.busy() && !late(was) {
 					delete(all, id)
@@ -234,11 +259,21 @@ func (s *seen) look(sessions map[string]session) {
 		}
 		for id, one := range sessions {
 			at, end := id, one.since
-			if one.cleared {
+			mark, marked := all[markRecord+id]
+			// A session that waits for the user, or works, shows that whatever it was marked as.
+			marked = marked && (one.state == stateUnread || one.state == stateIdle) && !one.cleared
+			switch {
+			case one.cleared:
 				at = one.clearing()
 				end = all[at].ClearedAt
+			case marked:
+				at, end = markRecord+id, mark.ClearedAt
+				if one.state = stateUnread; mark.Seen {
+					one.state = stateIdle
+				}
+				sessions[id] = one
 			}
-			read := s.read(one, end)
+			read := s.read(one, end, one.cleared || marked)
 			if one.state != stateUnread && one.state != stateCommit {
 				continue
 			}
@@ -264,6 +299,21 @@ func (s *seen) look(sessions map[string]session) {
 		}
 		return changed
 	})
+}
+
+// marksNoMore reports whether what the user marked a session as is over: the session has begun
+// another turn, or ended one. A report that it is idle is no such sign, whatever its time. What a
+// look found that began before the user marked the session can be from before the turn that they
+// marked, so only a turn that ended after that one counts there.
+func marksNoMore(mark lastTurn, now session, late bool) bool {
+	switch now.reported {
+	case stateIdle, stateUnknown:
+		return false
+	case stateUnread:
+		return !now.since.Equal(mark.Since) && (!late || now.since.After(mark.Since))
+	}
+	// What a session started can run while its own turn is over.
+	return !late && (now.reported != stateWorking || now.busy())
 }
 
 // clearOffer takes in what the records say of the commit that a session has ready. One that was
@@ -348,16 +398,34 @@ func (s *seen) restore(what session) {
 	})
 }
 
+// mark notes that the user marked a session as read or as unread.
+func (s *seen) mark(what session, read bool) {
+	if s == nil {
+		return
+	}
+	now := lastTurn{Since: what.since, Seen: read, ClearedAt: time.Now()}
+	s.act(func(all map[string]lastTurn) bool {
+		// One that is on record already has what was seen since.
+		if !all[markRecord+what.id].ClearedAt.Before(now.ClearedAt) {
+			return false
+		}
+		all[markRecord+what.id] = now
+		return true
+	})
+}
+
 // opened notes that the user went to a session's tab from the board.
 func (s *seen) opened(what session) {
 	if s == nil {
 		return
 	}
-	id := what.id
-	if what.cleared {
-		id = what.clearing()
-	}
 	s.change(func(all map[string]lastTurn) bool {
+		id := what.id
+		if _, marked := all[markRecord+id]; what.cleared {
+			id = what.clearing()
+		} else if marked {
+			id = markRecord + id
+		}
 		was, known := all[id]
 		if !known || was.Seen {
 			return false

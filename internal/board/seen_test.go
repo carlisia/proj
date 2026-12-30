@@ -269,23 +269,24 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 	}
 }
 
-// Only a session that waits for an answer, approval or commit can be cleared.
-func TestOnlyAWaitForTheUserCanBeCleared(t *testing.T) {
-	for _, state := range []state{"error", "working", "done", "idle", ""} {
+// A session that failed, works or gives no report can neither be cleared nor marked, and the board
+// says why.
+func TestTheClearKeyLeavesOtherStatesAlone(t *testing.T) {
+	for state, why := range map[state]string{"error": "failed", "working": "is working", "": "gives no report", "paused": "gives no report"} {
 		m, pick := clearBoard(t, Options{})
 		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: string(state), Message: "fix: Say why"}}})
 		m = pick(m, "P-001 a")
-		if help := m.help(); strings.Contains(help, clearKey+" clear") {
+		if help := m.help(); strings.Contains(help, clearKey+" ") {
 			t.Errorf("as %q, the keys read %q", state, help)
 		}
 		m = press(m, clearKey)
-		if got := m.looked["s1"].state; got != state || m.looked["s1"].cleared || !strings.Contains(m.message, "only a session that asks or has a commit ready can be cleared") {
+		if got := m.looked["s1"].state; got != state || m.looked["s1"].cleared || !strings.HasPrefix(m.message, "P-001 a "+why) {
 			t.Errorf("as %q, the key leaves %q and says %q", state, got, m.message)
 		}
 	}
-	// A card without a session has nothing to clear either.
+	// A card without an open session has nothing for the key either.
 	m, pick := clearBoard(t, Options{})
-	if m = press(pick(m, "P-002 b"), clearKey); !strings.Contains(m.message, "only a session that asks or has a commit ready can be cleared") {
+	if m = press(pick(m, "P-002 b"), clearKey); !strings.Contains(m.message, "P-002 b has no open session") {
 		t.Errorf("without a session, the key says %q", m.message)
 	}
 }

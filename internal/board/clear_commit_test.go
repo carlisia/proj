@@ -321,15 +321,15 @@ func TestClearingACommitDuringALook(t *testing.T) {
 	}
 }
 
-// Once the commit is made the key has nothing to clear or to take back, and a question that was
+// Once the commit is made the key has nothing to clear or to take back, so it marks the session, and a question that was
 // behind it is cleared and taken back like any other.
 func TestClearKeyOnceTheCommitIsMade(t *testing.T) {
 	w := newOfferWorld(t)
 	m := w.press(w.board(t, projectsView), clearKey)
 	w.made = true
 	m = w.press(w.look(m), clearKey)
-	is(t, "made", m, stateIdle, false)
-	if !strings.Contains(m.message, "only a session that asks or has a commit ready") {
+	is(t, "made", m, stateUnread, false)
+	if !strings.Contains(m.message, "marked as unread") {
 		t.Errorf("the key says %q", m.message)
 	}
 
