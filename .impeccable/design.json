@@ -1,0 +1,530 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T18:48:03Z",
+  "title": "Design System: rex-proj",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Near-Black Ground",
+        "canonical": "#1a1a1d",
+        "tonalRamp": [
+          "oklch(15% 0.002 286)",
+          "oklch(26% 0.004 286)",
+          "oklch(38% 0.005 286)",
+          "oklch(49% 0.006 286)",
+          "oklch(61% 0.006 286)",
+          "oklch(72% 0.005 286)",
+          "oklch(84% 0.003 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "paper-2": {
+        "role": "neutral",
+        "displayName": "Raised Ground",
+        "canonical": "#222226",
+        "tonalRamp": [
+          "oklch(15% 0.003 286)",
+          "oklch(26% 0.005 286)",
+          "oklch(38% 0.006 286)",
+          "oklch(49% 0.007 286)",
+          "oklch(61% 0.007 286)",
+          "oklch(72% 0.006 286)",
+          "oklch(84% 0.004 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "paper-3": {
+        "role": "neutral",
+        "displayName": "Frame Ground",
+        "canonical": "#2a2a2d",
+        "tonalRamp": [
+          "oklch(15% 0.002 286)",
+          "oklch(26% 0.004 286)",
+          "oklch(38% 0.005 286)",
+          "oklch(49% 0.005 286)",
+          "oklch(61% 0.005 286)",
+          "oklch(72% 0.005 286)",
+          "oklch(84% 0.003 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "stage": {
+        "role": "neutral",
+        "displayName": "Purple Stage",
+        "canonical": "#41298a",
+        "tonalRamp": [
+          "oklch(15% 0.070 286)",
+          "oklch(26% 0.115 286)",
+          "oklch(38% 0.150 286)",
+          "oklch(49% 0.175 286)",
+          "oklch(61% 0.175 286)",
+          "oklch(72% 0.150 286)",
+          "oklch(84% 0.097 286)",
+          "oklch(95% 0.035 286)"
+        ]
+      },
+      "head": {
+        "role": "neutral",
+        "displayName": "Heading White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(26% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(49% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(72% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Text Gray",
+        "canonical": "#dcdcdc",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(26% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(49% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(72% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Sample Gray",
+        "canonical": "#c4c4c8",
+        "tonalRamp": [
+          "oklch(15% 0.002 286)",
+          "oklch(26% 0.004 286)",
+          "oklch(38% 0.005 286)",
+          "oklch(49% 0.006 286)",
+          "oklch(61% 0.006 286)",
+          "oklch(72% 0.005 286)",
+          "oklch(84% 0.003 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Quiet Gray",
+        "canonical": "#a3a3a9",
+        "tonalRamp": [
+          "oklch(15% 0.003 286)",
+          "oklch(26% 0.006 286)",
+          "oklch(38% 0.007 286)",
+          "oklch(49% 0.009 286)",
+          "oklch(61% 0.009 286)",
+          "oklch(72% 0.007 286)",
+          "oklch(84% 0.005 286)",
+          "oklch(95% 0.002 286)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline Gray",
+        "canonical": "#4f4f4f",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(26% 0.000 0)",
+          "oklch(38% 0.000 0)",
+          "oklch(49% 0.000 0)",
+          "oklch(61% 0.000 0)",
+          "oklch(72% 0.000 0)",
+          "oklch(84% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Grokking Pink",
+        "canonical": "#d36eb2",
+        "tonalRamp": [
+          "oklch(15% 0.060 341)",
+          "oklch(26% 0.098 341)",
+          "oklch(38% 0.128 341)",
+          "oklch(49% 0.150 341)",
+          "oklch(61% 0.150 341)",
+          "oklch(72% 0.128 341)",
+          "oklch(84% 0.083 341)",
+          "oklch(95% 0.030 341)"
+        ]
+      },
+      "accent-ink": {
+        "role": "primary",
+        "displayName": "On Pink",
+        "canonical": "#1a1a1d",
+        "tonalRamp": [
+          "oklch(15% 0.002 286)",
+          "oklch(26% 0.004 286)",
+          "oklch(38% 0.005 286)",
+          "oklch(49% 0.006 286)",
+          "oklch(61% 0.006 286)",
+          "oklch(72% 0.005 286)",
+          "oklch(84% 0.003 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "link-ground": {
+        "role": "primary",
+        "displayName": "Violet Wash",
+        "canonical": "rgba(130, 92, 229, 0.16)",
+        "tonalRamp": [
+          "oklch(15% 0.079 292)",
+          "oklch(26% 0.129 292)",
+          "oklch(38% 0.169 292)",
+          "oklch(49% 0.198 292)",
+          "oklch(61% 0.198 292)",
+          "oklch(72% 0.169 292)",
+          "oklch(84% 0.109 292)",
+          "oklch(95% 0.040 292)"
+        ]
+      },
+      "focus": {
+        "role": "focus",
+        "displayName": "Focus Blue",
+        "canonical": "#8ab4f8",
+        "tonalRamp": [
+          "oklch(15% 0.043 260)",
+          "oklch(26% 0.070 260)",
+          "oklch(38% 0.092 260)",
+          "oklch(49% 0.108 260)",
+          "oklch(61% 0.108 260)",
+          "oklch(72% 0.092 260)",
+          "oklch(84% 0.060 260)",
+          "oklch(95% 0.022 260)"
+        ]
+      },
+      "asks": {
+        "role": "state",
+        "displayName": "Asks",
+        "canonical": "#f2c037",
+        "tonalRamp": [
+          "oklch(15% 0.062 87)",
+          "oklch(26% 0.100 87)",
+          "oklch(38% 0.131 87)",
+          "oklch(49% 0.154 87)",
+          "oklch(61% 0.154 87)",
+          "oklch(72% 0.131 87)",
+          "oklch(84% 0.085 87)",
+          "oklch(95% 0.031 87)"
+        ]
+      },
+      "failed": {
+        "role": "state",
+        "displayName": "Failed",
+        "canonical": "#ff8585",
+        "tonalRamp": [
+          "oklch(15% 0.059 21)",
+          "oklch(26% 0.097 21)",
+          "oklch(38% 0.126 21)",
+          "oklch(49% 0.149 21)",
+          "oklch(61% 0.149 21)",
+          "oklch(72% 0.126 21)",
+          "oklch(84% 0.082 21)",
+          "oklch(95% 0.030 21)"
+        ]
+      },
+      "unread": {
+        "role": "state",
+        "displayName": "Unread",
+        "canonical": "#5bd08a",
+        "tonalRamp": [
+          "oklch(15% 0.059 155)",
+          "oklch(26% 0.095 155)",
+          "oklch(38% 0.125 155)",
+          "oklch(49% 0.147 155)",
+          "oklch(61% 0.147 155)",
+          "oklch(72% 0.125 155)",
+          "oklch(84% 0.081 155)",
+          "oklch(95% 0.029 155)"
+        ]
+      },
+      "working": {
+        "role": "state",
+        "displayName": "Working",
+        "canonical": "#45c1e8",
+        "tonalRamp": [
+          "oklch(15% 0.048 223)",
+          "oklch(26% 0.078 223)",
+          "oklch(38% 0.102 223)",
+          "oklch(49% 0.120 223)",
+          "oklch(61% 0.120 223)",
+          "oklch(72% 0.102 223)",
+          "oklch(84% 0.066 223)",
+          "oklch(95% 0.024 223)"
+        ]
+      },
+      "idle": {
+        "role": "state",
+        "displayName": "Idle",
+        "canonical": "#a8adbd",
+        "tonalRamp": [
+          "oklch(15% 0.009 272)",
+          "oklch(26% 0.015 272)",
+          "oklch(38% 0.020 272)",
+          "oklch(49% 0.024 272)",
+          "oklch(61% 0.024 272)",
+          "oklch(72% 0.020 272)",
+          "oklch(84% 0.013 272)",
+          "oklch(95% 0.005 272)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "the headline of the first screen, on either of its two slides."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "the heading of each section, at most 30ch wide."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "the heading of an install step and the name of a part, at most 40ch wide."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "the paragraph under a heading. It is at most 52ch wide, 42ch in the first screen and 56ch in the band."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "running text, at most 65ch wide, and 80ch in the install steps and the FAQ. The leading terms of a list are body text at 600 in white."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "grokkingtech.io. Up to 40rem it is clamp(1.125rem, 6.4vw, 1.5625rem). The product name beside it is 600 at 1.25rem."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "the word on a Copy button."
+      },
+      "command": {
+        "displayName": "Command",
+        "purpose": "what the visitor pastes. Code samples are 1rem, and captions are 0.875rem at a line height of 1.5."
+      },
+      "mono-label": {
+        "displayName": "Mono Label",
+        "purpose": "file names in the list of a checkpoint's files, and the terms of the legend of states."
+      }
+    },
+    "shadows": [
+      {
+        "name": "window-lift",
+        "value": "0 32px 64px -16px rgb(0 0 0 / 0.55)",
+        "purpose": "Under every Rex window (.rex). In the light theme its opacity is 0.25."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Transitions, the rise of the first capture, and a slide that comes in."
+      },
+      {
+        "name": "dur-micro",
+        "value": "120ms",
+        "purpose": "Hover and press of a button or a key."
+      },
+      {
+        "name": "dur-short",
+        "value": "220ms",
+        "purpose": "Changes of a tab or a highlight, the chevron of a question, and the floating board that hides and shows."
+      },
+      {
+        "name": "dur-long",
+        "value": "420ms",
+        "purpose": "The steps of the checkpoint demo."
+      },
+      {
+        "name": "dur-rise",
+        "value": "700ms",
+        "purpose": "The one rise of the first capture."
+      },
+      {
+        "name": "slide-out",
+        "value": "180ms ease-in",
+        "purpose": "The slide of the first screen that leaves, 24px to the left."
+      },
+      {
+        "name": "slide-in",
+        "value": "320ms cubic-bezier(0.16, 1, 0.3, 1) 140ms",
+        "purpose": "The next slide of the first screen, from up to 24px on the right."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrowest",
+        "value": "23rem"
+      },
+      {
+        "name": "narrow",
+        "value": "40rem"
+      },
+      {
+        "name": "medium",
+        "value": "60rem"
+      },
+      {
+        "name": "board-keys",
+        "value": "65rem"
+      },
+      {
+        "name": "wide",
+        "value": "75rem"
+      },
+      {
+        "name": "header-line",
+        "value": "84rem"
+      },
+      {
+        "name": "install-columns",
+        "value": "87.5rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Install Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Leads to the install steps, from the close of the page.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Install</a>",
+      "css": ".ds-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; min-width: 6.5rem; min-height: 44px; padding: 0 var(--space-xl); border: 1px solid transparent; border-radius: var(--radius-input); font: 600 var(--text-sm)/1 var(--font-body); white-space: nowrap; cursor: pointer; background: var(--color-accent); color: var(--color-accent-ink); transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); } .ds-btn:hover { background: var(--color-accent-hover); } .ds-btn:active { transform: translateY(1px); } .ds-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-btn { transition: none; } }"
+    },
+    {
+      "name": "Quiet Copy Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Copies the command of an install step.",
+      "html": "<button class=\"ds-btn-quiet\" type=\"button\">Copy</button>",
+      "css": ".ds-btn-quiet { box-sizing: border-box; min-width: 6.5rem; min-height: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-input); font: 600 var(--text-sm)/1 var(--font-body); white-space: nowrap; cursor: pointer; background: transparent; color: var(--color-ink); transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); } .ds-btn-quiet:hover { border-color: var(--color-accent); } .ds-btn-quiet:active { transform: translateY(1px); } .ds-btn-quiet:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-btn-quiet { transition: none; } }"
+    },
+    {
+      "name": "Command Box",
+      "kind": "custom",
+      "refersTo": "command",
+      "description": "A command to paste in a shell, dark in both themes, with the three dots of a terminal and its Copy button.",
+      "html": "<div class=\"ds-command\"><pre class=\"ds-command-text\"><code class=\"ds-command-code\">proj skill setup</code></pre><button class=\"ds-command-btn\" type=\"button\">Copy</button></div>",
+      "css": ".ds-command { color-scheme: dark; --color-dot-1: #cb6ce6; --color-dot-2: #825ce5; --color-dot-3: #5fa8b5; --color-paper: #1a1a1d; --color-rule: #4f4f4f; --color-ink: #dcdcdc; --color-head: #ffffff; --color-focus: #8ab4f8; display: flex; align-items: flex-start; gap: var(--space-sm); min-width: 0; padding: 1.75rem var(--space-2xs) var(--space-2xs) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: radial-gradient(circle at 21px 17px, var(--color-dot-1) 4.5px, transparent 5px), radial-gradient(circle at 35px 17px, var(--color-dot-2) 4.5px, transparent 5px), radial-gradient(circle at 49px 17px, var(--color-dot-3) 4.5px, transparent 5px), var(--color-paper); } .ds-command-text { flex: 1; min-width: 0; margin: 0; padding: 0.625rem 0; color: var(--color-head); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.7; } .ds-command-code { font-family: inherit; white-space: pre-wrap; overflow-wrap: break-word; } .ds-command-code::before { content: \"$ \"; color: var(--color-dot-1); } .ds-command-btn { box-sizing: border-box; min-width: 6.5rem; min-height: 44px; padding: 0 var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-input); font: 600 var(--text-sm)/1 var(--font-body); white-space: nowrap; cursor: pointer; background: transparent; color: var(--color-ink); transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); } .ds-command-btn:hover { border-color: var(--color-accent); } .ds-command-btn:active { transform: translateY(1px); } .ds-command-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-command-btn { transition: none; } }"
+    },
+    {
+      "name": "Text Link",
+      "kind": "custom",
+      "refersTo": "link",
+      "description": "A link in the text or the footer.",
+      "html": "<a class=\"ds-link\" href=\"#\">latest release</a>",
+      "css": ".ds-link { padding: 0 0.2em; border-radius: var(--radius-input); background: var(--color-link-ground); color: var(--color-accent); font-family: var(--font-body); font-weight: 600; text-decoration: none; } .ds-link:hover { color: var(--color-accent-hover); } .ds-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "The header, with the wordmark, the product name and links. The link of the section in view is pink.",
+      "html": "<header class=\"ds-nav\"><p class=\"ds-brand\"><a class=\"ds-nav-link ds-wordmark\" href=\"#\">grokkingtech.io</a><span class=\"ds-product\">rex-proj</span></p><nav class=\"ds-nav-links\" aria-label=\"Main\"><a class=\"ds-nav-link\" href=\"#\" aria-current=\"true\">Install</a><a class=\"ds-nav-link\" href=\"#\">FAQ</a></nav></header>",
+      "css": ".ds-nav { display: flex; align-items: center; justify-content: space-between; min-height: 72px; border-bottom: 1px solid var(--color-rule); background: var(--color-paper); font-family: var(--font-body); color: var(--color-ink); } .ds-brand { display: flex; align-items: center; gap: var(--space-md); margin: 0; } .ds-nav-links { display: flex; gap: var(--space-lg); } .ds-nav-link { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; white-space: nowrap; }  .ds-wordmark { color: var(--color-accent); font: 700 var(--text-xl)/1 var(--font-display); letter-spacing: var(--tracking-display); } .ds-product { padding-left: var(--space-md); border-left: 1px solid var(--color-rule); color: var(--color-head); font-size: var(--text-lg); font-weight: 600; } .ds-nav-link[aria-current] { color: var(--color-accent); } .ds-nav-link:hover { color: var(--color-accent-hover); } .ds-nav-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Key",
+      "kind": "chip",
+      "refersTo": "key",
+      "description": "A key of the board, in the sentence that tells what it does.",
+      "html": "<kbd class=\"ds-key\">enter</kbd>",
+      "css": ".ds-key { display: inline-block; padding: 0.05em 0.45em; border: 1px solid var(--color-rule); border-radius: var(--radius-input); background: var(--color-paper-3); color: var(--color-head); font-family: var(--font-mono); font-size: 0.85em; font-weight: 600; line-height: 1.4; }"
+    },
+    {
+      "name": "Code Sample",
+      "kind": "custom",
+      "refersTo": "code-sample",
+      "description": "What lies in a folder or a file, under a caption that names it.",
+      "html": "<figure class=\"ds-sample\"><figcaption class=\"ds-sample-caption\">P-001 Postgres as a queue/README.md</figcaption><pre class=\"ds-sample-text\" role=\"group\" aria-label=\"Example of a project's README.md\"><b class=\"ds-sample-strong\">status</b>: active</pre></figure>",
+      "css": ".ds-sample { margin: 0; } .ds-sample-caption { margin-bottom: var(--space-xs); color: var(--color-muted); font: 400 var(--text-sm)/1.5 var(--font-mono); } .ds-sample-text { margin: 0; padding: var(--space-lg); border: 1px solid var(--color-rule); border-radius: var(--radius-card); color: var(--color-ink-2); font-family: var(--font-mono); font-size: var(--text-md); line-height: 1.7; white-space: pre-wrap; overflow-wrap: break-word; } .ds-sample-strong { color: var(--color-head); font-weight: 600; }"
+    },
+    {
+      "name": "Legend of States",
+      "kind": "custom",
+      "refersTo": "typography.mono-label",
+      "description": "A ruled list of states, each with the bar, mark, word and color that the board gives it.",
+      "html": "<dl class=\"ds-legend\"><div class=\"ds-legend-row\"><dt class=\"ds-legend-term ds-legend-asks\">! asks</dt><dd class=\"ds-legend-text\">Wants an answer, an approval or a sign-in.</dd></div><div class=\"ds-legend-row\"><dt class=\"ds-legend-term ds-legend-working\">* working</dt><dd class=\"ds-legend-text\">Busy, or its subagents are.</dd></div><div class=\"ds-legend-row\"><dt class=\"ds-legend-term ds-legend-idle\">o idle</dt><dd class=\"ds-legend-text\">Has nothing new for you.</dd></div></dl>",
+      "css": ".ds-legend { margin: 0; border-top: 1px solid var(--color-rule); color: var(--color-ink); font: 400 var(--text-md)/1.55 var(--font-body); } .ds-legend-row { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: var(--space-md); align-items: baseline; padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); } .ds-legend-term { position: relative; padding-left: var(--space-md); font: 600 var(--text-md)/1.5 var(--font-mono); } .ds-legend-term:not(.ds-legend-idle)::before { content: \"\"; position: absolute; inset: 0 auto 0 0; width: 2px; background: currentColor; } .ds-legend-asks { color: var(--color-asks); } .ds-legend-working { color: var(--color-working); } .ds-legend-idle { color: var(--color-idle); } .ds-legend-text { margin: 0; }"
+    },
+    {
+      "name": "Small Choice",
+      "kind": "input",
+      "description": "Picks which command shows: the Mac, or the shell. The options stand on one line.",
+      "html": "<fieldset class=\"ds-choice\" aria-label=\"Your shell\"><label class=\"ds-choice-option\"><input class=\"ds-choice-input\" type=\"radio\" name=\"ds-shell\" checked><span>bash</span></label><label class=\"ds-choice-option\"><input class=\"ds-choice-input\" type=\"radio\" name=\"ds-shell\"><span>fish</span></label><label class=\"ds-choice-option\"><input class=\"ds-choice-input\" type=\"radio\" name=\"ds-shell\"><span>zsh</span></label></fieldset>",
+      "css": ".ds-choice { display: flex; width: fit-content; max-width: 100%; min-width: 0; margin: 0; padding: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-input); } .ds-choice-option { position: relative; display: grid; place-items: center; min-width: 4.5rem; min-height: 44px; padding: 0 var(--space-md); border-radius: calc(var(--radius-input) - 1px); color: var(--color-ink); font: 600 var(--text-sm)/1.55 var(--font-body); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); box-sizing: border-box; } .ds-choice-option:hover { color: var(--color-head); } .ds-choice-option:has(:checked) { background: var(--color-paper-3); color: var(--color-head); box-shadow: 0 0 0 1px var(--color-accent); } .ds-choice-option:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 3px; } .ds-choice-input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; } @media (prefers-reduced-motion: reduce) { .ds-choice-option { transition: none; } }"
+    },
+    {
+      "name": "Rex Window with the Floating Board",
+      "kind": "custom",
+      "refersTo": "board",
+      "description": "The one window that shows Rex, large or small, here with the board over a session. On the page the panel is a real capture of the board.",
+      "html": "<figure class=\"ds-rex\" role=\"group\" aria-label=\"The board floating over a session\"><div class=\"ds-rex-tabs\"><div class=\"ds-rex-strip\"><span class=\"ds-rex-tab ds-rex-here\">Passkey recovery</span><span class=\"ds-rex-tab ds-rex-dot\">Postgres as a queue</span></div></div><div class=\"ds-rex-screen\"><p class=\"ds-rex-text\">Not as the only way. Whoever can recover an account owns it, and a support desk can be talked into it.</p><div class=\"ds-rex-float\">Capture of the board</div></div></figure>",
+      "css": ".ds-rex { min-width: 0; margin: 0; padding: 0 var(--space-2xs) var(--space-2xs); overflow: hidden; border: 1px solid var(--color-frame); border-radius: calc(var(--radius-card) + var(--space-2xs)); background: var(--color-bar); box-shadow: var(--shadow-board); } .ds-rex-tabs { display: flex; align-items: center; gap: var(--space-md); height: 3rem; padding: 0 var(--space-xs) 0 var(--space-sm); font: 500 var(--text-sm)/1.25rem var(--font-body); } .ds-rex-tabs::before { content: \"\"; flex: none; width: 52px; height: 12px; background: radial-gradient(circle at 6px, #ff5f57 5.5px, transparent 6px), radial-gradient(circle at 26px, #febc2e 5.5px, transparent 6px), radial-gradient(circle at 46px, #28c840 5.5px, transparent 6px); } .ds-rex-strip { display: flex; flex: 1; min-width: 0; padding: 2px; border-radius: var(--radius-pill); background: var(--color-frame); } .ds-rex-tab { position: relative; overflow: hidden; flex: 0 1 auto; min-width: 0; padding: 5px var(--space-md) 5px 7px; border: 1px solid transparent; border-radius: var(--radius-pill); color: var(--color-tab-ink); text-overflow: ellipsis; white-space: nowrap; } .ds-rex-tab::before { content: \"\"; display: inline-block; width: 20px; height: 20px; margin-right: var(--space-xs); border-radius: 6px; background: var(--color-tab-icon); vertical-align: top; } .ds-rex-here { flex-shrink: 0; border-color: var(--color-tab-edge); background: var(--color-tab); color: var(--color-head); } .ds-rex-here::before { background: var(--color-claude); } .ds-rex-dot::after { content: \"\"; position: absolute; top: 3px; left: 21px; box-sizing: content-box; width: 8px; height: 8px; border: 2px solid var(--color-frame); border-radius: 50%; background: var(--color-attention); } .ds-rex-screen { display: grid; min-height: 14rem; border-radius: var(--radius-card); background: var(--color-paper); color: var(--color-ink); font: 400 var(--text-sm)/1.6 var(--font-mono); } .ds-rex-text { grid-area: 1 / 1; margin: 0; padding: var(--space-md); } .ds-rex-float { position: relative; z-index: var(--z-base); grid-area: 1 / 1; display: grid; place-items: center; margin: 6.5% 5%; border: 1px solid var(--color-tab-edge); border-radius: var(--radius-card); background: var(--color-paper); color: var(--color-muted); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Way Back In",
+    "overview": "The website tells a developer that they can stop anytime: the headline says so, two lines tell that `proj` keeps the decisions of the work, a second slide in the same place promises speed, a line says what rex-proj is (centered in the header from 84rem on, and under the lead below that), and the board itself fills the rest of the first screen, where it can be played with. The setting is a dark, quiet page in white Inter, so that the captures of the board carry nearly all the color and the detail.\n\nThe form is the category standard for a developer tool, played straight. Headings are large, bold and short, sections are far apart, and the only ornament is what the product really has: the board, its keys, its files and its commands. Pink comes from grokkingtech.io, with the wordmark, and keeps the site recognizably part of it.\n\nThis document covers the website in `site/`. The colors that the board draws in a terminal belong to the program, and reach the site in two places alone: inside the captures, and in the legend of states.",
+    "keyCharacteristics": [
+      "A near-black ground in three close steps, with white headings and light gray text.",
+      "One pink, for the wordmark, links and the Install button.",
+      "Inter for the page's own words, and IBM Plex Mono for commands, files, keys and states.",
+      "Real captures of the board, large and never redrawn.",
+      "Hairline rules and open space for structure, and a shadow under each Rex window alone."
+    ],
+    "rules": [
+      {
+        "name": "The Pink Means Go Rule",
+        "body": "Pink marks something that can be followed or pressed. It is never a decoration, a heading or a ground for a section.",
+        "section": "colors"
+      },
+      {
+        "name": "The Board's Colors Rule",
+        "body": "The five state colors name states of a session in the legend. They never color a button, a message or a section, and each one stands beside the state's mark and word, there also as the bar that the board draws beside the session. Beside the capture of the limits, two of them color a forecast as the board does, and the words say what it means.",
+        "section": "colors"
+      },
+      {
+        "name": "The Typed or Stored Rule",
+        "body": "IBM Plex Mono is for what is typed, stored or drawn by the board: a command, a key, a file, a state, and the caption of a code sample. Headings, navigation, buttons and explanations are in Inter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Proof Beside the Claim Rule",
+        "body": "Each section after the first screen says one thing in a short heading and a lead, and shows the capture, files or commands that prove it.",
+        "section": "layout"
+      },
+      {
+        "name": "The One Lift Rule",
+        "body": "Only a Rex window has a shadow, and it is what sets a picture of the product apart from the page. Everything else, the capture of the limits included, is set apart by its ground or a hairline.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep pink (#d36eb2) for the wordmark, links and the Install button.",
+      "Do use real captures of the board, with a narrow capture for each large one up to 40rem.",
+      "Do set commands, keys, files and states in IBM Plex Mono, and everything else in Inter.",
+      "Do give each state its mark and its word along with its color.",
+      "Do keep buttons and navigation links at least 44px high, and the 2px focus outline in #8ab4f8.",
+      "Do separate content with open space, a hairline in #4f4f4f, or a step of ground."
+    ],
+    "donts": [
+      "Don't draw a mockup of the board or invent an interface for it.",
+      "Don't use a state color outside the legend and the captures.",
+      "Don't give a shadow to anything but a Rex window.",
+      "Don't use a pink button for anything but Install, or sending the page on to a Mac from a touch screen; the Copy buttons are quiet.",
+      "Don't use #4f4f4f for text; it is for borders and rules."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "cc15687437e1b22492f95747dc83434d4aca09740c727782a61c69cd829683a7"
+  }
+}

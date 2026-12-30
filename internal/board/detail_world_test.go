@@ -144,7 +144,7 @@ func under(detail []string, label string) []string {
 }
 
 // buttonsText is the line of the detail with the buttons of a session that waits for an answer.
-const buttonsText = "  " + answerButton + "  enter   Fresh R   Clear c   Project p"
+const buttonsText = "  " + answerButton + "  enter   Project p   Clear c   Fresh R"
 
 // buttonsOf returns the line of the detail that has its buttons.
 func buttonsOf(m model, width, height int) string {

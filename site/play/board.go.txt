@@ -1,0 +1,144 @@
+package board
+
+import (
+	"image/color"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// Play is a board without a terminal, for a page that draws it and hands it the keys and the
+// pointer.
+type Play struct {
+	// Draw is called with each new screen, what is selected, the view that is up, and whether the
+	// board asks for the name of a new project, which then takes every key.
+	Draw  func(screen, selected, view string, naming bool)
+	Quit  func()           // called when a key would end the board
+	Wheel func(moved bool) // called after each turn of the wheel, with whether it changed the screen
+
+	msgs chan tea.Msg
+	hold chan bool
+	done chan struct{}
+}
+
+// NewPlay returns a board that Run has yet to start.
+func NewPlay() *Play {
+	return &Play{msgs: make(chan tea.Msg, 64), hold: make(chan bool, 8), done: make(chan struct{})}
+}
+
+// Send hands the board a message, as a terminal would.
+func (p *Play) Send(msg tea.Msg) { go p.send(msg) }
+
+func (p *Play) send(msg tea.Msg) {
+	select {
+	case p.msgs <- msg:
+	case <-p.done:
+	}
+}
+
+// Stop ends the board. It is called once.
+func (p *Play) Stop() { close(p.done) }
+
+// Look has the board look at the sessions at once, and show what it finds even while it is held.
+func (p *Play) Look() { p.Send(lookMsg{}) }
+
+type lookMsg struct{}
+
+// Hold stops the marks that move and the clocks, or lets them go on.
+func (p *Play) Hold(still bool) { go func() { p.hold <- still }() }
+
+// Run runs the board until Stop. It comes up on the projects or else on the sessions.
+func (p *Play) Run(opts Options, projects bool, width, height int, background color.Color) {
+	m := newModel(opts)
+	m.view, m.started = sessionsView, true
+	if projects {
+		m.view = projectsView
+	}
+	b := inMargins{model: m}
+	var do func(tea.Cmd)
+	do = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		go func() {
+			switch msg := cmd().(type) {
+			case nil:
+			case tea.QuitMsg:
+				p.Quit()
+			case tea.BatchMsg:
+				for _, c := range msg {
+					do(c)
+				}
+			default:
+				p.send(msg)
+			}
+		}()
+	}
+	take := func(msg tea.Msg) {
+		next, cmd := b.Update(msg)
+		b = next.(inMargins)
+		do(cmd)
+	}
+	take(tea.BackgroundColorMsg{Color: background})
+	take(tea.WindowSizeMsg{Width: width, Height: height})
+	do(b.Init())
+	still, turned, looks := false, false, false
+	last := ""
+	for {
+		select {
+		case <-p.done:
+			return
+		case msg := <-p.msgs:
+			if _, asked := msg.(lookMsg); asked {
+				looks, msg = true, loadSessionsMsg{}
+			}
+			if _, spins := msg.(spinMsg); spins && still {
+				turned = true
+				continue
+			}
+			if _, turns := msg.(tea.MouseWheelMsg); turns {
+				before := b.View().Content
+				take(msg)
+				p.Wheel(b.View().Content != before)
+			} else {
+				take(msg)
+			}
+			// The clocks of a board that is held stand still too, until the visitor acts.
+			switch msg.(type) {
+			case projectsMsg, sessionsMsg, loadProjectsMsg, loadSessionsMsg:
+				_, found := msg.(sessionsMsg)
+				if still && last != "" && !(looks && found) {
+					continue
+				}
+				looks = looks && !found
+			}
+		case still = <-p.hold:
+			if !still && turned {
+				turned = false
+				take(spinMsg{})
+			}
+		}
+		if !b.loaded || opts.Sessions != nil && b.looked == nil {
+			continue
+		}
+		if screen := b.View().Content; screen != last {
+			last = screen
+			p.Draw(screen, b.selectedTitle(), viewWords[b.view], b.naming.key != "")
+		}
+	}
+}
+
+// selectedTitle is what the selected card or row is called.
+func (b inMargins) selectedTitle() string {
+	if b.view == projectsView {
+		if p := b.card(); p != nil {
+			return titleOf(*p)
+		}
+		return ""
+	}
+	for _, s := range b.rows {
+		if key(s.target) == b.chosen {
+			return s.called()
+		}
+	}
+	return ""
+}

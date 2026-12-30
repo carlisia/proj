@@ -1,9 +1,10 @@
 #!/bin/sh
-# Writes THIRD_PARTY_NOTICES.txt: the licenses of Go and of every module compiled into proj.
+# notices.sh [OUT PACKAGE TARGET] : writes the licenses of Go and of every module compiled into proj
+# to THIRD_PARTY_NOTICES.txt. The website gives a file, a package and a target of its own.
 # Fails when one of them has no license file, so that no release goes out without its notice.
 set -eu
 cd "$(dirname "$0")/.."
-out=THIRD_PARTY_NOTICES.txt
+out=${1:-THIRD_PARTY_NOTICES.txt} package=${2:-./cmd/proj}
 
 # add NAME FILE... appends the files that have text, and fails when none does.
 add() {
@@ -18,11 +19,11 @@ add() {
   [ -n "$found" ] || { echo "notices: no license file for $name" >&2; exit 1; }
 }
 
-# Each system and each processor of .goreleaser.yaml can compile in different modules.
+# Each processor of .goreleaser.yaml can compile in different modules.
 modules=$(
-  for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+  for target in ${3:-darwin/amd64 darwin/arm64}; do
     GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go list -deps \
-      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' ./cmd/proj || exit 1
+      -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' "$package" || exit 1
   done
 )
 modules=$(printf '%s\n' "$modules" | sort -u)

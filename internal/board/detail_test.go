@@ -42,8 +42,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	for tab, want := range map[string][]string{
 		"C1":  {"fence quote", "x failed", "no project   C1", "", openButton + "  enter", "", "API Error: 529"},
 		"D1":  {"recipe book", "$ commit ready", "no project   D1", "", commitButton + "  enter   Clear c", "", "feat: Add the index"},
-		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Fresh R   Mark read c   Project p", "", saidHeading, "", "The kiln is booked for Friday."},
-		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Fresh R   Project p", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
+		"A10": {"Kiln", "+ unread", "P-004   A10", "", openButton + "  enter   Project p   Mark read c   Fresh R", "", saidHeading, "", "The kiln is booked for Friday."},
+		"A2":  {"Bread", "* working", "P-002   A2", "", openButton + "  enter   Project p   Fresh R", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
 			"seed list", "* working", "no project   AA1   seeds/ @ main", "", openButton + "  enter", "", "Workers   2 running, 1 waits, 1 idle   Show w",
 			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev",
@@ -65,7 +65,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if want := []string{
-		"  o idle", "  P-001   B1", "", "  " + openButton + "  enter   Fresh R   Needs you again c   Project p", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
+		"  o idle", "  P-001   B1", "", "  " + openButton + "  enter   Project p   Needs you again c   Fresh R", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
 	}; !slices.Equal(cleared[1:1+len(want)], want) {
 		t.Errorf("the detail of a cleared session reads:\n%s", strings.Join(cleared, "\n"))
 	}

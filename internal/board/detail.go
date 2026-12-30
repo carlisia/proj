@@ -322,39 +322,56 @@ func (m model) whereabouts(s session, width int) string {
 }
 
 // detailButtons are the keys that act on the session of the detail, in a line of a width under its
-// name. The first is that of its card, or one that opens a session which waits for nothing. The last
-// leads to the card of its project, or makes one for a session of no project.
-// Where there is room beside those, one more asks whether to close its tab.
+// name. The first is that of its card, or one that opens a session which waits for nothing. After
+// it they stand by how much they differ from one session to the next, the least first, so that a
+// key keeps its place: the one that asks whether to close the tab, the one that leads to the card
+// of its project, or makes one for a session of no project, the one that clears the session, and
+// the one that starts a project fresh. Where a line is too narrow for all of them, the one for the
+// tab goes first, and then the one for the project.
 func (m model) detailButtons(s session, width int) actions {
-	buttons := actions{m.openAction(cmp.Or(s.button(), openButton))}
-	// R starts the project of a session fresh. A session of no project has nothing to start.
-	if !isNoProject(s.project) {
-		buttons = m.withAction(buttons, freshKey, "Fresh")
-	}
-	switch {
-	case s.cleared:
-		buttons = m.withAction(buttons, clearKey, "Needs you again")
-	case s.state.clearable():
-		buttons = m.withAction(buttons, clearKey, "Clear")
-	case s.state == stateUnread:
-		buttons = m.withAction(buttons, clearKey, "Mark read")
-	case s.state == stateIdle:
-		buttons = m.withAction(buttons, clearKey, "Mark unread")
-	}
-	switch {
-	case m.leadsToCard(s):
-		buttons = m.withLast(buttons, viewKey, "Project", width)
-	case m.canName(s):
-		buttons = m.withLast(buttons, newKey, "New project", width)
-	}
+	type button struct{ key, does string }
+	var tab, card, fresh, clearing []button
 	switch {
 	case m.opts.CloseTab == nil:
 	case m.saves(s):
-		buttons = m.withLast(buttons, closeKey, "Keep the tab", width)
+		tab = []button{{closeKey, "Keep the tab"}}
 	default:
-		buttons = m.withLast(buttons, closeKey, "Close the tab", width)
+		tab = []button{{closeKey, "Close the tab"}}
 	}
-	return buttons
+	switch {
+	case m.leadsToCard(s):
+		card = []button{{viewKey, "Project"}}
+	case m.canName(s):
+		card = []button{{newKey, "New project"}}
+	}
+	// R starts the project of a session fresh. A session of no project has nothing to start.
+	if !isNoProject(s.project) {
+		fresh = []button{{freshKey, "Fresh"}}
+	}
+	switch {
+	case s.cleared:
+		clearing = []button{{clearKey, "Needs you again"}}
+	case s.state.clearable():
+		clearing = []button{{clearKey, "Clear"}}
+	case s.state == stateUnread:
+		clearing = []button{{clearKey, "Mark read"}}
+	case s.state == stateIdle:
+		clearing = []button{{clearKey, "Mark unread"}}
+	}
+	lay := func(all ...[]button) actions {
+		on := actions{m.openAction(cmp.Or(s.button(), openButton))}
+		for _, b := range slices.Concat(all...) {
+			on = m.withAction(on, b.key, b.does)
+		}
+		return on
+	}
+	if lay(card, clearing, fresh).width() > width {
+		card = nil
+	}
+	if lay(tab, card, clearing, fresh).width() > width {
+		tab = nil
+	}
+	return lay(tab, card, clearing, fresh)
 }
 
 // detailRoom is how wide the text of the detail is in a width of the detail.

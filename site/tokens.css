@@ -1,0 +1,40 @@
+:root {
+  color-scheme: dark;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem; --text-xl: 1.5625rem; --text-2xl: 1.953rem; --text-3xl: 2.441rem;
+  --text-display-s: clamp(2.25rem, 4vw + 0.5rem, 3.75rem); --text-display: clamp(2.5rem, 5vw, 4.5rem);
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms; --dur-rise: 700ms;
+  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  --color-paper: #1a1a1d; --color-paper-2: #222226; --color-paper-3: #2a2a2d;
+  --color-ink: #dcdcdc; --color-ink-2: #c4c4c8; --color-screen-ink: #dcdcdc; --color-muted: #a3a3a9;
+  --color-rule: #4f4f4f;
+  --color-accent: #d36eb2; --color-accent-ink: #1a1a1d; --color-focus: #8ab4f8;
+  --font-display: "Inter", system-ui, sans-serif; --font-body: "Inter", system-ui, sans-serif; --font-mono: "IBM Plex Mono", ui-monospace, monospace; --font-screen: "Board Lines", "IBM Plex Mono", ui-monospace, monospace;
+  --radius-card: 10px; --radius-input: 5px; --radius-pill: 999px; --rule-hair: 1px; --shadow-board: 0 32px 64px -16px rgb(0 0 0 / 0.55);
+  --tracking-display: -0.02em;
+  --color-head: #ffffff; --color-accent-hover: #6f8eff; --color-link-ground: rgba(130, 92, 229, 0.16); --color-teal: #3ca5b4;
+  --color-frame: #37373d; --color-bar: #232327; --color-tab: #0e0e10; --color-tab-edge: #85858f; --color-tab-ink: #bcbcc4; --color-tab-icon: #5c5c65; --color-attention: #4aa3ff; --color-claude: #d97757; --color-term: #1f3d2b; --color-term-edge: #4f8a63; --color-permission: #b1b9f9; --color-stage: #41298a; --color-stage-2: #2f1c6b; --color-stage-ink: #e2dbf8; --color-lit: #e2dbf8; --color-lit-edge: #e2dbf8; --color-lit-ink: #2f1c6b; --text-term: clamp(0.9375rem, 0.35vw + 0.75rem, 1.125rem);
+  --color-asks: #f2c037; --color-failed: #ff8585; --color-unread: #5bd08a; --color-working: #45c1e8; --color-idle: #a8adbd;
+}
+:root[saved-theme="light"] {
+  color-scheme: light;
+  --color-paper: #ffffff; --color-paper-2: #f4f4f4; --color-paper-3: #e9e9ec;
+  --color-ink: #4a4a4f; --color-ink-2: #4a4a4f; --color-screen-ink: #2b2b2b; --color-muted: #6b6b6b; --color-head: #2b2b2b;
+  --color-rule: #b8b8b8;
+  --color-accent: #7850dc; --color-accent-ink: #ffffff; --color-accent-hover: #3d7079; --color-link-ground: rgba(168, 51, 130, 0.1); --color-focus: #1f4fb0;
+  --color-frame: #d6d6dd; --color-bar: #ececf0; --color-tab: #ffffff; --color-tab-edge: #85858f; --color-tab-ink: #515158; --color-tab-icon: #85858f; --color-attention: #1673e6; --color-claude: #d97757; --color-permission: #4a5bd8; --color-stage: #6a43cf; --color-stage-2: #5733b3; --color-stage-ink: #f3efff; --color-lit: #e2dbf8; --color-lit-edge: #5733b3; --color-lit-ink: #2f1c6b;
+  --shadow-board: 0 32px 64px -16px rgb(0 0 0 / 0.25);
+  --color-asks: #8f6000; --color-failed: #c92a3a; --color-unread: #1c8048; --color-working: #0c7499; --color-idle: #5f6775;
+}
+/* A terminal is dark in both themes, as on grokkingtech.io. */
+.command {
+  color-scheme: dark;
+  --color-paper: #1a1a1d; --color-paper-2: #1a1a1d; --color-paper-3: #2a2a2d; --color-rule: #4f4f4f;
+  --color-ink: #dcdcdc; --color-muted: #a3a3a9; --color-head: #ffffff; --color-focus: #8ab4f8;
+  --color-frame: #37373d; --color-tab: #0e0e10;
+  --color-dot-1: #cb6ce6; --color-dot-2: #825ce5; --color-dot-3: #5fa8b5;
+}

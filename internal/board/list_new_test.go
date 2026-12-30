@@ -68,7 +68,7 @@ func saidBelow(m model) string { return ansi.Strip(strings.Join(m.footerLines(),
 func TestAProjectFromASession(t *testing.T) {
 	m, made := newProjects(t, nil)
 	m = onTab(t, m, "A1") // tax forms
-	if row := buttonsOf(m, detailWide, detailHigh); row != "  "+openButton+"  enter"+keyGap+"Mark unread c"+keyGap+"New project P" {
+	if row := buttonsOf(m, detailWide, detailHigh); row != "  "+openButton+"  enter"+keyGap+"New project P"+keyGap+"Mark unread c" {
 		t.Errorf("the detail has %q", row)
 	}
 	m = press(m, newKey)
@@ -92,7 +92,7 @@ func TestAProjectFromASession(t *testing.T) {
 	if s.id != "s5" || s.project.Name != "P-050 Tax 2" || saidBelow(after) != "P-050 Tax 2: linked." || after.failed {
 		t.Fatalf("afterwards %s of %q is selected, and the footer has %q", s.id, s.project.Name, saidBelow(after))
 	}
-	if row := buttonsOf(after, detailWide, detailHigh); !strings.HasSuffix(row, toCard) || strings.Contains(row, "New project") {
+	if row := buttonsOf(after, detailWide, detailHigh); !strings.Contains(row, keyGap+toCard) || strings.Contains(row, "New project") {
 		t.Errorf("the detail then has %q", row)
 	}
 	to := press(after, viewKey)

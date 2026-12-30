@@ -127,7 +127,7 @@ func TestTheDetailLeadsToTheCard(t *testing.T) {
 			on.came = ""
 		}
 		row := buttonsOf(on, detailWide, detailHigh)
-		if !strings.HasSuffix(row, keyGap+toCard) {
+		if !strings.Contains(row, keyGap+toCard) {
 			t.Errorf("%s: the detail has %q", s.state, row)
 		}
 		if to := press(on, viewKey); to.view != projectsView || to.selected().Name != s.project.Name {

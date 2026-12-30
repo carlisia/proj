@@ -460,3 +460,9 @@ fi
 - **[docs/areas.md](docs/areas.md)** maps the code: which files belong to which area, and where two areas meet.
 - **[docs/rex.md](docs/rex.md)** says how `proj` and `rex` behave together, for a change to anything that calls `rex` and for running either in a test.
 - **[docs/releasing.md](docs/releasing.md)** says what a change leaves for the changelog and this file, and how a release is cut.
+
+The website is in `site/`, as plain HTML and CSS. To see it on your computer, with [Node.js](https://nodejs.org) installed:
+
+```sh
+npx serve site
+```
