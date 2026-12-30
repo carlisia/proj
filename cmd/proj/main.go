@@ -20,7 +20,7 @@ func main() {
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
 	})
-	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd())
+	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
 	root.InitDefaultCompletionCmd()
 	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.

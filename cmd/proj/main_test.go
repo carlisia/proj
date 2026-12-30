@@ -10,14 +10,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
 const old = "11111111-1111-1111-1111-111111111111"
 
+// asSleeper is set for a process that only has to be there, under whatever name and arguments.
+const asSleeper = "PROJ_TEST_AS_SLEEPER"
+
 // The test binary stands in for the rex command when it runs under that name.
 func TestMain(m *testing.M) {
+	if os.Getenv(asSleeper) != "" {
+		time.Sleep(time.Minute)
+		return
+	}
 	if filepath.Base(os.Args[0]) == "rex" {
 		os.Exit(fakeRex(os.Args[1:], os.Stdout))
 	}

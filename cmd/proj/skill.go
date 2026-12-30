@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -138,48 +139,52 @@ func skillRemoveCmd() *cobra.Command {
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			s, err := findSkill()
-			if err != nil {
-				return err
-			}
-			out := cmd.OutOrStdout()
-			switch s.state {
-			case skillMissing:
-				if !dryRun {
-					_ = s.removeFolder() // what a run that was stopped left
-				}
-				fmt.Fprintln(out, "not installed:", s.dir)
-				return nil
-			case skillForeign:
-				fmt.Fprintln(out, "left alone, since proj did not install it:", s.what)
-				return nil
-			case skillUnreadable:
-				return errors.New(s.what)
-			}
-			if dryRun {
-				fmt.Fprintln(out, "would remove:", s.dir)
-				return nil
-			}
-			old, err := s.take()
-			if err != nil {
-				return err
-			}
-			if err := os.Remove(old); err != nil {
-				return err
-			}
-			// A folder with other files in it says that it exists, and stays.
-			if err := s.removeFolder(); errors.Is(err, fs.ErrExist) {
-				fmt.Fprintln(out, "removed:", s.file(), "(its folder has other files, and stays)")
-				return nil
-			} else if err != nil {
-				return err
-			}
-			fmt.Fprintln(out, "removed:", s.dir)
-			return nil
+			return removeSkill(cmd.OutOrStdout(), dryRun)
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing anything")
 	return cmd
+}
+
+// removeSkill removes the skill if proj installed it, and says what became of it.
+func removeSkill(out io.Writer, dryRun bool) error {
+	s, err := findSkill()
+	if err != nil {
+		return err
+	}
+	switch s.state {
+	case skillMissing:
+		if !dryRun {
+			_ = s.removeFolder() // what a run that was stopped left
+		}
+		fmt.Fprintln(out, "not installed:", s.dir)
+		return nil
+	case skillForeign:
+		fmt.Fprintln(out, "left alone, since proj did not install it:", s.what)
+		return nil
+	case skillUnreadable:
+		return errors.New(s.what)
+	}
+	if dryRun {
+		fmt.Fprintln(out, "would remove:", s.dir)
+		return nil
+	}
+	old, err := s.take()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(old); err != nil {
+		return err
+	}
+	// A folder with other files in it says that it exists, and stays.
+	if err := s.removeFolder(); errors.Is(err, fs.ErrExist) {
+		fmt.Fprintln(out, "removed:", s.file(), "(its folder has other files, and stays)")
+		return nil
+	} else if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "removed:", s.dir)
+	return nil
 }
 
 // The states of an installed skill, in the words of "rex skill status".

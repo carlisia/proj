@@ -1,0 +1,449 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/carlisia/rex-proj/internal/amp"
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/codex"
+	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/worker"
+)
+
+// installed is a computer with proj on it.
+type installed struct {
+	t                                 *testing.T
+	home, workspace                   string
+	program, skillDir, cache, session string
+}
+
+// uninstallWorld has a proj with its skill, a file of every kind that proj keeps, a workspace
+// and the transcript of a session. No board is open, and nobody is there to ask.
+func uninstallWorld(t *testing.T) *installed {
+	t.Helper()
+	store := workersOf(t, "")
+	home, err := filepath.EvalSymlinks(os.Getenv("HOME"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", filepath.Join(home, "bin"))
+	config := filepath.Join(home, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	userCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &installed{
+		t: t, home: home, workspace: filepath.Join(home, "work"), program: filepath.Join(home, "bin", "proj"),
+		skillDir: filepath.Join(config, "skills", "proj"), cache: filepath.Join(userCache, "proj"),
+		session: filepath.Join(config, "projects", "-w", old+".jsonl"),
+	}
+	t.Setenv("REXPROJ", w.workspace)
+	put(t, filepath.Join(w.workspace, "01 Projects", "P-001 x", "README.md"), "---\nstatus: active\n---\n# X\n")
+	put(t, filepath.Join(w.workspace, "01 Projects", "home", "P-001 y", "seen.json"), "{}")
+	put(t, w.session, "{}\n")
+	put(t, filepath.Join(userCache, "other", "seen.json"), "{}")
+	put(t, w.program, "program")
+	if _, err := skill("setup"); err != nil {
+		t.Fatal(err)
+	}
+
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(lock.Claim("open x", time.Minute))
+	notices{"n": {At: time.Now()}}.keep()
+	bin := t.TempDir() // without claude, codex and amp in it, so each keeps why it has no limits
+	t.Setenv("PATH", bin)
+	_, _, _ = claude.RefreshLimits(t.Context()), codex.RefreshLimits(t.Context()), amp.RefreshLimits(t.Context())
+	t.Setenv("PATH", filepath.Dir(w.program))
+	must(store.Put(worker.Worker{ID: "over", Until: time.Now().Add(-time.Hour)}))
+	for _, name := range []string{
+		"seen.json", "seen.json.tmp", "notices.json.tmp", "claude.json", "claude.json.tmp", "codex.json", "amp.json",
+		"provider", "category", ".provider-123", ".category-4567", "workers/.put-89", "tasks/" + strings.Repeat("0a", 16) + ".json",
+	} {
+		if _, err := os.Stat(filepath.Join(w.cache, name)); err != nil {
+			put(t, filepath.Join(w.cache, name), "x")
+		}
+	}
+
+	wasExecutable, wasVersion, wasBoards, wasTerminal := executable, version, boards, onTerminal
+	t.Cleanup(func() { executable, version, boards, onTerminal = wasExecutable, wasVersion, wasBoards, wasTerminal })
+	executable = func() (string, error) { return w.program, nil }
+	version = func() string { return "v0.3.0" }
+	boards = func() ([]int, error) { return nil, nil }
+	onTerminal = func() bool { return false }
+	return w
+}
+
+// run runs "proj uninstall" with these arguments, and someone who types this answer.
+func (w *installed) run(answer string, args ...string) (string, error) {
+	var out strings.Builder
+	cmd := uninstallCmd()
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	cmd.SetIn(strings.NewReader(answer))
+	cmd.SetOut(&out)
+	cmd.SetArgs(args)
+	err := cmd.Execute()
+	return out.String(), err
+}
+
+func onDisk(t *testing.T, path string) bool {
+	t.Helper()
+	_, err := os.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// left returns which of the three things that uninstall removes are there.
+func (w *installed) left() (all []string) {
+	for name, path := range map[string]string{"skill": w.skillDir, "cache": w.cache, "program": w.program} {
+		if onDisk(w.t, path) {
+			all = append(all, name)
+		}
+	}
+	slices.Sort(all)
+	return all
+}
+
+func (w *installed) wantLeft(want ...string) {
+	w.t.Helper()
+	if got := w.left(); !slices.Equal(got, want) {
+		w.t.Errorf("left are %v, want %v", got, want)
+	}
+}
+
+// The workspace, the sessions and the files of others are byte for byte what they were.
+func TestUninstallRemovesWhatProjPutThereAndNothingElse(t *testing.T) {
+	w := uninstallWorld(t)
+	put(t, filepath.Join(w.home, ".zshrc"), "export REXPROJ=x\n")
+	others := []string{w.workspace, filepath.Dir(w.session), filepath.Join(filepath.Dir(w.cache), "other"), filepath.Join(w.home, ".zshrc")}
+	var was []string
+	for _, path := range others {
+		was = append(was, tree(t, path))
+	}
+	out, err := w.run("", "--yes")
+	if err != nil {
+		t.Fatalf("%q, %v", out, err)
+	}
+	w.wantLeft()
+	for i, path := range others {
+		if tree(t, path) != was[i] {
+			t.Errorf("%s was changed", path)
+		}
+	}
+	for _, says := range []string{
+		w.skillDir + ", the /proj skill\n", w.cache + ", where proj keeps", w.program + ", the program, v0.3.0\n", "your projects",
+		"removed: " + w.program, "startup file", "\n    set -eU REXPROJ PROJ_NOTIFY\n", filepath.Dir(w.program) + " in PATH", "fish_user_paths", "completion", "init.lua", "another config directory",
+	} {
+		if !strings.Contains(out, says) {
+			t.Errorf("it does not say %q:\n%s", says, out)
+		}
+	}
+	if strings.Index(out, "removed: "+w.program) < strings.Index(out, "removed: "+w.skillDir) {
+		t.Error("the program did not go last")
+	}
+}
+
+func TestUninstallAsksFirst(t *testing.T) {
+	w := uninstallWorld(t)
+	was := tree(t, w.home)
+	same := func(what string) {
+		t.Helper()
+		if tree(t, w.home) != was {
+			t.Errorf("%s: something was changed", what)
+		}
+	}
+	list, err := w.run("", "--dry-run", "--yes")
+	if err != nil || !strings.HasSuffix(list, "\nnothing was removed\n") {
+		t.Errorf("--dry-run: %q, %v", list, err)
+	}
+	same("--dry-run")
+	list = strings.TrimSuffix(list, "\nnothing was removed\n")
+
+	out, err := w.run("yes\n")
+	if err == nil || !strings.Contains(err.Error(), "no terminal to ask on") || !strings.Contains(err.Error(), "--yes") || out != list {
+		t.Errorf("without a terminal: %q, %v", out, err)
+	}
+	same("without a terminal")
+
+	onTerminal = func() bool { return true }
+	for _, answer := range []string{"", "\n", "n\n", "no\n", "yep\n"} {
+		if out, err := w.run(answer); err != nil || !strings.HasPrefix(out, list) || !strings.HasSuffix(out, "nothing was removed\n") {
+			t.Errorf("the answer %q: %q, %v", answer, out, err)
+		}
+		same("the answer " + answer)
+	}
+	if out, err := w.run("Yes\n"); err != nil {
+		t.Errorf("the answer yes: %q, %v", out, err)
+	}
+	w.wantLeft()
+}
+
+// A board writes its files again, so none may be open: not before, and not while it goes.
+func TestUninstallWaitsForTheBoards(t *testing.T) {
+	w := uninstallWorld(t)
+	was := tree(t, w.home)
+	onTerminal = func() bool { return true }
+	for opens := range 2 {
+		asked := 0
+		boards = func() ([]int, error) {
+			if asked++; asked > opens {
+				return []int{12, 34}, nil
+			}
+			return nil, nil
+		}
+		out, err := w.run("y\n")
+		if err == nil || !strings.Contains(err.Error(), "nothing was removed: a board is open") || !strings.Contains(err.Error(), "kill 12 34") {
+			t.Errorf("a board that opens after %d looks: %q, %v", opens, out, err)
+		}
+		if tree(t, w.home) != was {
+			t.Error("something was changed")
+		}
+	}
+	if out, err := w.run("", "--yes"); err == nil || !strings.Contains(err.Error(), "nothing was removed: a board is open") || tree(t, w.home) != was {
+		t.Errorf("--yes: %q, %v", out, err)
+	}
+	if out, err := w.run("", "--dry-run"); err != nil || !strings.Contains(out, "a board is open") {
+		t.Errorf("--dry-run: %q, %v", out, err)
+	}
+	boards = func() ([]int, error) { return nil, errors.New("no list") }
+	if out, err := w.run("", "--yes"); err == nil || !strings.Contains(err.Error(), "cannot tell whether a board is open") {
+		t.Errorf("without a list of processes: %q, %v", out, err)
+	}
+
+	looks := 0
+	boards = func() ([]int, error) {
+		if looks++; looks == 2 {
+			return []int{12}, nil
+		}
+		return nil, nil
+	}
+	if out, err := w.run("", "--yes"); err == nil || !strings.Contains(err.Error(), "run proj uninstall again") {
+		t.Errorf("a board that opens meanwhile: %q, %v", out, err)
+	}
+	w.wantLeft("program")
+}
+
+func TestOpenBoardsFindsTheProcess(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	start := func(name string, args ...string) int {
+		file := filepath.Join(folder, name)
+		if !onDisk(t, file) {
+			if err := os.Symlink(self, file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command(file, args...)
+		cmd.Env = append(os.Environ(), asSleeper+"=1")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
+		return cmd.Process.Pid
+	}
+	open := []int{start("proj", "board"), start("proj", "board", "--once", "--floating")}
+	closed := []int{start("proj", "open", "board"), start("proj"), start("proj", "board", "--help"), start("other", "board")}
+	found, err := openBoards()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range open {
+		if !slices.Contains(found, pid) {
+			t.Errorf("the board %d is not in %v", pid, found)
+		}
+	}
+	for _, pid := range closed {
+		if slices.Contains(found, pid) {
+			t.Errorf("%d is no board, and is in %v", pid, found)
+		}
+	}
+}
+
+// A worker is a process of its own, which goes on. The list says that it loses its record.
+func TestUninstallNamesTheWorkersThatRun(t *testing.T) {
+	runs := sleeper(t)
+	w := uninstallWorld(t)
+	store, err := worker.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := worker.Worker{ID: "fm/api", Title: "api tests", State: worker.Working, Since: time.Now()}.Bound(runs.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(bound); err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.run("", "--yes")
+	if err != nil || !strings.Contains(out, "These workers still run") || !strings.Contains(out, "fm/api  api tests\n") || strings.Contains(out, "over") {
+		t.Errorf("%q, %v", out, err)
+	}
+	w.wantLeft()
+	if err := runs.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Errorf("the worker was ended: %v", err)
+	}
+}
+
+func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
+	w := uninstallWorld(t)
+	file := filepath.Join(w.skillDir, "SKILL.md")
+	put(t, file, ownSkill)
+	mine := []string{filepath.Join(w.cache, "mine.json"), filepath.Join(w.cache, "workers", "mine"), filepath.Join(w.cache, "category.d", "x")}
+	for _, path := range mine {
+		put(t, path, "mine")
+	}
+	link := filepath.Join(w.home, "link")
+	if err := os.Symlink(w.program, link); err != nil {
+		t.Fatal(err)
+	}
+	executable = func() (string, error) { return link, nil }
+	another := filepath.Join(w.home, "another", "proj")
+	put(t, another, "another")
+	t.Setenv("PATH", filepath.Dir(w.program)+":"+filepath.Dir(another)+":"+filepath.Dir(another))
+
+	out, err := w.run("", "--yes")
+	if err != nil {
+		t.Fatalf("%q, %v", out, err)
+	}
+	w.wantLeft("cache", "skill")
+	for _, path := range mine {
+		if text(t, path) != "mine" {
+			t.Errorf("%s was changed", path)
+		}
+	}
+	if text(t, another) != "another" {
+		t.Errorf("%s was changed", another)
+	}
+	for _, says := range []string{
+		"a skill that proj did not install: " + w.skillDir, mine[0] + ", which proj did not make", mine[1] + ", which proj did not make",
+		filepath.Dir(mine[2]) + ", which proj did not make", link + ", a link to the program", another + ", another command of that name",
+	} {
+		if strings.Count(out, says) != 1 {
+			t.Errorf("it does not say %q once:\n%s", says, out)
+		}
+	}
+	if text(t, file) != ownSkill || !onDisk(t, link) {
+		t.Error("the skill or the link was changed")
+	}
+	k, err := findKept()
+	if err != nil || len(k.files) > 0 {
+		t.Errorf("files of proj are left: %v, %v", k.files, err)
+	}
+}
+
+// What is among the projects stays, though proj made it or was built there.
+func TestUninstallRemovesNothingAmongTheProjects(t *testing.T) {
+	w := uninstallWorld(t)
+	projects := filepath.Join(w.workspace, "01 Projects")
+	built := filepath.Join(projects, "P-001 x", "rex-proj", "proj")
+	put(t, built, "program")
+	executable = func() (string, error) { return built, nil }
+	config := filepath.Join(projects, "P-001 x", "claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	if _, err := skill("setup"); err != nil {
+		t.Fatal(err)
+	}
+	was := tree(t, w.workspace)
+	out, err := w.run("", "--yes")
+	if err != nil || strings.Count(out, "among your projects") != 2 {
+		t.Errorf("%q, %v", out, err)
+	}
+	if tree(t, w.workspace) != was {
+		t.Error("the workspace was changed")
+	}
+	w.wantLeft("program", "skill")
+	if out, err := w.run("", "--yes"); err != nil || !strings.Contains(out, "there is nothing to remove") {
+		t.Errorf("again: %q, %v", out, err)
+	}
+}
+
+func TestUninstallSaysThatChangesOfTheSkillGo(t *testing.T) {
+	w := uninstallWorld(t)
+	put(t, filepath.Join(w.skillDir, "SKILL.md"), skillCopy()+"mine\n")
+	kept := filepath.Join(w.skillDir, "SKILL.kept-1.md")
+	put(t, kept, "older")
+	out, err := w.run("", "--yes")
+	if err != nil || !strings.Contains(out, "with any changes that you made to it") || !strings.Contains(out, kept+", beside the skill") {
+		t.Errorf("%q, %v", out, err)
+	}
+	if text(t, kept) != "older" || onDisk(t, filepath.Join(w.skillDir, "SKILL.md")) {
+		t.Error("the skill is there, or the file beside it was changed")
+	}
+}
+
+func TestUninstallLeavesTheProgramOfAPackageManager(t *testing.T) {
+	w := uninstallWorld(t)
+	brewed := filepath.Join(w.home, "Cellar", "proj", "bin", "proj")
+	put(t, brewed, "program")
+	executable = func() (string, error) { return brewed, nil }
+	out, err := w.run("", "--yes")
+	if err != nil || !strings.Contains(out, "it belongs to Homebrew") || !onDisk(t, brewed) || onDisk(t, w.cache) {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
+// A run that cannot finish keeps the program, which the next run finishes with.
+func TestUninstallIsFinishedByAnotherRun(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root removes everything")
+	}
+	w := uninstallWorld(t)
+	put(t, filepath.Join(filepath.Dir(w.program), newName+"1"), "half")
+	workers := filepath.Join(w.cache, "workers")
+	if err := os.Chmod(workers, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(workers, 0o700) })
+	out, err := w.run("", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "permission denied") || !strings.Contains(err.Error(), w.program+" is still there") {
+		t.Errorf("%q, %v", out, err)
+	}
+	w.wantLeft("cache", "program")
+	if err := os.Chmod(workers, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := w.run("", "--yes"); err != nil {
+		t.Errorf("again: %q, %v", out, err)
+	}
+	w.wantLeft()
+	if entries, err := os.ReadDir(filepath.Dir(w.program)); err != nil || len(entries) > 0 {
+		t.Errorf("beside the program is %v, %v", entries, err)
+	}
+}
+
+// The folder can be a link that the user made, to a disk with more room.
+func TestUninstallKeepsALinkInThePlaceOfItsFolder(t *testing.T) {
+	w := uninstallWorld(t)
+	away := filepath.Join(w.home, "away")
+	if err := errors.Join(os.Rename(w.cache, away), os.Symlink(away, w.cache)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := w.run("", "--yes"); err != nil {
+		t.Errorf("%q, %v", out, err)
+	}
+	if entries, err := os.ReadDir(w.cache); err != nil || len(entries) > 0 {
+		t.Errorf("behind the link is %v, %v", entries, err)
+	}
+}
