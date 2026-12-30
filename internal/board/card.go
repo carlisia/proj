@@ -49,8 +49,10 @@ func (m model) renderCard(p project.Project, width int, picked bool) string {
 // drawCard draws the card of a project with its session, and returns its text beside it, a row for
 // each line, to copy from. A card has its state at the right of the title, with the time that
 // stateSince has, or under the title where that is too narrow for both. The left side of its outline
-// is a stripe in the color of its state. That of the picked one is heavier, and its other sides are
-// bright. Under its text it has its cardActions, see hasButton.
+// is a stripe in the color of its state. That of the picked one is heavier, its other sides are
+// bright, and what is inside is on deepGround. The outline is not: a line runs through the middle
+// of its cells, so a ground there would show outside it and touch the card above or below. Under its
+// text it has its cardActions, see hasButton.
 func (m model) drawCard(p project.Project, s session, width int, picked bool) (lines []string, texts [][]span) {
 	title, muted := titleOf(p), m.muted()
 	badge := s.state.traits()
@@ -64,18 +66,22 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 	}
 	side, edge := normal.Foreground(m.strong(badge.hue)), m.lineStyle()
 	top, stripe, bottom := "\u256d", "\u2502", "\u2570"
+	topEnd, bottomEnd := "\u256e", "\u256f"
+	var ground color.Color
 	if picked {
+		ground = m.deepGround()
 		edge = m.brightStyle()
 		top, stripe, bottom = "\u250e", "\u2503", "\u2516"
+		topEnd, bottomEnd = "\u2510", "\u2518" // square, as no heavy corner is round
 	}
 	across := strings.Repeat("\u2500", max(0, width-2))
-	lines = []string{side.Render(top) + edge.Render(across+"\u256e")}
+	lines = []string{side.Render(top) + edge.Render(across+topEnd)}
 	from, to := side.Render(stripe), edge.Render("\u2502") // the sides of every line of text
 	inner := max(1, width-2*cardEdge)
 	line := func(right []span, text ...span) {
 		texts = append(texts, asideOf(inner, text, right))
 		text, right = append([]span{{" ", normal}}, text...), append(right, span{" ", normal})
-		lines = append(lines, from+row(max(0, width-2), nil, text, right)+to)
+		lines = append(lines, from+row(max(0, width-2), ground, text, right)+to)
 	}
 
 	room, beside := inner-rowGap-spanWidth(status), status
@@ -94,7 +100,7 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 		}
 		line(status)
 	}
-	for _, spans := range m.sessionLines(s, inner) {
+	for _, spans := range m.sessionLines(s, inner, picked) {
 		line(nil, spans...)
 	}
 	place := locationOf(p, s.did, title)
@@ -113,7 +119,7 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 	if m.copying != nil && m.copying.card != nil && picked {
 		m.showSelected(detailDrawing{lines: lines[1:], over: texts}, cardEdge)
 	}
-	return append(lines, side.Render(bottom)+edge.Render(across+"\u256f")), texts
+	return append(lines, side.Render(bottom)+edge.Render(across+bottomEnd)), texts
 }
 
 // cardActions are the actions of the selected card, in a line of a width: the button of a session that
@@ -280,9 +286,13 @@ func locationOf(p project.Project, did claude.Activity, title string) string {
 }
 
 // sessionLines is what a card shows about its open session: what Claude asks for, or what it
-// said last, and the workers that it has now.
-func (m model) sessionLines(s session, width int) [][]span {
-	did := s.did
+// said last, and the workers that it has now. The labels of a recap are in bold on the picked card,
+// and muted on any other.
+func (m model) sessionLines(s session, width int, picked bool) [][]span {
+	did, label := s.did, m.muted()
+	if picked {
+		label = bold
+	}
 	var lines [][]span
 	switch {
 	case s.state.needsYou(), s.cleared:
@@ -300,14 +310,14 @@ func (m model) sessionLines(s session, width int) [][]span {
 		// The goal of the session comes first, from its recap. Under it goes the next
 		// step that the recap names, or else what Claude said last.
 		if did.Goal != "" {
-			lines = append(lines, recapLines(goalLabel, goal(did.Goal), normal, width, maxGoalLines)...)
+			lines = append(lines, recapLines(goalLabel, goal(did.Goal), label, normal, width, maxGoalLines)...)
 		}
 		next := did.Next
 		if did.StaleNext != "" {
 			next = staleNext + " " + did.StaleNext
 		}
 		if next != "" {
-			return append(lines, recapLines(nextLabel, next, m.muted(), width, maxNextLines)...)
+			return append(lines, recapLines(nextLabel, next, label, m.muted(), width, maxNextLines)...)
 		}
 		if did.Text != "" {
 			for _, text := range wrapOn(did.Text, width, maxNextLines) {
@@ -322,14 +332,14 @@ func (m model) sessionLines(s session, width int) [][]span {
 	return lines
 }
 
-// recapLines is what a recap says under a label, as lines of a card: the label in bold before the
-// text, which has a style of its own.
-func recapLines(label, text string, style lipgloss.Style, width, most int) [][]span {
+// recapLines is what a recap says under a label, as lines of a card: the label before the text, each
+// in a style of its own.
+func recapLines(label, text string, labelStyle, style lipgloss.Style, width, most int) [][]span {
 	label += ":"
 	var lines [][]span
 	for i, line := range wrapOn(label+" "+text, width, most) {
 		if rest, found := strings.CutPrefix(line, label); i == 0 && found {
-			lines = append(lines, []span{{label, bold}, {labelMark + rest, style}})
+			lines = append(lines, []span{{label, labelStyle}, {labelMark + rest, style}})
 			continue
 		}
 		lines = append(lines, []span{{line, style}})

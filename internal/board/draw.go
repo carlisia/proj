@@ -51,7 +51,7 @@ var (
 	// the outline of that card and of what is lit in the header.
 	paper = hue{rgb(0xffffff), rgb(0x10131a)}
 
-	// deep is the ground of what is selected: a line, a row, a view, a category or a filter. What is
+	// deep is the ground of what is selected: a card, a row, a view, a category or a filter. What is
 	// on it reads there, in paper or in the ink of its state.
 	deep = hue{rgb(0x2b3f63), rgb(0xc8dbfb)}
 
@@ -61,9 +61,9 @@ var (
 
 	// outline is for the outline of a card and for the lines under the headings of the columns and
 	// between the views and the filters.
-	outline = hue{rgb(0x3a4152), rgb(0xc4c9d3)}
+	outline = hue{rgb(0x454c5e), rgb(0xc4c9d3)}
 
-	// rail is for the part of a limit's bar that is not used.
+	// rail is for the part of a limit's bar that is not used, and for the scroll bars.
 	rail = hue{rgb(0x525866), rgb(0xb3b8c2)}
 )
 
@@ -112,6 +112,18 @@ func (m model) lineStyle() lipgloss.Style {
 		return dim
 	}
 	return normal.Foreground(m.ink(outline))
+}
+
+// barStyle is the style of a scroll bar on a ground. It is quieter than muted text and than the outline
+// of the selected card, but for a ground of its own, on which rail does not show.
+func (m model) barStyle(ground color.Color) lipgloss.Style {
+	switch {
+	case ground != nil:
+		return over(ground)(m.muted())
+	case m.background == nil || fewColors():
+		return dim
+	}
+	return normal.Foreground(m.ink(rail))
 }
 
 // brightStyle is the style of the outline of the selected card. A terminal that does not report its

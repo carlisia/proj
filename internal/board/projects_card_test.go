@@ -162,16 +162,17 @@ func TestTheButtonIsOnTheSelectedCardAlone(t *testing.T) {
 	}
 }
 
-// The selected card has every cell of its text as it was, with no ground, and its stripe in the same
-// color with the heavy signs. The rest of its outline has the same characters in another style. A selected line has the ground of
-// what is selected, and its text as it was. It is so on a terminal that does not report its
-// background too.
-func TestSelectionChangesTheOutlineAlone(t *testing.T) {
+// A selected line and the inside of the selected card have the ground of what is selected, and their
+// text as it was, but for the labels of a recap, which are bold on that card and muted on others. The
+// outline has no ground, which would show outside it. The stripe is in the same color with the heavy
+// signs, and the rest of the outline is in another style, with square corners. It is so on a terminal that does not report its background too.
+func TestSelectionChangesTheGroundAndTheOutline(t *testing.T) {
 	m, _ := everyState(t)
 	for _, background := range []color.Color{nil, color.Black, color.White} {
 		m.background = background
 		bright := screenCells(m.brightStyle().Render("x"))[0][0]
 		ground := screenCells(over(m.deepGround())(normal).Render("x"))[0][0].ground
+		muted, strong := screenCells(m.muted().Render("x"))[0][0], screenCells(bold.Render("x"))[0][0]
 		for _, p := range m.all {
 			plain, picked := screenCells(m.renderCard(p, 40, false)), screenCells(m.renderCard(p, 40, true))
 			_, isOpen := m.session(p)
@@ -187,16 +188,36 @@ func TestSelectionChangesTheOutlineAlone(t *testing.T) {
 				if y == len(plain)-1 {
 					at = picked[len(picked)-1]
 				}
+				text, label := "", 0 // the line, and how many cells of its text are a label
+				for _, c := range line {
+					text += c.text
+				}
+				for _, l := range []string{goalLabel + ":", nextLabel + ":"} {
+					if isOpen && strings.HasPrefix(text, "\u2502 "+l) {
+						label = len(l)
+					}
+				}
 				for x, was := range line {
 					want := was
+					isEdge := x == 0 || y == 0 || y == len(plain)-1 || x == len(line)-1
+					if !isOpen || !isEdge {
+						want.ground = ground
+					}
 					switch {
 					case !isOpen:
-						want.ground = ground
+					case x >= cardEdge && x < cardEdge+label:
+						if was.ink != muted.ink || was.attributes != muted.attributes {
+							t.Fatalf("on %v, a label of %s is %+v when it is not selected", background, p.Name, was)
+						}
+						want.ink, want.attributes = strong.ink, strong.attributes
 					case x == 0:
 						want.text = map[string]string{"\u256d": "\u250e", "\u2502": "\u2503", "\u2570": "\u2516"}[was.text]
-					case x > 0 && (y == 0 || y == len(plain)-1 || x == len(line)-1):
+					case isEdge:
+						if square, isCorner := map[string]string{"\u256e": "\u2510", "\u256f": "\u2518"}[was.text]; isCorner {
+							want.text = square
+						}
 						want.ink, want.attributes = bright.ink, bright.attributes
-						if want == was {
+						if want.ink == was.ink && want.attributes == was.attributes {
 							t.Fatalf("on %v, the outline of %s at %d,%d is no other when it is selected", background, p.Name, x, y)
 						}
 					}

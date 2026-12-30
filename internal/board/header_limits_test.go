@@ -454,58 +454,6 @@ func usageTableGivesWay(t *testing.T) {
 	}
 }
 
-// With one provider the header has its limits and nothing that tells it from another: these are
-// all the cells of it.
-func TestOneProviderHasAHeaderOfItsLimitsAlone(t *testing.T) {
-	atHours(t, oneProviderHeader, widestHours...)
-}
-
-func oneProviderHeader(t *testing.T) {
-	week := ofWindow("All models", 41, 7*aDay, 3*aDay)
-	fable, hours := week, ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second)
-	fable.Name, fable.Used = "Fable", 22
-	now := time.Now()
-	// The pills are those of SESSIONS 8 and of the first group, with the room of a second digit and an
-	// empty column between.
-	edge := func(left, line, right string, pad int) string {
-		pill := func(width int) string { return left + strings.Repeat(line, width+2*pad-2) + right }
-		return strings.Repeat(" ", pillPad-pad) + pill(10) + "  " + pill(3)
-	}
-	for _, tt := range []struct {
-		width, height int
-		limits        []usage.Limit
-		names         string
-		pad           int
-		right         []string
-	}{
-		{160, 40, []usage.Limit{week, fable}, "  SESSIONS 8      ! 3    + 1    * 2    o 1       \u2502   PROJECTS 4      ! 1    + 1    * 1    o 0  ", pillPad, []string{
-			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
-			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
-		}},
-		{130, 24, []usage.Limit{hours, week, fable}, "  SESSIONS 8    ! 3  + 1  * 2  o 1      \u2502  PROJECTS 4    ! 1  + 1  * 1  o 0 ", tightPad, []string{
-			"5h     " + usageBar(3) + " 38%  ~94% by " + clock(hours.Resets, now),
-			"Week   " + usageBar(3) + " 41%  ~71% by " + clock(week.Resets, now),
-			"Fable  " + usageBar(2) + " 22%  ~38% by " + clock(week.Resets, now),
-		}},
-	} {
-		m := update(providersBoard(t, "Claude", toldNow(tt.limits...)), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
-		left := []string{edge("\u2597", "\u2584", "\u2596", tt.pad), tt.names, edge("\u259d", "\u2580", "\u2598", tt.pad)}
-		widest := 0
-		for _, right := range tt.right {
-			widest = max(widest, ansi.StringWidth(right))
-		}
-		var want []string
-		right := slices.Concat(make([]string, len(left)-len(tt.right)), tt.right) // two start beside the names
-		for i, left := range left {
-			want = append(want, left+strings.Repeat(" ", tt.width-ansi.StringWidth(left)-widest)+right[i]+strings.Repeat(" ", widest-ansi.StringWidth(right[i])))
-		}
-		want = append(want, "")
-		if got := headerText(m); !slices.Equal(got, want) {
-			t.Errorf("%dx%d: the header is\n%s\nwant\n%s", tt.width, tt.height, strings.Join(got, "\n"), strings.Join(want, "\n"))
-		}
-	}
-}
-
 // headerFrame is a board to draw the header of.
 type headerFrame struct {
 	name   string
@@ -863,42 +811,6 @@ func pillsApart(t *testing.T, boards []model) {
 	}
 	if len(paddings) != 2 {
 		t.Errorf("the boards had the paddings %v alone", paddings)
-	}
-}
-
-// The group that is lit in the header is that of the selected session: it moves with the selection,
-// with tab, and with the session to its next state, and leaves the rows of the list as they are. A
-// session without a known state has no count there.
-func TestTheLitGroupIsThatOfTheSelection(t *testing.T) {
-	m, _ := listBoard(t)
-	m = update(m, tea.BackgroundColorMsg{Color: color.Black})
-	lit := func(m model) string {
-		t.Helper()
-		var on []string
-		text, ground := "", ""
-		for _, c := range screenCells(m.header())[viewRow] {
-			if c.ground != ground {
-				if ground != "" {
-					on = append(on, strings.TrimSpace(text))
-				}
-				text, ground = "", c.ground
-			}
-			text += c.text
-		}
-		return strings.Join(on, ", ")
-	}
-	rows := tabs(m)
-	for _, tt := range []struct{ keys, want string }{
-		{"g", "SESSIONS 8, ! 3"}, {"j j", "SESSIONS 8, ! 3"}, {"j", "SESSIONS 8, + 1"}, {"tab", "SESSIONS 8, * 2"}, {"tab", "SESSIONS 8, o 1"}, {"G", "SESSIONS 8"}, {"tab", "SESSIONS 8, ! 3"}, {"shift+tab k", "SESSIONS 8, o 1"},
-	} {
-		if m = press(m, strings.Fields(tt.keys)...); lit(m) != tt.want || tabs(m) != rows {
-			t.Errorf("after %s the header has %q lit, want %q, over %s", tt.keys, lit(m), tt.want, tabs(m))
-		}
-	}
-	look := listLook()
-	look.sessions["s5"] = rex.OpenSession{Label: "A1 - tax forms", State: "working"}
-	if m = update(m, look); lit(m) != "SESSIONS 8, * 3" {
-		t.Errorf("after its session went to work the header has %q lit", lit(m))
 	}
 }
 

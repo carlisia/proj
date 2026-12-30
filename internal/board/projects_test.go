@@ -685,9 +685,9 @@ func TestRecapIsCutOff(t *testing.T) {
 			goal++
 		}
 	}
-	// The labels alone are in bold.
+	// The labels alone are in bold, on the selected card.
 	var strong []string
-	for _, line := range m.sessionLines(m.looked["s1"], 40) {
+	for _, line := range m.sessionLines(m.looked["s1"], 40, true) {
 		for _, part := range line {
 			if part.style.GetBold() {
 				strong = append(strong, part.text)

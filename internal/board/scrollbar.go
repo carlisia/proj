@@ -54,5 +54,5 @@ func (m model) drawBar(lines []string, b bar, start, column, y int) {
 func (m model) barred(line string, column int, ground color.Color) string {
 	before := ansi.Truncate(line, column, "")
 	before += strings.Repeat(" ", max(0, column-lipgloss.Width(before)))
-	return before + over(ground)(m.muted()).Render(barMark) + ansi.TruncateLeft(line, column+1, "")
+	return before + m.barStyle(ground).Render(barMark) + ansi.TruncateLeft(line, column+1, "")
 }

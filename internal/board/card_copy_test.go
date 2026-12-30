@@ -95,7 +95,7 @@ func TestADragCopiesTextOfACard(t *testing.T) {
 	}
 }
 
-var thin = strings.NewReplacer("\u250e", "\u256d", "\u2503", "\u2502", "\u2516", "\u2570")
+var thin = strings.NewReplacer("\u250e", "\u256d", "\u2503", "\u2502", "\u2516", "\u2570", "\u2510", "\u256e", "\u2518", "\u256f")
 
 func unheavy(text string) string { return thin.Replace(text) }
 

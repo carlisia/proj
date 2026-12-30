@@ -23,7 +23,7 @@ func cardRow(m model) string {
 		if !found || i < 2 {
 			continue
 		}
-		width, _, _ := strings.Cut(rest, "\u256f")
+		width, _, _ := strings.Cut(rest, "\u2518")
 		x := ansi.StringWidth(before) + cardEdge
 		text := func(line string) string {
 			return strings.TrimRight(ansi.Cut(line, x, x+ansi.StringWidth(width)-1), " ")

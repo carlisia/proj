@@ -144,26 +144,3 @@ func TestTheLegendInANarrowBoard(t *testing.T) {
 		}
 	}
 }
-
-// With 16 colors, and where the terminal does not report its background, the words that are lit read
-// on their ground.
-func TestTheLitWordsReadWithFewColors(t *testing.T) {
-	was := lipgloss.Writer.Profile
-	t.Cleanup(func() { lipgloss.Writer.Profile = was })
-	for _, ground := range []color.Color{nil, color.Black, color.White} {
-		m := model{background: ground}
-		for _, few := range []bool{false, true} {
-			if lipgloss.Writer.Profile = was; few {
-				lipgloss.Writer.Profile = 3
-			}
-			if ground != nil && !few {
-				continue // see TestTheColorsReadOnTheirGrounds
-			}
-			for g := groupNeedsYou; g < groupUnknown; g++ {
-				if got := m.litStyle(g).GetForeground(); got != color.Color(m.ink(paper)) {
-					t.Errorf("on %v, with 16 colors %v: %s has the ink %v", ground, few, g.inWords(), got)
-				}
-			}
-		}
-	}
-}

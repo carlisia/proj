@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -202,13 +203,17 @@ func TestTheScrollBarOfTheListing(t *testing.T) {
 	}
 }
 
-// A bar is as quiet as the lesser text, and not in the color of a state.
+// A bar is quieter than the lesser text, and not in the color of a state. On the ground of what is
+// selected it is as the lesser text is, which reads there.
 func TestAScrollBarIsQuiet(t *testing.T) {
 	m, _ := scrollBoard(t, numbered(300))
-	for _, ground := range []color.Color{nil, color.Black, color.White} {
-		m.background = ground
-		if line := m.barred("a", 3, nil); line != "a  "+m.muted().Render(barMark) {
-			t.Errorf("on %v the bar is drawn %q", ground, line)
+	for background, want := range map[color.Color]lipgloss.Style{nil: dim, color.Black: normal.Foreground(rail.dark), color.White: normal.Foreground(rail.light)} {
+		m.background = background
+		if line := m.barred("a", 3, nil); line != "a  "+want.Render(barMark) {
+			t.Errorf("on %v the bar is drawn %q", background, line)
+		}
+		if line := m.barred("a", 3, m.deepGround()); line != "a  "+over(m.deepGround())(m.muted()).Render(barMark) {
+			t.Errorf("on %v the bar is drawn %q on what is selected", background, line)
 		}
 	}
 }

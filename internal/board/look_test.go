@@ -400,7 +400,7 @@ func TestTheLinesAreGray(t *testing.T) {
 	if got := (model{}).lineStyle(); got.Render("x") != dim.Render("x") {
 		t.Errorf("without a background a line is %q", got.Render("x"))
 	}
-	for background, want := range map[color.Color]color.RGBA{color.Black: rgb(0x3a4152), color.White: rgb(0xc4c9d3)} {
+	for background, want := range map[color.Color]color.RGBA{color.Black: rgb(0x454c5e), color.White: rgb(0xc4c9d3)} {
 		m := model{background: background}
 		if got := m.lineStyle().Render("x"); got != normal.Foreground(want).Render("x") {
 			t.Errorf("on %v a line is %q", background, got)
