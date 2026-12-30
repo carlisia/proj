@@ -285,7 +285,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	for i := range detailHigh {
 		many = append(many, rex.Worker{Name: "worker " + string(rune('a'+i)), State: "working"})
 	}
-	if got := under(show(many...), workersLabel); len(got) != 15 || got[1] != "*  worker a" || got[13] != "*  worker m" || got[14] != "   10 more" {
+	if got := under(show(many...), workersLabel); len(got) != 14 || got[1] != "*  worker a" || got[12] != "*  worker l" || got[13] != "   11 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
 	}
 }
@@ -402,7 +402,7 @@ func workerTimes(t *testing.T) {
 	for i := range detailHigh {
 		many = append(many, rex.Worker{Name: "worker " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Second)})
 	}
-	if _, got := show(many...); len(got) != 15 || got[1] != "*   1s  worker a" || got[13] != "*  13s  worker m" || got[14] != "        10 more" {
+	if _, got := show(many...); len(got) != 14 || got[1] != "*   1s  worker a" || got[12] != "*  12s  worker l" || got[13] != "        11 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
 	}
 }
@@ -554,13 +554,13 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 	}
 	look.did["s1"] = long
 	detail := detailLines(update(m, look), detailWide, detailHigh)
-	if lacks := inOrder(detail, saidHeading+strings.Repeat(" ", detailWide-detailEdge-len(saidHeading+"29 earlier lines"))+"29 earlier lines", "Line 30 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 29 of it.") {
+	if lacks := inOrder(detail, saidHeading+strings.Repeat(" ", detailWide-detailEdge-len(saidHeading+"30 earlier lines"))+"30 earlier lines", "Line 31 of it.", "Line 40 of it."); lacks != "" || strings.Contains(strings.Join(detail, "\n"), "Line 30 of it.") {
 		t.Errorf("the detail of a long message lacks %q in its place, or has a line too many:\n%s", lacks, strings.Join(detail, "\n"))
 	}
 	// The count has the lines that the message is not read back to.
 	long.Earlier = 200
 	look.did["s1"] = long
-	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, " 229 earlier lines", "Line 30 of it.") != "" {
+	if detail := detailLines(update(m, look), detailWide, detailHigh); inOrder(detail, " 230 earlier lines", "Line 31 of it.") != "" {
 		t.Errorf("the detail of a message that is not read whole:\n%s", strings.Join(detail, "\n"))
 	}
 }
@@ -583,7 +583,7 @@ func spareLook(workers, lines, earlier int) sessionsMsg {
 
 // The rows that the detail has to spare go to its latest message until that has saidRows, or all
 // it needs, then to its workers until each is named, and then to the message until that is whole.
-// Neither is cut short while a row is empty, and the buttons are where they are whatever the two
+// Neither is cut short for more than the empty last row, and the buttons are where they are whatever the two
 // take. A detail too low for any of the message has the workers in its rows.
 func TestDetailSpareRows(t *testing.T) {
 	m := detailBoard(t)
@@ -642,8 +642,12 @@ func TestDetailSpareRows(t *testing.T) {
 					if named < workers && said > saidRows {
 						fail("the message has more than its rows before each worker is named")
 					}
-					if height > 11 && detail[height-1] == "" && (named < workers || said > 0 && said < lines) {
-						fail("a row is empty, and something is left out")
+					if height > 11 && detail[height-1] == "" && detail[height-2] == "" && (named < workers || said > 0 && said < lines) {
+						fail("two rows are empty, and something is left out")
+					}
+					// The last row is empty, but for a message that would else have less than its minimum.
+					if atLeast := said > 0 && said == min(lines, minDetailSaid); height > 11 && detail[height-1] != "" && !atLeast {
+						fail("the last row is not empty")
 					}
 				}
 				if wasNamed != workers || wasSaid != lines {
@@ -655,7 +659,7 @@ func TestDetailSpareRows(t *testing.T) {
 
 	// Seven workers show with room for them, over the rows that a long message has first.
 	seven := update(m, spareLook(7, 40, 0))
-	detail := detailLines(seven, detailWide, 29)
+	detail := detailLines(seven, detailWide, 30)
 	if got := under(detail, workersLabel); len(got) != 8 || got[7] != "*  crewmate: lane 7" {
 		t.Errorf("under %s the detail has %q", workersLabel, got)
 	}
@@ -665,7 +669,7 @@ func TestDetailSpareRows(t *testing.T) {
 	// In fewer rows the message keeps its own and the workers lose their names. One that would have
 	// less than minDetailSaid leaves its rows to them.
 	for height, want := range map[int]struct{ named, quoted int }{
-		14: {2, 0}, 16: {4, 0}, 17: {0, 3}, 18: {0, 4}, 22: {0, 8}, 23: {0, 8}, 24: {1, 8}, 28: {5, 8}, 29: {7, 8}, 30: {7, 9},
+		14: {1, 0}, 16: {3, 0}, 17: {0, 3}, 18: {0, 3}, 19: {0, 4}, 23: {0, 8}, 24: {0, 8}, 25: {1, 8}, 29: {5, 8}, 30: {7, 8}, 31: {7, 9},
 	} {
 		detail := detailLines(seven, detailWide, height)
 		said, _ := saidText(t, detail)
@@ -681,12 +685,12 @@ func TestDetailSpareRows(t *testing.T) {
 	for i := range noted7.sessions["s1"].Workers {
 		noted7.sessions["s1"].Workers[i].Note = strings.Repeat("mixing the paint ", 5)
 	}
-	detail = detailLines(update(m, noted7), detailWide, 29)
+	detail = detailLines(update(m, noted7), detailWide, 30)
 	if said, _ := saidText(t, detail); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(said) != saidRows {
 		t.Errorf("seven workers with notes over a message:\n%s", strings.Join(detail, "\n"))
 	}
 	// Rows past the workers are the message's, down to the last one.
-	if got, before := saidText(t, detailLines(seven, detailWide, 33)); len(got) != 12 || before != 28 || got[11] != "Line 40 of it." {
+	if got, before := saidText(t, detailLines(seven, detailWide, 34)); len(got) != 12 || before != 28 || got[11] != "Line 40 of it." {
 		t.Errorf("with nine rows more the message is %q", got)
 	}
 
@@ -698,7 +702,7 @@ func TestDetailSpareRows(t *testing.T) {
 	}
 	look.sessions["s1"] = session
 	noted := update(m, look)
-	for height, want := range map[int]int{14: 4, 15: 5, 16: 6, 17: 7, 18: 8, 19: 9, 20: 9} {
+	for height, want := range map[int]int{15: 4, 16: 5, 17: 6, 18: 7, 19: 8, 20: 9, 21: 9} {
 		got := under(detailLines(noted, detailWide, height), workersLabel)
 		names := 0
 		for _, row := range got {
@@ -706,7 +710,7 @@ func TestDetailSpareRows(t *testing.T) {
 				names++
 			}
 		}
-		if len(got) != want || height > 14 && names != 4 || height == 14 && got[3] != "   2 more" {
+		if len(got) != want || height > 15 && names != 4 || height == 15 && got[3] != "   2 more" {
 			t.Errorf("in %d rows the workers with notes have %q, want %d rows", height, got, want)
 		}
 	}

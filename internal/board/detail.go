@@ -650,7 +650,8 @@ type detailDrawing struct {
 // it, or the part that the user scrolled to.
 //
 // A detail too low for all of it gives up the names of what it runs first, then its latest
-// message, then what the work is, and then the lines under its name. The buttons stay.
+// message, then what the work is, and then the lines under its name. The buttons stay. Its last
+// line is empty where there is room for that.
 func (m model) drawDetail(width, height int) detailDrawing {
 	s, isUp := m.detailed()
 	if !isUp || height <= 0 {
@@ -739,6 +740,15 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	all := told.lines
 	least := free - saidHeadRows - parted(workers[:min(len(workers), 1)]) // that the message has
 	isSaid := len(message) > 0 && least >= min(len(all), minDetailSaid)
+	// An empty row parts the last of them from the foot of the board, unless the message would have
+	// less than its minimum for it, or without a message the last row of the texts would go.
+	spare := least - min(len(all), minDetailSaid)
+	if !isSaid {
+		spare = least + saidHeadRows + max(0, len(texts)-1)
+	}
+	if spare > 0 {
+		free, least = free-1, least-1
+	}
 	if len(workers) > 0 {
 		room := free - 1
 		if isSaid {

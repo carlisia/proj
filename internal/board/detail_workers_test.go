@@ -47,14 +47,14 @@ func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 	if got, want := under(folded, workersLabel), []string{"17 idle   Show w"}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(folded, "\n"))
 	}
-	if said, _ := saidText(t, folded); len(said) != 19 || said[18] != "Line 60 of it." {
+	if said, _ := saidText(t, folded); len(said) != 18 || said[17] != "Line 60 of it." {
 		t.Errorf("the message has %d rows:\n%s", len(said), strings.Join(folded, "\n"))
 	}
 
 	m = press(m, idleKey)
 	named := panel(m)
 	got := under(named, workersLabel)
-	if len(got) != 12 || got[0] != "17 idle   Hide w" || !strings.HasPrefix(got[1], "o  crewmate: lane 1 ") || got[11] != "   7 more" {
+	if len(got) != 11 || got[0] != "17 idle   Hide w" || !strings.HasPrefix(got[1], "o  crewmate: lane 1 ") || got[10] != "   8 more" {
 		t.Errorf("with %s the detail has %q:\n%s", idleKey, got, strings.Join(named, "\n"))
 	}
 	if said, before := saidText(t, named); len(said) != saidRows || before != 60-saidRows {
@@ -153,6 +153,8 @@ func TestTheMessageKeepsItsRows(t *testing.T) {
 		want := min(saidRows, height-over-1-saidHeadRows)
 		if want < minDetailSaid {
 			want = 0
+		} else if want > minDetailSaid { // which it has without an empty row under it
+			want = min(saidRows, height-over-2-saidHeadRows)
 		}
 		text := strings.Join(detail, "\n")
 		if len(detail) != height || len(said) < want || want == 0 && len(said) > 0 || !strings.Contains(text, openButton) || height > 10 && !strings.Contains(text, "17 idle") {

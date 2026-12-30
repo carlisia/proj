@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"testing"
@@ -250,7 +251,7 @@ func TestResizingAScrolledMessage(t *testing.T) {
 			continue
 		}
 		heading, rows := saidPart(t, m)
-		if detail := panel(m); strings.Contains(heading, "below") && detail[len(detail)-1] == "" && rows[len(rows)-1] != "" {
+		if detail := panel(m); strings.Contains(heading, "below") && detail[len(detail)-2] == "" && rows[len(rows)-1] != "" {
 			t.Errorf("at %v rows are empty under %q:\n%s", size, heading, strings.Join(detail, "\n"))
 		}
 	}
@@ -329,9 +330,9 @@ func TestAScrolledMessageKeepsItsLook(t *testing.T) {
 		for len(whole) > 0 && whole[len(whole)-1] == "" {
 			whole = whole[:len(whole)-1]
 		}
-		room := len(rowsOf(m.bodyHeight()))
+		room := len(rowsOf(m.bodyHeight())) - 1 // the last one is empty
 		for top := len(whole) - room; top >= 0; top-- {
-			if got := rowsOf(m.bodyHeight()); !slices.Equal(got, whole[top:top+room]) {
+			if got := rowsOf(m.bodyHeight()); got[room] != "" || !slices.Equal(got[:room], whole[top:top+room]) {
 				t.Fatalf("background %v: from line %d on the message is\n%s\nand of the whole one these are\n%s", background, top, strings.Join(got, "\n"), strings.Join(whole[top:top+room], "\n"))
 			}
 			m = press(m, "K")
@@ -432,5 +433,45 @@ func TestTheLinesOfAMessageAreKept(t *testing.T) {
 		if again := on.m.laidOut(slices.Clone(on.said), on.width).lines; &again[0] != &got[0] {
 			t.Errorf("step %d: the same message is laid out again", i)
 		}
+	}
+}
+
+// An empty row is between the last message and the foot of the board, wherever the message is scrolled
+// to and at every size that has room for it, with the rule beside it and no scroll bar. The pointer has
+// no line of the message there: a selection that goes to it scrolls on, or ends with the message.
+func TestTheRowUnderTheMessage(t *testing.T) {
+	for _, dark := range []color.Color{color.Black, color.White} {
+		for _, size := range [][2]int{{120, 30}, {160, 40}, {160, 24}, {300, 60}} {
+			m, _ := scrollBoard(t, numbered(200))
+			m = update(update(m, tea.BackgroundColorMsg{Color: dark}), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			for _, keys := range []int{0, 1, 300, -1} {
+				for range max(keys, -keys) {
+					m = press(m, map[bool]string{true: "K", false: "J"}[keys > 0])
+				}
+				detail := panel(m)
+				if last := len(detail) - 1; detail[last] != "" || detail[last-1] == "" {
+					t.Errorf("at %v after %d keys the detail ends with %q", size, keys, detail[last-1:])
+				}
+				foot := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()+m.bodyHeight()-1]
+				if _, after, isThere := strings.Cut(ansi.TruncateLeft(foot, m.listWidth(), ""), rule); !isThere || strings.TrimSpace(after) != "" {
+					t.Errorf("at %v after %d keys the last row reads %q", size, keys, foot)
+				}
+			}
+		}
+	}
+
+	m, _ := scrollBoard(t, numbered(200))
+	_, rows := saidPart(t, m)
+	x, y := m.listWidth()+ruleWidth+detailEdge, m.headerHeight()+m.bodyHeight()-1
+	drag := func(m model) model {
+		m = update(m, tea.MouseClickMsg{X: x, Y: y - 2, Button: tea.MouseLeft})
+		return update(m, tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseLeft})
+	}
+	atEnd := drag(m)
+	if text, _ := atEnd.copying.text(atEnd.drawDetail(atEnd.detailWidth()-ruleWidth, atEnd.bodyHeight())); text != strings.Join(rows[len(rows)-2:], "\n") || atEnd.copying.pull != 0 {
+		t.Errorf("at the end of the message the row under it takes %q", text)
+	}
+	if up := drag(press(m, "K", "K", "K")); up.copying.pull != 1 {
+		t.Errorf("with lines below, the row under the message scrolls by %d", up.copying.pull)
 	}
 }
