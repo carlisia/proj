@@ -15,7 +15,7 @@ import (
 var notCommands = []string{
 	"$", "~", "/", "./", "../", "26", "work/26", "personal/P-026", "work/P-026", "P-<number> <title>",
 	"proj", "inspect", "rename", "--category", "recorded session", "checkpoint", "x_inActive", "artifacts/",
-	"REXPROJ", `REXPROJ="<path>"`, "$REXPROJ/01 Projects", "REX_BLOCK",
+	"REXPROJ", `REXPROJ="<path>"`, "REX_BLOCK",
 	"README.md", "CLAUDE.md", "01-decisions-and-dead-ends.md", "02-working-state.md", "03-next-steps.md",
 }
 

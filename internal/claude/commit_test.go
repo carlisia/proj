@@ -59,9 +59,9 @@ func TestActivityCommit(t *testing.T) {
 		"the title of a tag after it":  {[]string{say(block("git commit -F a.txt && git tag -a v1 -m 'Release v1'"))}, Untitled},
 		"that on the next line":        {[]string{say(block("git commit\ngit tag -a v1 -m 'Release v1'"))}, Untitled},
 		"in a subshell":                {[]string{say(block(`(cd ../x && git commit -m 'fix: It')`))}, "fix: It"},
-		"a directory in single quotes": {[]string{say(block("git -C '01 Projects/P-026 Gaps skill' add a.md \\\n" +
-			"  && git -C '01 Projects/P-026 Gaps skill' \\\n    commit -m 'Add the notes'"))}, "Add the notes"},
-		"a directory in double quotes":   {[]string{say(block(`git -C "01 Projects/P-026 Gaps skill" commit -m "Add the notes"`))}, "Add the notes"},
+		"a directory in single quotes": {[]string{say(block("git -C 'my notes/P-026 Gaps skill' add a.md \\\n" +
+			"  && git -C 'my notes/P-026 Gaps skill' \\\n    commit -m 'Add the notes'"))}, "Add the notes"},
+		"a directory in double quotes":   {[]string{say(block(`git -C "my notes/P-026 Gaps skill" commit -m "Add the notes"`))}, "Add the notes"},
 		"a directory, and single quotes": {[]string{say(block(`git -C ../proj commit -m 'Add the notes'`))}, "Add the notes"},
 	} {
 		t.Run(name, func(t *testing.T) {

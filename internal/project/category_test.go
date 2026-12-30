@@ -10,10 +10,11 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 )
 
-// filed makes a workspace with these folders in its projects folder, and returns that folder.
+// filed makes a workspace with these folders in it, has REXPROJ name it, and returns its path.
 func filed(t *testing.T, folders ...string) string {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "01 Projects")
+	root := t.TempDir()
+	t.Setenv("REXPROJ", root)
 	for _, folder := range folders {
 		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
 			t.Fatal(err)
@@ -37,7 +38,7 @@ func fullNames(projects []Project) string {
 }
 
 func TestCategoriesAreTheOtherFolders(t *testing.T) {
-	root := filed(t, "work", "Personal", "side gigs", "2026", ".hidden", "x_inActive", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
+	root := filed(t, "work", "Personal", "side gigs", "2026", ".hidden", "_meta", "x_inActive", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
 	write(t, filepath.Join(root, "PROJECTS.base"), "")
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "linked")); err != nil {
 		t.Fatal(err)
@@ -50,7 +51,7 @@ func TestCategoriesAreTheOtherFolders(t *testing.T) {
 	if got, err := Categories(filed(t, "work", "personal", "x_inActive/P-001 a")); err != nil || !slices.Equal(got, []string{"personal", "work"}) {
 		t.Errorf("without projects beside them: %q, %v", got, err)
 	}
-	for _, flat := range [][]string{{"P-001 a", "x_inActive/P-002 b"}, {"x_inActive"}, {".trash"}} {
+	for _, flat := range [][]string{{"P-001 a", "x_inActive/P-002 b"}, {"x_inActive"}, {".trash"}, {"_meta/P-001 a"}} {
 		if got, err := Categories(filed(t, flat...)); err != nil || len(got) != 0 {
 			t.Errorf("%q has the categories %q, %v", flat, got, err)
 		}
@@ -158,7 +159,7 @@ func TestNewCategory(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(root, "a file"), "")
-	for _, name := range []string{"", " ", "a/b", "..", ".hidden", "P-7", "p-7 x", "X_inactive", "a\nb", "a file"} {
+	for _, name := range []string{"", " ", "a/b", "..", ".hidden", "_meta", "P-7", "p-7 x", "X_inactive", "a\nb", "a file"} {
 		if got, err := NewCategory(root, name); err == nil {
 			t.Errorf("NewCategory(%q) = %q", name, got)
 		}

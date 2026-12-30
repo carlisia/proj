@@ -1,9 +1,11 @@
 // Package project reads and writes project folders: numbered directories whose README.md
 // frontmatter holds the project's status and the Claude Code session that works on it.
 //
-// They lie in one folder, the root, or in the categories there. A category is any folder right
-// in the root that is not a project, not the inactive folder and not hidden. Each category has
-// numbers and an inactive folder of its own, and so has the root for the projects in none.
+// They lie in the workspace, or in the categories there. A category is any folder right in the
+// workspace that is not a project, not the inactive folder and does not start with a dot or an
+// underscore. Each category has numbers and an inactive folder of its own, and so has the
+// workspace for the projects in none.
+// The functions that work in it are given its path as root.
 package project
 
 import (
@@ -29,7 +31,6 @@ const (
 	maxRank = 1e15
 
 	readmeName  = "README.md"
-	projectsDir = "01 Projects"
 	inactiveDir = "x_inActive"
 
 	keyStatus     = "status"
@@ -98,45 +99,35 @@ type Project struct {
 	Changed time.Time
 }
 
-// Root returns the folder that holds the projects, below the workspace that REXPROJ names.
+// Root returns the workspace, the folder that REXPROJ names, as an absolute path.
 func Root() (string, error) {
 	workspace := os.Getenv("REXPROJ")
 	if workspace == "" {
 		return "", errors.New(`REXPROJ is not set; it must name the directory that holds all your projects, as in: export REXPROJ="$HOME/path/to/workspace"`)
 	}
-	if err := misnamed(workspace); err != nil {
-		return "", err
-	}
-	root, err := filepath.Abs(filepath.Join(workspace, projectsDir))
+	root, err := filepath.Abs(workspace)
 	if err != nil {
 		return "", err
 	}
 	if info, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Stat(workspace); err != nil {
-			return "", fmt.Errorf("the folder that REXPROJ names is not there: %s; make it, or name another", workspace)
-		}
-		return "", fmt.Errorf("there are no projects in %s yet; proj new TITLE makes the first one", workspace)
+		return "", absent(workspace)
 	} else if err != nil {
 		return "", err
 	} else if !info.IsDir() {
-		return "", fmt.Errorf("%s is not a directory", root)
+		return "", fmt.Errorf("REXPROJ names %s, which is not a directory", workspace)
 	}
 	return root, nil
 }
 
-// misnamed says how to write a workspace that has no projects folder because of how REXPROJ
-// names it: with a ~ that the shell left as it is, or by the projects folder itself.
-func misnamed(workspace string) error {
-	if _, err := os.Stat(filepath.Join(workspace, projectsDir)); err == nil {
-		return nil
-	}
+// absent says what to do about a workspace that is not there.
+func absent(workspace string) error {
 	if rest, home := strings.CutPrefix(workspace, "~/"); home {
 		return fmt.Errorf(`REXPROJ is %q, and a shell keeps a ~ inside quotes as it is; write it as "$HOME/%s"`, workspace, rest)
 	}
-	if clean := filepath.Clean(workspace); filepath.Base(clean) == projectsDir {
-		return fmt.Errorf("REXPROJ names %q itself; it must name the folder that holds it: %s", projectsDir, filepath.Dir(clean))
+	if target, err := os.Readlink(filepath.Clean(workspace)); err == nil {
+		return fmt.Errorf("REXPROJ names %s, a link to a folder that is not there: %s", workspace, target)
 	}
-	return nil
+	return fmt.Errorf("the folder that REXPROJ names is not there: %s; make it, or name another", workspace)
 }
 
 // Titled returns the full name of a project with this title, whatever its case, or "" if none
@@ -223,9 +214,9 @@ func categories(root string) (names []string, loose bool, err error) {
 	return names, loose, err
 }
 
-// isCategory reports whether a folder with this name, right in the root, is a category.
+// isCategory reports whether a folder with this name, right in the workspace, is a category.
 func isCategory(name string) bool {
-	return !strings.HasPrefix(name, ".") && !strings.EqualFold(name, inactiveDir) && !numberPattern.MatchString(strings.ToUpper(name))
+	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && !strings.EqualFold(name, inactiveDir) && !numberPattern.MatchString(strings.ToUpper(name))
 }
 
 // NewCategory makes a category in root, and returns its name. One that is there already does
@@ -233,31 +224,13 @@ func isCategory(name string) bool {
 func NewCategory(root, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.Contains(name, "/") || strings.ContainsFunc(name, unicode.IsControl) || !isCategory(name) {
-		return "", fmt.Errorf("%q cannot name a category: that takes one line without '/' that does not start with a dot or as a project does", name)
+		return "", fmt.Errorf("%q cannot name a category: that takes one line without '/' that does not start with a dot, an underscore or as a project does", name)
 	}
 	dir := filepath.Join(root, name)
 	if err := os.Mkdir(dir, 0o755); err != nil && !isFolder(dir) {
 		return "", err
 	}
 	return name, nil
-}
-
-// NewRoot is Root for making a project: it first makes the projects folder in a workspace that has
-// none.
-func NewRoot() (string, error) {
-	workspace := os.Getenv("REXPROJ")
-	if err := misnamed(workspace); err != nil {
-		return "", err
-	}
-	if info, err := os.Stat(workspace); err == nil && info.IsDir() {
-		root := filepath.Join(workspace, projectsDir)
-		if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
-		} else if _, gone := os.Stat(root); err != nil && errors.Is(gone, fs.ErrNotExist) {
-			return "", fmt.Errorf("%s is a link to a folder that is not there", root)
-		}
-	}
-	return Root()
 }
 
 // Create makes the next numbered folder in root, or a category, and returns its path. A lock
@@ -400,7 +373,7 @@ func (p Project) moved(dir, category string) (Project, error) {
 }
 
 // sequence returns the folder whose numbers the project's is one of: that of its category, or
-// the root.
+// the workspace.
 func (p Project) sequence() string {
 	if p.Inactive() {
 		return filepath.Dir(filepath.Dir(p.Dir))
@@ -512,7 +485,7 @@ func (p Project) FullName() string {
 func (p Project) Numbered() bool { return p.Dir != "" && number(p.Name) > 0 }
 
 // Renamed returns the project that a folder has become, when it is gone and just one other in
-// the root can be that project.
+// the workspace can be that project.
 func (p Project) Renamed() (Project, bool) {
 	if _, err := os.Stat(p.Dir); !p.Numbered() || !errors.Is(err, fs.ErrNotExist) {
 		return p, false
@@ -536,8 +509,8 @@ func (p Project) Renamed() (Project, bool) {
 
 // Where returns where a directory of one of the project's sessions is now. That is the same
 // one, unless it is gone and was in the folder that the project had before it was moved or
-// renamed: a project folder with the same number or title. Then it is the directory in the
-// folder that the project has now, if that one is there.
+// renamed: one in the workspace with the same number or title. Then it is the directory in
+// the folder that the project has now, if that one is there.
 func (p Project) Where(dir string) string {
 	if dir == "" || p.Dir == "" {
 		return dir
@@ -545,12 +518,16 @@ func (p Project) Where(dir string) string {
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return dir
 	}
+	root, err := Root()
+	if err != nil {
+		return dir
+	}
 	for home := dir; home != filepath.Dir(home); home = filepath.Dir(home) {
 		name := filepath.Base(home)
 		if n := number(name); n == 0 || n != number(p.Name) && !strings.EqualFold(title(name), title(p.Name)) {
 			continue
 		}
-		if in := (Project{Dir: home}).sequence(); filepath.Base(in) != projectsDir && categoryOf(home) == "" {
+		if in := (Project{Dir: home}).sequence(); !Same(in, root) && categoryOf(home) == "" {
 			continue // such as a worktree that is named after the project
 		}
 		within, err := filepath.Rel(home, dir)
@@ -573,7 +550,12 @@ func Load(dir string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	p := Project{Name: filepath.Base(dir), Dir: dir, Category: categoryOf(dir)}
+	return folder{dir: dir, category: categoryOf(dir)}.load()
+}
+
+func (f folder) load() (Project, error) {
+	dir := f.dir
+	p := Project{Name: f.name(), Dir: dir, Category: f.category}
 	p.folder, _ = os.Stat(dir)
 	p.Rank = float64(number(p.Name))
 	readme := filepath.Join(dir, readmeName)
@@ -839,19 +821,13 @@ func isDir(parent string, e fs.DirEntry) bool {
 	return isFolder(filepath.Join(parent, e.Name()))
 }
 
-// folder is a folder in the root, with what its place there shows.
+// folder is a folder in the workspace, with what its place there shows.
 type folder struct {
 	dir, category string
 	inactive      bool // whether it is an inactive folder, or in one
 }
 
 func (f folder) name() string { return filepath.Base(f.dir) }
-
-func (f folder) load() (Project, error) {
-	p, err := Load(f.dir)
-	p.Category = f.category
-	return p, err
-}
 
 // found is load for a caller that needs no more than the folder: when the README.md cannot be
 // read, the project has nothing of what that holds.
@@ -901,13 +877,18 @@ func folders(root string) ([]folder, error) {
 	return all, errors.Join(unreadable...)
 }
 
-// categoryOf returns the category of the numbered project in dir, which its path gives, or "".
+// categoryOf returns the category of the numbered project in dir, which its place in the
+// workspace gives, or "".
 func categoryOf(dir string) string {
 	home := Project{Dir: dir}.sequence()
-	if name := filepath.Base(home); number(filepath.Base(dir)) > 0 && isCategory(name) && filepath.Base(filepath.Dir(home)) == projectsDir {
-		return name
+	name := filepath.Base(home)
+	if number(filepath.Base(dir)) == 0 || !isCategory(name) {
+		return ""
 	}
-	return ""
+	if root, err := Root(); err != nil || !Same(filepath.Dir(home), root) {
+		return ""
+	}
+	return name
 }
 
 // number returns the number in a project folder's name, or 0 when it has none.

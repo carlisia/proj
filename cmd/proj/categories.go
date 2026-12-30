@@ -20,7 +20,8 @@ func categoriesCmd() *cobra.Command {
 			"x_inActive. SEEN says \"last\" for the category that the board showed last,\n" +
 			"where a bare number such as 26 is looked for, and for each of them when it\n" +
 			"showed all. When it has shown none of them, that is the first. Projects beside\n" +
-			"the categories are \"in no category\".",
+			"the categories are \"in no category\". A folder whose name starts with a dot or an\n" +
+			"underscore is no category.",
 		Example: "  proj categories\n" +
 			"  proj categories | awk -F '  +' 'NR > 1 { print $1 }'    # the names alone",
 		Args: cobra.NoArgs,
@@ -36,7 +37,7 @@ func categoriesCmd() *cobra.Command {
 				return err
 			}
 			if len(tallies) == 0 {
-				fmt.Fprintln(cmd.ErrOrStderr(), errNoCategory)
+				fmt.Fprintln(cmd.ErrOrStderr(), noCategory(root))
 				return nil
 			}
 			// The board has no place for the ones in no category when all of them are inactive.

@@ -50,15 +50,15 @@ Said of a session that starts as another conversation for the same project. It r
 _Avoid_: reset (a limit does that), restart, start over, and "new" by itself (that is for a project)
 
 **Workspace**:
-The folder that `REXPROJ` names. It holds `01 Projects`, the folder that every project is in.
-_Avoid_: vault
+The folder that `REXPROJ` names. The projects and the categories lie right in it.
+_Avoid_: vault, root (the code has that for its path)
 
 **Project**:
 A numbered folder of work whose notes carry its status.
 _Avoid_: card
 
 **Category**:
-A folder, named by the user, that projects are filed under. It has project numbers of its own, so a project's full name has both, as in `personal/P-026`. A project that lies beside the categories is in no category.
+A folder, named by the user, that projects are filed under. It has project numbers of its own, so a project's full name has both, as in `personal/P-026`. A project that lies beside the categories is in no category. A folder whose name starts with a dot or an underscore is no category, and what lies in it is not looked for.
 _Avoid_: group (the list has those), tag, area
 
 **Session of no project**:

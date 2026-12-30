@@ -25,7 +25,7 @@ func recorded(minute int, session, readme string) string {
 }
 
 func TestAfter(t *testing.T) {
-	const readme = "/work/01 Projects/P-001 x/README.md"
+	const readme = "/work/P-001 x/README.md"
 	began := time.Date(2026, 12, 28, 10, 10, 0, 0, time.UTC)
 	before := human(1, "hello") + recorded(2, "s1", "/old/README.md") + says(3, "m0", "end_turn")
 	saved := human(10, "/proj 1") + says(11, "m1", "tool_use") + recorded(12, "s1", readme) + says(13, "m2", "end_turn")

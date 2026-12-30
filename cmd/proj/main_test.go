@@ -177,7 +177,7 @@ func newWorld(t *testing.T) *world {
 	if err := os.Remove(filepath.Join(w.fake, "layers", "x")); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(workspace, "01 Projects", "P-001 x")
+	dir := filepath.Join(workspace, "P-001 x")
 	w.write(filepath.Join(dir, "README.md"), "---\nstatus: active\nclaude_session: "+old+"\nclaude_cwd: "+w.cwd+"\n---\n# X\n")
 	w.p = w.load(dir)
 	return w

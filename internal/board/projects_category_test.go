@@ -20,12 +20,12 @@ import (
 	"github.com/carlisia/rex-proj/internal/rex"
 )
 
-// filedBoard returns a loaded board over a workspace with these folders in its projects folder,
-// each an active project unless its name is that of a category, and that folder. The session
-// of a project has the last letter of its name.
+// filedBoard returns a loaded board over a workspace with these folders in it, each an active
+// project unless its name is that of a category, and the path of the workspace. The session of a
+// project has the last letter of its name.
 func filedBoard(t *testing.T, opts Options, folders ...string) (model, string) {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "01 Projects")
+	root := t.TempDir()
 	for _, folder := range folders {
 		dir := filepath.Join(root, folder)
 		if err := os.MkdirAll(dir, 0o755); err != nil {

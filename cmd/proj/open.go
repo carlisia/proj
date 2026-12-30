@@ -256,7 +256,7 @@ func wayBack(root string, p project.Project) string {
 }
 
 // argument returns what names a project to a command: its number, with its category, where no
-// other project has that, or else its full name. A folder outside the root goes by its path.
+// other project has that, or else its full name. A folder outside the workspace goes by its path.
 func argument(root string, p project.Project) string {
 	number, _, _ := strings.Cut(p.Name, " ")
 	number = project.Project{Category: p.Category, Name: number}.FullName()

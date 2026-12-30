@@ -38,7 +38,7 @@ func moveCmd() *cobra.Command {
 				return err
 			}
 			if len(categories) == 0 {
-				return errNoCategory
+				return noCategory(root)
 			}
 			last := len(args) - 1
 			name := strings.TrimSuffix(args[last], "/")

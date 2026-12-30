@@ -34,7 +34,7 @@ func closeNewBoard(t *testing.T, result func(New) (project.Project, string, erro
 		if result != nil {
 			return result(n)
 		}
-		p := project.Project{Name: "P-050 " + n.Title, Dir: "/w/01 Projects/P-050 " + n.Title, Status: project.Active, Session: n.Session, Rank: 50}
+		p := project.Project{Name: "P-050 " + n.Title, Dir: "/w/P-050 " + n.Title, Status: project.Active, Session: n.Session, Rank: 50}
 		return p, p.Name + ": linked.", nil
 	}
 	return onTab(t, m, "C1"), r, made

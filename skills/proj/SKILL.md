@@ -15,7 +15,7 @@ Read this before you install it. Here "you" are the person who runs the skill; i
 
 | Command             | Step | Reads or writes                                                                                                        |
 | ------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| `mkdir`             | 1, 2 | **Writes:** makes the folder that holds your projects, a category that you ask for, or a folder for the checkpoint     |
+| `mkdir`             | 2    | **Writes:** makes a category that you ask for, or a folder for the checkpoint                                          |
 | `proj categories`   | 2    | Reads: lists your categories                                                                                           |
 | `proj new`          | 2    | **Writes:** makes the folder of a new project                                                                          |
 | `date`              | 2    | Reads: the time, for the name of a new subfolder                                                                       |
@@ -27,14 +27,14 @@ Read this before you install it. Here "you" are the person who runs the skill; i
 | `git show`          | 3    | Reads: what a commit has                                                                                               |
 | `grep`              | 3    | Reads: searches all transcripts for a phrase, only when you paste a status from another session                        |
 | `echo`              | 3    | Reads: the ID of this session                                                                                          |
-| `ls`                | 2, 3 | Reads: what is in the project's folder, and the path of this session's transcript                                      |
+| `ls`                | 1-3  | Reads: the folder of your projects, what is in one of them, and the path of this session's transcript                  |
 | `proj record`       | 4    | **Writes:** the session, its folder, a status and the place of the checkpoint, at the top of the project's `README.md` |
 
 **Commands it names and never runs:** `go install`, `proj open`, `cd` and `claude --resume`. They are for you.
 
 **What it reads:** this conversation, the folders of your projects, the files that the work is about, their Git history, and Claude Code's transcripts, which are in `projects` under `~/.claude` or the folder that `CLAUDE_CONFIG_DIR` names. It needs the path of this session's transcript, and `proj record` looks up there where this session was started, and the one that it replaces on the project. It searches and opens those of other sessions only when you paste a status from one.
 
-**Where it writes:** in the folder of the project, under the folder that `REXPROJ` names, which it makes when it is missing. Nowhere else, unless you give a path as PROJECT: then it writes there. It writes text files, with Claude Code's own file tools. `proj record` writes the project's `README.md`, which is outside the folder that `REXPROJ` names when that file is a link to a note elsewhere.
+**Where it writes:** in the folder of the project, under the folder that `REXPROJ` names, which has to be there. Nowhere else, unless you give a path as PROJECT: then it writes there. It writes text files, with Claude Code's own file tools. `proj record` writes the project's `README.md`, which is outside the folder that `REXPROJ` names when that file is a link to a note elsewhere.
 
 **What it never does:** it makes no network request, installs nothing, deletes no file, runs no script that it writes, and never writes the value of a credential. It does rewrite an earlier checkpoint of the same work, and drops what is no longer true. The two Rex commands talk to the Rex server that your terminal belongs to, and can start a local Rex server when none runs. What Claude reads becomes part of the conversation, as in any session.
 
@@ -58,20 +58,20 @@ Arguments: $ARGUMENTS
 
 - **No `proj` command:** stop, and tell me to install it as https://github.com/carlisia/rex-proj#install says: with Go, `go install github.com/carlisia/rex-proj/cmd/proj@latest`; without Go, the archive for my computer from https://github.com/carlisia/rex-proj/releases/latest. Do not install it yourself, and do not number a folder by hand.
 - **`REXPROJ` is unset, or not an absolute path:** stop, even when PROJECT is a path, because `proj record` needs it too. Ask me to set it in my shell's startup file to the folder that will hold my projects, and to tell you the path. Then go on with `REXPROJ="<path>"` in front of every `proj` command, since this session still has the old value.
-- **`$REXPROJ/01 Projects` is missing:** run `mkdir -p "$REXPROJ/01 Projects"`, which makes the folder that `REXPROJ` names too.
+- **The folder that `REXPROJ` names is not there:** stop, and tell me the path. It can be a typing mistake, or a disk that is not connected, so do not make the folder: ask me to make it, or to name another.
 
 In every command below, quote what you fill in so that the shell takes it as plain text, also when it has a quote, a `$` or a backtick.
 
-Done when `$REXPROJ/01 Projects` exists.
+Done when `ls "<that folder>"` exits 0. An empty folder is fine: `proj new` makes the first project in it.
 
 ## 2. Settle the folder
 
-Projects are the folders named `P-<number> <title>` in `$REXPROJ/01 Projects` and its `x_inActive` subfolder. Any other folder there is a **category**, unless its name starts with a dot: it has projects and an `x_inActive` of its own, and numbers of its own, so `personal/P-026` and `work/P-026` are two projects. A bare number is one of the category that the board showed last, which `proj record` knows, or of any category when the board showed all of them: when several categories have the number, ask me which one.
+Projects are the folders named `P-<number> <title>` right in the folder that `REXPROJ` names and in its `x_inActive` subfolder. Any other folder there is a **category**, unless its name starts with a dot or an underscore: it has projects and an `x_inActive` of its own, and numbers of its own, so `personal/P-026` and `work/P-026` are two projects. A bare number is one of the category that the board showed last, which `proj record` knows, or of any category when the board showed all of them: when several categories have the number, ask me which one.
 
 - **PROJECT is a number or title words:** that project, when its title and notes fit this work. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. When it is missing, make it with `mkdir -p "<path>"`.
 - **No PROJECT, but one covers this work:** that project.
-- **None does:** run `proj new "<short title>"` and use the folder it prints. The command claims the number under a lock, because several sessions can checkpoint at once. Where there are categories, which `proj categories` lists, run `proj new --category "<name>" "<short title>"`, and ask me which one unless I said it or the work leaves no doubt: without `--category` the command stops, since a session has no terminal to answer in. Make a category only when I ask for one, with `mkdir "$REXPROJ/01 Projects/<name>"`.
+- **None does:** run `proj new "<short title>"` and use the folder it prints. The command claims the number under a lock, because several sessions can checkpoint at once. Where there are categories, which `proj categories` lists, run `proj new --category "<name>" "<short title>"`, and ask me which one unless I said it or the work leaves no doubt: without `--category` the command stops, since a session has no terminal to answer in. Make a category only when I ask for one, with `mkdir "<that folder>/<name>"`.
 
 **Ask me first when the project is ambiguous**, before you make, write or rename anything: the opening words fit several titles, the project I named is about other work, or several projects could cover this work. Name the candidates, each with its category (`personal/P-026`), with a new project as one of them.
 

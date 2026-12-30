@@ -58,7 +58,7 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 	return p, said, nil
 }
 
-// briefly is an error without the path that it is about, which has the root in it and leaves no
+// briefly is an error without the path that it is about, which has the workspace in it and leaves no
 // room for the reason in a line of the footer.
 func briefly(err error) error {
 	if at := new(fs.PathError); errors.As(err, &at) {

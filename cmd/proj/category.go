@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -101,7 +100,7 @@ func someNames(projects []project.Project) string {
 	return strings.Join(names, ", ")
 }
 
-// newIn returns the folder that a new project goes into: the root in a workspace without
+// newIn returns the folder that a new project goes into: the root of a workspace without
 // categories, and else that of the category with this name. With no name it asks for one.
 func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	categories, err := project.Categories(root)
@@ -114,7 +113,7 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	case name != "":
 		category, known := spelled(categories, strings.TrimSuffix(name, "/"))
 		if !known && list == "" {
-			return "", fmt.Errorf("there is no category %q, and no other; a folder in %s makes one", name, root)
+			return "", fmt.Errorf("there is no category %q, and no other; %s", name, makesCategory(root))
 		}
 		if !known {
 			return "", fmt.Errorf("there is no category %q; there is %s", name, list)
@@ -169,5 +168,11 @@ func askCategory(in io.Reader, out io.Writer, root string, categories []string) 
 	}
 }
 
-// errNoCategory is the advice for a workspace without categories.
-var errNoCategory = errors.New("there are no categories; a folder beside the projects makes one")
+// noCategory is the advice for a workspace without categories.
+func noCategory(root string) error {
+	return fmt.Errorf("there are no categories; %s", makesCategory(root))
+}
+
+func makesCategory(root string) string {
+	return fmt.Sprintf("a folder in %s makes one, unless its name starts with a dot or an underscore", root)
+}

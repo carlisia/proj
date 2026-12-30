@@ -61,8 +61,8 @@ func TestNewMakesTheFirstProjectOfAWorkspace(t *testing.T) {
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(workspace, "01 Projects", "P-001 first")); err != nil {
-		t.Error(err)
+	if entries, err := os.ReadDir(workspace); err != nil || len(entries) != 1 || entries[0].Name() != "P-001 first" {
+		t.Errorf("the workspace has %v, %v; want the project alone", entries, err)
 	}
 	missing := filepath.Join(workspace, "typo")
 	t.Setenv("REXPROJ", missing)

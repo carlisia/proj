@@ -24,7 +24,7 @@ func newProjects(t *testing.T, result func(New) (project.Project, string, error)
 		if result != nil {
 			return result(n)
 		}
-		p := project.Project{Name: "P-050 " + n.Title, Dir: "/w/01 Projects/" + n.Category + "/P-050 " + n.Title, Category: n.Category, Status: project.Active, Session: n.Session, Rank: 50}
+		p := project.Project{Name: "P-050 " + n.Title, Dir: "/w/" + n.Category + "/P-050 " + n.Title, Category: n.Category, Status: project.Active, Session: n.Session, Rank: 50}
 		return p, p.FullName() + ": linked.", nil
 	}
 	return update(m, tea.WindowSizeMsg{Width: 150, Height: 40}), made

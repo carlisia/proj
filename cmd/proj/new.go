@@ -27,7 +27,7 @@ func newCmd() *cobra.Command {
 		},
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := project.NewRoot()
+			root, err := project.Root()
 			if err != nil {
 				return err
 			}

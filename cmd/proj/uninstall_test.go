@@ -48,8 +48,8 @@ func uninstallWorld(t *testing.T) *installed {
 		session: filepath.Join(config, "projects", "-w", old+".jsonl"),
 	}
 	t.Setenv("REXPROJ", w.workspace)
-	put(t, filepath.Join(w.workspace, "01 Projects", "P-001 x", "README.md"), "---\nstatus: active\n---\n# X\n")
-	put(t, filepath.Join(w.workspace, "01 Projects", "home", "P-001 y", "seen.json"), "{}")
+	put(t, filepath.Join(w.workspace, "P-001 x", "README.md"), "---\nstatus: active\n---\n# X\n")
+	put(t, filepath.Join(w.workspace, "home", "P-001 y", "seen.json"), "{}")
 	put(t, w.session, "{}\n")
 	put(t, filepath.Join(userCache, "other", "seen.json"), "{}")
 	put(t, w.program, "program")
@@ -356,11 +356,10 @@ func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 // What is among the projects stays, though proj made it or was built there.
 func TestUninstallRemovesNothingAmongTheProjects(t *testing.T) {
 	w := uninstallWorld(t)
-	projects := filepath.Join(w.workspace, "01 Projects")
-	built := filepath.Join(projects, "P-001 x", "rex-proj", "proj")
+	built := filepath.Join(w.workspace, "P-001 x", "rex-proj", "proj")
 	put(t, built, "program")
 	executable = func() (string, error) { return built, nil }
-	config := filepath.Join(projects, "P-001 x", "claude")
+	config := filepath.Join(w.workspace, "P-001 x", "claude")
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	if _, err := skill("setup"); err != nil {
 		t.Fatal(err)

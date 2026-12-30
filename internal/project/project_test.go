@@ -310,8 +310,9 @@ func TestSetStatusNotesWhenAProjectIsDone(t *testing.T) {
 // A session that was started in the project's own folder is found there after the folder was
 // moved, or got another number or another title. Any other directory stays as it is.
 func TestWhereFollowsTheProjectsFolder(t *testing.T) {
-	workspace := t.TempDir()
-	root := filepath.Join(workspace, "01 Projects")
+	above := t.TempDir()
+	root := filepath.Join(above, "notes")
+	t.Setenv("REXPROJ", root)
 	dir := filepath.Join(root, "work", "P-007 Garden shed")
 	write(t, filepath.Join(dir, "plans", "a.md"), "")
 	write(t, filepath.Join(root, "P-002 Bread", "a.md"), "")
@@ -332,12 +333,22 @@ func TestWhereFollowsTheProjectsFolder(t *testing.T) {
 
 		filepath.Join(root, "x_inActive", "P-007 Shed"):           dir,
 		filepath.Join(root, "home", "x_inActive", "P-007 Shed"):   dir,
-		filepath.Join(workspace, "worktrees", "P-7-fix-login"):    filepath.Join(workspace, "worktrees", "P-7-fix-login"),
+		filepath.Join(above, "worktrees", "P-7-fix-login"):        filepath.Join(above, "worktrees", "P-7-fix-login"),
+		filepath.Join(above, "worktrees", "P-007 Garden shed"):    filepath.Join(above, "worktrees", "P-007 Garden shed"),
 		filepath.Join(root, "P-003 Bike", "trees", "P-7-fix-tap"): filepath.Join(root, "P-003 Bike", "trees", "P-7-fix-tap"),
 	} {
 		if got := p.Where(was); got != want {
 			t.Errorf("Where(%q) = %q, want %q", was, got, want)
 		}
+	}
+	// A link leads to the same workspace, whatever its name.
+	link := filepath.Join(above, "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REXPROJ", link)
+	if was := filepath.Join(root, "home", "P-007 Shed"); p.Where(was) != dir {
+		t.Errorf("through a link: Where(%q) = %q, want %q", was, p.Where(was), dir)
 	}
 	write(t, filepath.Join(dir, "README.md"), "---\nclaude_cwd: "+filepath.Join(root, "P-007 Garden shed")+"\n---\n")
 	if p, err := Load(dir); err != nil || p.Cwd != dir {

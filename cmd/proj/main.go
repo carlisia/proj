@@ -74,18 +74,19 @@ Optional:
   - Git, to clear "commit ready" on the board once you commit
 
 Environment:
-  REXPROJ            Directory that holds "01 Projects" (required for the
+  REXPROJ            Directory that holds your projects (required for the
                      board and for every command on projects)
   PROJ_NOTIFY        Command the board runs when a session needs you
   CLAUDE_CONFIG_DIR  Claude Code's own directory, if it is not ~/.claude
 
 Files:
-  $REXPROJ/01 Projects/             Folders named "P-<number> <title>"
-  $REXPROJ/01 Projects/x_inActive/  Inactive ones: not on the board, but
+  $REXPROJ/                         Folders named "P-<number> <title>"
+  $REXPROJ/x_inActive/              Inactive ones: not on the board, but
                                     "proj open" finds them
-  $REXPROJ/01 Projects/<category>/  A folder that you name, for projects of
-                                    one kind: with numbers and an x_inActive
-                                    of its own
+  $REXPROJ/<category>/              Any other folder, for projects of one
+                                    kind: with numbers and an x_inActive of
+                                    its own. A name that starts with "." or
+                                    "_" makes none
   <project>/README.md               The only project file proj writes:
                                     status, rank, session, checkpoint, and
                                     when it was done

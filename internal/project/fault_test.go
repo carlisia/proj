@@ -178,7 +178,7 @@ func TestCreateSkipsNumbersInUse(t *testing.T) {
 
 func TestRootIsAbsolute(t *testing.T) {
 	workspace := t.TempDir()
-	write(t, filepath.Join(workspace, "01 Projects", "P-001 x", "a.md"), "")
+	write(t, filepath.Join(workspace, "P-001 x", "a.md"), "")
 	t.Chdir(workspace)
 	t.Setenv("REXPROJ", ".")
 	root, err := Root()
@@ -297,22 +297,10 @@ func TestCreateRefusesAfterTheLastNumber(t *testing.T) {
 	}
 }
 
-func TestNewRootSaysThatALinkLeadsNowhere(t *testing.T) {
-	workspace := t.TempDir()
-	if err := os.Symlink(filepath.Join(t.TempDir(), "away"), filepath.Join(workspace, "01 Projects")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("REXPROJ", workspace)
-	if _, err := NewRoot(); err == nil || !strings.Contains(err.Error(), "link to a folder that is not there") {
-		t.Errorf("NewRoot: %v", err)
-	}
-}
-
 // A path that is typed in another letter case still leads to its project.
 func TestRecordFindsTheProjectInAnotherCase(t *testing.T) {
-	workspace := t.TempDir()
-	t.Setenv("REXPROJ", workspace)
-	root := filepath.Join(workspace, "01 Projects")
+	root := t.TempDir()
+	t.Setenv("REXPROJ", root)
 	dir := filepath.Join(root, "P-001 Alpha")
 	write(t, filepath.Join(dir, "README.md"), "---\nstatus: waiting\n---\n# X\n")
 	write(t, filepath.Join(dir, "notes", "README.md"), "# Notes\n")

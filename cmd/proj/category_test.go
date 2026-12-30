@@ -13,11 +13,11 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// filed gives the world these folders in its projects folder, which it returns, and has the
-// board show a category last.
+// filed gives the world these folders in its workspace, which it returns, and has the board
+// show a category last.
 func (w *world) filed(last string, folders ...string) string {
 	w.t.Helper()
-	root := filepath.Join(os.Getenv("REXPROJ"), "01 Projects")
+	root := os.Getenv("REXPROJ")
 	for _, folder := range folders {
 		if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
 			w.t.Fatal(err)
@@ -461,7 +461,8 @@ func TestCategoriesCountsInactiveProjectsInNone(t *testing.T) {
 
 func TestCategoriesOfAFlatWorkspace(t *testing.T) {
 	newWorld(t)
-	if out, notes, err := ran(categoriesCmd()); err != nil || out != "" || !strings.Contains(notes, "no categories") {
+	want := "there are no categories; a folder in " + os.Getenv("REXPROJ") + " makes one, unless its name starts with a dot or an underscore\n"
+	if out, notes, err := ran(categoriesCmd()); err != nil || out != "" || notes != want {
 		t.Errorf("out = %q, notes = %q, %v", out, notes, err)
 	}
 }
