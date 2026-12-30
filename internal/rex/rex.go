@@ -507,7 +507,7 @@ func find(id string) (OpenSession, error) {
 	return OpenSession{Pane: id, RexSession: pane.Session, Tab: pane.Block.Window, Here: pane.Session == here.Session}, nil
 }
 
-// sigwinch is SIGWINCH on macOS and Linux. The package is built for a browser too, where syscall
+// sigwinch is SIGWINCH on macOS. The package is built for a browser too, where syscall
 // lacks the name.
 const sigwinch = syscall.Signal(28)
 

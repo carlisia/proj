@@ -24,7 +24,7 @@ To turn a wip Claude Code session into a project, type this in it, once you have
 
 ## Requirements
 
-- **macOS or Linux** (Windows is not supported)
+- **macOS** (no other system is supported)
 - **[Claude Code](https://code.claude.com/docs/en/setup)** to open projects (other coding agents are not supported)
 
 Optional:
