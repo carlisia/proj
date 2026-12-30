@@ -59,6 +59,8 @@ curl -fsSL https://github.com/carlisia/rex-proj/releases/latest/download/proj_da
 
 From a clone of this repo, `go install ./cmd/proj` builds what is checked out. `proj --version` says which version you have.
 
+`proj update` brings an installed release to the latest one, and [the `/proj` skill](#the-proj-skill) with it. It contacts GitHub only when you run it. Versions up to v0.2.0 do not have it: install once more as above, and use it from then on. It leaves a build from a clone alone: pull, and build again.
+
 Add `~/go/bin` (or `go env GOBIN`) to `PATH`, and point `REXPROJ` at your workspace, which is any existing folder that you choose to hold your projects, in your shell's startup file (`~/.zshrc`, `~/.bashrc`, or for bash on a Mac `~/.bash_profile`):
 
 ```sh
@@ -89,6 +91,12 @@ proj new Website newsletter --open
 
 For Tab completion, `proj completion --help` lists the supported shells, and `proj completion SHELL --help` says how to set up yours.
 
+### Uninstall
+
+Quit every board, a hidden one too, and run `proj uninstall`. It lists what goes and what stays, and asks before it removes the `/proj` skill, the files that `proj` keeps in your cache folder, and the program. Your projects and your sessions stay as they are. `proj uninstall --dry-run` shows the list alone.
+
+It ends with what only you can take away: `REXPROJ`, `PROJ_NOTIFY` and the folder in `PATH`, the completion, and what starts the board in Rex's `init.lua`. If you have the skill in a second config directory, remove it there first: `CLAUDE_CONFIG_DIR=DIRECTORY proj skill remove`.
+
 ## Commands
 
 | Command                       | Description                                                                                                                  |
@@ -103,6 +111,8 @@ For Tab completion, `proj completion --help` lists the supported shells, and `pr
 | `proj board`                  | Opens the board (`--once` closes after opening a session or a card, and leaves in the shell what the footer said; `--float` / `-f` toggles an overlay in Rex). |
 | `proj worker`                 | Reports a worker that Claude Code did not start, to its session ([Workers](#workers-outside-claude-code)).                   |
 | `proj skill`                  | Sets up the `/proj` skill in Claude Code: `setup`, `status`, `remove`, `show` ([The `/proj` skill](#the-proj-skill)).        |
+| `proj update`                 | Installs the latest release, and the `/proj` skill that comes with it (`--dry-run` only says what would change).             |
+| `proj uninstall`              | Removes `proj`, the `/proj` skill and the files that `proj` keeps, once you say yes ([Uninstall](#uninstall)).               |
 
 <details>
 <summary>Project matching, quoting, and Rex tab lifecycle</summary>
@@ -180,7 +190,7 @@ The skill runs the `proj` command, so [install `proj`](#install) and set `REXPRO
 proj skill setup
 ```
 
-Run it again whenever you upgrade `proj`: the skill is built into the program, and a new version can bring a new skill. `proj skill status` says whether yours is `current`. If you installed the skill with `curl` before, `proj` does not know the file as its own: replace it once with `proj skill setup --force`. A link in its place is never replaced: remove it by hand first.
+The skill is built into the program, and a new version can bring a new skill. `proj update` installs that too, and keeps the text that you had in a file beside it if it may have changes of yours. After an update by other means, such as `go install`, run `proj skill setup` again, which overwrites what you changed. `proj skill status` says whether yours is `current`. If you installed the skill with `curl` before, `proj` does not know the file as its own: replace it once with `proj skill setup --force`. A link in its place is never replaced: remove it by hand first.
 
 To read the skill before you install it, run `proj skill show`. Its section "What this skill does on your computer" lists every command that it runs, what it reads, where it writes and what it never does. The skill gives itself no permissions, so Claude Code asks you before a command whenever your settings say so.
 

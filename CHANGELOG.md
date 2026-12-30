@@ -43,6 +43,8 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ### Added
 
+- **`proj update`** brings `proj` to the latest release, and the `/proj` skill with it. The release has to match its checksum before it takes the place of the program, so an update that fails or is stopped leaves the program as it was. A build from a checkout and a program of Homebrew, Nix or MacPorts are left alone. A skill that may have changes of yours is kept beside the new one, as `SKILL.kept-<time>.md`. `--dry-run` says what would change. To get this version, install once more as you did before.
+- **`proj uninstall`** removes the `/proj` skill, the files that `proj` keeps in your cache folder, and the program. It lists what goes and what stays, and asks first. `--dry-run` shows the list alone, and `--yes` does not ask. Your projects and sessions stay as they are.
 - **A project from a session:** `P` on a session of no project asks for a title, filled in with the session's name, and for the category where you have any (`tab` goes to the next). `enter` makes the numbered project and links the session to it, and `esc` leaves everything as it was. No checkpoint is written: type `/proj` in the session to save one. The detail offers it as `New project P`, which takes a click.
 - **Where `p` leads:** the selected card of a project with an open session says `Details p`, after its button if it has one, and the detail of a project's session says `Project p`. `p` always led from one to the other, and nothing said so. A click on either does the same and opens nothing. It is not there where the line or the terminal is too narrow, nor where `p` goes back to something else.
 - **Clear a ready commit:** `c` clears a session or card that reads `$ commit ready`, as it clears one that `asks`: it reads `+ unread` with the word `cleared`, `n`, the filters, the count and the alerts skip it, and `c` again takes it back. It lasts until the session says something new, for every board on the machine that has this version, and after a restart. Where the message also asks you something, `c` clears the commit first, then the question, and then takes both back. A board from before the upgrade that stays up still shows the commit.
@@ -70,6 +72,7 @@ What changes for someone who uses `proj`. The section of a version is the text o
 
 ### Fixed
 
+- **The help** says which commands need `REXPROJ`, names `CLAUDE_CONFIG_DIR` and the files that `proj` keeps outside the workspace, says that `proj open` resumes the session before one whose transcript is gone, and says that `proj move` does not move a project in no category.
 - **A turn of the wheel up** always scrolls a column of the projects. It stayed where it was when the card at its lower end was one that needs you.
 - **A press under a long message in the footer** takes the row under the pointer. While the message took more than one row and the list was scrolled, it took another one.
 - **A line that starts with `#12`** keeps its `#` in the last message, and is no heading. `rows[0](x)` keeps all of its characters too.
