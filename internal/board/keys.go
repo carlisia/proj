@@ -156,7 +156,7 @@ var projectsKeys = []shortcut{
 	{inactiveKey, "inactive", 6},
 	{stateKey, "filter", 3},
 	{viewKey, "sessions", 2},
-	{usageKey, "usage", 7},
+	{usageKey, "limits", 7},
 	{quitKey, "quit", lastRank},
 	{helpKey, "keys", 0},
 }
@@ -165,7 +165,7 @@ var projectsKeys = []shortcut{
 var listKeys = []shortcut{
 	{stateKey, "group", 3},
 	{viewKey, "projects", 2},
-	{usageKey, "usage", 4},
+	{usageKey, "limits", 4},
 	{quitKey, "quit", lastRank},
 	{helpKey, "keys", 0},
 }

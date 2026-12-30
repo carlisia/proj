@@ -129,13 +129,13 @@ func TestProviderWithoutLimits(t *testing.T) {
 		want   string
 		bar    bool
 	}{
-		{"a balance", usage.Limits{Balance: "$17.46 of credit left"}, "  $17.46 of credit left  Codex  \n", false},
+		{"a balance", usage.Limits{Balance: "$17.46 of credit left"}, "  $17.46 of credit left  Codex   \n", false},
 		{"an old balance", usage.Limits{Balance: "$17.46 of credit left", At: time.Now().Add(-26 * time.Minute)}, "26m ago", false},
 		{"a balance beside a limit", both, "  $5.00 of credit left", true},
-		{"stopped", usage.Limits{Unknown: "signed out"}, "  limits not known: signed out  Codex  \n", false},
-		{"stopped long ago", usage.Limits{Unknown: "signed out", At: time.Now().Add(-3 * time.Hour)}, "  limits not known: signed out  Codex  \n", false},
-		{"stopped without a reason", usage.Limits{}, "  limits not known  Codex  \n", false},
-		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "  limits not known  Codex  \n", false},
+		{"stopped", usage.Limits{Unknown: "signed out"}, "  limits not known: signed out  Codex   \n", false},
+		{"stopped long ago", usage.Limits{Unknown: "signed out", At: time.Now().Add(-3 * time.Hour)}, "  limits not known: signed out  Codex   \n", false},
+		{"stopped without a reason", usage.Limits{}, "  limits not known  Codex   \n", false},
+		{"all reset", toldNow(ofWindow("Large", 9, 30*aDay, -time.Minute)), "  limits not known  Codex   \n", false},
 		{"a long reason", usage.Limits{Unknown: strings.Repeat("no answer ", 20)}, "limits not known: no answ", false},
 	} {
 		for _, width := range []int{160, 130} {
@@ -158,10 +158,10 @@ func TestProviderWithoutLimits(t *testing.T) {
 }
 
 // Among several providers the usage table has the name of the one that is up at the right end of its
-// first line, and the place among them under it, in both views. Both have one column, whichever
+// first line, and under it the key for the next one, or another one that warns, in both views. Both have one column, whichever
 // provider is up and whatever it says. No provider makes the header another height or moves what is
 // beside the table or under it. A table that has room for one limit alone says under the name how
-// many it leaves out, and not the place.
+// many it leaves out, unless another provider warns.
 func TestProvidersTakeTurnsInOneHeader(t *testing.T) {
 	atHours(t, providersTakeTurns, widestHours...)
 }
@@ -193,16 +193,21 @@ func providersTakeTurns(t *testing.T) {
 					return strings.Join(strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight():], "\n")
 				}
 				below, filters := under(m), viewsText(m)
-				for i, name := range names {
+				for _, name := range names {
 					lines := headerText(m)
-					place := fmt.Sprintf("%d/%d", i+1, len(names))
+					place := usageKey + " next"
+					if name != "Claude" && len(tt.claude.Each) > 0 {
+						place = warnMark + "Claude"
+					}
 					// The column has room for the widest of the names and for how many are left out.
 					top := max(0, slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, name) }))
-					side := func(line int) string { return ansi.Cut(lines[top+line], size[0]-usageGap-len("+1 more"), size[0]) }
-					if got := side(0); got != fmt.Sprintf("  %-7s", name) || strings.Count(strings.Join(lines, ""), name) != 1 {
+					side := func(line int) string {
+						return ansi.Cut(lines[top+line], size[0]-usageGap-len(warnMark+"Claude"), size[0])
+					}
+					if got := side(0); got != fmt.Sprintf("  %-8s", name) || strings.Count(strings.Join(lines, ""), name) != 1 {
 						t.Errorf("%s, %v, view %d: the first line ends in %q, want %s there alone:\n%s", tt.what, size, view, got, name, strings.Join(lines, "\n"))
 					}
-					if got := strings.TrimRight(side(1), " "); got != "  "+place && got != "" && !strings.HasPrefix(got, "  +") || strings.Count(strings.Join(lines, ""), "/4") > 1 {
+					if got := strings.TrimRight(side(1), " "); got != "  "+place && got != "" && !strings.HasPrefix(got, "  +") {
 						t.Errorf("%s, %v, view %d: %q is under %s, want %s:\n%s", tt.what, size, view, got, name, place, strings.Join(lines, "\n"))
 					}
 					if size[0] >= 150 && !strings.Contains(lines[top+1], place) {
@@ -235,7 +240,7 @@ func usageTable(t *testing.T) {
 	spent := ofWindow("All models", 100, 7*aDay, 3*aDay)
 	soon := ofWindow("Spark", 90, 5*time.Hour, 3*time.Hour)
 	runs := outlook(soon, now)
-	if !strings.HasPrefix(runs, "runs out ") {
+	if !strings.HasPrefix(runs, runsOut) {
 		t.Fatalf("the limit that runs out says %q", runs)
 	}
 	codex := weekOf("All models", 1)
@@ -246,20 +251,20 @@ func usageTable(t *testing.T) {
 		warns  []hue
 	}{
 		{"as drawn", toldNow(hours, week, fable), []string{
-			"5h     " + usageBar(3) + " 38%  ~94% by " + short(hours),
-			"Week   " + usageBar(3) + " 41%  ~71% by " + short(week),
-			"Fable  " + usageBar(1) + " 5%   ~8% by " + short(fable),
+			"5h     " + usageBar(3) + " 38%  tight until " + short(hours),
+			"Week   " + usageBar(3) + " 41%  resets " + short(week),
+			"Fable  " + usageBar(1) + " 5%   resets " + short(fable),
 		}, []hue{yellow, green, green}},
 		{"the rest that it can say", toldNow(early, spent, soon), []string{
 			"Large 30d  " + usageBar(0) + " 0%    resets " + short(early),
 			"Week       " + usageBar(8) + " 100%  used up, resets " + short(spent),
-			"Spark 5h   " + usageBar(7) + " 90%   " + runs,
+			"Spark 5h   " + usageBar(7) + " 90%   " + runs + ", back " + short(soon),
 		}, []hue{green, red, red}},
 		{"those that warn come first of too many", toldNow(week, fable, early, soon, hours), []string{
-			"Spark 5h  " + usageBar(7) + " 90%  " + runs,
-			"5h        " + usageBar(3) + " 38%  ~94% by " + short(hours),
-			"Week      " + usageBar(3) + " 41%  ~71% by " + short(week),
-			"Fable     " + usageBar(1) + " 5%   ~8% by " + short(fable),
+			"Spark 5h  " + usageBar(7) + " 90%  " + runs + ", back " + short(soon),
+			"5h        " + usageBar(3) + " 38%  tight until " + short(hours),
+			"Week      " + usageBar(3) + " 41%  resets " + short(week),
+			"Fable     " + usageBar(1) + " 5%   resets " + short(fable),
 		}, []hue{red, yellow, green, green}},
 	} {
 		const width = 190
@@ -269,7 +274,7 @@ func usageTable(t *testing.T) {
 		for _, line := range tt.want {
 			widest = max(widest, ansi.StringWidth(line))
 		}
-		side := []string{"Claude", "1/2", "", ""}
+		side := []string{"Claude", "u next", "", ""}
 		if len(tt.limits.Each) > len(tt.want) {
 			side[2] = "+1 more"
 		}
@@ -278,11 +283,11 @@ func usageTable(t *testing.T) {
 			cells := screenCells(board.render())
 			for i, want := range tt.want {
 				var got strings.Builder
-				line := cells[i][width-widest-2*usageGap-len("+1 more"):]
+				line := cells[i][width-widest-2*usageGap-len(warnMark+"Claude"):]
 				for _, c := range line {
 					got.WriteString(c.text)
 				}
-				full := "  " + want + strings.Repeat(" ", widest-ansi.StringWidth(want)+usageGap) + fmt.Sprintf("%-7s", side[i])
+				full := "  " + want + strings.Repeat(" ", widest-ansi.StringWidth(want)+usageGap) + fmt.Sprintf("%-8s", side[i])
 				if got.String() != full {
 					t.Errorf("%s, view %d: line %d is %q, want %q", tt.what, view, i, got.String(), full)
 					continue
@@ -292,6 +297,9 @@ func usageTable(t *testing.T) {
 				ink, next := "", inkOf(slate.dark)
 				if h := tt.warns[i]; h != green {
 					ink, next = inkOf(h.dark), inkOf(h.dark)
+				}
+				if strings.Contains(want, ", back ") {
+					next = inkOf(slate.dark)
 				}
 				last := usageGap + widest - 1
 				for line[last].text == " " {
@@ -383,7 +391,7 @@ func TestTheUsageTableCountsWhatItLeavesOut(t *testing.T) {
 				if got := strings.Contains(screen[2], tt.more); !got || strings.Contains(strings.Join(screen[:4], "\n"), " more") != (tt.more != "") {
 					t.Errorf("%s, %s, view %d: want %q on the third line:\n%s", tt.what, names, view, tt.more, strings.Join(screen[:4], "\n"))
 				}
-				if tt.more != "" && !strings.Contains(m.header(), m.muted().Render(tt.more)) {
+				if tt.more != "" && !strings.Contains(m.header(), m.muted().Render(tt.more)) && !strings.Contains(m.header(), m.muted().Render(tt.more+" ")) {
 					t.Errorf("%s, %s, view %d: %q is not muted", tt.what, names, view, tt.more)
 				}
 			}
@@ -398,7 +406,7 @@ func TestTheUsageTableCountsWhatItLeavesOut(t *testing.T) {
 				continue
 			}
 			alone = true
-			if got := strings.TrimSpace(ansi.Strip(row(room, nil, table[1], nil))); got != fmt.Sprintf("+%d more", all-1) {
+			if got := strings.TrimSpace(ansi.Strip(row(room, nil, table[1], nil))); !strings.HasSuffix(got, fmt.Sprintf("+%d more", all-1)) {
 				t.Errorf("%s, in %d columns: under the one limit is %q", tt.what, room, got)
 			}
 		}
@@ -408,10 +416,8 @@ func TestTheUsageTableCountsWhatItLeavesOut(t *testing.T) {
 	}
 }
 
-// What has no room beside the views and the filters leaves the usage table a column at a time: the
-// bars, then what is to come of the limits that do not warn, and then every line but the first. The
-// second makes no table narrower whose widest line is that of a limit that warns, which is so at
-// some hours of the day, and then no width has it.
+// What has no room beside the views and the filters leaves the usage table a column at a time: when a
+// limit is back, the bars, what is to come where no limit warns, and then every line but the first. A limit that warns says what is to come of it for as long as there is room for its words.
 func TestTheUsageTableGivesWay(t *testing.T) {
 	var hours []int
 	for hour := range 24 {
@@ -421,35 +427,86 @@ func TestTheUsageTableGivesWay(t *testing.T) {
 }
 
 func usageTableGivesWay(t *testing.T) {
-	warns, lasts := ofWindow("5h", 38, 5*time.Hour, 3*time.Hour-90*time.Second), ofWindow("All models", 41, 7*aDay, 3*aDay)
-	limits := toldNow(warns, lasts, ofWindow("Fable", 22, 7*aDay, 3*aDay))
-	narrows := len(clock(lasts.Resets, time.Now())) > len(clock(warns.Resets, time.Now()))
-	m := providersBoard(t, "Claude Codex", limits, limits)
-	was := -1
-	seen := map[int]bool{}
-	for room := 80; room >= 0; room-- {
-		lines := m.usageTable(func(int) int { return room })
-		var text string
-		for _, line := range lines {
-			if spanWidth(line) > room || spanWidth(line) != spanWidth(lines[0]) {
-				t.Fatalf("in %d columns a line has %d", room, spanWidth(line))
+	week := func(name string, used int) usage.Limit { return ofWindow(name, used, 7*aDay, 3*aDay) }
+	for _, tt := range []struct {
+		what   string
+		limits usage.Limits
+		says   string // of the limit that warns, if one does
+		forms  []int  // those that some width has
+	}{
+		{"one runs out", toldNow(week("Large", 22), week("All models", 70)), runsOut, []int{0, 1, 2, 4, 5}},
+		{"one is close", toldNow(week("Large", 22), week("All models", 50)), "tight until ", []int{1, 2, 4, 5}},
+		{"all last", toldNow(week("All models", 41), week("Large", 22)), "", []int{1, 2, 3, 4, 5}},
+	} {
+		m := providersBoard(t, "Claude Codex", tt.limits, weekOf("All models", 1))
+		was := 0
+		seen := map[int]bool{}
+		for room := 90; room >= 0; room-- {
+			lines := m.usageTable(func(int) int { return room })
+			var text string
+			for _, line := range lines {
+				if spanWidth(line) > room || spanWidth(line) != spanWidth(lines[0]) {
+					t.Fatalf("%s: in %d columns a line has %d", tt.what, room, spanWidth(line))
+				}
+				text += ansi.Strip(row(spanWidth(line), nil, line, nil)) + "\n"
 			}
-			text += ansi.Strip(row(spanWidth(line), nil, line, nil)) + "\n"
+			form := 0 // how much has gone
+			for i, gone := range []bool{!strings.Contains(text, ", back "), !strings.Contains(text, "\u2501"), !strings.Contains(text, "resets "), !strings.Contains(text, "Large"), lines == nil} {
+				if gone {
+					form = i + 1
+				}
+			}
+			if form < was {
+				t.Errorf("%s: in %d columns, after form %d:\n%s", tt.what, room, was, text)
+			}
+			if words := len(tt.says + "Wed 12 PM"); room >= usageGap+words+usageGap+len(warnMark+"Claude") && !strings.Contains(text, tt.says) {
+				t.Errorf("%s: in %d columns the warning has no words:\n%s", tt.what, room, text)
+			}
+			was, seen[form] = form, true
 		}
-		form := 0 // how much has gone
-		for i, gone := range []bool{!strings.Contains(text, "\u2501"), !strings.Contains(text, "~71%"), !strings.Contains(text, "Week"), !strings.Contains(text, "~94%"), lines == nil} {
-			if gone {
-				form = i + 1
+		for form := range 6 {
+			if want := slices.Contains(tt.forms, form); seen[form] != want {
+				t.Errorf("%s: a width has form %d: %v, want %v", tt.what, form, seen[form], want)
 			}
 		}
-		if form < was || form == 1 && !strings.Contains(text, "~38%") || form <= 3 && !strings.Contains(text, "~94%") || lines != nil && !strings.Contains(text, "38%") {
-			t.Errorf("in %d columns, after form %d:\n%s", room, was, text)
-		}
-		was, seen[form] = form, true
 	}
-	for form := range 6 {
-		if want := form != 2 || narrows; form != 3 && seen[form] != want {
-			t.Errorf("a width has form %d: %v, want %v", form, seen[form], want)
+}
+
+// At every width that has the limits, a limit that warns says in words what is to come of it, and
+// while another provider is up its name stands there, in the color of the worst of its limits.
+func TestAWarningIsNeverOutOfSight(t *testing.T) { atHours(t, warningNeverOutOfSight, 0, 12, 22) }
+
+func warningNeverOutOfSight(t *testing.T) {
+	lasts, close, out := ofWindow("Fable", 22, 7*aDay, 3*aDay), ofWindow("All models", 50, 7*aDay, 3*aDay), ofWindow("All models", 70, 7*aDay, 3*aDay)
+	for _, tt := range []struct {
+		words string
+		color hue
+		each  []usage.Limit
+	}{
+		{"tight until ", yellow, []usage.Limit{lasts, close}},
+		{runsOut, red, []usage.Limit{close, lasts, out}},
+	} {
+		board := providersBoard(t, "Claude Codex Amp", toldNow(tt.each...), toldNow(lasts), usage.Limits{Balance: "$5.00 of credit left"})
+		board.background = color.Black
+		for _, view := range []view{sessionsView, projectsView} {
+			board.show(view)
+			hadBack := false
+			for width := minMetersWidth; width <= 200; width++ {
+				m := update(board, tea.WindowSizeMsg{Width: width, Height: 40})
+				if text := strings.Join(headerText(m), "\n"); !strings.Contains(text, tt.words) || strings.Contains(text, warnMark+"Claude") {
+					t.Errorf("view %d, %d columns: no %q, or a mark, with Claude up:\n%s", view, width, tt.words, text)
+				} else if back := strings.Contains(text, ", back "); hadBack && !back {
+					t.Errorf("view %d, %d columns: says less than a narrower header:\n%s", view, width, text)
+				} else {
+					hadBack = back
+				}
+				for range 2 {
+					m = press(m, usageKey)
+					if want := normal.Foreground(m.strong(tt.color)).Render(warnMark + "Claude"); !strings.Contains(m.header(), want) {
+						t.Errorf("view %d, %d columns: Claude does not warn beside %s:\n%s", view, width, m.provider().Name, strings.Join(headerText(m), "\n"))
+					}
+				}
+			}
 		}
 	}
 }
@@ -538,7 +595,8 @@ func withMore(m model) model {
 	return update(m, look)
 }
 
-// Every provider has its name and its place in the header from minMetersWidth on, whatever it can
+// Every provider has its name in the header, and under it the key for the next one or the name of
+// one that warns, from minMetersWidth on, whatever it can
 // say, whatever is lit, and however many digits the counts have.
 func TestNoProviderIsLeftOut(t *testing.T) {
 	t.Parallel()
@@ -564,7 +622,7 @@ func TestNoProviderIsLeftOut(t *testing.T) {
 						}
 						for i, name := range []string{"Claude", "Codex", "Amp"} {
 							m.shown = name
-							if lines := headerText(m); !strings.Contains(strings.Join(lines, "\n"), name) || i > 0 && what != "old" && !strings.Contains(strings.Join(lines, "\n"), fmt.Sprintf("%d/3", i+1)) {
+							if lines := headerText(m); !strings.Contains(strings.Join(lines, "\n"), name) || i > 0 && what != "old" && !strings.Contains(strings.Join(lines, "\n"), usageKey+" next") && !strings.Contains(strings.Join(lines, "\n"), warnMark) {
 								t.Fatalf("%d columns, view %d, count %d: %s is not in the header:\n%s", width, m.view, lit, name, strings.Join(lines, "\n"))
 							}
 						}

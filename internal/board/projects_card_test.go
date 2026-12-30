@@ -352,7 +352,7 @@ func yellowOnTheProjects(t *testing.T) {
 					}
 				}
 				slices.Sort(words)
-				if want := []string{"!", "!", "! asks", "! asks", "$ commit ready", "65%", "~81% by " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
+				if want := []string{"!", "!", "! asks", "! asks", "$ commit ready", "65%", "tight until " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
 					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
 				}
 				// Each card has a line for its title and its state, what it asks for and its tab, and

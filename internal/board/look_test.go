@@ -167,9 +167,9 @@ func oneDistance(t *testing.T) {
 		from  int // the narrowest board with names four columns apart
 	}{
 		{"", nil, 99},
-		{"Claude", []usage.Limits{toldNow(week, fable)}, 141},
-		{"Claude Codex Amp", []usage.Limits{toldNow(hours, week, fable), toldNow(month), {Balance: "$5.00 of credit left"}}, 150},
-		{"Claude Codex", []usage.Limits{toldNow(week, fable), long}, 150},
+		{"Claude", []usage.Limits{toldNow(week, fable)}, 144},
+		{"Claude Codex Amp", []usage.Limits{toldNow(hours, week, fable), toldNow(month), {Balance: "$5.00 of credit left"}}, 154},
+		{"Claude Codex", []usage.Limits{toldNow(week, fable), long}, 154},
 	} {
 		before := slices.Repeat([]usage.Limits{toldNow(week)}, len(tt.each)) // so that each has given some
 		plain := tell(providersBoard(t, tt.names, before...), tt.each...)

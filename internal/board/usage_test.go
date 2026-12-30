@@ -96,12 +96,12 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 		one := update(providersBoard(t, "Claude", tt.limits[0]), tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
 		line, without := helpLine(m), helpLine(one)
 		if tt.hinted {
-			if !strings.Contains(line, "   tab group   p projects   u usage   q quit   ? keys") {
+			if !strings.Contains(line, "   tab group   p projects   u limits   q quit   ? keys") {
 				t.Errorf("%s: the help line is %q", tt.what, line)
 			}
-			line = strings.Replace(line, "   u usage", "", 1)
-			line = strings.Replace(line, "tab group", strings.Repeat(" ", len("   u usage"))+"tab group", 1)
-			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   p sessions   u usage   q quit   ? keys") {
+			line = strings.Replace(line, "   u limits", "", 1)
+			line = strings.Replace(line, "tab group", strings.Repeat(" ", len("   u limits"))+"tab group", 1)
+			if projects := helpLine(onProjects(m)); !strings.HasSuffix(projects, "   p sessions   u limits   q quit   ? keys") {
 				t.Errorf("%s: the help line of the projects is %q", tt.what, projects)
 			}
 		}
@@ -115,7 +115,7 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 			t.Errorf("%s: the key goes to %q", tt.what, on.provider().Name)
 		}
 		if tt.hinted {
-			at := ansi.StringWidth(helpLine(m)[:strings.Index(helpLine(m), "u usage")])
+			at := ansi.StringWidth(helpLine(m)[:strings.Index(helpLine(m), "u limits")])
 			if m = update(m, tea.MouseClickMsg{X: at, Y: tt.height - 1, Button: tea.MouseLeft}); m.provider().Name != "Codex" {
 				t.Errorf("%s: a click on the hint leaves %s up", tt.what, m.provider().Name)
 			}
@@ -127,8 +127,8 @@ func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {
 // it is the first of them to go where there is no room.
 func TestUsageHintIsDirectlyBeforeQuit(t *testing.T) {
 	right := map[string]string{
-		"sessions": "   tab group   p projects   u usage   q quit   ? keys",
-		"projects": "   tab filter   p sessions   u usage   q quit   ? keys",
+		"sessions": "   tab group   p projects   u limits   q quit   ? keys",
+		"projects": "   tab filter   p sessions   u limits   q quit   ? keys",
 	}
 	for view, board := range helpBoards(t) {
 		board.providers = []provider{{Provider: Provider{Name: "Claude"}}, {Provider: Provider{Name: "Codex"}}}
@@ -136,7 +136,7 @@ func TestUsageHintIsDirectlyBeforeQuit(t *testing.T) {
 		shown := false
 		for width := minMetersWidth; width <= 200; width++ {
 			line := helpLine(update(board, tea.WindowSizeMsg{Width: width, Height: 40}))
-			if !strings.Contains(line, "u usage") {
+			if !strings.Contains(line, "u limits") {
 				continue
 			}
 			shown = true

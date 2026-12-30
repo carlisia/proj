@@ -355,10 +355,10 @@ func TestOutlook(t *testing.T) {
 		words  string
 		color  hue
 	}{
-		"will last":         {20, 2 * day, "~70% by Wed 12 PM", green},
-		"will be close":     {25, 2 * day, "~87% by Wed 12 PM", yellow},
+		"will last":         {20, 2 * day, "resets Wed 12 PM", green},
+		"will be close":     {25, 2 * day, "tight until Wed 12 PM", yellow},
 		"will run out":      {60, 3 * day, "runs out Sun 12 PM", red},
-		"nearly used up":    {90, 6*day + 20*time.Hour, "~92% by 4:00 PM", red},
+		"nearly used up":    {90, 6*day + 20*time.Hour, "10% left until 4:00 PM", red},
 		"used up":           {100, 6 * day, "used up, resets Sat 12 PM", red},
 		"too early to tell": {9, 12 * time.Hour, "resets Fri 12 AM", green},
 		"not used":          {0, 3 * day, "resets Tue 12 PM", green},
