@@ -321,7 +321,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 			t.Errorf("%s: %+v selected, and %q does not say how to link the session", k, m.selected(), m.message)
 		}
 	}
-	if on := press(m, "j", "H"); on.selected().Session != "s1" || on.message != "only projects move, on their own view; "+viewKey+" shows it" {
+	if on := press(m, "j", "j", "H"); on.selected().Session != "s1" || on.message != "only projects move, on their own view; "+viewKey+" shows it" {
 		t.Errorf("H on the session of a project: %+v selected, message %q", on.selected(), on.message)
 	}
 	_, cmd := m.press("enter")
@@ -335,7 +335,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 		t.Fatalf("the projects have %d cards, %q in the selected column", len(slices.Concat(m.cards...)), got)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"SESSIONS 3  ! 1  + 1  * 1  o 0  \u2502  PROJECTS 2  ! 0  + 1  * 0  o 0", "+ unread"} {
+	for _, want := range []string{"SESSIONS 3  ! 1  * 1  + 1  o 0  \u2502  PROJECTS 2  ! 0  * 0  + 1  o 0", "+ unread"} {
 		if !strings.Contains(viewsText(m)+out, want) {
 			t.Errorf("the projects lack %q:\n%s", want, out)
 		}
@@ -434,8 +434,8 @@ func TestOpensOnTheSessions(t *testing.T) {
 		{"one of each", map[string]string{"s4": "blocked", "s3": "done", "s2": "working"}, "P-004 d"},
 		{"one to commit", map[string]string{"s4": string(stateCommit), "s3": "done", "s2": "working"}, "P-004 d"},
 		{"one that failed", map[string]string{"s4": "error", "s3": "done", "s2": "working"}, "P-004 d"},
-		{"none needs you", map[string]string{"s3": "done", "s2": "working"}, "P-003 c"},
-		{"none is unread", map[string]string{"s2": "working"}, "P-002 b"},
+		{"none needs you", map[string]string{"s3": "done", "s2": "working"}, "P-002 b"},
+		{"none is at work", map[string]string{"s3": "done"}, "P-003 c"},
 		{"all are at rest", nil, "P-001 a"},
 	} {
 		states := map[string]rex.OpenSession{}
@@ -484,19 +484,19 @@ func TestOpensOnTheSessions(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "seen.json")
 	m = update(board(file, true), look(false))
-	if out := ansi.Strip(m.render()); !up(m, "P-003 c") || !strings.Contains(viewsText(m), "  + 1  * 0  o 4  \u2502") {
+	if out := ansi.Strip(m.render()); !up(m, "P-003 c") || !strings.Contains(viewsText(m), "  * 0  + 1  o 4  \u2502") {
 		t.Fatalf("one unread: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	if _, closed := enter(m); !closed {
 		t.Fatal("Once: the board stays after it opened the session")
 	}
 	m = update(board(file, true), look(true))
-	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || !strings.Contains(viewsText(m), "  + 0  * 0  o 5  \u2502") {
+	if out := ansi.Strip(m.render()); !up(m, "P-001 a") || !strings.Contains(viewsText(m), "  * 0  + 0  o 5  \u2502") {
 		t.Errorf("a new board after the session was opened: view %d with %+v selected:\n%s", m.view, m.selected(), out)
 	}
 	// A board that stays keeps the session selected, among those at rest.
 	m, closed := enter(update(board(filepath.Join(t.TempDir(), "seen.json"), false), look(false)))
-	if m = update(m, look(true)); closed || !up(m, "P-003 c") || !strings.Contains(viewsText(m), "  + 0  * 0  o 5  \u2502") {
+	if m = update(m, look(true)); closed || !up(m, "P-003 c") || !strings.Contains(viewsText(m), "  * 0  + 0  o 5  \u2502") {
 		t.Errorf("a board that stays: closed %v, view %d, %+v selected:\n%s", closed, m.view, m.selected(), ansi.Strip(m.render()))
 	}
 }
@@ -546,7 +546,7 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 	if len(lines) != 30 {
 		t.Fatalf("rendered %d lines in 30", len(lines))
 	}
-	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 48)+" ! needs you  + unread  * working  o idle "+floor+floor {
+	if floorLine := lines[26]; floorLine != strings.Repeat(floor, 48)+" ! needs you  * working  + unread  o idle "+floor+floor {
 		t.Errorf("the line above the footer is %q, want a line across, with the marks", floorLine)
 	}
 	if strings.TrimRight(lines[27], " ") != "P-001 a   no session, enter starts one" {
@@ -1268,7 +1268,7 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 // What is selected in one view is selected in the other, where that one has it too.
 func TestViewsShareTheSelection(t *testing.T) {
 	m, _ := listBoard(t)
-	m = press(m, "G", "k", "k", "k") // P-002 Bread
+	m = press(m, "G", "k", "k", "k", "k") // P-002 Bread
 	if m.selected().Name != "P-002 Bread" {
 		t.Fatalf("selected %s", m.selected().Name)
 	}

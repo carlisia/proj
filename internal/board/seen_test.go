@@ -154,7 +154,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	idles := func(what string, m model) {
 		t.Helper()
 		out := viewsText(m) + "\n" + aboveFloor(m)
-		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, "PROJECTS 2  ! 1  + 1  * 0  o 0\n"} {
+		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, "PROJECTS 2  ! 1  * 0  + 1  o 0\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: the board lacks %q:\n%s", what, want, out)
 			}

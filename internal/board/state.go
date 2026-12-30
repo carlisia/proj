@@ -33,8 +33,8 @@ type group int
 // The groups, from the top of the list.
 const (
 	groupNeedsYou group = iota
-	groupUnread
 	groupWorking
+	groupUnread
 	groupIdle
 	groupUnknown
 )
@@ -47,8 +47,8 @@ var groups = []struct {
 	hue   hue
 }{
 	groupNeedsYou: {"NEEDS YOU", "needs you", "!", yellow},
-	groupUnread:   {"UNREAD", "unread", "+", green},
 	groupWorking:  {"WORKING", "working", "*", cyan},
+	groupUnread:   {"UNREAD", "unread", "+", green},
 	groupIdle:     {"IDLE", "idle", "o", slate},
 	groupUnknown:  {"UNKNOWN", "unknown", "?", slate},
 }

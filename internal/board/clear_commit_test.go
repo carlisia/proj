@@ -126,7 +126,7 @@ func TestAReadyCommitCanBeCleared(t *testing.T) {
 		m = w.look(m)
 		is(t, "at the next look", m, stateUnread, true)
 		out := ansi.Strip(m.render())
-		for _, want := range []string{"+ unread", clearedNote, readyTitle, "! 0  + 1"} {
+		for _, want := range []string{"+ unread", clearedNote, readyTitle, "+ 1  o"} {
 			if !strings.Contains(closer(out), want) && !strings.Contains(out, want) {
 				t.Errorf("view %d: cleared, the board lacks %q:\n%s", up, want, out)
 			}

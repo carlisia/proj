@@ -67,7 +67,7 @@ func thePills(t *testing.T, width int, apart string) {
 				m = press(m, categoryKey)
 				cells := screenCells(m.header())
 				text := ansi.Strip(strings.Split(m.header(), "\n")[viewRow] + strings.Split(m.header(), "\n")[categoryRow])
-				if half := apart[len(apart)/2:]; !strings.HasPrefix(text, "  SESSIONS 6"+half+"  "+half+"! 3"+apart+"+ 0") || !strings.Contains(text, half+"  \u2502 "+half+"PROJECTS ") {
+				if half := apart[len(apart)/2:]; !strings.HasPrefix(text, "  SESSIONS 6"+half+"  "+half+"! 3"+apart+"* 3") || !strings.Contains(text, half+"  \u2502 "+half+"PROJECTS ") {
 					t.Fatalf("the names have not %d columns on each side: %q", len(half), text)
 				}
 				if before, seen := was[m.category]; seen && text != before {

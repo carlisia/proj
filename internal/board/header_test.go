@@ -258,9 +258,9 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 		filter   filter
 		selected string
 	}{
-		{"idle empties", map[string]string{"s1": "blocked", "s2": "done", "s3": "working"}, working, "P-003 c"},
-		{"working empties", map[string]string{"s1": "blocked", "s2": "done"}, unread, "P-002 b"},
-		{"unread empties", map[string]string{"s1": "blocked"}, needsYou, "P-001 a"},
+		{"idle empties", map[string]string{"s1": "blocked", "s2": "done", "s3": "working"}, unread, "P-002 b"},
+		{"unread empties", map[string]string{"s1": "blocked", "s3": "working"}, working, "P-003 c"},
+		{"working empties", map[string]string{"s1": "blocked"}, needsYou, "P-001 a"},
 		{"needs you empties", map[string]string{}, everything, "P-001 a"},
 	} {
 		if m = update(m, at(step.states)); m.filter != step.filter || m.selected().Name != step.selected {
@@ -282,15 +282,15 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 	if m = update(m, at(map[string]string{"s1": "blocked", "s2": "working", "s3": "done"})); m.filter != everything || m.selected().Name != "P-001 a" || order(m) != "d c b a" {
 		t.Errorf("the other one was answered: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
 	}
-	// Following the selected card comes first: it goes to where the card is, past what is unread.
+	// Following the selected card comes first: it goes to where the card is, past what is at work.
 	m, at = board(needsYou, map[string]string{"s1": "blocked", "s2": "done", "s3": "working"})
-	if m = update(m, at(map[string]string{"s1": "working", "s2": "done", "s3": "working"})); m.filter != working || m.selected().Name != "P-001 a" {
+	if m = update(m, at(map[string]string{"s1": "done", "s2": "done", "s3": "working"})); m.filter != unread || m.selected().Name != "P-001 a" {
 		t.Errorf("the selected card was answered: filter %d with %s selected", m.filter, m.selected().Name)
 	}
 	// A filter that the user picks while it has nothing gives way the same.
-	m, _ = board(working, map[string]string{"s1": "blocked", "s3": "working"})
-	if m.setFilter(unread); m.filter != needsYou {
-		t.Errorf("picking what is unread, with nothing unread: filter %d", m.filter)
+	m, _ = board(unread, map[string]string{"s1": "blocked", "s3": "done"})
+	if m.setFilter(working); m.filter != needsYou {
+		t.Errorf("picking what is at work, with nothing at work: filter %d", m.filter)
 	}
 }
 
@@ -309,7 +309,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if len(lines) != 20 {
 		t.Fatalf("rendered %d lines in 20", len(lines))
 	}
-	if got := strings.TrimRight(lines[0], " "); got != " SESSIONS 3   \u2502  PROJECTS 3   ! 1  + 0  * 2  o 0" {
+	if got := strings.TrimRight(lines[0], " "); got != " SESSIONS 3   \u2502  PROJECTS 3   ! 1  * 2  + 0  o 0" {
 		t.Errorf("the first line reads %q", got)
 	}
 	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || !strings.HasSuffix(strings.TrimSpace(lines[17]), "   only ! needs you 1 (tab)") {
@@ -338,7 +338,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	}
 	// On a phone the names of the views go too.
 	m = update(m, tea.WindowSizeMsg{Width: 30, Height: 20})
-	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " ! 1  + 0  * 2  o 0" {
+	if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[0], " "); got != " ! 1  * 2  + 0  o 0" {
 		t.Errorf("in 30 columns the first line reads %q", got)
 	}
 	if m = tap(m, "* 2"); m.filter != working {

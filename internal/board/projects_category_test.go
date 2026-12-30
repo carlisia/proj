@@ -269,7 +269,7 @@ func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
 		"personal/P-001 a", "personal/P-002 b", "work/P-001 c", "work/P-003 e", "P-009 d")
 	m = onProjects(update(m, m.loadSessions()()))
 	m = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
-	const line = "SESSIONS 4  ! 0  + 1  * 0  o 3  \u2502  PROJECTS 5  ! 0  + 1  * 0  o 3"
+	const line = "SESSIONS 4  ! 0  * 0  + 1  o 3  \u2502  PROJECTS 5  ! 0  * 0  + 1  o 3"
 	row := func(m model) (at []int) {
 		for _, c := range m.headRow().chips {
 			at = append(at, c.x)
@@ -803,11 +803,11 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 	m = onProjects(update(m, m.loadSessions()()))
 	m = press(m, categoryKey)
 	for width, want := range map[int]string{
-		120: " SESSIONS 2    ! 0  + 0  * 0  o 2      \u2502  PROJECTS 3    ! 0  + 0  * 0  o 2        All 3  career 1  learning 1  1 more > ",
-		76:  " SESSIONS 2   \u2502  PROJECTS 3   ! 0  + 0  * 0  o 2          All 3  learning 1 ",
-		64:  " PROJECTS 3   ! 0  + 0  * 0  o 2    All 3  learning 1  2 more > ",
-		50:  " PROJECTS 3   ! 0  + 0  * 0  o 2       in learning",
-		40:  " PROJECTS 3   ! 0  + 0  * 0  o 2  in ...",
+		120: " SESSIONS 2    ! 0  * 0  + 0  o 2      \u2502  PROJECTS 3    ! 0  * 0  + 0  o 2        All 3  career 1  learning 1  1 more > ",
+		76:  " SESSIONS 2   \u2502  PROJECTS 3   ! 0  * 0  + 0  o 2          All 3  learning 1 ",
+		64:  " PROJECTS 3   ! 0  * 0  + 0  o 2    All 3  learning 1  2 more > ",
+		50:  " PROJECTS 3   ! 0  * 0  + 0  o 2       in learning",
+		40:  " PROJECTS 3   ! 0  * 0  + 0  o 2  in ...",
 	} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 20})
 		if got, _, _ := strings.Cut(ansi.Strip(m.render()), "\n"); got != want {

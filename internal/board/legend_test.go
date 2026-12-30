@@ -32,7 +32,7 @@ func litOver(t *testing.T, m model) (entry, ink, chip string) {
 	} else {
 		entry = words
 	}
-	if want := strings.Repeat(floor, m.width-len(" ! needs you  + unread  * working  o idle ")-2) + " ! needs you  + unread  * working  o idle " + floor + floor; ansi.Strip(line) != want {
+	if want := strings.Repeat(floor, m.width-len(" ! needs you  * working  + unread  o idle ")-2) + " ! needs you  * working  + unread  o idle " + floor + floor; ansi.Strip(line) != want {
 		t.Errorf("the line over the footer is %q", ansi.Strip(line))
 	}
 	for _, c := range m.headRow().chips {
@@ -127,7 +127,7 @@ func TestTheLegendLightsUpTheSelectedGroup(t *testing.T) {
 // The words over the footer are at one place whatever is lit, down to the narrowest board that has
 // them. One column less has the line alone.
 func TestTheLegendInANarrowBoard(t *testing.T) {
-	const words = " ! needs you  + unread  * working  o idle "
+	const words = " ! needs you  * working  + unread  o idle "
 	cards, _ := everyState(t)
 	for f := everything; f < filters; f++ {
 		m := onItsOwn(cards)

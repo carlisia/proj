@@ -145,7 +145,7 @@ func TestProviderWithoutLimits(t *testing.T) {
 			if !strings.Contains(text, tt.want) || strings.Contains(text, "%") != tt.bar || strings.Contains(text, "ago") != (tt.what == "an old balance") {
 				t.Errorf("%s, at %d: no %q, or more than it, in:\n%s", tt.what, width, tt.want, text)
 			}
-			if !strings.Contains(closer(text), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0") {
+			if !strings.Contains(closer(text), "SESSIONS 8  ! 3  * 2  + 1  o 1  \u2502  PROJECTS 4  ! 1  * 1  + 1  o 0") {
 				t.Errorf("%s, at %d: the views are cut off:\n%s", tt.what, width, text)
 			}
 		}
@@ -684,7 +684,7 @@ func TestWhatTheHeaderKeeps(t *testing.T) {
 
 // The footer has the words for the marks, and for the filter that is on, as the header has marks alone.
 func TestTheFooterHasTheWordsForTheMarks(t *testing.T) {
-	const marks = " ! needs you  + unread  * working  o idle "
+	const marks = " ! needs you  * working  + unread  o idle "
 	m := onProjects(providersBoard(t, "Claude", usage.Limits{}))
 	m.setFilter(needsYou)
 	for width := 40; width <= 60; width++ {
@@ -705,7 +705,7 @@ func TestTheFooterHasTheWordsForTheMarks(t *testing.T) {
 // or its filter, and one on a name puts that view up with every project.
 func TestTheCountsStayAtEveryWidth(t *testing.T) {
 	t.Parallel()
-	const sessions, projects = "SESSIONS 8  ! 3  + 1  * 2  o 1", "PROJECTS 4  ! 1  + 1  * 1  o 0"
+	const sessions, projects = "SESSIONS 8  ! 3  * 2  + 1  o 1", "PROJECTS 4  ! 1  * 1  + 1  o 0"
 	forms := map[view][]string{}
 	for _, v := range []view{sessionsView, projectsView} {
 		forms[v] = []string{sessions + "  \u2502  " + projects}
@@ -728,7 +728,7 @@ func TestTheCountsStayAtEveryWidth(t *testing.T) {
 				}
 				board = onItsOwn(board)
 				was := map[int]int{12: 4, 40: 4}
-				for width := ansi.StringWidth("! 3  + 1  * 2  o 1") + 2*pillPad; width <= 200; width++ {
+				for width := ansi.StringWidth("! 3  * 2  + 1  o 1") + 2*pillPad; width <= 200; width++ {
 					if width == minMetersWidth {
 						was[40] = 4 // the usage comes in, which takes the room of others
 					}
@@ -786,7 +786,7 @@ func TestTwoPillsNeverTouch(t *testing.T) {
 	limits := toldNow(ofWindow("5h", 38, 5*time.Hour, time.Hour), ofWindow("All models", 41, 7*aDay, 2*aDay))
 	plain := onItsOwn(providersBoard(t, "Claude Codex", limits, toldNow(ofWindow("All models", 9, 30*aDay, 15*aDay))))
 	many := withMore(plain)
-	if got, want := viewsText(many), "SESSIONS 88  ! 23  + 21  * 22  o 21  \u2502  PROJECTS 84  ! 21  + 21  * 21  o 20"; got != want {
+	if got, want := viewsText(many), "SESSIONS 88  ! 23  * 22  + 21  o 21  \u2502  PROJECTS 84  ! 21  * 21  + 21  o 20"; got != want {
 		t.Fatalf("the row is %q, want %q", got, want)
 	}
 	everyCategory := inCategories(plain, "personal", "work")

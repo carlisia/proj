@@ -16,8 +16,8 @@ type filter int
 const (
 	everything filter = iota
 	needsYou
-	unread
 	working
+	unread
 	idle
 	filters // how many there are
 )

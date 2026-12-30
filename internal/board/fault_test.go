@@ -178,7 +178,7 @@ func TestUnknownStateIsNotOpen(t *testing.T) {
 			t.Errorf("%q is not on the board", want)
 		}
 	}
-	if got, want := viewsText(m), "SESSIONS 3  ! 0  + 0  * 0  o 1  \u2502  PROJECTS 3  ! 0  + 0  * 0  o 1"; got != want {
+	if got, want := viewsText(m), "SESSIONS 3  ! 0  * 0  + 0  o 1  \u2502  PROJECTS 3  ! 0  * 0  + 0  o 1"; got != want {
 		t.Errorf("the counts are %q, want %q", got, want)
 	}
 	if n := strings.Count(out, "o idle"); n != 1 {

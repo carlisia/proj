@@ -23,17 +23,17 @@ import (
 // one time in the order of the tabs. The header counts each group once.
 func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	m, _ := listBoard(t)
-	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
+	if got, want := tabs(m), "B1 C1 D1 A2 AA1 A10 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s", got, want)
 	}
 	out := listText(m)
-	if got, want := viewsText(m), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0"; got != want {
+	if got, want := viewsText(m), "SESSIONS 8  ! 3  * 2  + 1  o 1  \u2502  PROJECTS 4  ! 1  * 1  + 1  o 0"; got != want {
 		t.Errorf("the header has %q, want %q", got, want)
 	}
 	at := 0
 	for _, want := range []string{
-		"NEEDS YOU 3", "Garden shed", "fence quote", "recipe book", "UNREAD 1", "Kiln",
-		"WORKING 2", "Bread", "seed list", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
+		"NEEDS YOU 3", "Garden shed", "fence quote", "recipe book", "WORKING 2", "Bread", "seed list",
+		"UNREAD 1", "Kiln", "IDLE 1", "tax forms", "UNKNOWN 1", "old notes",
 	} {
 		i := strings.Index(out[at:], want)
 		if i < 0 {
@@ -46,7 +46,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 	}
 
 	// The projects count the same sessions, and their filter the cards that wait.
-	if got, want := viewsText(press(m, viewKey)), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0"; got != want {
+	if got, want := viewsText(press(m, viewKey)), "SESSIONS 8  ! 3  * 2  + 1  o 1  \u2502  PROJECTS 4  ! 1  * 1  + 1  o 0"; got != want {
 		t.Errorf("the projects have %q, want %q", got, want)
 	}
 }
@@ -64,12 +64,12 @@ func TestListRows(t *testing.T) {
 		"\u2502 Garden shed B1", "\u2502 ! asks  Paint it green?", "",
 		"\u2502 fence quote C1", "\u2502 x failed  API Error: 529", "",
 		"\u2502 recipe book D1", "\u2502 $ commit ready  feat: Add the index", "",
-		"UNREAD 2",
-		"\u2502 Kiln A10", "\u2502 The kiln is booked for Friday.", "",
-		"\u2502 choir notes F1", "\u2502 + unread", "",
 		"WORKING 2",
 		spinner[0] + " Bread A2",
 		spinner[0] + " seed list  4 workers, 1 waits seeds/ @ main AA1", "",
+		"UNREAD 2",
+		"\u2502 Kiln A10", "\u2502 The kiln is booked for Friday.", "",
+		"\u2502 choir notes F1", "\u2502 + unread", "",
 		"IDLE 1",
 		"o tax forms A1", "",
 		"UNKNOWN 1",
@@ -335,10 +335,10 @@ func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 		look.sessions[session] = open
 	}
 	m = update(m, look)
-	if got, want := tabs(m), "B1 C1 D1 A10 A2 AA1 A1 E1"; got != want {
+	if got, want := tabs(m), "B1 C1 D1 A2 AA1 A10 A1 E1"; got != want {
 		t.Errorf("rows %s, want %s: a worker that waits moved its session", got, want)
 	}
-	if counts := "SESSIONS 8  ! 3  + 1  * 2  o 1  "; !strings.HasPrefix(viewsText(m), counts) {
+	if counts := "SESSIONS 8  ! 3  * 2  + 1  o 1  "; !strings.HasPrefix(viewsText(m), counts) {
 		t.Errorf("the header lacks %q:\n%s", counts, ansi.Strip(m.render()))
 	}
 	out := listText(m)
@@ -370,7 +370,7 @@ func TestListKeys(t *testing.T) {
 	for _, tt := range []struct{ keys, want string }{
 		{"g", "B1"}, {"j", "C1"}, {"down", "D1"}, {"k", "C1"}, {"G", "E1"}, {"j", "E1"}, {"up", "A1"}, {"g k", "B1"},
 		// tab goes to the next group, and on from the last one to the first.
-		{"tab", "A10"}, {"tab", "A2"}, {"j tab", "A1"}, {"tab", "E1"}, {"tab", "B1"}, {"shift+tab", "E1"}, {"shift+tab", "A1"},
+		{"tab", "A2"}, {"j tab", "A10"}, {"tab", "A1"}, {"tab", "E1"}, {"tab", "B1"}, {"shift+tab", "E1"}, {"shift+tab", "A1"},
 		// n goes to the next session that needs the user, and on from the last one to the first.
 		{"n", "B1"}, {"n", "C1"}, {"n", "D1"}, {"n", "B1"},
 		// The keys of the columns do nothing here.
@@ -427,16 +427,16 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	failed := look.sessions["s7"]
 	failed.State, failed.Message = "working", ""
 	look.sessions["s7"] = failed
-	if m = update(m, look); chosenTab(m) != "C1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
+	if m = update(m, look); chosenTab(m) != "C1" || tabs(m) != "B1 D1 A2 C1 AA1 A10 A1 E1" {
 		t.Errorf("after its session went back to work: selected %s of %s", chosenTab(m), tabs(m))
 	}
 
 	m = press(m, "g", clearKey)
-	if chosenTab(m) != "B1" || tabs(m) != "D1 A10 B1 A2 C1 AA1 A1 E1" {
+	if chosenTab(m) != "B1" || tabs(m) != "D1 A2 C1 AA1 A10 B1 A1 E1" {
 		t.Errorf("after clearing: selected %s of %s, and the board says %q", chosenTab(m), tabs(m), m.message)
 	}
 	out := ansi.Strip(m.render())
-	for _, want := range []string{"SESSIONS 8  ! 1  + 2  * 3  o 1  ", "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
+	for _, want := range []string{"SESSIONS 8  ! 1  * 3  + 2  o 1  ", "+ Garden shed  " + clearedNote + "  ", clearKey + " needs you again"} {
 		if !strings.Contains(viewsText(m)+out, want) {
 			t.Errorf("the list lacks %q after clearing:\n%s", want, out)
 		}
@@ -501,7 +501,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 			}
 		}
 	}
-	if m = press(m, clearKey); chosenTab(m) != "B1" || tabs(m) != "B1 D1 A10 A2 C1 AA1 A1 E1" {
+	if m = press(m, clearKey); chosenTab(m) != "B1" || tabs(m) != "B1 D1 A2 C1 AA1 A10 A1 E1" {
 		t.Errorf("after taking that back: selected %s of %s", chosenTab(m), tabs(m))
 	}
 	if m = press(m, "G", clearKey); !strings.Contains(m.message, "E1 - old notes gives no report") {
@@ -510,7 +510,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 
 	m = press(m, "g", "j") // the recipe book
 	delete(look.sessions, "s8")
-	if m = update(m, look); chosenTab(m) != "A10" || tabs(m) != "B1 A10 A2 C1 AA1 A1 E1" {
+	if m = update(m, look); chosenTab(m) != "A2" || tabs(m) != "B1 A2 C1 AA1 A10 A1 E1" {
 		t.Errorf("after its session closed: selected %s of %s", chosenTab(m), tabs(m))
 	}
 	m = press(m, "G")
@@ -556,7 +556,7 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 		"s5": 2 * day, "of J1": 4 * time.Hour, "of K1": 2 * day, "of L1": 22 * time.Hour, "of O1": 2 * time.Minute, // at rest
 	})
 	m = update(m, look)
-	if got, want := tabs(m), "C1 B1 D1 A10 AA1 A2 O1 J1 L1 A1 K1 M1 E1"; got != want || chosenTab(m) != "B1" {
+	if got, want := tabs(m), "C1 B1 D1 AA1 A2 A10 O1 J1 L1 A1 K1 M1 E1"; got != want || chosenTab(m) != "B1" {
 		t.Errorf("rows %s with %s selected, want %s with B1", got, chosenTab(m), want)
 	}
 	// Each row ends with its age, so the ages of a group read from the least to the most.
@@ -574,7 +574,7 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 	// Sessions at work go by the time that their rows show, which is that of the latest message
 	// of the user, whichever took a step last.
 	look.did["s6"] = claude.Activity{Sent: now.Add(-3*time.Hour - 10*time.Second)}
-	if m = update(m, look); tabs(m) != "C1 B1 D1 A10 A2 AA1 O1 J1 L1 A1 K1 M1 E1" || !regexp.MustCompile(`(?m) AA1 +3h$`).MatchString(listText(m)) {
+	if m = update(m, look); tabs(m) != "C1 B1 D1 A2 AA1 A10 O1 J1 L1 A1 K1 M1 E1" || !regexp.MustCompile(`(?m) AA1 +3h$`).MatchString(listText(m)) {
 		t.Errorf("with a message of three hours ago to AA1, rows %s:\n%s", tabs(m), listText(m))
 	}
 	delete(look.did, "s6")
@@ -586,12 +586,12 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 		}
 	}
 	set(map[string]time.Duration{"of L1": 0})
-	if m = update(m, look); chosenTab(m) != "L1" || tabs(m) != "C1 B1 D1 A10 AA1 A2 L1 O1 J1 A1 K1 M1 E1" {
+	if m = update(m, look); chosenTab(m) != "L1" || tabs(m) != "C1 B1 D1 AA1 A2 A10 L1 O1 J1 A1 K1 M1 E1" {
 		t.Errorf("after its session reported: selected %s of %s", chosenTab(m), tabs(m))
 	}
 	// So does one that others go past.
 	set(map[string]time.Duration{"of M1": 0, "of K1": 0})
-	if m = update(m, look); chosenTab(m) != "L1" || tabs(m) != "C1 B1 D1 A10 AA1 A2 K1 L1 M1 O1 J1 A1 E1" {
+	if m = update(m, look); chosenTab(m) != "L1" || tabs(m) != "C1 B1 D1 AA1 A2 A10 K1 L1 M1 O1 J1 A1 E1" {
 		t.Errorf("after two more reported at that time: selected %s of %s", chosenTab(m), tabs(m))
 	}
 }
@@ -624,7 +624,7 @@ func TestListScrolls(t *testing.T) {
 		t.Errorf("at the top the list has %q above and %q below, and starts with %q", above, below, first)
 	}
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
-	if got, want := closer(lines[0]), "SESSIONS 8  ! 3  + 1  * 2  o 1  \u2502  PROJECTS 4  ! 1  + 1  * 1  o 0"; got != want {
+	if got, want := closer(lines[0]), "SESSIONS 8  ! 3  * 2  + 1  o 1  \u2502  PROJECTS 4  ! 1  * 1  + 1  o 0"; got != want {
 		t.Errorf("the one line of a short header is %q, want %q", got, want)
 	}
 
@@ -700,7 +700,7 @@ func TestListClicks(t *testing.T) {
 	x, y = at(m, "tax forms")
 	m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	m = update(m, tea.MouseMotionMsg{X: x + 40, Y: y - 6, Button: tea.MouseLeft})
-	if m = update(m, tea.MouseReleaseMsg{X: x + 40, Y: y - 6, Button: tea.MouseLeft}); chosenTab(m) != "A1" || tabs(m) != "B1 C1 D1 A10 A2 AA1 A1 E1" {
+	if m = update(m, tea.MouseReleaseMsg{X: x + 40, Y: y - 6, Button: tea.MouseLeft}); chosenTab(m) != "A1" || tabs(m) != "B1 C1 D1 A2 AA1 A10 A1 E1" {
 		t.Errorf("a drag left %s selected of %s", chosenTab(m), tabs(m))
 	}
 
@@ -744,7 +744,7 @@ func TestFindInList(t *testing.T) {
 	}
 	for query, want := range map[string]string{
 		"quote": "C1", "green": "B1", "seeds main": "AA1", "tray": "AA1", "approve": "AA1", "e1": "E1", "p-004": "A10", "4": "A10",
-		"the": "B1 D1 A10 AA1 A1", "kiln bread": "", "bike": "",
+		"the": "B1 D1 AA1 A10 A1", "kiln bread": "", "bike": "",
 	} {
 		found := typed(m, query)
 		if got := tabs(found); got != want {

@@ -260,7 +260,7 @@ func TestAMarkMovesTheSelectedOneAlone(t *testing.T) {
 	if chosenTab(m) != "A10" || tabs(m) != "B1 C1 D1 A2 AA1 A1 A10 E1" {
 		t.Errorf("marked as read: %s selected of %s", chosenTab(m), tabs(m))
 	}
-	if m = press(m, clearKey); chosenTab(m) != "A10" || tabs(m) != "B1 C1 D1 A10 A2 AA1 A1 E1" {
+	if m = press(m, clearKey); chosenTab(m) != "A10" || tabs(m) != "B1 C1 D1 A2 AA1 A10 A1 E1" {
 		t.Errorf("marked as unread: %s selected of %s", chosenTab(m), tabs(m))
 	}
 
