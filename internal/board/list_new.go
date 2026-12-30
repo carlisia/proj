@@ -32,15 +32,6 @@ type naming struct {
 	making  bool   // whether a try is under way
 }
 
-// createdMsg is the end of Options.Create. The project is zero when nothing was made.
-type createdMsg struct {
-	key     string // of the session, as in naming
-	project project.Project
-	said    string
-	err     error
-	of      *call
-}
-
 // ask asks for the title of a project to make from the selected session, or says why there is
 // nothing to ask.
 func (m *model) ask() {

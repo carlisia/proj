@@ -100,7 +100,7 @@ func TestListRows(t *testing.T) {
 // where the session is at work for them, see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestListRowCountsWorkers(t *testing.T) {
 	m, _ := listBoard(t)
-	waits, rests := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
+	waits, idle := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
 	shell, asks := rex.Worker{Name: "s", State: "working", Shell: true}, rex.Worker{Name: "q", State: "blocked", Shell: true}
 	for name, tt := range map[string]struct {
 		workers     []rex.Worker
@@ -111,13 +111,13 @@ func TestListRowCountsWorkers(t *testing.T) {
 		"five":                      {atWork("a", "b", "c", "d", "e"), "~  5 workers~", "~  5 workers~"},
 		"one that waits":            {[]rex.Worker{waits}, "~  1 worker, ~1 waits", "  1 waits"},
 		"two that wait":             {[]rex.Worker{waits, waits}, "~  2 workers, ~2 wait", "  2 wait"},
-		"some of each":              {append(atWork("a", "b"), waits, rests), "~  4 workers, ~1 waits", "  1 waits"},
-		"one that is idle":          {[]rex.Worker{rests}, "~  1 worker~", "~  1 worker~"},
-		"two that are idle":         {[]rex.Worker{rests, rests}, "~  2 workers~", "~  2 workers~"},
+		"some of each":              {append(atWork("a", "b"), waits, idle), "~  4 workers, ~1 waits", "  1 waits"},
+		"one that is idle":          {[]rex.Worker{idle}, "~  1 worker~", "~  1 worker~"},
+		"two that are idle":         {[]rex.Worker{idle, idle}, "~  2 workers~", "~  2 workers~"},
 		"a shell alone":             {[]rex.Worker{shell}, "", ""},
 		"a shell that waits, alone": {[]rex.Worker{asks}, "", ""},
 		"a shell beside an agent":   {append(atWork("a"), shell), "~  2 workers~", "~  2 workers~"},
-		"a shell and an idle agent": {[]rex.Worker{shell, rests}, "~  2 workers~", "~  2 workers~"},
+		"a shell and an idle agent": {[]rex.Worker{shell, idle}, "~  2 workers~", "~  2 workers~"},
 	} {
 		for _, state := range []string{"idle", "working", "blocked", "done", ""} {
 			read := func(short bool) string {
@@ -491,7 +491,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 			t.Errorf("a row that waits again, cleared before and not:\n%q\n%q", with, without)
 		}
 	}
-	// A cleared session that was seen since rests among the idle ones, with the word as well.
+	// A cleared session that was seen since is among the idle ones, with the word as well.
 	seen := withCleared(m, "s5")
 	for _, s := range seen.rows {
 		if strings.Contains(s.label, "tax forms") {

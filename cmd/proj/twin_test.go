@@ -11,7 +11,7 @@ import (
 // not under that tab: it is on the card of the session once the tab has closed.
 func TestAWorkerOfASecondTabIsFiledUnderTheSession(t *testing.T) {
 	store := workersOf(t, "")
-	if err := store.Put(worker.Worker{ID: "fm/api", State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b2", PID: nobody}}); err != nil {
+	if err := store.Put(worker.Worker{ID: "fm/api", State: worker.Working, Parent: worker.Parent{Session: "s1", Pane: "b2", PID: nobody}}); err != nil {
 		t.Fatal(err)
 	}
 	first, second := rex.OpenSession{Pane: "block:b1", Claude: "s1", PID: another}, rex.OpenSession{Pane: "block:b2", Claude: "s1", PID: nobody}

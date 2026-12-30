@@ -101,3 +101,6 @@ func (s state) needsYou() bool { return s.traits().group == groupNeedsYou }
 
 // isOver reports whether a state means that Claude's turn has ended.
 func (s state) isOver() bool { return s == stateUnread || s == stateIdle || s == stateUnknown }
+
+// kindQuestion is the rex.OpenSession.Kind of a session that asks in plain text.
+const kindQuestion = "question"

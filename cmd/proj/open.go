@@ -141,8 +141,7 @@ func resume(out io.Writer, p project.Project) error {
 		err = startFresh(out, p, fmt.Sprintf("This is a fresh session, because session %s has no transcript.", p.Session))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
-		return fmt.Errorf("%s: the transcript of session %s is gone; %s",
-			p.FullName(), p.Session, freshAdvice(p))
+		return lostError{p, fmt.Errorf("%s: the transcript of session %s is gone", p.FullName(), p.Session), ""}
 	}
 	return err
 }
@@ -180,9 +179,22 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 	return launch(out, p, cwd, note, session, []string{"claude", "--resume", session}, nil)
 }
 
-// freshAdvice says how to go on without the recorded session.
-func freshAdvice(p project.Project) string {
-	return fmt.Sprintf("proj open %s --fresh starts a fresh one", quoted(p.FullName()))
+// lostError is the error for a recorded session that cannot be resumed. How to go on without it is a
+// command in a shell and a key on the board, so each adds its own advice to why.
+type lostError struct {
+	project project.Project
+	why     error
+	note    string // goes after the advice
+}
+
+func (e lostError) Error() string {
+	return e.advise(fmt.Sprintf("proj open %s --fresh", quoted(e.project.FullName())))
+}
+
+func (e lostError) Unwrap() error { return e.why }
+
+func (e lostError) advise(how string) string {
+	return fmt.Sprintf("%v; %s starts a fresh one%s", e.why, how, e.note)
 }
 
 // startFresh records a fresh session as the one to resume, and starts it from the project's
@@ -269,9 +281,9 @@ const startup = 15 * time.Second
 func launch(out io.Writer, p project.Project, cwd, note, resumed string, command []string, before func() error) error {
 	if info, err := os.Stat(cwd); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("its session ran in a folder that is gone; %s (%s)", freshAdvice(p), cwd)
+			return lostError{p, errors.New("its session ran in a folder that is gone"), " (" + cwd + ")"}
 		}
-		return fmt.Errorf("the session's directory is not usable: %w; %s", err, freshAdvice(p))
+		return lostError{p, fmt.Errorf("the session's directory is not usable: %w", err), ""}
 	} else if !info.IsDir() {
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}

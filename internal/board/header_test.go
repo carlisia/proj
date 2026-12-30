@@ -115,7 +115,7 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		{"it works", "working", working, "b a"},
 		{"Rex has no report of it, which no filter lets through", "", working, "b a"},
 		{"it asks while another works", "blocked", needsYou, "c a"},
-		{"it rests", "idle", idle, "a"},
+		{"it is idle", "idle", idle, "a"},
 	} {
 		if m = update(m, at(step.state, "working")); m.filter != step.filter || m.selected().Name != "P-001 a" || order(m) != step.shows {
 			t.Errorf("%s: filter %d shows %q with %s selected, want filter %d and %q", step.what, m.filter, order(m), m.selected().Name, step.filter, step.shows)
@@ -127,7 +127,7 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 	if m = update(m, at("closed", "working")); m.filter != working || m.selected().Name != "P-001 a" || order(m) != "b a" {
 		t.Errorf("its session closed: filter %d shows %q with %s selected", m.filter, order(m), m.selected().Name)
 	}
-	// It leaves with the selection, as before.
+	// It leaves with the selection.
 	m = press(m, "k")
 	if m = update(m, at("closed", "working")); m.filter != working || order(m) != "b" {
 		t.Errorf("after the selection left it: filter %d shows %q", m.filter, order(m))
@@ -164,7 +164,7 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 	if m = update(m, at("done", "working")); !m.finding || m.selected().Name != "P-001 a" || order(m) != "a" {
 		t.Errorf("in a search: finding %v, %q shown", m.finding, order(m))
 	}
-	// Leaving the search with that card goes to all cards, as it did.
+	// Leaving the search with that card goes to all cards.
 	if m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape}); m.filter != everything || m.selected().Name != "P-001 a" {
 		t.Errorf("after the search: filter %d, selected %s", m.filter, m.selected().Name)
 	}

@@ -31,6 +31,8 @@ func TestGistAsks(t *testing.T) {
 		"a question that is still open":    {"One question from Monday is still open: tea or coffee.", "One question from Monday is still open: tea or coffee."},
 		"a heading and its first item":     {"Done.\n\n**Waiting for you:**\n- The name of the boat.", "Waiting for you: The name of the boat."},
 		"a question wins over a request":   {"Do you want the blue one?\n\nTell me when you're back.", "Do you want the blue one?"},
+		"a numbered item with a bracket":   {"Next:\n\n1) If you agree, I'll draw the map.", "If you agree, I'll draw the map."},
+		"a task to tick off":               {"Next:\n\n- [ ] If you agree, I'll draw the map.", "If you agree, I'll draw the map."},
 		"the later of two questions":       {"Is the name right?\n\nAnd is the port right?", "And is the port right?"},
 		"e.g. ends no sentence":            {"Shall I add more, e.g. the prices?", "Shall I add more, e.g. the prices?"},
 
@@ -166,5 +168,14 @@ func TestActivityAsks(t *testing.T) {
 				t.Errorf("got %v", got)
 			}
 		})
+	}
+}
+
+// What a message asks is the item of a list without the mark of it, whatever that is.
+func TestClosingLeavesOutTheMarkOfAnItem(t *testing.T) {
+	for _, mark := range []string{"- ", "2. ", "2) ", "- [ ] ", "> - [x] "} {
+		if got, lines := Closing([]string{"Done.", mark + "Is **it** green?"}, "Is it green?"); got != "Is **it** green?" || lines != 1 {
+			t.Errorf("after %q it is %q, %d lines", mark, got, lines)
+		}
 	}
 }

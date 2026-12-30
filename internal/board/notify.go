@@ -21,12 +21,6 @@ type Notice struct {
 // and has not given yet.
 var ErrNotGiven = errors.New("another board has the turn to give notices")
 
-type notifiedMsg struct {
-	key string // of the notice, as in needing
-	of  *attempt
-	err error
-}
-
 // A notice whose command failed is given again while its session still needs the user: after
 // retryAfter, and then after twice as long each time, notifyTries times in all.
 var retryAfter = 10 * time.Second

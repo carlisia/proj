@@ -322,6 +322,20 @@ type (
 		text string // what the footer says of it
 		err  error
 	}
+	// createdMsg is the end of Options.Create. The project is zero when nothing was made.
+	createdMsg struct {
+		key     string // of the session, as in naming
+		project project.Project
+		said    string
+		err     error
+		of      *call
+	}
+	// notifiedMsg is the end of Options.Notify.
+	notifiedMsg struct {
+		key string // of the notice, as in needing
+		of  *attempt
+		err error
+	}
 	pullMsg struct{} // scrolls the message while the pointer is held past an end of it
 	spinMsg struct{}
 )
@@ -429,7 +443,7 @@ func (m model) loadSessions() tea.Cmd {
 						open.Message = did[session].Text
 					}
 				case did[session].Asks:
-					open.State, open.Kind, open.Message = string(stateAsks), "question", did[session].Text
+					open.State, open.Kind, open.Message = string(stateAsks), kindQuestion, did[session].Text
 				}
 				sessions[id] = open
 			}
@@ -612,22 +626,14 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.calls.shown(msg.of)
 	case tea.KeyPressMsg:
 		m.started, m.copying = true, nil
-		if m.helping {
-			return m.helpPress(msg.String())
-		}
-		if m.naming.key != "" {
-			return m.nameKey(msg)
-		}
-		if m.finding {
-			return m.find(msg)
-		}
-		return m.press(msg.String())
+		return m.take(msg)
 	case tea.PasteMsg:
-		switch {
-		case m.naming.making:
-		case m.naming.key != "":
-			m.naming.title, m.naming.refused = m.naming.title+pasted(msg.Content), ""
-		case m.finding:
+		switch m.input() {
+		case namingInput:
+			if !m.naming.making {
+				m.naming.title, m.naming.refused = m.naming.title+pasted(msg.Content), ""
+			}
+		case findInput:
 			m.paste(msg.Content)
 		}
 	case tea.MouseClickMsg:
@@ -637,18 +643,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			// A click on a key of the help line presses that key.
 			if key, tapped := m.tapped(msg.X, msg.Y); tapped {
 				m.held.key = ""
-				if m.helping {
-					return m.helpPress(key.String())
-				}
-				if m.naming.key != "" {
-					return m.nameKey(key)
-				}
-				if m.finding {
-					return m.find(key)
-				}
-				return m.press(key.String())
+				return m.take(key)
 			}
-			if m.helping || m.naming.key != "" {
+			if on := m.input(); on == helpInput || on == namingInput {
 				return m, nil // what the user typed stays
 			}
 			return m.click(msg.X, msg.Y)
@@ -667,11 +664,11 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if m.started = true; m.copying != nil && m.copying.card != nil {
 			return m, nil // the cards stay where they are
 		}
-		if m.naming.key != "" {
-			return m, nil
-		}
 		wheel := m.wheel
-		if m.helping {
+		switch m.input() {
+		case namingInput:
+			return m, nil
+		case helpInput:
 			wheel = func(_, _, by int) { m.scrollHelp(by) }
 		}
 		switch msg.Button {

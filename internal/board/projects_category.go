@@ -335,7 +335,7 @@ func (m model) asking() []string {
 // question is what the board asks the user, with what a move does.
 func (a aim) question(name string) (asks, does string) {
 	if a.fresh {
-		return "No checkpoint: the new session will know nothing of this one. Start fresh anyway?", ""
+		return "No checkpoint: the fresh session will know nothing of this one. Start fresh anyway?", ""
 	}
 	if a.to == "" {
 		return "make " + name + " inactive?", " Its folder goes to x_inActive, and it leaves the board."

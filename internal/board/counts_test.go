@@ -16,7 +16,7 @@ import (
 // state nor the mark of a row.
 func TestTheCountsOfWorkersAgree(t *testing.T) {
 	m, _ := newBoard(t, nil, Options{})
-	numbers, more := regexp.MustCompile(`\d+`), regexp.MustCompile(`(\d+) more in the background`)
+	numbers, more := regexp.MustCompile(`\d+`), regexp.MustCompile(`(\d+) more workers`)
 	of := func(n int, w rex.Worker) (all []rex.Worker) {
 		for range n {
 			all = append(all, w)

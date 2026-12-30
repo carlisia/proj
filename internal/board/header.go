@@ -18,7 +18,7 @@ import (
 const (
 	minHeight      = 24 // of a terminal that has room for the header
 	minChipsHeight = 10 // of one that has room for the filters alone, on one line
-	minMetersWidth = 90 // of a board that has room for the limits of the plan
+	minMetersWidth = 90 // of a board that has room for the limits of a provider
 	maxMeters      = 4  // the most lines of the usage table; the last one is the empty line under the header
 	meterWidth     = 8
 
@@ -135,7 +135,7 @@ func (m model) listsCategories() bool { return m.view == projectsView && len(m.c
 // room for. The filters are then within reach without a keyboard.
 func (m model) short() bool { return m.height < minHeight && m.height >= minChipsHeight }
 
-// header sums up the board: its views, each with its counts, what is used of the plan, and over the
+// header sums up the board: its views, each with its counts, what is used of a provider, and over the
 // projects their categories.
 func (m model) header() string {
 	m = m.spaced()
@@ -351,16 +351,13 @@ func (m model) headSpans(row headRow) []span {
 func limitName(l usage.Limit) string {
 	window := windowName(l.Window)
 	switch {
-	case l.Name == "", l.Name == allModels:
+	case l.Name == "", l.Name == usage.AllModels:
 		return cmp.Or(window, l.Name)
 	case window == "", window == weekly, l.Name == window:
 		return l.Name
 	}
 	return l.Name + " " + window
 }
-
-// allModels is what the readers call a limit that every model counts toward.
-const allModels = "All models"
 
 const weekly = "Week"
 

@@ -30,7 +30,7 @@ func TestSessionOf(t *testing.T) {
 		want string
 		dir  string
 	}{
-		"a running session":            {7, "id7", "/work/tides"},
+		"an open session":              {7, "id7", "/work/tides"},
 		"the file of another process":  {8, "", ""},
 		"no file":                      {9, "", ""},
 		"a damaged file":               {10, "", ""},

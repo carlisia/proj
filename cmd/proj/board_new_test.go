@@ -100,8 +100,12 @@ func TestCreateFromWithoutTheLink(t *testing.T) {
 	w := newWorld(t)
 	w.session(other)
 	root := filepath.Dir(w.p.Dir)
-	held := filepath.Join(os.Getenv("HOME"), "Library", "Caches", "proj")
-	if err := os.MkdirAll(held, 0o755); err != nil {
+	// The lock on the session is there, in a folder that is made before the umask below.
+	cache, err := os.UserCacheDir()
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(cache, "proj"), 0o755)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	was := syscall.Umask(0o222) // so that the new folder cannot be written

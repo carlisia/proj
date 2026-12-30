@@ -193,7 +193,7 @@ func (s session) offers() bool {
 func (s session) behind() session {
 	offer := s
 	s.offer = &offer
-	s.reported, s.state, s.kind, s.message = stateAsks, stateAsks, "question", s.did.Text
+	s.reported, s.state, s.kind, s.message = stateAsks, stateAsks, kindQuestion, s.did.Text
 	return s
 }
 

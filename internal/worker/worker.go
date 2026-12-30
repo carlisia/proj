@@ -15,11 +15,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
-
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/project"
 )
 
 // The environment of a worker names the session that it works for, and the worker itself.
@@ -32,7 +31,7 @@ const (
 const (
 	Working = "working" // in a turn
 	Blocked = "blocked" // waits for an answer
-	Idle    = "idle"    // rests between two turns
+	Idle    = "idle"    // does nothing between two turns
 )
 
 // States lists the states, for a message that names them.
@@ -50,7 +49,7 @@ var ErrNone = errors.New("no such worker")
 // session as well, for as long as that Claude Code runs.
 type Parent struct {
 	Session string `json:"session,omitempty"` // Claude Code session ID
-	Block   string `json:"block,omitempty"`   // Rex pane, without the "block:" that leads its ID
+	Pane    string `json:"block,omitempty"`   // Rex pane, without the "block:" that leads its ID
 	PID     int    `json:"pid,omitempty"`     // the Claude Code process
 
 	// Born is when that process started, as process gives it. It keeps a later process that
@@ -62,8 +61,8 @@ type Parent struct {
 const blockPrefix = "block:"
 
 // In reports whether the parent is the Claude Code that runs in a pane as a process.
-func (p Parent) In(block string, pid int) bool {
-	if p.Block == "" || p.Block != strings.TrimPrefix(block, blockPrefix) || p.PID <= 0 || p.PID != pid {
+func (p Parent) In(pane string, pid int) bool {
+	if p.Pane == "" || p.Pane != strings.TrimPrefix(pane, blockPrefix) || p.PID <= 0 || p.PID != pid {
 		return false
 	}
 	if p.Born == "" {
@@ -76,10 +75,10 @@ func (p Parent) In(block string, pid int) bool {
 
 // Moved returns the parent as it is once its session is found under an ID in a pane, as a
 // process. A pane whose process is not known leaves the pane and the process as they were.
-func (p Parent) Moved(session, block string, pid int) Parent {
+func (p Parent) Moved(session, pane string, pid int) Parent {
 	p.Session = session
 	if pid > 0 {
-		p.Block, p.PID = strings.TrimPrefix(block, blockPrefix), pid
+		p.Pane, p.PID = strings.TrimPrefix(pane, blockPrefix), pid
 		p.Born, _ = process(pid)
 	}
 	return p
@@ -92,8 +91,8 @@ func (p Parent) String() string {
 	if p.Session != "" {
 		parts = append(parts, "session:"+p.Session)
 	}
-	if p.Block != "" {
-		parts = append(parts, blockPrefix+p.Block)
+	if p.Pane != "" {
+		parts = append(parts, blockPrefix+p.Pane)
 	}
 	if p.PID > 0 {
 		parts = append(parts, "pid:"+strconv.Itoa(p.PID))
@@ -110,7 +109,7 @@ func ParseParent(text string) (Parent, error) {
 		case kind == "session" && value != "":
 			p.Session = value
 		case kind == "block" && value != "":
-			p.Block = value
+			p.Pane = value
 		case kind == "pid":
 			pid, err := strconv.Atoi(value)
 			if err != nil || pid <= 0 {
@@ -131,7 +130,7 @@ func ParseParent(text string) (Parent, error) {
 // known returns the parent with when its process started. It is false for one that names no
 // session: neither by an ID, nor by a pane and a process together.
 func (p Parent) known() (Parent, bool) {
-	if p.Session == "" && (p.Block == "" || p.PID <= 0) {
+	if p.Session == "" && (p.Pane == "" || p.PID <= 0) {
 		return Parent{}, false
 	}
 	if p.PID > 0 {
@@ -153,7 +152,7 @@ func ParentHere(named string) (Parent, error) {
 		}
 		return p.followed(), nil
 	}
-	p := Parent{Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), Block: strings.TrimPrefix(os.Getenv("REX_BLOCK"), blockPrefix)}
+	p := Parent{Session: os.Getenv("CLAUDE_CODE_SESSION_ID"), Pane: strings.TrimPrefix(os.Getenv("REX_BLOCK"), blockPrefix)}
 	p.PID, _ = strconv.Atoi(os.Getenv("CLAUDE_PID"))
 	if p, ok := p.known(); ok {
 		return p, nil
@@ -175,7 +174,7 @@ func (p Parent) followed() Parent {
 	if err != nil || !around.Alive(time.Now()) {
 		return p
 	}
-	same := around.Parent.Block == p.Block && around.Parent.PID == p.PID
+	same := around.Parent.Pane == p.Pane && around.Parent.PID == p.PID
 	if _, runs := process(p.PID); runs && !same {
 		return p
 	}
@@ -255,26 +254,10 @@ func CheckID(id string) error {
 		return errors.New("a worker needs an ID")
 	case len(id) > maxID:
 		return fmt.Errorf("the ID of a worker has %d bytes at most", maxID)
-	case id != clean(id):
+	case id != claude.OneLine(id):
 		return fmt.Errorf("%q cannot be the ID of a worker: it has a control character, a mark that reorders text, or spaces at an end or in a row", id)
 	}
 	return nil
-}
-
-// clean makes a text one line that is safe to print: without escape sequences and control
-// characters, with single spaces, and without the marks that reorder text, which can make a
-// command read as another one.
-func clean(text string) string {
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsControl(r):
-			return ' '
-		case unicode.Is(unicode.Bidi_Control, r):
-			return -1
-		}
-		return r
-	}, ansi.Strip(text))
-	return strings.Join(strings.Fields(text), " ")
 }
 
 // gone reports whether no process has an ID.
@@ -291,8 +274,8 @@ func Open() (Store, error) {
 		return Store{}, err
 	}
 	dir := filepath.Join(cache, "proj", "workers")
-	// Records of the same form can be in a folder that is named after "proj task", the command
-	// that wrote them. It moves whole, and stays as it is where dir holds something already.
+	// Records of the same form can be in a folder named tasks. It moves whole, and stays as it is
+	// where dir holds something already.
 	_ = os.Rename(filepath.Join(cache, "proj", "tasks"), dir)
 	return Store{dir}, nil
 }
@@ -417,7 +400,7 @@ func (s Store) write(w Worker) error {
 	// A computer that loses its power can keep the new name and not the data, unless the data
 	// is on the disk first. An empty record is no worker, and a worker without a process here,
 	// such as one on another host, is still at work then.
-	if err := tmp.Sync(); err != nil {
+	if err := project.Flush(tmp); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -442,8 +425,8 @@ func (s Store) read(file string) (Worker, error) {
 		return Worker{}, ErrNone
 	}
 	w.unknown = unknownIn(data, w)
-	w.Title, w.Note, w.State, w.Model = clean(w.Title), clean(w.Note), clean(w.State), clean(w.Model)
-	w.Parent.Session, w.Parent.Block = clean(w.Parent.Session), clean(w.Parent.Block)
+	w.Title, w.Note, w.State, w.Model = claude.OneLine(w.Title), claude.OneLine(w.Note), claude.OneLine(w.State), claude.OneLine(w.Model)
+	w.Parent.Session, w.Parent.Pane = claude.OneLine(w.Parent.Session), claude.OneLine(w.Parent.Pane)
 	return w, nil
 }
 
@@ -554,8 +537,8 @@ func (s Store) follow(p Parent) error {
 	}
 	workers, err := s.List()
 	for _, w := range workers {
-		if w.Parent.Session != p.Session && w.Parent.In(p.Block, p.PID) {
-			err = errors.Join(err, s.rehome(w.ID, w.Parent, w.Parent.Moved(p.Session, p.Block, p.PID)))
+		if w.Parent.Session != p.Session && w.Parent.In(p.Pane, p.PID) {
+			err = errors.Join(err, s.rehome(w.ID, w.Parent, w.Parent.Moved(p.Session, p.Pane, p.PID)))
 		}
 	}
 	return err

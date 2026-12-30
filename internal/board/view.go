@@ -230,19 +230,20 @@ type hint struct {
 // hints lays out the help line, which is the last line of the board.
 func (m model) hints() []hint {
 	keys, gap := m.shownKeys(), keyGap
-	if m.helping {
+	switch m.input() {
+	case helpInput:
 		keys = helpKeys
 		if _, most := m.helpRoom(); most == 0 {
 			keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == scrollKeys })
 		}
-	} else if m.finding {
+	case findInput:
 		keys, gap = findKeys, findKeyGap
-	} else if m.naming.key != "" {
+	case namingInput:
 		keys = newKeys
 		if len(m.newIn()) < 2 {
 			keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == stateKey })
 		}
-	} else if m.aimed.key != "" {
+	case aimInput:
 		keys = aimKeys
 		if m.aimed.fresh {
 			keys = freshKeys

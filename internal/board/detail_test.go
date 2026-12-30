@@ -310,7 +310,7 @@ func TestAWorkingSessionCountsFromTheLatestMessageOfTheUser(t *testing.T) {
 		"at work without its own report":  {rex.OpenSession{State: "working"}, 2 * time.Minute, "* working", "2m", "2 minutes"},
 		"with neither time":               {rex.OpenSession{State: "working"}, 0, "* working", "", ""},
 		"that waits":                      {rex.OpenSession{State: "blocked", Kind: "question", Message: "Salt?", Since: reported}, 10 * time.Hour, "! asks", "6m", "6 minutes"},
-		"that rests":                      {rex.OpenSession{State: "idle", Since: reported}, 10 * time.Hour, "o idle", "6m", "6 minutes"},
+		"that is idle":                    {rex.OpenSession{State: "idle", Since: reported}, 10 * time.Hour, "o idle", "6m", "6 minutes"},
 		"that is done":                    {rex.OpenSession{State: "done", Since: reported}, 10 * time.Hour, "+ unread", "6m", "6 minutes"},
 	} {
 		look := detailLook()

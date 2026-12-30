@@ -364,7 +364,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	if m.countOpen(needsYou) != 1 || len(m.sessions) != 3 || !strings.Contains(m.statusReport(), "state=blocked") {
 		t.Errorf("%d of %d sessions need you, and the board reports %q", m.countOpen(needsYou), len(m.sessions), m.statusReport())
 	}
-	// A card moves as it did, also to the first column.
+	// A card still moves, also to the first column.
 	m = press(m, "H", "H", "H", "H")
 	if m.column != unsorted || m.selected().Name != "P-001 a" {
 		t.Errorf("a project moved left ends in column %d", m.column)
@@ -1116,7 +1116,7 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 				return
 			}
 			// Two lines at most: the first worker, and a count of the rest.
-			for _, want := range []string{workerMark + "npm run dev", workerMark + "2 more in the background"} {
+			for _, want := range []string{workerMark + "npm run dev", workerMark + "2 more workers"} {
 				if !strings.Contains(card, want) {
 					t.Errorf("no %q on the card:\n%s", want, card)
 				}

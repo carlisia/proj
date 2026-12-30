@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -145,8 +146,11 @@ func TestOpenAfterTheDirectoryIsGone(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--fresh") {
 		t.Fatalf("err = %v, want one that points to --fresh", err)
 	}
-	if said := onBoard(err, w.p).Error(); !strings.Contains(said, "; the R key starts a fresh one") || strings.Contains(said, "--fresh") {
+	if said := onBoard(err).Error(); !strings.Contains(said, "; the R key starts a fresh one") || strings.Contains(said, "--fresh") {
 		t.Errorf("on the board it says %q", said)
+	}
+	if other := errors.New("no such pane"); onBoard(other) != other {
+		t.Error("the board changes an error that has no advice")
 	}
 	if err := w.open(w.p, true); err != nil {
 		t.Fatal(err)

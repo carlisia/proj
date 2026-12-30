@@ -189,7 +189,7 @@ func parse(result []byte) (usage.Limits, error) {
 // A window of up to a day has its length in the name, as Claude's has.
 func nameOf(models string, window time.Duration) string {
 	if window <= 0 || window > 24*time.Hour {
-		return cmp.Or(models, "All models")
+		return cmp.Or(models, usage.AllModels)
 	}
 	length := fmt.Sprintf("%dh", window/time.Hour)
 	if window%time.Hour != 0 {

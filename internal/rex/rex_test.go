@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/claude"
 )
 
 // startServer runs a Rex server of its own, which the rex command then uses.
@@ -638,7 +640,7 @@ func TestOneLine(t *testing.T) {
 		"rm \u202egnp.x\u202c \u2067a\u2069\u200f": "rm gnp.x a",
 		"a joined \U0001f469\u200d\U0001f4bb":      "a joined \U0001f469\u200d\U0001f4bb",
 	} {
-		if got := oneLine(text); got != want {
+		if got := claude.OneLine(text); got != want {
 			t.Errorf("%q becomes %q; want %q", text, got, want)
 		}
 	}

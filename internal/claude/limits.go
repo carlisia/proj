@@ -17,9 +17,6 @@ import (
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// allModels names the limit of the week, which counts the use of every model.
-const allModels = "All models"
-
 const (
 	fiveHours = 5 * time.Hour
 	week      = 7 * 24 * time.Hour
@@ -33,7 +30,7 @@ type (
 	Limit  = usage.Limit
 )
 
-// ReadLimits returns the limits of the plan, from what Claude Code keeps of its last look at
+// ReadLimits returns the limits of the user, from what Claude Code keeps of its last look at
 // them. While that is missing or old, the limits that the user's status line command saved
 // are returned instead if they are newer. When the last look failed, Unknown is why.
 func ReadLimits(old time.Duration) Limits {
@@ -95,7 +92,7 @@ func keptLimits() Limits {
 	if err := json.Unmarshal(text, &state); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
 		return Limits{}
 	}
-	usage := state.Usage.Usage
+	told := state.Usage.Usage
 	looked := time.UnixMilli(state.Usage.Fetched)
 	// Limits of no known age would pass for new ones. A time still to come is from before the
 	// clock was set back.
@@ -110,9 +107,9 @@ func keptLimits() Limits {
 			limits.Each = append(limits.Each, Limit{Name: name, Used: percent(share), Resets: at, Window: length})
 		}
 	}
-	add("5h", usage.FiveHour.Used, usage.FiveHour.Resets, fiveHours)
-	add(allModels, usage.SevenDay.Used, usage.SevenDay.Resets, week)
-	for _, l := range usage.Limits {
+	add("5h", told.FiveHour.Used, told.FiveHour.Resets, fiveHours)
+	add(usage.AllModels, told.SevenDay.Used, told.SevenDay.Resets, week)
+	for _, l := range told.Limits {
 		if name := printable(l.Scope.Model.Name); name != "" && l.Group == "weekly" {
 			add(name, l.Used, l.Resets, week)
 		}
@@ -161,7 +158,7 @@ func savedLimits() Limits {
 		}
 	}
 	add("5h", saved.FiveHour, fiveHours)
-	add(allModels, saved.SevenDay, week)
+	add(usage.AllModels, saved.SevenDay, week)
 	return limits
 }
 
@@ -170,8 +167,8 @@ func percent(v float64) int { return int(min(100, max(0, v))) }
 // refreshLimit is how long Claude Code may take to look at the limits.
 var refreshLimit = 30 * time.Second
 
-// RefreshLimits makes Claude Code look at the limits of the plan and keep them. That starts
-// no conversation, so it uses none of the plan, and leaves no transcript. When Claude Code
+// RefreshLimits makes Claude Code look at the limits of the user and keep them. That starts
+// no conversation, so it uses none of them, and leaves no transcript. When Claude Code
 // keeps no new ones, those of before stay, and the reason is kept.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns

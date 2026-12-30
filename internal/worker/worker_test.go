@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/carlisia/rex-proj/internal/claude"
 )
 
 // sleeper starts a process that runs until the test ends it.
@@ -58,9 +60,9 @@ func ids(t *testing.T, s Store) string {
 
 func TestParentIsWrittenAndRead(t *testing.T) {
 	for text, want := range map[string]Parent{
-		"session:s1,block:b1,pid:7": {Session: "s1", Block: "b1", PID: 7, Born: bornOf(7)},
+		"session:s1,block:b1,pid:7": {Session: "s1", Pane: "b1", PID: 7, Born: bornOf(7)},
 		"session:s1":                {Session: "s1"},
-		"block:b1,pid:7":            {Block: "b1", PID: 7, Born: bornOf(7)},
+		"block:b1,pid:7":            {Pane: "b1", PID: 7, Born: bornOf(7)},
 		" session:s1 , pid:7 ":      {Session: "s1", PID: 7, Born: bornOf(7)},
 	} {
 		got, err := ParseParent(text)
@@ -97,7 +99,7 @@ func TestParentHere(t *testing.T) {
 		}
 	}
 	set("", "claude", "block:b1", itoa(nobody))
-	if got, err := ParentHere(""); err != nil || got != (Parent{Session: "claude", Block: "b1", PID: nobody}) {
+	if got, err := ParentHere(""); err != nil || got != (Parent{Session: "claude", Pane: "b1", PID: nobody}) {
 		t.Errorf("from Claude Code: %+v, %v", got, err)
 	}
 	// A shell in a Rex pane is no session, and neither is a pane whose Claude Code is unknown.
@@ -128,18 +130,18 @@ func TestParentHereFollowsTheWorkerAround(t *testing.T) {
 	s, err := Open()
 	must(t, err)
 	me, other := os.Getpid(), sleeper(t).Process.Pid
-	cleared := Parent{Session: "s2", Block: "b1", PID: me, Born: bornOf(me)}
-	resumed := Parent{Session: "s2", Block: "b2", PID: me, Born: bornOf(me)}
+	cleared := Parent{Session: "s2", Pane: "b1", PID: me, Born: bornOf(me)}
+	resumed := Parent{Session: "s2", Pane: "b2", PID: me, Born: bornOf(me)}
 	must(t, s.Put(Worker{ID: "cleared", State: Working, Parent: cleared}))
 	must(t, s.Put(Worker{ID: "resumed", State: Working, Parent: resumed}))
 	must(t, s.Put(Worker{ID: "over", State: Working, Parent: resumed, PID: nobody}))
-	before := Parent{Session: "s1", Block: "b1", PID: nobody}
-	elsewhere := Parent{Session: "s9", Block: "b9", PID: other, Born: bornOf(other)}
+	before := Parent{Session: "s1", Pane: "b1", PID: nobody}
+	elsewhere := Parent{Session: "s9", Pane: "b9", PID: other, Born: bornOf(other)}
 	for name, tt := range map[string]struct {
 		around    string
 		env, want Parent
 	}{
-		"the session was cleared":          {"cleared", Parent{Session: "s1", Block: "b1", PID: me}, cleared},
+		"the session was cleared":          {"cleared", Parent{Session: "s1", Pane: "b1", PID: me}, cleared},
 		"it was resumed and cleared":       {"resumed", before, resumed},
 		"a session by its ID alone":        {"resumed", Parent{Session: "s9"}, Parent{Session: "s9"}},
 		"a session of another Claude Code": {"resumed", elsewhere, elsewhere},
@@ -172,15 +174,15 @@ func TestParentIn(t *testing.T) {
 		pid    int
 		want   bool
 	}{
-		"the pane and the process":     {Parent{Block: "b1", PID: nobody}, "block:b1", nobody, true},
-		"a pane named without a lead":  {Parent{Block: "b1", PID: nobody}, "b1", nobody, true},
-		"another pane":                 {Parent{Block: "b1", PID: nobody}, "block:b2", nobody, false},
-		"another process":              {Parent{Block: "b1", PID: nobody}, "block:b1", another, false},
-		"no process":                   {Parent{Block: "b1"}, "block:b1", 0, false},
+		"the pane and the process":     {Parent{Pane: "b1", PID: nobody}, "block:b1", nobody, true},
+		"a pane named without a lead":  {Parent{Pane: "b1", PID: nobody}, "b1", nobody, true},
+		"another pane":                 {Parent{Pane: "b1", PID: nobody}, "block:b2", nobody, false},
+		"another process":              {Parent{Pane: "b1", PID: nobody}, "block:b1", another, false},
+		"no process":                   {Parent{Pane: "b1"}, "block:b1", 0, false},
 		"no pane":                      {Parent{Session: "s1", PID: nobody}, "", nobody, false},
-		"the process as it started":    {Parent{Block: "b1", PID: me, Born: born}, "block:b1", me, true},
-		"a later process with its ID":  {Parent{Block: "b1", PID: me, Born: "1.000000"}, "block:b1", me, false},
-		"a process that is gone since": {Parent{Block: "b1", PID: nobody, Born: born}, "block:b1", nobody, false},
+		"the process as it started":    {Parent{Pane: "b1", PID: me, Born: born}, "block:b1", me, true},
+		"a later process with its ID":  {Parent{Pane: "b1", PID: me, Born: "1.000000"}, "block:b1", me, false},
+		"a process that is gone since": {Parent{Pane: "b1", PID: nobody, Born: born}, "block:b1", nobody, false},
 	} {
 		if got := tt.parent.In(tt.block, tt.pid); got != tt.want {
 			t.Errorf("%s: %v, want %v", name, got, tt.want)
@@ -380,8 +382,8 @@ func TestReadMakesTextSafe(t *testing.T) {
 	// Nor does a mark that reorders text, which can make a command read as another one. The
 	// character that joins two emoji into one is no such mark, and stays.
 	for r := range unicode.MaxRune + 1 {
-		if joined := "a" + string(r) + "b"; unicode.Is(unicode.Bidi_Control, r) && clean(joined) != "ab" {
-			t.Errorf("%U gets through: %q", r, clean(joined))
+		if joined := "a" + string(r) + "b"; unicode.Is(unicode.Bidi_Control, r) && claude.OneLine(joined) != "ab" {
+			t.Errorf("%U gets through: %q", r, claude.OneLine(joined))
 		}
 	}
 	const pair = "\U0001f469\u200d\U0001f4bb"
@@ -407,7 +409,7 @@ func TestReadMakesTextSafe(t *testing.T) {
 	}
 }
 
-// A record written before workers had a model reads as one that names none, and is written
+// A record without a model reads as one that names none, and is written
 // back without one.
 func TestModelIsOptional(t *testing.T) {
 	s := newStore(t)
@@ -465,7 +467,7 @@ func TestUnknownFieldsAreKept(t *testing.T) {
 	_, err := s.Change("x", func(w *Worker) { w.State, w.Note = Working, "" })
 	must(t, err)
 	has(true, `"note"`)
-	must(t, s.follow(Parent{Session: "s2", Block: "b1", PID: nobody}))
+	must(t, s.follow(Parent{Session: "s2", Pane: "b1", PID: nobody}))
 	has(true, `"s1"`)
 
 	report := Worker{ID: "x", State: Blocked}
@@ -541,10 +543,10 @@ func TestSweep(t *testing.T) {
 // in between is undone.
 func TestRehomeAndFollow(t *testing.T) {
 	s := newStore(t)
-	first := Parent{Session: "s1", Block: "b1", PID: nobody}
+	first := Parent{Session: "s1", Pane: "b1", PID: nobody}
 	must(t, s.Put(Worker{ID: "mine", State: Working, Parent: first}))
-	must(t, s.Put(Worker{ID: "other pane", State: Working, Parent: Parent{Session: "s1", Block: "b2", PID: nobody}}))
-	must(t, s.Put(Worker{ID: "other process", State: Working, Parent: Parent{Session: "s1", Block: "b1", PID: another}}))
+	must(t, s.Put(Worker{ID: "other pane", State: Working, Parent: Parent{Session: "s1", Pane: "b2", PID: nobody}}))
+	must(t, s.Put(Worker{ID: "other process", State: Working, Parent: Parent{Session: "s1", Pane: "b1", PID: another}}))
 	must(t, s.Put(Worker{ID: "no pane", State: Working, Parent: Parent{Session: "s1"}}))
 	parents := func() string {
 		t.Helper()
@@ -558,11 +560,11 @@ func TestRehomeAndFollow(t *testing.T) {
 	}
 
 	// The conversation was cleared: the same Claude Code now runs the session s2.
-	must(t, s.follow(Parent{Session: "s2", Block: "b1", PID: nobody}))
+	must(t, s.follow(Parent{Session: "s2", Pane: "b1", PID: nobody}))
 	if got := parents(); got != "mine=s2, no pane=s1, other pane=s1, other process=s1" {
 		t.Errorf("after the clear: %s", got)
 	}
-	must(t, s.follow(Parent{Block: "b1", PID: nobody}))
+	must(t, s.follow(Parent{Pane: "b1", PID: nobody}))
 	must(t, s.follow(Parent{Session: "s3"}))
 	if got := parents(); got != "mine=s2, no pane=s1, other pane=s1, other process=s1" {
 		t.Errorf("after following a parent without a session, and one without a pane: %s", got)
@@ -579,11 +581,11 @@ func TestRehomeAndFollow(t *testing.T) {
 	must(t, s.Rehome("mine", second, second.Moved("s2", "block:b9", another)))
 	workers, err := s.List()
 	must(t, err)
-	if got := workers[0].Parent; got != (Parent{Session: "s2", Block: "b9", PID: another}) {
+	if got := workers[0].Parent; got != (Parent{Session: "s2", Pane: "b9", PID: another}) {
 		t.Errorf("after the resume the parent is %+v", got)
 	}
 	// A pane that does not name its process keeps what is known of the last one.
-	if got := second.Moved("s4", "block:b3", 0); got != (Parent{Session: "s4", Block: "b1", PID: nobody}) {
+	if got := second.Moved("s4", "block:b3", 0); got != (Parent{Session: "s4", Pane: "b1", PID: nobody}) {
 		t.Errorf("moved to a pane without a process: %+v", got)
 	}
 }

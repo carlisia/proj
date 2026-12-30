@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	freshQuestion = "No checkpoint: the new session will know nothing of this one. Start fresh anyway?"
+	freshQuestion = "No checkpoint: the fresh session will know nothing of this one. Start fresh anyway?"
 	freshAnswers  = "enter start fresh   esc leave it"
 )
 

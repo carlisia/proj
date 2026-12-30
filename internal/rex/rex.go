@@ -15,9 +15,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
-
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/lock"
@@ -71,7 +68,7 @@ type Worker struct {
 	Name string
 
 	// State is "working" for a worker that runs, "blocked" for one that waits for an answer,
-	// and "idle" for one that rests between two turns of its own.
+	// and "idle" for one that is idle between two turns of its own.
 	State string
 
 	// Note goes with the state. For a blocked worker it is what the worker waits for, when it
@@ -293,7 +290,7 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: oneLine(given(f.Label, f.ID)), PID: f.PID}
+		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: claude.OneLine(given(f.Label, f.ID)), PID: f.PID}
 		if open.Label == "" {
 			open.Dir = claude.DirOf(f.PID)
 		}
@@ -307,14 +304,14 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 			case r.ID != "":
 				switch r.State {
 				case "working":
-					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), oneLine(r.Message), unnamed), State: r.State, Shell: shellTask.MatchString(r.ID), Since: r.Updated})
+					open.Workers = append(open.Workers, Worker{Name: cmp.Or(claude.OneLine(r.Title), claude.OneLine(r.Message), unnamed), State: r.State, Shell: shellTask.MatchString(r.ID), Since: r.Updated})
 				case "blocked":
 					// The message of a worker that waits is what it waits for, and so not its name.
-					open.Workers = append(open.Workers, Worker{Name: cmp.Or(oneLine(r.Title), unnamed), State: r.State, Note: oneLine(r.Message), Shell: shellTask.MatchString(r.ID), Since: r.Updated})
+					open.Workers = append(open.Workers, Worker{Name: cmp.Or(claude.OneLine(r.Title), unnamed), State: r.State, Note: claude.OneLine(r.Message), Shell: shellTask.MatchString(r.ID), Since: r.Updated})
 				}
 			case !own:
 				own = true
-				open.State, open.Since, open.Message = r.State, r.Updated, oneLine(r.Message)
+				open.State, open.Since, open.Message = r.State, r.Updated, claude.OneLine(r.Message)
 				if r.State == "blocked" {
 					open.Kind = r.Kind
 				}
@@ -341,25 +338,6 @@ func given(label, pane string) string {
 		return ""
 	}
 	return label
-}
-
-// oneLine makes one line of text that comes from outside, with nothing in it that a terminal
-// obeys: no escape sequence and nothing that inert takes out.
-func oneLine(text string) string { return inert(ansi.Strip(text)) }
-
-// inert puts text on one line, with a space for each control character and without the marks
-// that reorder text, which can make a command read as another one.
-func inert(text string) string {
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsControl(r):
-			return ' '
-		case unicode.Is(unicode.Bidi_Control, r):
-			return -1
-		}
-		return r
-	}, text)
-	return strings.Join(strings.Fields(text), " ")
 }
 
 // Focus brings a session's pane to the front of its Rex session, and shows its tab in the Rex
@@ -429,7 +407,7 @@ const maxLabel = 128
 // make it an option. A name has no escape sequences to take out: an escape character in one is
 // a character like any other, and what follows it is part of the name.
 func tabLabel(name string) string {
-	label := []rune(strings.TrimLeft(inert(name), "- "))
+	label := []rune(strings.TrimLeft(claude.Inert(name), "- "))
 	return string(label[:min(len(label), maxLabel)])
 }
 

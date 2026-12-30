@@ -148,7 +148,7 @@ func TestWorkerIsReportedStepByStep(t *testing.T) {
 		t.Fatalf("on record: %s", got)
 	}
 	workers, _ := store.List()
-	if got := workers[0]; got.Parent.Session != "s1" || got.Parent.Block != "b1" || got.Parent.PID != nobody || got.PID != process.Pid || got.Born == "" {
+	if got := workers[0]; got.Parent.Session != "s1" || got.Parent.Pane != "b1" || got.Parent.PID != nobody || got.PID != process.Pid || got.Born == "" {
 		t.Errorf("the record is %+v", got)
 	}
 
@@ -220,17 +220,17 @@ func TestWorkerStateChangeReachesTheBoard(t *testing.T) {
 	if first.Changed.IsZero() || !first.Changed.Equal(first.Since) {
 		t.Errorf("a worker that was just reported changed at %v, want %v", first.Changed, first.Since)
 	}
-	rests := report("set", "a", "--state", "idle")
-	if !rests.Changed.After(first.Changed) || !rests.Since.Equal(first.Since) {
-		t.Errorf("set to rest, the worker is %+v, and was %+v", rests, first)
+	idle := report("set", "a", "--state", "idle")
+	if !idle.Changed.After(first.Changed) || !idle.Since.Equal(first.Since) {
+		t.Errorf("set to idle, the worker is %+v, and was %+v", idle, first)
 	}
 	for _, same := range [][]string{{"--state", "idle", "--note", "between turns"}, {"--note", "still"}, {"--title", "A"}} {
-		if got := report(append([]string{"set", "a"}, same...)...); !got.Changed.Equal(rests.Changed) {
-			t.Errorf("after set %q the state changed at %v, want %v", same, got.Changed, rests.Changed)
+		if got := report(append([]string{"set", "a"}, same...)...); !got.Changed.Equal(idle.Changed) {
+			t.Errorf("after set %q the state changed at %v, want %v", same, got.Changed, idle.Changed)
 		}
 	}
-	if got := report("set", "a", "--state", "blocked"); !got.Changed.After(rests.Changed) {
-		t.Errorf("set to wait, the worker changed at %v, and it rested from %v", got.Changed, rests.Changed)
+	if got := report("set", "a", "--state", "blocked"); !got.Changed.After(idle.Changed) {
+		t.Errorf("set to wait, the worker changed at %v, and it was idle from %v", got.Changed, idle.Changed)
 	}
 }
 

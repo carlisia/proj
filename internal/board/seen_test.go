@@ -134,7 +134,7 @@ func clearBoard(t *testing.T, opts Options) (model, func(m model, name string) m
 	}
 }
 
-// A cleared card rests: it shows what it asks, but nothing counts it as one that needs the
+// A cleared one is idle: it shows what it asks, but nothing counts it as one that needs the
 // user. It needs the user again once its session reports something new.
 func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
@@ -151,7 +151,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 		t.Errorf("on a card that needs you, the keys read %q", help)
 	}
 	m = press(m, clearKey)
-	rests := func(what string, m model) {
+	idles := func(what string, m model) {
 		t.Helper()
 		out := viewsText(m) + "\n" + aboveFloor(m)
 		for _, want := range []string{"+ unread", "approve Bash: ls", clearedNote, "PROJECTS 2  ! 1  + 1  * 0  o 0\n"} {
@@ -169,7 +169,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 			t.Errorf("%s: the board reports %q", what, m.statusReport())
 		}
 	}
-	rests("cleared", m)
+	idles("cleared", m)
 	if help := m.help(); !strings.Contains(help, clearKey+" needs you again") {
 		t.Errorf("on a cleared card, the keys read %q", help)
 	}
@@ -180,7 +180,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 		}
 	}
 	m = look(onProjects(m), asks)
-	rests("at the next look", m)
+	idles("at the next look", m)
 
 	// Another board, and one that starts later, know of it. It opens on what does need you.
 	second, _ := clearBoard(t, opts)
@@ -189,7 +189,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 		t.Errorf("a second board starts on view %d with %s selected", second.view, second.selected().Name)
 	}
 	second = onProjects(second)
-	rests("on a second board", second)
+	idles("on a second board", second)
 
 	// Each of these is something new from the session, and ends the clearing.
 	for what, now := range map[string]rex.OpenSession{
@@ -201,7 +201,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 		if !next.looked["s1"].cleared {
 			next = press(next, clearKey)
 		}
-		rests("before "+what, next)
+		idles("before "+what, next)
 		if next = look(next, now); next.count(needsYou) != 2 || next.looked["s1"].cleared {
 			t.Errorf("after %s, %d need you", what, next.count(needsYou))
 		}
@@ -337,7 +337,7 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 }
 
 // A cleared card is unread, and is seen like any unread one, counted from the clearing: it
-// stays unread while its tab has been up ever since, and rests once the user has left that
+// stays unread while its tab has been up ever since, and is idle once the user has left that
 // tab and come back.
 func TestClearedCardIsUnreadUntilItsTabIsSeen(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")

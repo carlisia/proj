@@ -1,7 +1,9 @@
 package claude
 
 import (
+	"cmp"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -31,7 +33,7 @@ var (
 // what Claude only says in passing or quotes. A question mark in code, in brackets or in
 // slanted text asks nothing of the user.
 func heard(line string) string {
-	text := lineMarkup.ReplaceAllString(printable(line), "")
+	text := leading.ReplaceAllString(printable(line), "")
 	text = codeSpan.ReplaceAllString(link.ReplaceAllString(text, "$1"), "")
 	text = strings.ReplaceAll(text, "**", "")
 	for {
@@ -43,6 +45,32 @@ func heard(line string) string {
 		text = without
 	}
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// gist picks one line out of a message: the one that asks of the user, or else its first line.
+// A line of a fenced block counts only in a message that has no other.
+func gist(message string) (line string, asks bool) {
+	var lines, read []string
+	block := ""
+	whole := slices.Collect(strings.Lines(message))
+	for i, at := range Fences(whole) {
+		if at == Inside {
+			block = cmp.Or(block, printable(whole[i]))
+		} else if text := Plain(whole[i]); at == Outside && text != "" {
+			lines, read = append(lines, text), append(read, heard(whole[i]))
+		}
+	}
+	if len(lines) == 0 {
+		return block, false
+	}
+	at, leads := request(read)
+	switch {
+	case at < 0:
+		return lines[0], false
+	case leads && at+1 < len(lines):
+		return lines[at] + " " + lines[at+1], true
+	}
+	return lines[at], true
 }
 
 // request finds what the last lines of a message ask of the user. It returns the index of
@@ -88,7 +116,7 @@ func Closing(said []string, text string) (markdown string, lines int) {
 			return "", 0
 		}
 		words := Plain(line)
-		if line = lineMarkup.ReplaceAllString(line, ""); found > 0 {
+		if line = leading.ReplaceAllString(line, ""); found > 0 {
 			line, words = line+" "+markdown, words+" "+told
 		}
 		if markdown, told, found = line, words, found+1; told == text {

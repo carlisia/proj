@@ -190,16 +190,7 @@ func TestCommitted(t *testing.T) {
 
 // git is asked about an offer once, and again when the repository's history has moved.
 func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
-	repo := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.com"}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	git("init", "-q")
-	git("commit", "-q", "--allow-empty", "-m", "the first")
+	repo := plainGit(t)
 	asked := 0
 	k := &commits{ask: func(repo string, c claude.Commit) bool { asked++; return committedIn(repo, c) }}
 	offered := claude.Commit{Title: "fix: The one", Dir: repo, At: time.Now().Add(-time.Minute)}
@@ -211,7 +202,7 @@ func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
 	if asked != 1 {
 		t.Errorf("git was asked %d times about a repository that stayed as it was", asked)
 	}
-	git("commit", "-q", "--allow-empty", "-m", "fix: The one")
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "fix: The one")
 	for range 3 {
 		if !k.committed(offered) {
 			t.Fatal("not committed after the commit")
@@ -223,7 +214,7 @@ func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
 
 	// A worktree has a history of its own, and no log means no answer is kept.
 	tree := filepath.Join(t.TempDir(), "tree")
-	git("worktree", "add", "-q", tree)
+	gitIn(t, repo, "worktree", "add", "-q", tree)
 	if log := headLog(tree); log == nil {
 		t.Error("no log of HEAD for a worktree")
 	}
@@ -539,7 +530,7 @@ func workersOn(store worker.Store, sessions map[string]rex.OpenSession) string {
 // what Claude Code itself runs. Workers of a session that is not open are on no card.
 func TestBoardGetsReportedWorkers(t *testing.T) {
 	store := workersOf(t, "")
-	mine := worker.Parent{Session: "s1", Block: "b1", PID: nobody}
+	mine := worker.Parent{Session: "s1", Pane: "b1", PID: nobody}
 	at := time.Now()
 	for i, reported := range []worker.Worker{
 		{ID: "fm/api", Title: "api tests", State: worker.Working, Parent: mine},
@@ -547,7 +538,7 @@ func TestBoardGetsReportedWorkers(t *testing.T) {
 		{ID: "fm/idle", State: worker.Idle, Parent: mine},
 		{ID: "fm/over", State: worker.Working, Parent: mine, PID: nobody},
 		{ID: "fm/late", State: worker.Working, Parent: mine, Until: at.Add(-time.Minute)},
-		{ID: "closed", State: worker.Working, Parent: worker.Parent{Session: "s9", Block: "b9", PID: another}},
+		{ID: "closed", State: worker.Working, Parent: worker.Parent{Session: "s9", Pane: "b9", PID: another}},
 	} {
 		reported.Since = at.Add(time.Duration(i) * time.Second)
 		if err := store.Put(reported); err != nil {
@@ -604,7 +595,7 @@ func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
 	onPane := func(block string, pid int) rex.OpenSession {
 		return rex.OpenSession{Pane: "block:" + block, PID: pid, State: "done"}
 	}
-	put("w", worker.Parent{Session: "s1", Block: "b1", PID: nobody})
+	put("w", worker.Parent{Session: "s1", Pane: "b1", PID: nobody})
 	for _, step := range []struct {
 		name     string
 		sessions map[string]rex.OpenSession
@@ -625,19 +616,19 @@ func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
 		}
 	}
 	workers, err := store.List()
-	if err != nil || len(workers) != 1 || workers[0].Parent != (worker.Parent{Session: "s3", Block: "b2", PID: another}) {
+	if err != nil || len(workers) != 1 || workers[0].Parent != (worker.Parent{Session: "s3", Pane: "b2", PID: another}) {
 		t.Errorf("on record at the end: %+v, %v", workers, err)
 	}
 
 	// The process counts for more than the session ID: the Claude Code that reported the
 	// worker keeps it when the session it had before is open in another pane.
-	put("x", worker.Parent{Session: "s1", Block: "b1", PID: nobody})
+	put("x", worker.Parent{Session: "s1", Pane: "b1", PID: nobody})
 	if got := workersOn(store, map[string]rex.OpenSession{"s2": onPane("b1", nobody), "s1": onPane("b4", 1)}); got != "s2: x working" {
 		t.Errorf("with the old session open elsewhere: %s", got)
 	}
 	// A pane of another Claude Code that got the same process ID is not the parent.
 	me := os.Getpid()
-	put("y", worker.Parent{Session: "gone", Block: "b3", PID: me, Born: "1.000000"})
+	put("y", worker.Parent{Session: "gone", Pane: "b3", PID: me, Born: "1.000000"})
 	if got := workersOn(store, map[string]rex.OpenSession{"s7": onPane("b3", me)}); got != "" {
 		t.Errorf("with a later process under the parent's ID: %s", got)
 	}
@@ -647,7 +638,7 @@ func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
 // workers show there, and their records keep the session, which finds them after a resume.
 func TestBoardKeepsTheSessionOfWorkersInAPaneWithoutAName(t *testing.T) {
 	store := workersOf(t, "")
-	if err := store.Put(worker.Worker{ID: "w", State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b1", PID: nobody}}); err != nil {
+	if err := store.Put(worker.Worker{ID: "w", State: worker.Working, Parent: worker.Parent{Session: "s1", Pane: "b1", PID: nobody}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
@@ -667,7 +658,7 @@ func TestBoardKeepsTheSessionOfWorkersInAPaneWithoutAName(t *testing.T) {
 // says why, beside the sessions with their workers.
 func TestBoardTellsWhenARecordCannotFollow(t *testing.T) {
 	store := workersOf(t, "")
-	if err := store.Put(worker.Worker{ID: "w", State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b1", PID: nobody}}); err != nil {
+	if err := store.Put(worker.Worker{ID: "w", State: worker.Working, Parent: worker.Parent{Session: "s1", Pane: "b1", PID: nobody}}); err != nil {
 		t.Fatal(err)
 	}
 	if os.Geteuid() == 0 {
@@ -689,7 +680,7 @@ func TestBoardTellsWhenARecordCannotFollow(t *testing.T) {
 func TestBoardWaitsBrieflyForTheStore(t *testing.T) {
 	store := workersOf(t, "")
 	for _, id := range []string{"a", "b"} {
-		if err := store.Put(worker.Worker{ID: id, State: worker.Working, Parent: worker.Parent{Session: "s1", Block: "b1", PID: nobody}}); err != nil {
+		if err := store.Put(worker.Worker{ID: id, State: worker.Working, Parent: worker.Parent{Session: "s1", Pane: "b1", PID: nobody}}); err != nil {
 			t.Fatal(err)
 		}
 	}

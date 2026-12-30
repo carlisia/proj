@@ -548,7 +548,7 @@ func TestWorkersThatWaitOrRest(t *testing.T) {
 	if got := m.looked["s1"]; got.state != "working" || got.kind != onlyWorkers {
 		t.Errorf("a session with workers at work has the state %q of the kind %q", got.state, got.kind)
 	}
-	for _, want := range []string{workerMark + "beta" + waitsNote + ": approve push", workerMark + "3 more in the background"} {
+	for _, want := range []string{workerMark + "beta" + waitsNote + ": approve push", workerMark + "3 more workers"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("no %q on the card:\n%s", want, card)
 		}

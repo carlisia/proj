@@ -21,7 +21,7 @@ const (
 	signInButton  = " Sign in "
 	commitButton  = " Commit "
 	openButton    = " Open "  // of a session that failed, and in the detail of one that waits for nothing
-	workerMark    = "& "      // goes before what a session runs in the background
+	workerMark    = "& "      // goes before a worker of a session
 	minTitleWidth = 12        // that the state leaves to the title of a card on the same line
 	cardEdge      = 2         // columns on each side of the text of a card or a line: its outline, and a space
 	folderMark    = "/"       // ends the name of a folder on a card, which tells it from a title
@@ -280,7 +280,7 @@ func locationOf(p project.Project, did claude.Activity, title string) string {
 }
 
 // sessionLines is what a card shows about its open session: what Claude asks for, or what it
-// said last, and what runs in the background.
+// said last, and the workers that it has now.
 func (m model) sessionLines(s session, width int) [][]span {
 	did := s.did
 	var lines [][]span
@@ -337,7 +337,7 @@ func recapLines(label, text string, style lipgloss.Style, width, most int) [][]s
 	return lines
 }
 
-// workerLines names what a session runs in the background, one to a line, and counts those
+// workerLines names the workers of a session, one to a line, and counts those
 // that it has no line for. A worker that waits comes first and says so, and an idle one is in the
 // count alone. There is none for a session whose workers do not show, see showsWorkers.
 func (m model) workerLines(s session, width int) [][]span {
@@ -362,7 +362,7 @@ func (m model) workerLines(s session, width int) [][]span {
 	var lines [][]span
 	for i, name := range names {
 		if i == maxWorkerLines-1 && len(names)-i > 1 {
-			lines = append(lines, []span{{fmt.Sprintf("%s%d more in the background", workerMark, len(s.workers)-i), m.muted()}})
+			lines = append(lines, []span{{fmt.Sprintf("%s%d more workers", workerMark, len(s.workers)-i), m.muted()}})
 			break
 		}
 		lines = append(lines, []span{{ansi.Truncate(workerMark+name, width, "..."), m.muted()}})

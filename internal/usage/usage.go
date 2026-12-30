@@ -32,6 +32,9 @@ type Limits struct {
 	Looked time.Time
 }
 
+// AllModels is the Name of a limit that every model counts toward.
+const AllModels = "All models"
+
 // Kept reads the limits that a reader kept as JSON. A file that is damaged gives nothing, and
 // neither does a time still to come, which is from before the clock was set back. What is used
 // is held to a percentage, since the board draws it as a part of a bar.
@@ -92,7 +95,7 @@ func (l Limits) Known() bool { return len(l.Each) > 0 || l.Balance != "" }
 
 // Limit is what is used of a provider's allowance for one window of time.
 type Limit struct {
-	Name string // what counts toward it, such as "All models"
+	Name string // what counts toward it, such as AllModels
 	Used int    // percent, from 0 to 100
 
 	// Resets is when the window ends and the next one begins. It is the zero time when the

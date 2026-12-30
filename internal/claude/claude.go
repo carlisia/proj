@@ -1,4 +1,4 @@
-// Package claude reads what Claude Code keeps of its sessions and the plan's limits.
+// Package claude reads what Claude Code keeps of its sessions and the limits of its user.
 package claude
 
 import (
@@ -92,7 +92,7 @@ func transcript(session string) (string, error) {
 // cwd follows the session's cd commands, and the transcript's folder is named after the
 // start directory with every non-alphanumeric character replaced by "-", so the entry
 // whose cwd encodes to that name is the one. Else it is the last move, or the first cwd.
-// Damaged lines are skipped, as is a last line that a running session left half written.
+// Damaged lines are skipped, as is a last line that an open session left half written.
 func startDir(transcript string) (string, error) {
 	f, err := os.Open(transcript)
 	if err != nil {

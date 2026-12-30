@@ -518,14 +518,18 @@ func (m model) leads(column, card int) int {
 	return 0
 }
 
+// headingLines is how many lines the heading of a column takes, with the line under it. The scroll bar
+// is under them, and so is what aboveCards draws.
+const headingLines = 2
+
 // overCards returns how many lines a column has over its cards, of which from is the topmost: its
 // heading and the line under that, and one for what is above the cards where there is any, see
 // aboveCards.
 func (m model) overCards(column, from int) int {
 	if from > 0 || m.showsAll() && len(m.cards[column]) > 0 {
-		return 3
+		return headingLines + 1
 	}
-	return 2
+	return headingLines
 }
 
 // aboveCards is the line over the topmost card of a lane. It counts the cards that are hidden
@@ -615,7 +619,6 @@ func (m model) renderLane(l lane) string {
 		heading += bold.Render(moreRight)
 	}
 	width := min(l.width, m.width-l.x)
-	const overBar = 2 // the lines over the area of the scroll bar
 	lines := []string{
 		ansi.Truncate(inset+heading, width, ""),
 		m.lineStyle().Render(strings.Repeat(floor, min(l.width-columnGap, width))),
@@ -640,8 +643,8 @@ func (m model) renderLane(l lane) string {
 			shown += height
 		}
 	}
-	scroll := barOf(m.bodyHeight()-overBar, all, shown, first)
-	for len(lines) < overBar+scroll.to {
+	scroll := barOf(m.bodyHeight()-headingLines, all, shown, first)
+	for len(lines) < headingLines+scroll.to {
 		lines = append(lines, "")
 	}
 	drawn := lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
@@ -651,9 +654,9 @@ func (m model) renderLane(l lane) string {
 	// The bar is in the gap after the cards, apart from them.
 	lines = strings.Split(drawn, "\n")
 	if column := l.width - columnGap + 1; column < width {
-		m.drawBar(lines, scroll, overBar, column, 0)
+		m.drawBar(lines, scroll, headingLines, column, 0)
 	} else {
-		m.drawBar(lines, scroll, overBar, m.width, m.headerHeight())
+		m.drawBar(lines, scroll, headingLines, m.width, m.headerHeight())
 	}
 	return strings.Join(lines, "\n")
 }
@@ -709,7 +712,7 @@ func (m model) hidden(x, y int) int {
 			bottom += lipgloss.Height(card)
 		}
 		switch {
-		case y == 2 && from > 0:
+		case y == headingLines && from > 0:
 			return -min(from, max(1, to-from-1))
 		case y == bottom && to < len(cards):
 			return max(1, to-from-1)

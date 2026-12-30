@@ -267,7 +267,7 @@ func TestClearingGoesForEachTab(t *testing.T) {
 }
 
 // A question that shows while the tab that asks it still counts as working gives one notice,
-// and no second one once that tab rests too.
+// and no second one once that session is idle too.
 func TestOneNoticeWhenTheTabsRestInTurn(t *testing.T) {
 	var got []string
 	first, did := "working", claude.Activity{}

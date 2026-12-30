@@ -25,5 +25,8 @@ jobs:
         with:
           version: v2.16.0
       - run: go vet ./...
+      # The site has the real board, driven through names that internal/board does not export.
+      - if: hashFiles('site/play/build.sh') != ''
+        run: sh site/play/build.sh
       # The tests of a real Rex server are skipped, since the runner has no rex; -v names them.
       - run: go test -race -v ./...
