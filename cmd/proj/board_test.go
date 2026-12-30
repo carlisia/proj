@@ -25,7 +25,7 @@ func TestFloatTwiceMakesOnePane(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			if err := rex.Float("Projects", []string{"proj"}, nil); err != nil {
+			if err := rex.Float("Projects", []string{"proj"}, nil, nil); err != nil {
 				t.Error(err)
 			}
 		})
@@ -49,6 +49,28 @@ func TestFloatTellsTheBoard(t *testing.T) {
 	}
 }
 
+// --float leaves the pane that it runs for, which is that of the key, when the board comes up and
+// not when it hides. The board takes it once.
+func TestFloatLeavesThePaneItRunsFor(t *testing.T) {
+	newWorld(t)
+	for _, step := range []struct{ what, pane, want string }{
+		{"a new board", "block:one", "block:one"}, {"one that hides", "block:two", ""}, {"one that is back", "block:three", "block:three"},
+	} {
+		t.Setenv("REX_BLOCK", step.pane)
+		cmd := boardCmd()
+		cmd.SetArgs([]string{"--float"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if got := takeFrom(); got != step.want {
+			t.Errorf("%s: the pane is %q, want %q", step.what, got, step.want)
+		}
+		if got := takeFrom(); got != "" {
+			t.Errorf("%s: taken twice: %q", step.what, got)
+		}
+	}
+}
+
 // A board hides the floating pane that it is in, and never shows it: Float does that. One in
 // another pane leaves the floating pane as it is.
 func TestHide(t *testing.T) {
@@ -59,7 +81,7 @@ func TestHide(t *testing.T) {
 			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	do("the first float", rex.Float(floatLabel, []string{"proj"}, nil))
+	do("the first float", rex.Float(floatLabel, []string{"proj"}, nil, nil))
 	layers, _ := os.ReadDir(filepath.Join(w.fake, "layers"))
 	if len(layers) != 1 {
 		t.Fatalf("%d floating panes", len(layers))
@@ -80,7 +102,7 @@ func TestHide(t *testing.T) {
 	is("the first", "minimized")
 	do("the second", rex.Hide(floatLabel))
 	is("the second", "minimized")
-	do("float", rex.Float(floatLabel, []string{"proj"}, nil))
+	do("float", rex.Float(floatLabel, []string{"proj"}, nil, nil))
 	is("float", "")
 
 	for _, fails := range []string{"session.view", "session.set_layer_state"} {

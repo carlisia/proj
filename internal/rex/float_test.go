@@ -1,11 +1,15 @@
 package rex
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What Rex says about the command of a pane: a board, a program of the user's, the shell that a
@@ -102,7 +106,14 @@ done
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("REX_BLOCK", "b")
-	err = Float("Projects", []string{"/now/proj", "board"}, nil)
+	err = Float("Projects", []string{"/now/proj", "board"}, nil, func() {
+		calls, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer calls.Close()
+		_, _ = calls.WriteString("shows\n")
+	})
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 	if starts, _ := os.ReadFile(filepath.Join(dir, "starts")); string(starts) != "started\n" {
 		t.Errorf("the rex command started %d times, want once", strings.Count(string(starts), "\n"))
@@ -117,33 +128,33 @@ func TestFloat(t *testing.T) {
 		panes []floating
 		want  string
 	}{
-		"no board":                             {nil, "new, give up made"},
+		"no board":                             {nil, "shows, new, give up made"},
 		"a board that shows":                   {[]floating{{"up", "a", "", aBoard}}, "minimized a"},
-		"a board that is hidden":               {[]floating{{"up", "a", minimized, aBoard}}, "normal a"},
-		"a board of the tab before":            {[]floating{{"before", "a", "", aBoard}}, "new, give up made, close a"},
-		"a board of the tab after":             {[]floating{{"after", "a", minimized, aBoard}}, "new, give up made, close a"},
+		"a board that is hidden":               {[]floating{{"up", "a", minimized, aBoard}}, "shows, normal a"},
+		"a board of the tab before":            {[]floating{{"before", "a", "", aBoard}}, "shows, new, give up made, close a"},
+		"a board of the tab after":             {[]floating{{"after", "a", minimized, aBoard}}, "shows, new, give up made, close a"},
 		"boards of this tab and another":       {[]floating{{"up", "a", "", aBoard}, {"after", "b", "", aBoard}}, "minimized a, close b"},
 		"two boards of this tab":               {[]floating{{"up", "a", "", aBoard}, {"up", "b", "", aBoard}}, "minimized b, close a"},
 		"a board that failed":                  {[]floating{{"up", "a", "", failed}}, "close a"},
-		"a board that failed while hidden":     {[]floating{{"up", "a", minimized, failed}}, "new, give up made, close a"},
-		"a board that failed in another tab":   {[]floating{{"before", "a", "", failed}}, "new, give up made, close a"},
-		"the shell that Rex put for a board":   {[]floating{{"up", "a", "", aShell}}, "new, give up made"},
+		"a board that failed while hidden":     {[]floating{{"up", "a", minimized, failed}}, "shows, new, give up made, close a"},
+		"a board that failed in another tab":   {[]floating{{"before", "a", "", failed}}, "shows, new, give up made, close a"},
+		"the shell that Rex put for a board":   {[]floating{{"up", "a", "", aShell}}, "shows, new, give up made"},
 		"that shell and the board after it":    {[]floating{{"up", "a", "", aShell}, {"up", "b", "", aBoard}}, "minimized b"},
-		"a program of the user's":              {[]floating{{"up", "a", "", another}}, "new, give up made"},
-		"a program of the user's, another tab": {[]floating{{"before", "a", "", another}}, "new, give up made"},
-		"a board that has closed by now":       {[]floating{{"up", "a", "", closed}}, "new, give up made"},
+		"a program of the user's":              {[]floating{{"up", "a", "", another}}, "shows, new, give up made"},
+		"a program of the user's, another tab": {[]floating{{"before", "a", "", another}}, "shows, new, give up made"},
+		"a board that has closed by now":       {[]floating{{"up", "a", "", closed}}, "shows, new, give up made"},
 		"Rex does not say what runs":           {[]floating{{"up", "a", "", "{}"}}, "minimized a"},
 
-		"a board of another Rex session":       {[]floating{{"other", "a", "", aBoard}}, "new, give up made, close o-a"},
-		"one that is hidden there":             {[]floating{{"other", "a", minimized, aBoard}}, "new, give up made, close o-a"},
-		"one that failed there":                {[]floating{{"other", "a", "", failed}}, "new, give up made, close o-a"},
-		"two there":                            {[]floating{{"other", "a", "", aBoard}, {"other", "b", "", aBoard}}, "new, give up made, close o-a, close o-b"},
+		"a board of another Rex session":       {[]floating{{"other", "a", "", aBoard}}, "shows, new, give up made, close o-a"},
+		"one that is hidden there":             {[]floating{{"other", "a", minimized, aBoard}}, "shows, new, give up made, close o-a"},
+		"one that failed there":                {[]floating{{"other", "a", "", failed}}, "shows, new, give up made, close o-a"},
+		"two there":                            {[]floating{{"other", "a", "", aBoard}, {"other", "b", "", aBoard}}, "shows, new, give up made, close o-a, close o-b"},
 		"boards of this tab and there":         {[]floating{{"up", "a", "", aBoard}, {"other", "b", "", aBoard}}, "minimized a, close o-b"},
-		"a hidden one of this tab, and there":  {[]floating{{"up", "a", minimized, aBoard}, {"other", "b", "", aBoard}}, "normal a, close o-b"},
-		"boards of another tab and there":      {[]floating{{"after", "a", "", aBoard}, {"other", "b", "", aBoard}}, "new, give up made, close a, close o-b"},
-		"a program of the user's there":        {[]floating{{"other", "a", "", another}, {"other", "b", "", aBoard}}, "new, give up made, close o-b"},
-		"the shell that Rex put for one there": {[]floating{{"other", "a", "", aShell}}, "new, give up made"},
-		"a board there that has closed by now": {[]floating{{"other", "a", "", closed}, {"other", "b", "", aBoard}}, "new, give up made, close o-b"},
+		"a hidden one of this tab, and there":  {[]floating{{"up", "a", minimized, aBoard}, {"other", "b", "", aBoard}}, "shows, normal a, close o-b"},
+		"boards of another tab and there":      {[]floating{{"after", "a", "", aBoard}, {"other", "b", "", aBoard}}, "shows, new, give up made, close a, close o-b"},
+		"a program of the user's there":        {[]floating{{"other", "a", "", another}, {"other", "b", "", aBoard}}, "shows, new, give up made, close o-b"},
+		"the shell that Rex put for one there": {[]floating{{"other", "a", "", aShell}}, "shows, new, give up made"},
+		"a board there that has closed by now": {[]floating{{"other", "a", "", closed}, {"other", "b", "", aBoard}}, "shows, new, give up made, close o-b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if did, err := float(t, tt.panes, "none", ""); err != nil || did != tt.want {
@@ -156,16 +167,16 @@ func TestFloat(t *testing.T) {
 // A board of another tab goes only once there is one over this tab.
 func TestFloatThatFailsHalfway(t *testing.T) {
 	elsewhere := []floating{{"before", "a", "", aBoard}}
-	if did, err := float(t, elsewhere, "session.new_layer", "timed out"); err == nil || did != "new" {
+	if did, err := float(t, elsewhere, "session.new_layer", "timed out"); err == nil || did != "shows, new" {
 		t.Errorf("no new board: did %q, %v; want an error and the old one left", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.close_layer", "timed out"); err == nil || did != "new, give up made, close a" {
+	if did, err := float(t, elsewhere, "session.close_layer", "timed out"); err == nil || did != "shows, new, give up made, close a" {
 		t.Errorf("the old board stays: did %q, %v; want an error", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.disown_block", "timed out"); err != nil || did != "new, give up made, close a" {
+	if did, err := float(t, elsewhere, "session.disown_block", "timed out"); err != nil || did != "shows, new, give up made, close a" {
 		t.Errorf("the new pane is not given up: did %q, %v; want the old board closed all the same", did, err)
 	}
-	if did, err := float(t, elsewhere, "session.close_layer", "gone (code=not_found)"); err != nil || did != "new, give up made, close a" {
+	if did, err := float(t, elsewhere, "session.close_layer", "gone (code=not_found)"); err != nil || did != "shows, new, give up made, close a" {
 		t.Errorf("the old board has closed by itself: did %q, %v", did, err)
 	}
 }
@@ -175,15 +186,15 @@ func TestFloatThatFailsHalfway(t *testing.T) {
 func TestFloatThatFailsElsewhere(t *testing.T) {
 	there := []floating{{"other", "a", "", aBoard}, {"other", "b", "", aBoard}}
 	for _, tt := range []struct{ breaks, failure, want string }{
-		{"session.new_layer", "timed out", "new"},
-		{"session.list", "timed out", "new, give up made"},
-		{"session.close_layer", "timed out", "new, give up made, close o-a, close o-b"},
+		{"session.new_layer", "timed out", "shows, new"},
+		{"session.list", "timed out", "shows, new, give up made"},
+		{"session.close_layer", "timed out", "shows, new, give up made, close o-a, close o-b"},
 	} {
 		if did, err := float(t, there, tt.breaks, tt.failure); err == nil || did != tt.want {
 			t.Errorf("%s fails: did %q, %v; want %q and an error", tt.breaks, did, err, tt.want)
 		}
 	}
-	if did, err := float(t, there[:1], "session.close_layer", "gone (code=session_not_found)"); err != nil || did != "new, give up made, close o-a" {
+	if did, err := float(t, there[:1], "session.close_layer", "gone (code=session_not_found)"); err != nil || did != "shows, new, give up made, close o-a" {
 		t.Errorf("the other Rex session has ended: did %q, %v", did, err)
 	}
 }
@@ -196,7 +207,7 @@ func TestFloatAndHideNeedAView(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
-	if err := Float("Projects", []string{"proj"}, nil); err == nil {
+	if err := Float("Projects", []string{"proj"}, nil, nil); err == nil {
 		t.Error("Float has no error")
 	}
 	if err := Hide("Projects"); err == nil {
@@ -246,7 +257,7 @@ done
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("REX_BLOCK", "b")
-			if err := Float("Projects", []string{"/bin/proj"}, nil); err != nil {
+			if err := Float("Projects", []string{"/bin/proj"}, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
@@ -254,5 +265,45 @@ done
 				t.Errorf("it asked %d times what runs in the new pane, want %d", got, len(answers))
 			}
 		})
+	}
+}
+
+// A hidden board gets the signal that it comes up, and no other program or board does.
+func TestFloatSignalsAHiddenBoard(t *testing.T) {
+	for name, tt := range map[string]struct {
+		state, program string
+		signals        bool
+	}{
+		"hidden":                {minimized, "proj", true},
+		"shown":                 {"", "proj", false},
+		"a program of the user": {minimized, "nvim", false},
+	} {
+		cmd := exec.Command("/bin/sh", "-c", `trap 'echo signal; exit' WINCH; echo ready; while :; do sleep 0.02; done`)
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		said := bufio.NewReader(out)
+		if _, err := said.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		runs := fmt.Sprintf(`{"last_exit":null,"child":{"argv0":%q,"pid":%d}}`, tt.program, cmd.Process.Pid)
+		if _, err := float(t, []floating{{"up", "a", tt.state, runs}}, "", ""); err != nil {
+			t.Error(err)
+		}
+		if !tt.signals {
+			time.Sleep(200 * time.Millisecond) // for a signal that must not come
+			_ = cmd.Process.Kill()
+		}
+		stop := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+		line, _ := said.ReadString('\n')
+		stop.Stop()
+		_ = cmd.Wait()
+		if got := line == "signal\n"; got != tt.signals {
+			t.Errorf("%s: signalled %v, want %v", name, got, tt.signals)
+		}
 	}
 }

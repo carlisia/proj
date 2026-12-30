@@ -437,6 +437,7 @@ func FocusRunning(id string) (bool, error) {
 type process struct {
 	Child *struct {
 		Name string `json:"argv0"`
+		PID  int    `json:"pid"`
 	} `json:"child"`
 	Exit *struct{} `json:"last_exit"`
 }
@@ -471,26 +472,38 @@ func find(id string) (OpenSession, error) {
 	return OpenSession{Pane: id, RexSession: pane.Session, Tab: pane.Block.Window, Here: pane.Session == here.Session}, nil
 }
 
+// sigwinch is SIGWINCH on macOS and Linux. The package is built for a browser too, where syscall
+// lacks the name.
+const sigwinch = syscall.Signal(28)
+
 // Float shows or hides a floating pane, known by its label and the name of the program that it
 // runs. A Rex server has one such pane at most: when it belongs to another tab, or to another Rex
 // session, a new one opens over the current tab and the other is closed, in that order, so that a
-// failure leaves one. A Rex session that has ended or cannot be read is passed over. Calls take turns, so that each one sees the pane that the one before it opened, and the
-// command that runs there.
+// failure leaves one. A Rex session that has ended or cannot be read is passed over. Calls take
+// turns, so that each one sees the pane that the one before it opened, and the command that runs
+// there.
 //
 // The pane closes when the command exits. Rex keeps one whose command failed at once, with the
 // error in it: that one is closed where another is hidden, and replaced where another is shown.
 // A pane with the label that runs another program is left alone: it is the user's, or Rex
 // restarted and gave the pane a shell.
-func Float(label string, command []string, env map[string]string) error {
+//
+// Float calls shows right before a pane comes up, whether that is a new one or was hidden. The
+// program of one that was hidden then gets a SIGWINCH, which does nothing to a program that does
+// not look out for it. There can be no shows.
+func Float(label string, command []string, env map[string]string, shows func()) error {
 	turn, err := floatTurn(label)
 	if err != nil {
 		return err
 	}
 	defer turn.Close()
-	return talking(func(t *talk) error { return t.float(label, command, env) })
+	if shows == nil {
+		shows = func() {}
+	}
+	return talking(func(t *talk) error { return t.float(label, command, env, shows) })
 }
 
-func (t *talk) float(label string, command []string, env map[string]string) error {
+func (t *talk) float(label string, command []string, env map[string]string, shows func()) error {
 	view, err := t.view()
 	if err != nil {
 		return err
@@ -525,6 +538,7 @@ func (t *talk) float(label string, command []string, env map[string]string) erro
 	}
 	switch {
 	case here == nil:
+		shows()
 		err = t.call("session.new_layer", map[string]any{
 			"bounds": []float64{0.05, 0.08, 0.9, 0.84},
 			"focus":  true,
@@ -542,6 +556,10 @@ func (t *talk) float(label string, command []string, env map[string]string) erro
 	case ended:
 		err = t.close(*here)
 	case here.State == minimized:
+		shows()
+		if on, err := t.process("", here.Blocks[0].ID); err == nil && on.runs(command[0]) && on.Child.PID > 0 {
+			_ = syscall.Kill(on.Child.PID, sigwinch)
+		}
 		err = t.call("session.set_layer_state", map[string]any{"layer_id": here.ID, "state": "normal", "focus": true}, nil)
 	default:
 		err = t.hide(*here)

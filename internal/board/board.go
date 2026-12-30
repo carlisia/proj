@@ -94,6 +94,16 @@ type Options struct {
 	// offer it for that. It is never called concurrently.
 	Hide func() error
 
+	// ViewFile is where a board that floats keeps the view that is up, and on the projects the
+	// category and the selected card too, for the next one to come up on. When it is empty, or
+	// the file is, the board comes up on the sessions if any is open.
+	ViewFile string
+
+	// From returns the pane that the user was in when they brought the board up, once for each
+	// time that they do, and else nothing. A board with it asks as it starts and at each
+	// SIGWINCH. It is nil for a board that is in no floating pane.
+	From func() string
+
 	// Copy puts text on the user's clipboard, and returns once it is there. When it is nil, the
 	// board asks the terminal to do that, which does not say whether it did. An error has none of
 	// the text. It may be called concurrently.
@@ -131,8 +141,13 @@ func Run(opts Options) (*Choice, error) {
 	// user does, and not before its refreshes have ended.
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGHUP)
 	defer stop()
+	shown := make(chan os.Signal, 1)
+	if opts.From != nil {
+		signal.Notify(shown, syscall.SIGWINCH)
+		defer signal.Stop(shown)
+	}
 	m := newModel(opts)
-	m.refreshes.ctx = ctx
+	m.showSignals, m.refreshes.ctx = shown, ctx
 	final, err := run(ctx, inMargins{model: m})
 	end()
 	m.refreshes.wait()
@@ -260,6 +275,16 @@ type model struct {
 	// wanted means that the user asked who needs them before the first look could tell.
 	wanted bool
 
+	// last is where the board before this one was left, and noted what ViewFile has of this one.
+	last  lastView
+	noted string
+
+	// cameFrom is the pane that the user was in when they brought the board up, at the time shownAt,
+	// until its session is selected or that is settled in another way, see land.
+	cameFrom    string
+	shownAt     time.Time
+	showSignals <-chan os.Signal // has one when Options.From may have a pane
+
 	// edits counts changes to cards. A load that began before the latest one is out of date.
 	edits int
 
@@ -314,7 +339,8 @@ type (
 		replaced bool // whether it is a fresh start, of a project that had a session
 		of       *call
 	}
-	hiddenMsg       struct{ err error } // what Options.Hide returned
+	hiddenMsg       struct{ err error }   // what Options.Hide returned
+	shownMsg        struct{ from string } // what Options.From returned for a board that was hidden
 	loadProjectsMsg struct{}
 	loadSessionsMsg struct{}
 	refreshedMsg    struct{ provider int } // its place in Options.Providers
@@ -341,11 +367,16 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, calls: &calls{}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	m := model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, calls: &calls{}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns)), last: readView(opts.ViewFile)}
+	m.picked = m.last.card
+	if opts.From != nil {
+		m.cameFrom = opts.From()
+	}
+	return m
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor)
+	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor, m.awaitShow())
 }
 
 func (m model) loadProjects() tea.Cmd {
@@ -527,6 +558,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	next.settle()
+	next.noteView()
 	// The terminal hears of it only when what the board reports changes.
 	if report := next.statusReport(); next.loaded && report != next.reported {
 		next.reported = report
@@ -575,6 +607,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if m.loaded {
 			m.place(m.all)
 		}
+		m.landAt(msg.began)
 		m.needed()
 		next := tea.Batch(after(loadSessionsMsg{}), m.refreshLimits())
 		if !m.spinning && m.moves() {
@@ -599,6 +632,10 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if msg.err != nil {
 			m.cover(msg.err)
 		}
+	case shownMsg:
+		m.cameFrom, m.shownAt = msg.from, time.Now()
+		m.land()
+		return m, m.awaitShow()
 	case copiedMsg:
 		m.report(msg.text, msg.err)
 	case pullMsg:
@@ -625,7 +662,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.created(msg)
 		m.calls.shown(msg.of)
 	case tea.KeyPressMsg:
-		m.started, m.copying = true, nil
+		m.started, m.cameFrom, m.copying = true, "", nil
 		return m.take(msg)
 	case tea.PasteMsg:
 		switch m.input() {
@@ -637,7 +674,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.paste(msg.Content)
 		}
 	case tea.MouseClickMsg:
-		m.started = true
+		m.started, m.cameFrom = true, ""
 		if msg.Button == tea.MouseLeft {
 			m.copying = nil
 			// A click on a key of the help line presses that key.
@@ -661,7 +698,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		return m.release(msg.X, msg.Y)
 	case tea.MouseWheelMsg:
-		if m.started = true; m.copying != nil && m.copying.card != nil {
+		if m.started, m.cameFrom = true, ""; m.copying != nil && m.copying.card != nil {
 			return m, nil // the cards stay where they are
 		}
 		wheel := m.wheel
@@ -1014,6 +1051,9 @@ func (m model) hide() (model, tea.Cmd) {
 		return m, nil
 	}
 	m.hiding = true
+	if m.opts.Sessions != nil && m.looked == nil {
+		m.started = false // the user saw no view yet, so the first look settles that
+	}
 	return m, func() tea.Msg { return hiddenMsg{hide()} }
 }
 

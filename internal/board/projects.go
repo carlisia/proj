@@ -92,12 +92,14 @@ func (m *model) place(projects []project.Project) {
 	before := m.filter
 	if !m.started && m.looked != nil {
 		m.started = true
-		// The board comes up on the sessions when any of them is open, with the first row of
-		// their list selected: a session that needs the user, when one does.
-		if m.opts.Sessions != nil && len(m.rows) > 0 {
+		// The board comes up on the sessions when any of them is open, unless the last one was
+		// left on the projects. The one that the user was in is selected, or else the first row
+		// of the list: a session that needs the user, when one does.
+		if m.opts.Sessions != nil && len(m.rows) > 0 && (m.wanted || !m.last.projects) {
 			m.view = sessionsView
-			m.choose(0)
+			m.choose(max(0, m.rowOn(m.cameFrom)))
 		}
+		m.cameFrom = ""
 		if m.wanted && !m.anyNeedsYou() && m.message == "" {
 			m.report(nothingNeedsYou, nil)
 		}

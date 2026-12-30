@@ -86,7 +86,7 @@ func TestTalkOnAServer(t *testing.T) {
 		return all
 	}
 	for _, want := range []string{"", minimized, ""} {
-		if err := Float("Projects", []string{"/bin/cat"}, map[string]string{"A": "b"}); err != nil {
+		if err := Float("Projects", []string{"/bin/cat"}, map[string]string{"A": "b"}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if got := states(); len(got) != 1 || got[0] != want {
@@ -127,7 +127,7 @@ func TestFloatOverSessionsOnAServer(t *testing.T) {
 	float := func(session, program string) {
 		t.Helper()
 		t.Setenv("REX_BLOCK", pane[session])
-		if err := Float("Projects", []string{program}, nil); err != nil {
+		if err := Float("Projects", []string{program}, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

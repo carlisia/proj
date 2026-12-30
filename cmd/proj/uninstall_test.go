@@ -72,7 +72,7 @@ func uninstallWorld(t *testing.T) *installed {
 	must(store.Put(worker.Worker{ID: "over", Until: time.Now().Add(-time.Hour)}))
 	for _, name := range []string{
 		"seen.json", "seen.json.tmp", "notices.json.tmp", "claude.json", "claude.json.tmp", "codex.json", "amp.json",
-		"provider", "category", ".provider-123", ".category-4567", "workers/.put-89", "tasks/" + strings.Repeat("0a", 16) + ".json",
+		"provider", "category", "view", "from", ".provider-123", ".category-4567", ".view-89", "workers/.put-89", "tasks/" + strings.Repeat("0a", 16) + ".json",
 	} {
 		if _, err := os.Stat(filepath.Join(w.cache, name)); err != nil {
 			put(t, filepath.Join(w.cache, name), "x")

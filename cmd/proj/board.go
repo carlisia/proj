@@ -49,7 +49,7 @@ func boardCmd() *cobra.Command {
 				if notify != "" {
 					env["PROJ_NOTIFY"] = notify
 				}
-				return rex.Float(floatLabel, []string{self, "board", "--once", "--floating"}, env)
+				return rex.Float(floatLabel, []string{self, "board", "--once", "--floating"}, env, noteFrom)
 			}
 			root, err := project.Root()
 			if err != nil {
@@ -92,6 +92,10 @@ func boardCmd() *cobra.Command {
 				opts.Rounded = true
 				if floating {
 					opts.Hide = func() error { return rex.Hide(floatLabel) }
+					opts.From = takeFrom
+					if cache, err := os.UserCacheDir(); err == nil {
+						opts.ViewFile = filepath.Join(cache, "proj", "view")
+					}
 				}
 				opts.Activity = new(claude.Reader).Activity
 				opts.Message = claude.Message
@@ -132,6 +136,36 @@ func boardCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&floating, "floating", false, "this board is in the pane that --float opened")
 	_ = cmd.Flags().MarkHidden("floating")
 	return cmd
+}
+
+// fromFile is where --float leaves the pane that the user pressed its key in, for the board that
+// it brings up.
+func fromFile() (string, error) {
+	cache, err := os.UserCacheDir()
+	return filepath.Join(cache, "proj", "from"), err
+}
+
+// noteFrom leaves the pane that this command runs for. Without it the board comes up as it does
+// from a pane that has no session, so a file that cannot be written is not worth an error.
+func noteFrom() {
+	file, err := fromFile()
+	if err != nil || os.MkdirAll(filepath.Dir(file), 0o755) != nil {
+		return
+	}
+	_ = os.WriteFile(file, []byte(os.Getenv("REX_BLOCK")), 0o644)
+}
+
+// takeFrom returns the pane that noteFrom left, once.
+func takeFrom() string {
+	file, err := fromFile()
+	if err != nil {
+		return ""
+	}
+	pane, err := os.ReadFile(file)
+	if err != nil || os.Remove(file) != nil {
+		return ""
+	}
+	return string(pane)
 }
 
 // providers returns those whose limits the board can show, in the order in which it goes

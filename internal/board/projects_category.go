@@ -210,7 +210,9 @@ func (m *model) keepCategory() bool {
 		return false
 	}
 	to, found := m.category, m.loaded
-	if !m.loaded && m.opts.CategoryFile != "" {
+	if !m.loaded && m.last.projects {
+		to, found = m.last.category, true
+	} else if !m.loaded && m.opts.CategoryFile != "" {
 		last, err := os.ReadFile(m.opts.CategoryFile)
 		to, found = string(last), err == nil
 	}

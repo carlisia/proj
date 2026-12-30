@@ -514,7 +514,7 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 		"focus":  func() error { return Focus(session) },
 		"block":  func() error { return Show("p") },
 		"window": func() error { _, err := OpenTab("x", t.TempDir(), "", []string{"true"}); return err },
-		"api":    func() error { return Float("x", []string{"true"}, nil) },
+		"api":    func() error { return Float("x", []string{"true"}, nil, nil) },
 	}
 	for name, call := range calls {
 		ended := make(chan error, 1)
