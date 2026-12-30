@@ -30,9 +30,13 @@ type closing struct {
 	isRead bool
 
 	// checkpoint is what the question says of the checkpoint of the project, or empty while that is
-	// not known and for a session of no project. offers is whether saveKey saves one first.
-	checkpoint string
-	offers     bool
+	// not known. For a session of no project it says that there is nowhere to save one, or is empty
+	// where the board cannot make a project. offers is whether saveKey saves a checkpoint first, and
+	// makes whether newKey makes a project first.
+	checkpoint    string
+	offers, makes bool
+
+	tried New // the project that newKey could not make, with what the user typed, else zero
 }
 
 // tabClosing is a tab that closes, or that does once its session has saved a checkpoint.
@@ -93,9 +97,38 @@ func (m model) askClose() (model, tea.Cmd) {
 	asked := &closing{was: s, name: s.name}
 	if !isNoProject(s.project) {
 		asked.name = m.name(s.project)
+	} else if m.canName(s) {
+		asked.checkpoint, asked.makes = "It has no project to save a checkpoint in: "+newKey+" makes one first.", true
 	}
 	m.aimed = aim{key: key(*p), tab: asked}
 	return m, m.unsavedOf(asked)
+}
+
+// askAgain puts the question about a tab back up, once the user has left the one for the title of a
+// project or that has made one. It asks as askClose does, of what the session is now. It asks nothing
+// once the session has left that tab, which the footer then says, nor over anything that began
+// meanwhile. said and err are what became of the project, for the footer.
+func (m model) askAgain(asked *closing, said string, err error) (model, tea.Cmd) {
+	was := asked.was
+	at := slices.IndexFunc(m.sessions, func(s session) bool {
+		return s.pane == was.pane && s.claude == was.claude && s.open.Tab == was.open.Tab
+	})
+	if at < 0 {
+		gone := asked.name + " is not in that tab any more, so there is no tab to close"
+		if err != nil {
+			err = fmt.Errorf("%w; %s", err, gone)
+		}
+		m.report(strings.TrimPrefix(said+"\n"+gone, "\n"), err)
+		return m, nil
+	}
+	if said != "" || err != nil {
+		m.report(said, err)
+	}
+	p := m.selected()
+	if m.input() != viewInput || m.view != sessionsView || p == nil || key(*p) != key(m.sessions[at].target) {
+		return m, nil
+	}
+	return m.askClose()
 }
 
 // unsavedOf finds out what the question says of the prompt and of the checkpoint. The question is

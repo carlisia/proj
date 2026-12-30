@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -30,6 +31,10 @@ type naming struct {
 	to      string // the category, or "" in a workspace without any
 	refused string // why the last try made nothing
 	making  bool   // whether a try is under way
+
+	// back is the question about a tab that newKey answered, which comes back after this one. Else it
+	// is nil.
+	back *closing
 }
 
 // ask asks for the title of a project to make from the selected session, or says why there is
@@ -83,7 +88,7 @@ func (m model) nameKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	case openKey:
 		return m.create()
 	case escKey:
-		m.naming = naming{}
+		return m.named("", nil)
 	case stateKey, backStateKey:
 		by := 1
 		if key == backStateKey {
@@ -110,13 +115,9 @@ func (m model) create() (model, tea.Cmd) {
 	s, isOpen := m.sessionAt(asked.key)
 	switch {
 	case !isOpen:
-		m.naming = naming{}
-		m.report(asked.from+" is closed or belongs to a project now, so nothing was made", nil)
-		return m, nil
+		return m.named(asked.from+" is closed or belongs to a project now, so nothing was made", nil)
 	case !isNoProject(s.project):
-		m.naming = naming{}
-		m.report("this session belongs to "+claude.Shown(s.project.FullName())+" now, so nothing was made", nil)
-		return m, nil
+		return m.named("this session belongs to "+claude.Shown(s.project.FullName())+" now, so nothing was made", nil)
 	case strings.TrimSpace(asked.title) == "":
 		m.naming.refused = "a project needs a title"
 		return m, nil
@@ -141,15 +142,40 @@ func (m model) create() (model, tea.Cmd) {
 	}
 }
 
-// created ends the question once there is a project. A try that made nothing leaves it up, with the
-// reason and what the user typed.
-func (m *model) created(msg createdMsg) {
-	if msg.project.Dir == "" {
-		if m.naming.making = false; msg.err != nil {
-			m.naming.refused = claude.Shown(strings.Join(strings.Fields(msg.err.Error()), " "))
-		}
-		return
+// named ends the question, and goes back to the one about a tab that it came from, if any. said and
+// err are what became of the project, or zero when the user left the question.
+func (m model) named(said string, err error) (model, tea.Cmd) {
+	back := m.naming.back
+	m.naming = naming{}
+	if back != nil {
+		return m.askAgain(back, said, err)
 	}
+	if said != "" || err != nil {
+		m.report(said, err)
+	}
+	return m, nil
+}
+
+// created ends the question once there is a project. A try that made nothing leaves it up, with the
+// reason and what the user typed, or goes back with both to the question about a tab.
+func (m model) created(msg createdMsg) (model, tea.Cmd) {
+	if msg.project.Dir == "" {
+		asked, reason := m.naming, ""
+		if m.naming.making = false; msg.err != nil {
+			reason = claude.Shown(strings.Join(strings.Fields(msg.err.Error()), " "))
+		}
+		if asked.back == nil || reason == "" {
+			m.naming.refused = reason
+			return m, nil
+		}
+		m, cmd := m.named("", fmt.Errorf("no project was made: %w", msg.err))
+		if tab := m.aimed.tab; tab != nil && tab.makes {
+			tab.tried = New{Title: asked.title, Category: asked.to}
+			tab.checkpoint = "No project was made: " + strings.TrimSuffix(reason, ".") + ". " + newKey + " tries again."
+		}
+		return m, cmd
+	}
+	back := m.naming.back
 	m.naming = naming{}
 	// The row of the session is that of the project from here on.
 	if m.chosen == msg.key && msg.key == msg.project.Session {
@@ -159,8 +185,13 @@ func (m *model) created(msg createdMsg) {
 	// A load can have found the folder already.
 	others := slices.DeleteFunc(slices.Clone(m.all), func(p project.Project) bool { return p.Dir == msg.project.Dir })
 	m.place(append(others, msg.project))
+	if back != nil && msg.err == nil {
+		return m.askAgain(back, msg.said, nil)
+	}
+	// Without the link, the footer has the command that makes it, which a question would hide.
 	m.report(msg.said, nil)
 	m.failed = msg.err != nil
+	return m, nil
 }
 
 // lines are the question as the footer has it: the category and the end of the title, which is where

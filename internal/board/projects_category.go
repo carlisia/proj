@@ -371,6 +371,14 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 		return nil, false
 	case aimed.tab != nil && (key == openKey || key == saveKey && aimed.tab.offers):
 		*m, cmd = m.closeAsked(aimed, key == saveKey)
+	case aimed.tab != nil && key == newKey && aimed.tab.makes:
+		if m.ask(); m.naming.key != aimed.key {
+			break // another session is selected by now
+		}
+		m.naming.back = aimed.tab
+		if tried := aimed.tab.tried; tried.Title != "" {
+			m.naming.title, m.naming.to = tried.Title, tried.Category
+		}
 	case aimed.tab != nil && key == saveKey:
 		m.aimed = aimed // there is no offer, so the question still stands
 	case key == openKey && aimed.fresh:

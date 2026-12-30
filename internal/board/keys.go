@@ -210,12 +210,13 @@ var freshKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
-// closeKeys is the help line while the board asks whether to close a tab. saveKey is in it only
-// where the board offers that.
+// closeKeys is the help line while the board asks whether to close a tab. saveKey and newKey are in
+// it only where the board offers that, and go first where there is no room.
 var closeKeys = []shortcut{
-	{openKey, "close the tab", 0},
+	{openKey, "close the tab", lastRank},
 	{saveKey, "checkpoint first", 0},
-	{escKey, "leave it", 0},
+	{newKey, "new project first", 0},
+	{escKey, "leave it", lastRank},
 }
 
 // newKeys is the help line while the board asks for the title of a new project. stateKey is in it only
@@ -277,7 +278,7 @@ var explained = []struct {
 		{keys: []string{openKey}, sessions: "resume the session, or go to its tab", projects: "resume the project's session, or go to its tab"},
 		{keys: []string{freshKey}, does: "a fresh session that reads the checkpoint first"},
 		{keys: []string{newKey}, does: "a new project, from a session of no project"},
-		{keys: []string{closeKey, saveKey}, shown: closeKey + " then enter or " + saveKey, does: "close the tab, " + saveKey + " with a checkpoint first"},
+		{keys: []string{closeKey, saveKey}, shown: closeKey + " then enter " + saveKey + " " + newKey, does: "close the tab, " + saveKey + " checkpoint or " + newKey + " project first"},
 	}},
 	{"Needs you", []explainer{
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},

@@ -254,10 +254,10 @@ func (m model) hints() []hint {
 	case aimInput:
 		keys = aimKeys
 		if tab := m.aimed.tab; tab != nil {
-			keys = closeKeys
-			if !tab.offers {
-				keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == saveKey })
-			}
+			keys = slices.DeleteFunc(slices.Clone(closeKeys), func(k shortcut) bool {
+				return k.press == saveKey && !tab.offers || k.press == newKey && !tab.makes
+			})
+			keys = upTo(rankThatFits(keys, m.width), keys)
 		} else if m.aimed.fresh {
 			keys = freshKeys
 		} else if m.aimed.to == "" {

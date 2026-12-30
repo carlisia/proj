@@ -696,8 +696,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			return m.hide()
 		}
 	case createdMsg:
-		m.created(msg)
+		m, cmd := m.created(msg)
 		m.calls.shown(msg.of)
+		return m, cmd
 	case unsavedMsg:
 		m.unsaved(msg)
 	case closedMsg:
