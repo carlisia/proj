@@ -21,6 +21,7 @@ builds:
 
 archives:
   # Without the version in the name, releases/latest/download/ has a fixed URL for each file.
+  # "proj update" asks for the archives and the checksums by these names.
   - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE, README.md, THIRD_PARTY_NOTICES.txt]
 

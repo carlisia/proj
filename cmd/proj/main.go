@@ -4,7 +4,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"runtime/debug"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -17,14 +16,11 @@ func main() {
 		Long:         about,
 		SilenceUsage: true,
 	}
-	// Go stamps the version: the tag of a release, or one made from the commit of any other build.
-	if info, ok := debug.ReadBuildInfo(); ok {
-		root.Version = info.Main.Version
-	}
+	root.Version = version()
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
 	})
-	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd())
+	root.AddCommand(newCmd(), recordCmd(), openCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd())
 	root.InitDefaultCompletionCmd()
 	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
