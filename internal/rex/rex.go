@@ -409,6 +409,18 @@ func show(p OpenSession) error {
 	return fmt.Errorf("the tab is focused, but the Rex app may still show another tab: %w", err)
 }
 
+// MarkTab has the Rex app mark the tab of a pane as unread or as read, which its count on the Dock
+// icon goes by. Without an app, or once the pane has closed, there is nothing to mark, which is no
+// error.
+func MarkTab(pane string, unread bool) error {
+	// Without both of these, the app takes the tab in front, or turns the mark around.
+	_, err := run("do", "client.tab.unread", "block_id="+pane, fmt.Sprintf("unread=%v", unread))
+	if err == nil || errors.Is(err, errNotFound) {
+		return nil
+	}
+	return fmt.Errorf("the tab could not be marked in Rex: %w", err)
+}
+
 // tabShell runs the command of a new tab, and makes way for the user's shell if it fails.
 const tabShell = "/bin/sh"
 

@@ -366,7 +366,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 	case needsYouKey:
 		m.nextNeedsYou()
 	case clearKey:
-		m.clear()
+		cmd := m.clear()
+		return m, cmd
 	case viewKey:
 		m.show(m.other())
 	case newKey:

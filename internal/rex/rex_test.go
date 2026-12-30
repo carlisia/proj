@@ -511,6 +511,7 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 	session := OpenSession{Pane: "p", RexSession: "s", Tab: "w", Here: true}
 	calls := map[string]func() error{
 		"do":     func() error { _, err := OpenSessions(); return err },
+		"do ":    func() error { return MarkTab("p", true) },
 		"focus":  func() error { return Focus(session) },
 		"block":  func() error { return Show("p") },
 		"window": func() error { _, err := OpenTab("x", t.TempDir(), "", []string{"true"}); return err },
@@ -521,7 +522,7 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 		go func() { ended <- call() }()
 		select {
 		case err := <-ended:
-			if err == nil || !strings.Contains(err.Error(), "rex "+name+": no answer in") {
+			if err == nil || !strings.Contains(err.Error(), "rex "+strings.TrimSpace(name)+": no answer in") {
 				t.Errorf("rex %s that hangs: %v", name, err)
 			}
 		case <-time.After(5 * time.Second):
@@ -686,5 +687,44 @@ func TestCount(t *testing.T) {
 		if got := session.Count(state); got != want {
 			t.Errorf("%d workers are %s, want %d", got, state, want)
 		}
+	}
+}
+
+// MarkTab names the pane and the mark each time: without them Rex toggles, or takes the tab in
+// front. A pane or an app that is not there is no error, and anything else is, in Rex's words.
+func TestMarkTab(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, unread := range []bool{true, false} {
+		for name, tt := range map[string]struct{ ends, want string }{
+			"it works":           {"exit 0", ""},
+			"no app or no pane":  {`echo "Error: client target default not found: no app client is connected" >&2; exit 3`, ""},
+			"an action too new":  {`echo "Error: unknown action" >&2; exit 1`, "the tab could not be marked in Rex: rex do: Error: unknown action"},
+			"more apps than one": {`echo "Error: ambiguous" >&2; exit 2`, "the tab could not be marked in Rex: rex do: Error: ambiguous"},
+		} {
+			script := "#!/bin/sh\necho \"$*\" >\"" + dir + "/got\"\n" + tt.ends + "\n"
+			if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			said := ""
+			if err := MarkTab("p1", unread); err != nil {
+				said = err.Error()
+			}
+			got, _ := os.ReadFile(filepath.Join(dir, "got"))
+			if want := fmt.Sprintf("do client.tab.unread block_id=p1 unread=%v\n", unread); string(got) != want || said != tt.want {
+				t.Errorf("%s: rex got %q and the error is %q; want %q and %q", name, got, said, want, tt.want)
+			}
+		}
+	}
+}
+
+// A server without an app takes no mark, which is no error.
+func TestMarkTabOnAServer(t *testing.T) {
+	startServer(t)
+	if out, err := run("new", "one", "--shell=none", "--", "/bin/cat"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := MarkTab(newTab(t, "one", "/bin/cat"), false); err != nil {
+		t.Error(err)
 	}
 }

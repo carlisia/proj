@@ -25,6 +25,15 @@ Rex reports neither which app is in front on the Mac nor when a key or the mouse
 
 A pane has a label of its own beside that of its tab, and the board reads the pane's. In Rex 1.0.1 a pane that nobody named has the label `shell`, also when it runs a command and when its tab has a name, and one whose label was taken away has `Block` and the last eight digits of its ID (`Block 89abcdef`). `rex.OpenSession.Label` is empty for both, and the board then names the session by itself. A pane that somebody names `shell` looks the same as one that nobody named.
 
+## Marking a tab as read
+
+`rex do client.tab.unread block_id=PANE unread=false` marks the tab of a pane as read, and the count on the Dock icon goes down. With `unread=true` it goes up again. `MarkTab` in `internal/rex` rests on these, found with version 1.0.2 of the app and a tab in the background whose program had reported `done`.
+
+- Without `unread` the action toggles the mark, and without `block_id` it takes the tab in front. So a call has both.
+- It moves no focus, and exits 0.
+- It is an action of the app and not of the server. When no app is connected it exits 3, whatever the pane.
+- Whether it clears the count of a tab whose program reports `blocked` is not known.
+
 ## Closing a tab
 
 `rex window close` and `session.close_window` ask nothing, whatever runs in the tab, and return once its panes have closed.

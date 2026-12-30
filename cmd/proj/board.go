@@ -90,6 +90,7 @@ func boardCmd() *cobra.Command {
 					}
 				}
 				opts.CloseTab, opts.Unsent = closeTab, unsent
+				opts.Mark = rex.MarkTab
 				saver := newSaver(root, watcher.OpenSessions)
 				opts.Unsaved, opts.Save = saver.unsaved, saver.save
 				opts.Rounded = true

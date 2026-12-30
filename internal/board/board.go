@@ -143,6 +143,11 @@ type Options struct {
 	// start that replaced a session, and so still has what Open returned when it shows again.
 	Once bool
 
+	// Mark has Rex mark the tab of a pane as unread or as read, as clearKey does with the session
+	// there. When it is nil, or for a session on no pane, the mark is on the board alone. The mark
+	// on the board never waits for it, nor depends on it. It is never called concurrently.
+	Mark func(pane string, unread bool) error
+
 	// SeenFile is where the board keeps what the user has looked at and what they cleared, for
 	// other boards and later ones. When it is empty, the board alone knows.
 	SeenFile string
@@ -172,6 +177,7 @@ func Run(opts Options) (*Choice, error) {
 	final, err := run(ctx, inMargins{model: m})
 	end()
 	m.refreshes.wait()
+	m.marks.wait()
 	m.calls.wait(opts.Late)
 	if err != nil {
 		return nil, err
@@ -217,6 +223,7 @@ type model struct {
 	providers []provider // as in Options.Providers
 	refreshes *refreshes // of their limits
 	calls     *calls     // of Options.Open and Options.Create
+	marks     *marks     // for Options.Mark
 	shown     string     // the name of the one that the user went to last, see cycle
 
 	categories []string          // as in Options.Categories
@@ -380,6 +387,7 @@ type (
 		err     error
 		of      *call
 	}
+	unmarkedMsg struct{ err error } // an error of Options.Mark that the user has yet to see
 	// notifiedMsg is the end of Options.Notify.
 	notifiedMsg struct {
 		key string // of the notice, as in needing
@@ -391,7 +399,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	m := model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, calls: &calls{}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns)), last: readView(opts.ViewFile)}
+	m := model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, calls: &calls{}, marks: &marks{}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns)), last: readView(opts.ViewFile)}
 	m.picked = m.last.card
 	if opts.From != nil {
 		m.cameFrom = opts.From()
@@ -664,6 +672,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if msg.err != nil && !errors.Is(msg.err, ErrNotGiven) {
 			m.cover(msg.err)
 		}
+	case unmarkedMsg:
+		m.cover(msg.err)
 	case hiddenMsg:
 		m.hiding = false
 		if msg.err != nil {
@@ -957,15 +967,21 @@ func (m *model) goWith(p project.Project) {
 //
 // A session that waits for nothing and does nothing is marked: an unread one as read, and an idle one
 // as unread. That goes for the selected one alone, and not for another tab of it.
-func (m *model) clear() {
+//
+// The command that it returns has Rex mark the panes of these tabs alike: as unread what needs the
+// user again, and as read what no longer does.
+func (m *model) clear() tea.Cmd {
 	p := m.selected()
 	if p == nil {
-		return
+		return nil
 	}
+	var tabs []session // those to mark in Rex
+	var needs bool     // whether as unread
 	s, isOpen := m.session(*p)
 	switch {
 	case isOpen && s.cleared:
-		for _, tab := range m.sharing(s) {
+		tabs, needs = m.sharing(s), true
+		for _, tab := range tabs {
 			m.seen.restore(tab)
 		}
 		// The user sees it on the board, so it is not news to give a notice of.
@@ -979,23 +995,27 @@ func (m *model) clear() {
 		}
 		m.report(m.name(*p)+" needs you again", nil)
 	case isOpen && s.state.clearable():
-		for _, tab := range m.sharing(s) {
+		tabs = m.sharing(s)
+		for _, tab := range tabs {
 			m.seen.clear(tab)
 		}
 		if s.state == stateCommit && s.did.Asks {
+			tabs = nil // they still need the user
 			m.report("the commit of "+m.name(*p)+" is cleared, and now it asks something; "+clearKey+" clears that too", nil)
 			break
 		}
 		m.report(m.name(*p)+" cleared until it says something new; "+clearKey+" takes that back", nil)
 	case isOpen && s.state == stateUnread:
+		tabs = []session{s}
 		m.seen.mark(s, true)
 		m.report(m.name(*p)+" marked as read; "+clearKey+" marks it as unread", nil)
 	case isOpen && s.state == stateIdle:
+		tabs, needs = []session{s}, true
 		m.seen.mark(s, false)
 		m.report(m.name(*p)+" marked as unread until you look at it; "+clearKey+" marks it as read", nil)
 	default:
 		m.report(m.name(*p)+" "+s.unmarked(isOpen), nil)
-		return
+		return nil
 	}
 	m.look()
 	// The view stays with the other cards of the filter while there are any, for the user to
@@ -1005,6 +1025,7 @@ func (m *model) clear() {
 		m.goWith(*p)
 	}
 	m.place(m.all)
+	return m.marks.owe(m.opts.Mark, tabs, needs)
 }
 
 // unmarked says why clearKey does nothing to a session.
