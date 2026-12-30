@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -76,7 +75,16 @@ func boardCmd() *cobra.Command {
 			if file, err := categoryFile(); err == nil {
 				opts.CategoryFile = file
 			}
-			var opened atomic.Value // what open said last, as a string
+			var late error
+			opts.Late = func(text string, err error) {
+				if on, ok := errors.AsType[boardError](err); ok {
+					err = on.err
+				}
+				late = errors.Join(late, err)
+				if text = strings.TrimSpace(text); text != "" {
+					fmt.Fprintln(cmd.OutOrStdout(), text)
+				}
+			}
 			watcher := new(rex.Watcher)
 			defer watcher.Close()
 			if rex.Available() {
@@ -116,7 +124,6 @@ func boardCmd() *cobra.Command {
 					if err != nil {
 						return "", onBoard(err, p)
 					}
-					opened.Store(out.String())
 					return out.String(), nil
 				}
 			}
@@ -125,11 +132,7 @@ func boardCmd() *cobra.Command {
 				return err
 			}
 			if choice == nil {
-				// A board that closes once it has opened something takes its footer with it.
-				if text, ok := opened.Load().(string); ok && once {
-					fmt.Fprint(cmd.OutOrStdout(), text)
-				}
-				return nil
+				return late
 			}
 			watcher.Close()
 			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
@@ -159,8 +162,18 @@ func providers() []board.Provider {
 
 // onBoard returns an error of open for the board, where the command that it advises is a key.
 func onBoard(err error, p project.Project) error {
-	return errors.New(strings.ReplaceAll(err.Error(), freshAdvice(p), "the R key starts a fresh one"))
+	return boardError{strings.ReplaceAll(err.Error(), freshAdvice(p), "the R key starts a fresh one"), err}
 }
+
+// boardError is an error in the words of the board. What it wraps has those of the command, for
+// when the board has closed.
+type boardError struct {
+	said string
+	err  error
+}
+
+func (e boardError) Error() string { return e.said }
+func (e boardError) Unwrap() error { return e.err }
 
 // withWorkers adds to each session the work that it handed to processes that Claude Code
 // does not run, as the worker store has it, after what Claude Code itself reports. A worker goes
@@ -207,7 +220,9 @@ func sessionOf(parent worker.Parent, sessions map[string]rex.OpenSession) (sessi
 
 // oneNotifier returns give for one board at a time: the first that has a notice to give, and
 // after it has closed the next that does. Every board that is up sees the same sessions, so
-// without it each of them would give the same notice.
+// without it each of them would give the same notice. The others get board.ErrNotGiven until that
+// board has given theirs, so that the next one gives what it left, and the record of what was
+// given keeps that one from giving any twice.
 func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 	var (
 		mu   sync.Mutex
@@ -215,6 +230,7 @@ func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 	)
 	return func(n board.Notice) error {
 		mu.Lock()
+		defer mu.Unlock()
 		// The lock is on a file. Once that is gone, as from a cache folder that was emptied,
 		// another board can have the lock on the file that takes its place.
 		if turn != nil && !inPlace(turn) {
@@ -224,17 +240,31 @@ func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 		if turn == nil {
 			held, err := lock.Try("notify")
 			if err != nil {
-				mu.Unlock()
 				return err
 			}
 			turn = held
 		}
-		mine := turn != nil
-		mu.Unlock()
-		if !mine {
+		all := givenNotices()
+		one, known := all[n.ID]
+		if turn == nil && !one.Over {
+			return board.ErrNotGiven
+		}
+		// One that is not over was begun by a board that has closed since. Its command goes on.
+		if known {
 			return nil
 		}
-		return give(n)
+		all[n.ID] = given{At: time.Now()}
+		all.keep()
+		mu.Unlock()
+		err := give(n)
+		mu.Lock()
+		if all = givenNotices(); err != nil {
+			delete(all, n.ID)
+		} else {
+			all[n.ID] = given{At: time.Now(), Over: true}
+		}
+		all.keep()
+		return err
 	}
 }
 

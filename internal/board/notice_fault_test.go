@@ -209,3 +209,56 @@ func TestClosingATwinGivesNoSecondNotice(t *testing.T) {
 		t.Errorf("there are %d notices for one approval, want 1", b.given)
 	}
 }
+
+// A notice that another board has the turn to give stays due, for longer than one that fails, and
+// is no error to show. It goes once some board has given it.
+func TestANoticeForAnotherBoardStaysDue(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	b := newNoticeBoard(t, Options{})
+	b.look(only("working", at.Add(-time.Minute)))
+	b.fails = ErrNotGiven
+	for range notifyTries + 2 {
+		b.look(only("blocked", at))
+		for _, one := range b.m.retries {
+			one.due = time.Time{}
+		}
+	}
+	if b.given != notifyTries+2 || b.m.failed || b.m.message != "" {
+		t.Fatalf("it was asked for %d times, and the board says %q", b.given, b.m.message)
+	}
+	b.fails = nil
+	b.look(only("blocked", at))
+	if b.look(only("blocked", at)); b.given != notifyTries+3 || len(b.m.retries) != 0 {
+		t.Errorf("once given, it was asked for %d times more", b.given-notifyTries-3)
+	}
+}
+
+// Two boards that look at their own times have one ID for a need, and another one for the next.
+func TestBoardsAgreeOnTheIDOfANotice(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	id := func(open map[string]rex.OpenSession, did claude.Activity) string {
+		b := newNoticeBoard(t, Options{})
+		b.did["s1"] = did
+		b.look(open)
+		for _, one := range b.m.needing() {
+			return one.ID
+		}
+		t.Fatal("nothing needs the user")
+		return ""
+	}
+	first := id(only("blocked", at), claude.Activity{})
+	if other := id(only("blocked", at.In(time.UTC)), claude.Activity{Title: "read later"}); other != first {
+		t.Errorf("one need is %q and %q", first, other)
+	}
+	if next := id(only("blocked", at.Add(time.Minute)), claude.Activity{}); next == first {
+		t.Errorf("two needs are both %q", next)
+	}
+	// Rex does not always say since when. What the session waits for tells two needs apart then.
+	asks := func(text string) string {
+		return id(only("done", time.Time{}), claude.Activity{Text: text, Asks: true})
+	}
+	one, again, two := asks("one?"), asks("one?"), asks("two?")
+	if one != again || one == two {
+		t.Error("without a time, the IDs do not go by the question")
+	}
+}

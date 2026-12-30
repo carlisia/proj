@@ -575,3 +575,84 @@ func TestWriteOfANoteThatChangesDuringEveryFlush(t *testing.T) {
 		t.Errorf("got %q, %v; added was %q", got, err, added)
 	}
 }
+
+// saveAs replaces the note as many editors do: with a new file that is renamed over it.
+func saveAs(t *testing.T, path, text string) {
+	t.Helper()
+	write(t, path+".new", text)
+	if err := os.Rename(path+".new", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A save that replaces the note, or first makes it, is kept when it comes just before the write
+// does, and so is a second one that comes while the first goes back.
+func TestWriteKeepsASaveThatReplacesTheNote(t *testing.T) {
+	const saved, later = "---\nstatus: active\n---\nsaved\n", "---\nstatus: active\n---\nlater\n"
+	for name, tt := range map[string]struct {
+		was  string // the note at first, or none
+		more bool   // whether the editor saves again
+		want string
+	}{
+		"replaced":       {"---\nstatus: active\n---\nold\n", false, "---\nstatus: done\n---\nsaved\n"},
+		"replaced twice": {"---\nstatus: active\n---\nold\n", true, "---\nstatus: done\n---\nlater\n"},
+		"made":           {"", false, "---\nstatus: done\n---\nsaved\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "README.md")
+			if tt.was != "" {
+				write(t, path, tt.was)
+			}
+			var before sync.Once
+			beforeRename = func() { before.Do(func() { saveAs(t, path, saved) }) }
+			swaps := 0
+			swap = func(a, b string) error {
+				if swaps++; swaps == 2 && tt.more {
+					saveAs(t, path, later)
+				}
+				return swapFiles(a, b)
+			}
+			t.Cleanup(func() { beforeRename, swap = func() {}, swapFiles })
+			err := writeFields(path, only(field{keyStatus, Done}))
+			if got := read(t, path); err != nil || got != tt.want {
+				t.Errorf("got %q, %v", got, err)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+				t.Errorf("%d files are in the folder, want the note alone", len(entries))
+			}
+		})
+	}
+}
+
+// A note that is taken away while a save goes back does not take that save with it.
+func TestSwapBackWithoutANote(t *testing.T) {
+	dir := t.TempDir()
+	path, tmp := filepath.Join(dir, "README.md"), filepath.Join(dir, ".proj-tmp")
+	write(t, path, "ours")
+	ours, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, tmp, "saved")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := swapBack(tmp, path, ours); err != nil || read(t, path) != "saved" {
+		t.Errorf("the path has %q, %v", read(t, path), err)
+	}
+}
+
+// A disk that offers no swap still takes a save, with the text that came in place at the end.
+func TestWriteWithoutASwap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "README.md")
+	write(t, path, "---\nstatus: active\n---\nold\n")
+	swap = func(string, string) error { return syscall.ENOTSUP }
+	var once sync.Once
+	beforeRename = func() { once.Do(func() { write(t, path, "---\nstatus: active\n---\nedited\n") }) }
+	t.Cleanup(func() { beforeRename, swap = func() {}, swapFiles })
+	err := writeFields(path, only(field{keyStatus, Done}))
+	if got := read(t, path); err != nil || got != "---\nstatus: done\n---\nedited\n" {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

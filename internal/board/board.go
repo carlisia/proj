@@ -3,6 +3,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"image/color"
 	"maps"
 	"os"
@@ -83,6 +84,11 @@ type Options struct {
 	// link it. It is nil for a board that cannot make one. It is never called concurrently.
 	Create func(New) (p project.Project, said string, err error)
 
+	// Late gets what Open or Create returned that the board did not show, because it closed first.
+	// Run calls it before it returns, one call at a time, and waits for what is under way for
+	// callsEnd at most: an error then says that there was no answer. It can be nil.
+	Late func(text string, err error)
+
 	// Hide hides the floating pane that the board is in, while the board goes on. It is nil for
 	// a board that is in none: escKey then does nothing, and the listing of the keys does not
 	// offer it for that. It is never called concurrently.
@@ -98,7 +104,8 @@ type Options struct {
 	Message func(session string) (string, error)
 
 	// Notify gives a notice outside the board, such as on a phone, when a session starts to
-	// need the user. It can be nil. It may be called concurrently.
+	// need the user. It can be nil. It may be called concurrently. ErrNotGiven leaves the notice to
+	// another board: this one asks again, until that has given it or the session needs nobody.
 	Notify func(Notice) error
 
 	// Once closes the board after Open succeeds. A board with Hide hides instead after a fresh
@@ -129,6 +136,7 @@ func Run(opts Options) (*Choice, error) {
 	final, err := run(ctx, inMargins{model: m})
 	end()
 	m.refreshes.wait()
+	m.calls.wait(opts.Late)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +180,7 @@ type model struct {
 
 	providers []provider // as in Options.Providers
 	refreshes *refreshes // of their limits
+	calls     *calls     // of Options.Open and Options.Create
 	shown     string     // the name of the one that the user went to last, see cycle
 
 	categories []string          // as in Options.Categories
@@ -258,7 +267,12 @@ type model struct {
 
 	message string
 	failed  bool
-	covered string // the message that an error stands in place of, see cover
+	covers  bool // whether that is an error which no key led to, see cover
+
+	// covered is the message that such an error stands in place of, and coveredFailed whether that
+	// is an error too.
+	covered       string
+	coveredFailed bool
 
 	// The last error of reading the projects, and of a look. It leaves the status bar when the
 	// next one of its kind succeeds.
@@ -297,6 +311,7 @@ type (
 		text     string
 		err      error
 		replaced bool // whether it is a fresh start, of a project that had a session
+		of       *call
 	}
 	hiddenMsg       struct{ err error } // what Options.Hide returned
 	loadProjectsMsg struct{}
@@ -311,7 +326,7 @@ type (
 )
 
 func newModel(opts Options) model {
-	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
+	return model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, calls: &calls{}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns))}
 }
 
 func (m model) Init() tea.Cmd {
@@ -561,7 +576,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.refreshed(msg)
 	case notifiedMsg:
 		m.notified(msg)
-		if msg.err != nil {
+		if msg.err != nil && !errors.Is(msg.err, ErrNotGiven) {
 			m.cover(msg.err)
 		}
 	case hiddenMsg:
@@ -583,14 +598,17 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 			m.seen.opened(s)
 		}
 		// The end of the board would cut off what is still being opened.
-		if msg.err == nil && m.opts.Once && m.opens == 0 {
-			if msg.replaced && m.opts.Hide != nil {
-				return m.hide()
-			}
-			return m, tea.Quit
+		closes := msg.err == nil && m.opts.Once && m.opens == 0
+		if closes && (!msg.replaced || m.opts.Hide == nil) {
+			return m, tea.Quit // which takes the footer with it, so what it says goes to Late
+		}
+		m.calls.shown(msg.of)
+		if closes {
+			return m.hide()
 		}
 	case createdMsg:
 		m.created(msg)
+		m.calls.shown(msg.of)
 	case tea.KeyPressMsg:
 		m.started, m.copying = true, nil
 		if m.helping {
@@ -959,10 +977,13 @@ func (m model) start(p project.Project, fresh bool) (model, tea.Cmd) {
 	m.report("opening "+m.name(p)+"...", nil)
 	m.opening = key(p)
 	m.opens++
-	open := m.opts.Open
+	open, all := m.opts.Open, m.calls
 	return m, func() tea.Msg {
-		text, err := open(choice.Project, choice.Fresh)
-		return openedMsg{key(choice.Project), text, err, choice.Fresh && choice.Project.Session != ""}
+		one := all.do(func() (string, error) { return open(choice.Project, choice.Fresh) })
+		if one == nil {
+			return nil
+		}
+		return openedMsg{key(choice.Project), one.text, one.err, choice.Fresh && choice.Project.Session != "", one}
 	}
 }
 
@@ -978,7 +999,7 @@ func (m model) hide() (model, tea.Cmd) {
 
 // report shows a message, which can have several lines, or an error, which is put on one.
 func (m *model) report(text string, err error) {
-	m.failed, m.covered = err != nil, ""
+	m.failed, m.covers, m.covered, m.coveredFailed = err != nil, false, "", false
 	if err != nil {
 		text = strings.ReplaceAll(err.Error(), "\n", " ")
 	}
@@ -991,18 +1012,22 @@ func (m *model) report(text string, err error) {
 }
 
 // cover shows an error that no key led to in place of the message, which comes back once the
-// error is taken down: the user may not have seen it yet.
+// error is taken down: the user may not have seen it yet. A message that is itself an error comes
+// back as one. An error that cover shows gives way to the next one for good.
 func (m *model) cover(err error) {
-	under := m.covered
-	if !m.failed {
-		under = m.message
+	under, failed := m.covered, m.coveredFailed
+	if !m.covers {
+		under, failed = m.message, m.failed
 	}
 	m.report("", err)
-	m.covered = under
+	m.covers, m.covered, m.coveredFailed = true, under, failed
 }
 
 // uncover takes down the message, and shows the one that it covered, if any.
-func (m *model) uncover() { m.message, m.failed, m.covered = m.covered, false, "" }
+func (m *model) uncover() {
+	m.message, m.failed = m.covered, m.coveredFailed
+	m.covers, m.covered, m.coveredFailed = false, "", false
+}
 
 // hush takes down the message, which the user has seen. One that came during a question was
 // not on screen, so it stays, and shows once that is answered.
@@ -1019,7 +1044,7 @@ func (m *model) outcome(last *string, err error) {
 		*last = m.message
 		return
 	}
-	if m.failed && m.message == *last {
+	if m.covers && m.message == *last {
 		m.uncover()
 	}
 	*last = ""

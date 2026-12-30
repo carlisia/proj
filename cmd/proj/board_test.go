@@ -481,9 +481,9 @@ func TestOneBoardGivesTheNotices(t *testing.T) {
 	given := map[string]int{}
 	board1 := oneNotifier(func(board.Notice) error { given["first"]++; return nil })
 	board2 := oneNotifier(func(board.Notice) error { given["second"]++; return nil })
-	for range 2 {
+	for _, id := range []string{"one", "two"} {
 		for _, give := range []func(board.Notice) error{board1, board2} {
-			if err := give(board.Notice{}); err != nil {
+			if err := give(board.Notice{ID: id}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -500,14 +500,14 @@ func TestOneBoardGivesTheNoticesAfterTheLockIsGone(t *testing.T) {
 	given := 0
 	give := func(board.Notice) error { given++; return nil }
 	board1, board2 := oneNotifier(give), oneNotifier(give)
-	both := func() {
+	both := func(id string) {
 		for _, give := range []func(board.Notice) error{board1, board2} {
-			if err := give(board.Notice{}); err != nil {
+			if err := give(board.Notice{ID: id}); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	both()
+	both("one")
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
@@ -515,8 +515,8 @@ func TestOneBoardGivesTheNoticesAfterTheLockIsGone(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(cache, "proj")); err != nil {
 		t.Fatal(err)
 	}
-	both()
-	both()
+	both("two")
+	both("three")
 	if given != 3 {
 		t.Errorf("two boards gave %d notices of 3", given)
 	}

@@ -38,6 +38,7 @@ type createdMsg struct {
 	project project.Project
 	said    string
 	err     error
+	of      *call
 }
 
 // ask asks for the title of a project to make from the selected session, or says why there is
@@ -130,10 +131,22 @@ func (m model) create() (model, tea.Cmd) {
 		return m, nil
 	}
 	m.naming.making = true
-	create, project := m.opts.Create, New{Title: strings.TrimSpace(asked.title), Category: asked.to, Session: s.claude, Dir: s.dir}
+	create, all, wanted := m.opts.Create, m.calls, New{Title: strings.TrimSpace(asked.title), Category: asked.to, Session: s.claude, Dir: s.dir}
 	return m, func() tea.Msg {
-		p, said, err := create(project)
-		return createdMsg{asked.key, p, said, err}
+		var made createdMsg
+		one := all.do(func() (string, error) {
+			p, said, err := create(wanted)
+			made = createdMsg{key: asked.key, project: p, said: said, err: err}
+			if p.Dir != "" {
+				return said, nil // which has the error
+			}
+			return said, err
+		})
+		if one == nil {
+			return nil
+		}
+		made.of = one
+		return made
 	}
 }
 

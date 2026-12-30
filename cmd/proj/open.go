@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -90,27 +89,36 @@ func open(out io.Writer, p project.Project, fresh bool) error {
 // Claude Code ended there, or a fresh session is wanted beside a resumed one, the way is clear
 // for another tab.
 func switchToStarting(out io.Writer, p project.Project, fresh bool) (bool, error) {
-	note, err := lock.Claimed(claimName(p), startup)
-	if err != nil || note == "" {
-		return false, err
+	session := p.Session
+	if fresh {
+		session = "" // the tab of the last one stays
 	}
-	pane, wasFresh := strings.CutPrefix(note, freshNote)
-	if !fresh || wasFresh {
-		if switched, err := rex.FocusRunning(pane); err != nil {
-			return false, fmt.Errorf("%s was just opened, but its tab could not be shown: %w", p.FullName(), err)
-		} else if switched {
-			fmt.Fprintf(out, "%s was just opened; switched to its tab\n", p.FullName())
-			return true, nil
+	for _, name := range claimNames(p, session) {
+		note, err := lock.Claimed(name, startup)
+		if err != nil {
+			return false, err
+		}
+		if note == "" {
+			continue
+		}
+		pane, wasFresh := strings.CutPrefix(note, freshNote)
+		if !fresh || wasFresh {
+			if switched, err := rex.FocusRunning(pane); err != nil {
+				return false, fmt.Errorf("%s was just opened, but its tab could not be shown: %w", p.FullName(), err)
+			} else if switched {
+				fmt.Fprintf(out, "%s was just opened; switched to its tab\n", p.FullName())
+				return true, nil
+			}
+		}
+		if err := lock.Release(name, note); err != nil {
+			return false, err
 		}
 	}
-	return false, lock.Release(claimName(p), note)
+	return false, nil
 }
 
 // freshNote marks the pane of a fresh session in the note of a claim.
 const freshNote = "fresh "
-
-// claimName is what keeps a project, or a session without one, from being opened twice.
-func claimName(p project.Project) string { return "open " + cmp.Or(p.Dir, p.Session) }
 
 func resume(out io.Writer, p project.Project) error {
 	if p.Session == "" {
@@ -169,7 +177,7 @@ func resumeSession(out io.Writer, p project.Project, session, note string) error
 	if cwd = p.Where(cwd); cwd == "" {
 		cwd = p.Cwd
 	}
-	return launch(out, p, cwd, note, []string{"claude", "--resume", session}, nil)
+	return launch(out, p, cwd, note, session, []string{"claude", "--resume", session}, nil)
 }
 
 // freshAdvice says how to go on without the recorded session.
@@ -215,7 +223,7 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 		command = append(command, fmt.Sprintf("Continue the work checkpointed in %q. Read that file first, "+
 			"then the files it points to as you need them.", p.Checkpoint))
 	}
-	return launch(out, p, cwd, note, command, func() error {
+	return launch(out, p, cwd, note, "", command, func() error {
 		_, err := project.Record(root, start, session, cwd, resumable)
 		return err
 	})
@@ -256,8 +264,9 @@ func argument(root string, p project.Project) string {
 const startup = 15 * time.Second
 
 // launch runs a command for a project in a new Rex tab, or in this terminal outside Rex. It
-// first calls before, which records a fresh session, unless it is nil.
-func launch(out io.Writer, p project.Project, cwd, note string, command []string, before func() error) error {
+// first calls before, which records a fresh session, unless it is nil. resumed is the session that
+// the command resumes, or empty for a fresh one.
+func launch(out io.Writer, p project.Project, cwd, note, resumed string, command []string, before func() error) error {
 	if info, err := os.Stat(cwd); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("its session ran in a folder that is gone; %s (%s)", freshAdvice(p), cwd)
@@ -267,19 +276,7 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}
 	if rex.Available() {
-		// A claim stands for as long as the run that made it waits for Rex, which can be longer
-		// than startup.
-		hold := startup
-		turn, err := lock.Try("opening " + claimName(p))
-		if err != nil {
-			return err
-		}
-		if turn == nil {
-			hold = math.MaxInt64
-		} else {
-			defer turn.Close()
-		}
-		err = lock.Claim(claimName(p), hold)
+		claims, err := claim(claimNames(p, resumed))
 		if taken, ok := errors.AsType[lock.Taken](err); ok {
 			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
 				p.FullName(), taken.Ago.Seconds(), math.Ceil(min(taken.Left, startup).Seconds()))
@@ -287,24 +284,25 @@ func launch(out io.Writer, p project.Project, cwd, note string, command []string
 		if err != nil {
 			return err
 		}
+		defer claims.close()
 		if before != nil {
 			if err := before(); err != nil {
-				_ = lock.Release(claimName(p), "")
+				claims.release()
 				return err
 			}
 		}
 		pane, err := rex.OpenTab(p.Name, cwd, note, command)
 		if err != nil {
-			// The claim starts anew, because Rex can fail to answer after it made the tab.
-			_ = lock.Note(claimName(p), "")
+			// The claims start anew, because Rex can fail to answer after it made the tab.
+			_ = claims.note("")
 			return fmt.Errorf("%w; if no tab appeared, try again in %.0f seconds", err, startup.Seconds())
 		}
-		claim := pane
+		tab := pane
 		if before != nil {
-			claim = freshNote + pane
+			tab = freshNote + pane
 		}
-		// Without the note, opening the project again has to wait until the claim ends.
-		_ = lock.Note(claimName(p), claim)
+		// Without the note, opening the project again has to wait until the claims end.
+		_ = claims.note(tab)
 		if err := rex.Show(pane); err != nil {
 			return fmt.Errorf("opened %s in a new tab; %w", p.FullName(), err)
 		}

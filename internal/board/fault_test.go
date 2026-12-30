@@ -245,3 +245,36 @@ func TestNoNoticeUntilAllIsLoaded(t *testing.T) {
 		t.Errorf("a session asks after that: notices for %q", got)
 	}
 }
+
+// The error of what the user did comes back once the errors of the looks and loads that came over
+// it are gone, and as an error. The next key takes it down.
+func TestAnErrorOutlastsThoseThatNoKeyLedTo(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	m = update(m, openedMsg{err: errors.New("no checkpoint")})
+	m = update(m, sessionsMsg{err: errors.New("rex ls: timed out")})
+	if !m.failed || m.message != "rex ls: timed out" {
+		t.Fatalf("while the look fails: %q, failed = %v", m.message, m.failed)
+	}
+	m = update(m, projectsMsg{err: errors.New("no folder"), edits: m.edits})
+	m = update(m, sessionsMsg{})
+	if m.message != "no folder" {
+		t.Fatalf("while the load fails: %q", m.message)
+	}
+	m = update(m, m.loadProjects()())
+	if !m.failed || m.message != "no checkpoint" {
+		t.Errorf("after both succeed: %q, failed = %v; want the error of the key", m.message, m.failed)
+	}
+	if m = press(m, "j"); m.failed || m.message != "" {
+		t.Errorf("after a key: %q, failed = %v", m.message, m.failed)
+	}
+}
+
+// An error of the user's own that reads like the one of the last look stays when a look succeeds.
+func TestTheSameErrorFromAKeyStays(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
+	fault := errors.New("rex: timed out")
+	m = update(update(m, sessionsMsg{err: fault}), openedMsg{err: fault})
+	if m = update(m, sessionsMsg{}); !m.failed || m.message != fault.Error() {
+		t.Errorf("%q, failed = %v; want the error of the key", m.message, m.failed)
+	}
+}

@@ -238,8 +238,27 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if !missing {
 		keepSigns(path, tmp)
 	}
-	if err := os.Rename(tmp, path); err != nil || missing {
-		return err == nil, err
+	if missing {
+		return putNew(tmp, path)
+	}
+	// Swapped, and not only renamed, the note that is replaced stays at tmp. When that is not the
+	// one that was read, a program has put another in its place since the comparison, as many
+	// editors save. It goes back to the path for the next try.
+	ours, err := os.Stat(tmp)
+	if err != nil {
+		return false, err
+	}
+	swapped := swap(tmp, path)
+	switch {
+	case errors.Is(swapped, fs.ErrNotExist):
+		return false, nil // somebody took the note away
+	case swapped != nil:
+		// A disk that offers no swap takes the rename, which goes over such a save.
+		if err := os.Rename(tmp, path); err != nil {
+			return false, err
+		}
+	case !sameFile(tmp, was):
+		return false, swapBack(tmp, path, ours)
 	}
 	// A program that writes the note in place can have done so since the comparison. Its text
 	// is in the file that was replaced, and goes back to the path for the next try.
@@ -251,11 +270,58 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if added, only := bytes.CutPrefix(late, data); only && appendTo(path, added) == nil {
 		return true, nil
 	}
+	if swapped == nil {
+		return false, swapBack(tmp, path, ours)
+	}
 	if err := replaceFile(tmp, late, mode, flush); err != nil {
 		return false, err
 	}
 	keepSigns(path, tmp)
 	return false, os.Rename(tmp, path)
+}
+
+// swap is swapFiles, for a test to have a disk that does not offer it.
+var swap = swapFiles
+
+// putNew puts the file at tmp where there was no note. A hard link, unlike a rename, never goes
+// over one that a program has made meanwhile, and false then says so.
+func putNew(tmp, path string) (done bool, err error) {
+	if os.Link(tmp, path) == nil {
+		return true, nil
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	// A disk without hard links takes the rename.
+	err = os.Rename(tmp, path)
+	return err == nil, err
+}
+
+// swapBack undoes a swap that put a file, ours, at the path and took the save of another program
+// to tmp. When a program has saved again since, the swap back takes that later save away, and so
+// on: it is over once what comes back to tmp is the file that the last swap put at the path. A path
+// that has no file by then, or a swap that fails, leaves the save to a rename, so it is not lost.
+func swapBack(tmp, path string, ours fs.FileInfo) error {
+	for put := ours; ; {
+		save, err := os.Stat(tmp)
+		if err != nil {
+			return err
+		}
+		if swap(tmp, path) != nil {
+			return os.Rename(tmp, path)
+		}
+		if back, err := os.Stat(tmp); err != nil || os.SameFile(back, put) {
+			return err
+		}
+		put = save
+	}
+}
+
+// sameFile reports whether an open file is the one at a path.
+func sameFile(path string, f *os.File) bool {
+	at, err := os.Stat(path)
+	held, errHeld := f.Stat()
+	return err == nil && errHeld == nil && os.SameFile(at, held)
 }
 
 // beforeRename runs when a write is about to replace the file, for a test to edit it then.

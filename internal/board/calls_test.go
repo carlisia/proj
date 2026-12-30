@@ -1,0 +1,122 @@
+package board
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
+)
+
+// lates has what a board that ended gave Options.Late, as "text/error".
+type lates []string
+
+func (l *lates) add(text string, err error) { *l = append(*l, fmt.Sprintf("%s/%v", text, err)) }
+
+// A board that quits waits for what it is opening, and hands on the outcome that it never showed.
+func TestQuittingWaitsForWhatIsBeingOpened(t *testing.T) {
+	for want, answer := range map[string]struct {
+		text string
+		err  error
+	}{"opened/<nil>": {"opened", nil}, "/no tab": {"", errors.New("no tab")}} {
+		begun, goOn := make(chan struct{}), make(chan struct{})
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{Open: func(project.Project, bool) (string, error) {
+			close(begun)
+			<-goOn
+			return answer.text, answer.err
+		}})
+		m, open := m.press(openKey)
+		go open()
+		<-begun
+		if _, quit := m.press(quitKey); quit == nil {
+			t.Fatal("q does not quit")
+		}
+		time.AfterFunc(20*time.Millisecond, func() { close(goOn) })
+		var got lates
+		if m.calls.wait(got.add); !slices.Equal(got, lates{want}) {
+			t.Errorf("the caller hears %q, want %q", got, want)
+		}
+	}
+}
+
+// What the board showed is not said again, and what had not begun when it quit does not begin.
+func TestQuittingLeavesTheRest(t *testing.T) {
+	opened := 0
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{Open: func(project.Project, bool) (string, error) {
+		opened++
+		return "opened", nil
+	}})
+	m, open := m.press(openKey)
+	m = update(m, open())
+	m, open = m.press(openKey)
+	var got lates
+	if m.calls.wait(got.add); len(got) != 0 {
+		t.Errorf("the caller hears %q again", got)
+	}
+	if msg := open(); msg != nil || opened != 1 {
+		t.Errorf("after the end %d were opened, with %v", opened, msg)
+	}
+}
+
+// A board that closes because it opened something takes its footer with it, so the caller says it.
+func TestClosingOnceOpenedHandsOnTheText(t *testing.T) {
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{Once: true, Open: func(project.Project, bool) (string, error) { return "opened", nil }})
+	m, open := m.press(openKey)
+	m, quit := m.handle(open())
+	if quit == nil {
+		t.Fatal("the board stays")
+	}
+	var got lates
+	if m.calls.wait(got.add); !slices.Equal(got, lates{"opened/<nil>"}) {
+		t.Errorf("the caller hears %q", got)
+	}
+}
+
+// An answer that never comes holds the terminal for callsEnd and no longer, and is reported.
+func TestQuittingGivesUpOnWhatHangs(t *testing.T) {
+	was := callsEnd
+	callsEnd = 20 * time.Millisecond
+	t.Cleanup(func() { callsEnd = was })
+	c, begun, goOn := &calls{}, make(chan struct{}), make(chan struct{})
+	defer close(goOn)
+	go c.do(func() (string, error) { close(begun); <-goOn; return "", nil })
+	<-begun
+	var failed []error
+	c.wait(func(_ string, err error) { failed = append(failed, err) })
+	if len(failed) != 1 || failed[0] == nil {
+		t.Errorf("the caller hears %v, want one error", failed)
+	}
+}
+
+// A project that is being made when the board quits comes with the line that says how to link it.
+func TestQuittingWaitsForAProjectThatIsMade(t *testing.T) {
+	for want, answer := range map[string]struct {
+		p    project.Project
+		said string
+		err  error
+	}{
+		"P-009 x is made, without its session/<nil>": {project.Project{Name: "P-009 x", Dir: "/w/P-009 x"}, "P-009 x is made, without its session", errors.New("read-only")},
+		"/no room": {project.Project{}, "", errors.New("no room")},
+	} {
+		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
+			Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+			Create:   func(New) (project.Project, string, error) { return answer.p, answer.said, answer.err },
+		})
+		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s9": {Label: "loose", State: "idle"}}})
+		m.naming = naming{key: key(m.sessions[0].target), from: "loose", title: "x"}
+		m, create := m.nameKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if create == nil {
+			t.Fatal("enter makes nothing")
+		}
+		create()
+		var got lates
+		if m.calls.wait(got.add); !slices.Equal(got, lates{want}) {
+			t.Errorf("the caller hears %q, want %q", got, want)
+		}
+	}
+}

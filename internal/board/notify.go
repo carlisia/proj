@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"errors"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,11 +10,16 @@ import (
 
 // Notice says that a session started to need the user.
 type Notice struct {
+	ID    string // the same on every board, and another one when the session needs the user anew
 	Name  string // of the project, or of the session when it belongs to none
 	State string // "needs you" for one that asks, "commit ready" or "failed"
 	Text  string // what Claude asks for, or the title of the commit; it can be empty
 	Count int    // how many sessions need the user now, this one included
 }
+
+// ErrNotGiven is what Options.Notify returns for a notice that another board has the turn to give,
+// and has not given yet.
+var ErrNotGiven = errors.New("another board has the turn to give notices")
 
 type notifiedMsg struct {
 	key string // of the notice, as in needing
@@ -48,6 +54,17 @@ func (m model) need(s session) string {
 	return id + "/" + string(s.reported)
 }
 
+// noticeID names what a session needs the user for by facts that every board finds alike: the
+// conversation, the state and when that was reported, or what it waits for where Rex does not say
+// when.
+func (s session) noticeID() string {
+	at := waitOf(s)
+	if !s.since.IsZero() {
+		at = s.since.UTC().Format(time.RFC3339Nano)
+	}
+	return s.claude + "/" + string(s.reported) + "/" + at
+}
+
 // needing returns what the open sessions need the user for, each under its name, see need.
 func (m model) needing() map[string]Notice {
 	found := map[string]Notice{}
@@ -58,7 +75,7 @@ func (m model) needing() map[string]Notice {
 			if s.state == stateAsks {
 				word = "needs you"
 			}
-			found[m.need(s)] = Notice{Name: s.target.Name, State: word, Text: s.asks()}
+			found[m.need(s)] = Notice{ID: s.noticeID(), Name: s.target.Name, State: word, Text: s.asks()}
 		}
 	}
 	for key, notice := range found {
@@ -114,8 +131,9 @@ func (m *model) notify() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// notified takes the answer of a notice's command. One that failed is due again later. An answer
-// that comes once the session needs the user for something else says nothing of that notice.
+// notified takes the answer of a notice's command. One that failed is due again later. One that is
+// for another board to give is due at the next look, for as long as it takes: that board can close
+// before it has given it. An answer that comes once the session needs the user for something else says nothing of that notice.
 func (m *model) notified(msg notifiedMsg) {
 	again := m.retries[msg.key]
 	if again == nil || again != msg.of {
@@ -123,6 +141,10 @@ func (m *model) notified(msg notifiedMsg) {
 	}
 	if msg.err == nil {
 		delete(m.retries, msg.key)
+		return
+	}
+	if errors.Is(msg.err, ErrNotGiven) {
+		again.flying, again.due = false, time.Now().Add(lookEvery/2)
 		return
 	}
 	again.tries++

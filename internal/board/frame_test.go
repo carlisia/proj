@@ -276,7 +276,7 @@ func TestCommitWithoutATitle(t *testing.T) {
 		cmd()
 	}
 	m = update(m, found)
-	if want := (Notice{Name: "P-001 a", State: "commit ready", Text: said, Count: 1}); notice != want {
+	if want := (Notice{ID: notice.ID, Name: "P-001 a", State: "commit ready", Text: said, Count: 1}); notice != want {
 		t.Errorf("the notice is %+v, want %+v", notice, want)
 	}
 	if row := listText(m); !strings.Contains(row, "$ commit ready  "+said) {
@@ -623,6 +623,9 @@ func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
 	}
 	send(map[string]string{"s1": "blocked", "s2": "blocked"})
 	want := Notice{Name: "P-002 b", State: "needs you", Text: "approve Bash: ls", Count: 2}
+	if len(got) == 1 {
+		want.ID = got[0].ID
+	}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("a second session needs you: %+v, want %+v", got, want)
 	}

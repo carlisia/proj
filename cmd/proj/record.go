@@ -80,8 +80,12 @@ func recordCmd() *cobra.Command {
 				}
 				// The tab of the session that this one replaces can still be starting, and opening
 				// the project would go there.
-				if note, err := lock.Claimed(claimName(p), startup); err == nil && note != "" && p.Session != session {
-					_ = lock.Release(claimName(p), note)
+				if p.Session != session {
+					for _, name := range claimNames(p, "") {
+						if note, err := lock.Claimed(name, startup); err == nil && note != "" {
+							_ = lock.Release(name, note)
+						}
+					}
 				}
 			} else if readme, err = project.Record(root, folder(args[0]), session, cwd, resumable); err != nil {
 				return err

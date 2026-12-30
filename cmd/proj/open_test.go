@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/carlisia/rex-proj/internal/project"
 )
 
 func TestOpenFailsWhenItCannotLook(t *testing.T) {
@@ -591,4 +593,60 @@ func TestHelpHasOneWordForEachThing(t *testing.T) {
 			t.Errorf("the help of open has no %q:\n%s", word, help)
 		}
 	}
+}
+
+// One conversation gets one tab, whatever way leads to it while that tab still starts.
+func TestOpenAgainByAnotherWay(t *testing.T) {
+	for name, ways := range map[string]func(w *world) (first, second project.Project, fresh bool){
+		"fresh, and then through a link": func(w *world) (project.Project, project.Project, bool) {
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(filepath.Dir(w.p.Dir), link); err != nil {
+				t.Fatal(err)
+			}
+			return w.p, w.load(filepath.Join(link, filepath.Base(w.p.Dir))), true
+		},
+		"from a second project of the session": func(w *world) (project.Project, project.Project, bool) {
+			twin := filepath.Join(filepath.Dir(w.p.Dir), "P-009 twin")
+			w.write(filepath.Join(twin, "README.md"), "---\nclaude_session: "+w.p.Session+"\n---\n")
+			return w.p, w.load(twin), false
+		},
+		"after a fresh start from a checkpoint in it": func(w *world) (project.Project, project.Project, bool) {
+			sub := filepath.Join(w.p.Dir, "2026-12-01")
+			w.write(filepath.Join(sub, "README.md"), "# Checkpoint\n")
+			return w.load(sub), w.p, true
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write(filepath.Join(w.fake, "tab"), "/bin/sh")
+			first, second, fresh := ways(w)
+			if err := w.open(first, fresh); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.open(second, false); err != nil {
+				t.Fatal(err)
+			}
+			if tabs := w.tabs(); len(tabs) != 1 {
+				t.Errorf("tabs = %q, want one", tabs)
+			}
+		})
+	}
+}
+
+// A claim that another run has leaves none behind, so that the project is not held for it.
+func TestClaimsAreAllOrNone(t *testing.T) {
+	newWorld(t)
+	held, err := claim([]string{"b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.close()
+	if _, err := claim([]string{"a", "b"}); err == nil {
+		t.Fatal("b was claimed twice")
+	}
+	free, err := claim([]string{"a"})
+	if err != nil {
+		t.Fatalf("a is still claimed: %v", err)
+	}
+	free.close()
 }
