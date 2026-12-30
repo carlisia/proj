@@ -1,8 +1,0 @@
-package project
-
-import "golang.org/x/sys/unix"
-
-// swapFiles has two files change places in one step.
-func swapFiles(a, b string) error {
-	return unix.Renameat2(unix.AT_FDCWD, a, unix.AT_FDCWD, b, unix.RENAME_EXCHANGE)
-}

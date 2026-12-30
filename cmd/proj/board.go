@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -96,9 +95,7 @@ func boardCmd() *cobra.Command {
 				}
 				opts.Activity = new(claude.Reader).Activity
 				opts.Message = claude.Message
-				if runtime.GOOS == "darwin" {
-					opts.Copy = toClipboard
-				}
+				opts.Copy = toClipboard
 				opts.Committed = new(commits).committed
 				opts.Providers = providers()
 				if notify != "" {

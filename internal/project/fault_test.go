@@ -11,8 +11,12 @@ import (
 	"time"
 )
 
-// Every writer changes a different property, so all of the changes must be there afterwards.
+// Every writer changes a different property, so all of the changes must be there afterwards. A
+// writer gives up after lock.Brief, which the flushes of two others on a slow disk can outlast, so
+// nothing is flushed here.
 func TestConcurrentWritesKeepEachOther(t *testing.T) {
+	syncFile = func(*os.File) error { return nil }
+	t.Cleanup(func() { syncFile = (*os.File).Sync })
 	root := t.TempDir()
 	dir := filepath.Join(root, "P-001 x")
 	for range 50 {

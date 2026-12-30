@@ -25,7 +25,7 @@ The two documents are written from the notes once the changes are put together, 
    git push origin v0.2.0
    ```
 
-The `release` workflow runs the checks on the tag, then [GoReleaser](https://goreleaser.com) builds `proj` for macOS and Linux (amd64 and arm64) and publishes a GitHub release with the archives, their checksums, and that section of the changelog. If a check fails, or the version has no section, nothing is published.
+The `release` workflow runs the checks on the tag, then [GoReleaser](https://goreleaser.com) builds `proj` for macOS (amd64 and arm64) and publishes a GitHub release with the archives, their checksums, and that section of the changelog. If a check fails, or the version has no section, nothing is published.
 
 ## Rules
 

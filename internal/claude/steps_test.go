@@ -43,7 +43,7 @@ func TestCommandLine(t *testing.T) {
 		"S=/tmp/x; W=/w\ngo -C $W test ./... | tail\nmore":         "go -C $W test ./... | tail",
 		"set -euo pipefail\n\ncd /w\nexport A=1 B='x; y'\nmake it": "make it",
 		"# Bake first.\nbake --hot":                                "bake --hot",
-		"CGO_ENABLED=0 GOOS=linux go build":                        "go build",
+		"CGO_ENABLED=0 GOOS=darwin go build":                       "go build",
 		`A="$(ls "x y" | head -1)" && echo "$A"`:                   `echo "$A"`,
 		"N=$(wc -l < $(pwd)/list); echo $N":                        "echo $N",
 		"D=/x \\\n  bake":                                          "bake",

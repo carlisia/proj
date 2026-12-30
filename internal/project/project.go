@@ -74,9 +74,6 @@ type Project struct {
 	// renamed. It is nil when that was not read.
 	folder fs.FileInfo
 
-	// made is when the folder was made, as born gives it.
-	made time.Time
-
 	Status string // empty when the project has none
 
 	// Rank orders projects, highest first. It is the project's number unless the README.md
@@ -524,8 +521,7 @@ func (p Project) Renamed() (Project, bool) {
 	// The folder itself decides, whatever its name is now and wherever it lies.
 	is := func(f folder) bool {
 		info, err := os.Stat(f.dir)
-		// A disk can give a new folder the number of one that is gone, but not its age.
-		return err == nil && p.folder != nil && os.SameFile(info, p.folder) && born(f.dir).Equal(p.made)
+		return err == nil && p.folder != nil && os.SameFile(info, p.folder)
 	}
 	if !slices.ContainsFunc(all, is) {
 		is = func(f folder) bool { return f.category == p.Category && number(f.name()) == number(p.Name) }
@@ -579,7 +575,6 @@ func Load(dir string) (Project, error) {
 	}
 	p := Project{Name: filepath.Base(dir), Dir: dir, Category: categoryOf(dir)}
 	p.folder, _ = os.Stat(dir)
-	p.made = born(dir)
 	p.Rank = float64(number(p.Name))
 	readme := filepath.Join(dir, readmeName)
 	data, err := os.ReadFile(readme)

@@ -13,7 +13,7 @@ builds:
     binary: proj
     env:
       - CGO_ENABLED=0
-    goos: [darwin, linux]
+    goos: [darwin]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     # No version here: Go stamps the tag into the binary, and "proj --version" reads it.

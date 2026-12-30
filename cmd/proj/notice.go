@@ -88,8 +88,8 @@ func runNotify(command string, n board.Notice) error { return notifyWithin(notif
 const watched = `(sleep "$1" & s=$!; trap 'kill $s' TERM; wait $s && kill -KILL 0) >/dev/null 2>&1 &
 sh -c "$2"; code=$?; kill $!; exit $code`
 
-// noticeText is how many bytes of what a session asks a notice's command gets at most. Linux
-// starts no command with a variable of 128 KiB.
+// noticeText is how many bytes of what a session asks a notice's command gets at most. macOS
+// starts no command whose arguments and environment take more than 1 MiB.
 const noticeText = 100 << 10
 
 func notifyWithin(limit time.Duration, command string, n board.Notice) error {

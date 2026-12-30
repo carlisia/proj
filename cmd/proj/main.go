@@ -70,7 +70,7 @@ Manages numbered project folders and the Claude Code sessions that work on them.
 A project is a plain folder for any type of file. Built for the Rex terminal.
 
 Requirements:
-  - macOS or Linux
+  - macOS
   - Claude Code, to open projects; other coding agents are not supported
 
 Optional:

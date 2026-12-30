@@ -72,7 +72,7 @@ esac
 `
 
 func TestNoticesHaveTheModulesOfEveryBinary(t *testing.T) {
-	for _, target := range []string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"} {
+	for _, target := range []string{"darwin/amd64", "darwin/arm64"} {
 		files := func() map[string]string {
 			return map[string]string{"bin/go": goCommand, "target": target, "goroot/LICENSE": "go\n", "both/LICENSE": "both\n"}
 		}
