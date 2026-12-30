@@ -68,12 +68,12 @@ export PATH="$HOME/go/bin:$PATH"
 export REXPROJ="$HOME/path/to/workspace"
 ```
 
-Projects live in `$REXPROJ/01 Projects/` (created on your first `proj new`), named `P-<number> <title>`. Folders in `01 Projects/x_inActive/` stay off the board, though `proj open` still finds them.
+Projects lie right in that folder, named `P-<number> <title>`. Those in its `x_inActive/` stay off the board, though `proj open` still finds them.
 
-To keep kinds of projects apart, file them under **categories**: folders of your own in `01 Projects/`, each with project numbers and an `x_inActive/` of its own.
+To keep kinds of projects apart, file them under **categories**: folders of your own in your workspace, each with project numbers and an `x_inActive/` of its own.
 
 ```text
-01 Projects/
+workspace/
   personal/
     P-001 Garden shed/
     x_inActive/
@@ -81,7 +81,7 @@ To keep kinds of projects apart, file them under **categories**: folders of your
     P-001 Website newsletter/
 ```
 
-Any folder in `01 Projects/` is a category, unless its name starts as a project's does (`P-` and a number) or with a dot, or is `x_inActive`. So make a folder there, or run `proj new` in a terminal and pick `a new category`. Without one, everything works as if there were no categories.
+Any folder in your workspace is a category, unless its name starts as a project's does (`P-` and a number), with a dot or with an underscore, or is `x_inActive`. A notes vault can keep its attachments in `_meta`, for example. To make a category, make a folder there, or run `proj new` in a terminal and pick `a new category`. Without one, everything works as if there were no categories.
 
 Create your first project:
 
@@ -123,7 +123,7 @@ It ends with what only you can take away: `REXPROJ`, `PROJ_NOTIFY` and the folde
 - **`proj move` details:** The project keeps its title, status, session and checkpoint, and an inactive one stays inactive. A project in no category is refused: drag its folder into one, which keeps its number. The folder is renamed on disk, so a link that spells out the old folder breaks. An open session of the project still has the old folder, and a file that it writes there can make that folder again. In Rex the command says so first (`Its session is open: close it first.`), and then moves the project all the same: close the session, or tell it the new folder. A project that is itself a link to a folder somewhere else is refused when the link would not lead to that folder from its new place: move it by hand.
 - **`proj categories` details:** Has a line for each category, in the order of the board, after a line of headings. `PROJECTS` counts those on the board and `INACTIVE` those in its `x_inActive/`; `SEEN` is `last` for the one that the board showed last, or the first when it has shown none, or every one when it showed `All`, and `-` for the others. Projects beside the categories are `in no category`, and so are those in an `x_inActive/` beside them. The columns are at least two spaces apart. In a workspace without categories it prints a note alone, to standard error.
 - **`proj new` details:** Quotes around `TITLE` are only needed for characters the shell interprets (such as `&`). Concurrent `proj new` calls safely receive distinct numbers.
-- **A project that was moved or renamed:** Its session opens again, also when it was started in the project's own folder: Claude Code then resumes it in the folder that the project has now. When the folder that is gone was somewhere else, such as a removed worktree with the project's number, `proj open` says so and starts nothing.
+- **A project that was moved or renamed:** Its session opens again, also when it was started in the project's own folder: Claude Code then resumes it in the folder that the project has now. That holds for moves within your workspace. If you move the workspace itself and point `REXPROJ` at its new place, a session that ran in its project's own folder does not open: `proj open` names the folder that is gone, and `--fresh` starts a new session in the project's folder. When the folder that is gone was somewhere else, such as a removed worktree with the project's number, `proj open` says so and starts nothing.
 - **A project that cannot be read:** One `README.md` that cannot be read stops `proj open` and `proj record` for its own project alone, with an error that names it. Every other project works as usual.
 - **Duplicate-open guard:** Running `proj open` while a project's Rex tab is still starting switches to that tab so a session never runs twice. If Rex hasn't reported the tab ID yet, re-opening is blocked for 15 seconds, or for as long as Rex takes to make the tab if that is longer.
 - **Exit behavior:** Rex tabs close automatically when Claude Code exits cleanly. On error, a shell stays open with the failure output above it.
@@ -206,7 +206,7 @@ Then type it in the session you want to keep:
 | `/proj 26 the parser bug` | The same, with the checkpoint focused on the parser bug |
 | `/proj 26 minimal`        | The same, with `README.md` alone                        |
 
-If it isn't clear which project you mean, Claude asks before it writes anything. Running it again updates the checkpoint and keeps the sections you added to it. In Rex, the session's tab takes the name of the project's folder. It only runs when you type it, or answer `s` when the board asks about closing its tab, and it creates `$REXPROJ/01 Projects` if that is missing.
+If it isn't clear which project you mean, Claude asks before it writes anything. Running it again updates the checkpoint and keeps the sections you added to it. In Rex, the session's tab takes the name of the project's folder. It only runs when you type it, or answer `s` when the board asks about closing its tab. When the folder that `REXPROJ` names is not there, it stops and says so.
 
 ## Board
 
