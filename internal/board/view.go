@@ -253,7 +253,12 @@ func (m model) hints() []hint {
 		}
 	case aimInput:
 		keys = aimKeys
-		if m.aimed.fresh {
+		if tab := m.aimed.tab; tab != nil {
+			keys = closeKeys
+			if !tab.offers {
+				keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == saveKey })
+			}
+		} else if m.aimed.fresh {
 			keys = freshKeys
 		} else if m.aimed.to == "" {
 			keys = inactiveKeys
@@ -327,6 +332,10 @@ func (m model) shownKeys() []shortcut {
 	lead := upTo(most, leadKeys)
 	if does, rank := m.clears(); does != "" && most > 0 {
 		keys = slices.Insert(slices.Clone(keys), 0, shortcut{clearKey, does, rank})
+	}
+	if does := m.closes(); does != "" && len(lead) == len(leadKeys) {
+		at := slices.IndexFunc(keys, func(k shortcut) bool { return slices.Contains(rightKeys, k.press) })
+		keys = slices.Insert(slices.Clone(keys), at, shortcut{closeKey, does, closeRank})
 	}
 	room := m.width
 	for _, k := range lead {

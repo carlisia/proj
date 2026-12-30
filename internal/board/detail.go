@@ -323,6 +323,7 @@ func (m model) whereabouts(s session, width int) string {
 // detailButtons are the keys that act on the session of the detail, in a line of a width under its
 // name. The first is that of its card, or one that opens a session which waits for nothing. The last
 // leads to the card of its project, or makes one for a session of no project.
+// Where there is room beside those, one more asks whether to close its tab.
 func (m model) detailButtons(s session, width int) actions {
 	buttons := actions{m.openAction(cmp.Or(s.button(), openButton))}
 	// R starts the project of a session fresh. A session of no project has nothing to start.
@@ -344,6 +345,13 @@ func (m model) detailButtons(s session, width int) actions {
 		buttons = m.withLast(buttons, viewKey, "Project", width)
 	case m.canName(s):
 		buttons = m.withLast(buttons, newKey, "New project", width)
+	}
+	switch {
+	case m.opts.CloseTab == nil:
+	case m.saves(s):
+		buttons = m.withLast(buttons, closeKey, "Keep the tab", width)
+	default:
+		buttons = m.withLast(buttons, closeKey, "Close the tab", width)
 	}
 	return buttons
 }

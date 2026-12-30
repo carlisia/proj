@@ -310,11 +310,17 @@ func (m *model) aimInactive() {
 // what a narrow terminal cuts off.
 func (m model) asking() []string {
 	p := m.card()
-	if m.aimed.fresh {
+	switch {
+	case m.aimed.fresh:
 		p = m.starts()
+	case m.aimed.tab != nil:
+		p = m.selected()
 	}
 	if p == nil || key(*p) != m.aimed.key {
 		return nil
+	}
+	if m.aimed.tab != nil {
+		return m.aimed.tab.lines(m)
 	}
 	width := max(1, m.width)
 	asks, does := m.aimed.question(ansi.Truncate(m.name(*p), width, cutMark))
@@ -322,14 +328,19 @@ func (m model) asking() []string {
 	if _, isOpen := m.session(*p); isOpen && !m.aimed.fresh {
 		spans = append(spans, span{" Its session is open: close it first.", normal})
 	}
-	wrapped, most := wrapSpans(append(spans, span{does, dim}), width), m.mostLines()
+	return m.fitted(wrapSpans(append(spans, span{does, dim}), width))
+}
+
+// fitted are the lines of a question as the footer has them, as many as there is room for.
+func (m model) fitted(wrapped [][]span) []string {
+	most := m.mostLines()
 	if len(wrapped) > most {
 		wrapped = wrapped[:most]
 		wrapped[most-1] = append(wrapped[most-1], span{cutMark, dim})
 	}
 	lines := make([]string, len(wrapped))
 	for i, line := range wrapped {
-		lines[i] = row(width, nil, line, nil)
+		lines[i] = row(max(1, m.width), nil, line, nil)
 	}
 	return lines
 }
@@ -358,11 +369,15 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 	switch {
 	case aimed.key == "":
 		return nil, false
+	case aimed.tab != nil && (key == openKey || key == saveKey && aimed.tab.offers):
+		*m, cmd = m.closeAsked(aimed, key == saveKey)
+	case aimed.tab != nil && key == saveKey:
+		m.aimed = aimed // there is no offer, so the question still stands
 	case key == openKey && aimed.fresh:
 		*m, cmd = m.startAsked(aimed)
 	case key == openKey:
 		m.moveTo(aimed)
-	case key == moveToKey && !aimed.fresh:
+	case key == moveToKey && !aimed.fresh && aimed.tab == nil:
 		m.aim(aimed.to)
 	case key != escKey:
 		return nil, false
@@ -370,12 +385,15 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 	return cmd, true
 }
 
-// aim is what the user is asked about a project: a move to another category, or a fresh start.
+// aim is what the user is asked about a project: a move to another category, a fresh start, or
+// whether to close the tab of its session, which can be one of no project.
 // It is zero for no question.
 type aim struct {
 	key   string // of the project
 	to    string // the category, empty to make the project inactive
 	fresh bool   // whether it is a fresh start, and no move
+
+	tab *closing // what is asked about the tab of its session, or nil for one of the others
 }
 
 // startAsked starts a project fresh once the user has said yes, as long as it is still the one

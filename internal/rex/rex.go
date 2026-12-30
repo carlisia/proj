@@ -23,7 +23,7 @@ import (
 // errNotFound means that Rex has no such Rex session or pane.
 var errNotFound = errors.New("not found")
 
-// ErrClosed is the error of Focus for a session whose pane is gone by now.
+// ErrClosed is the error of Focus, of CloseTab and of Type for a session whose pane is gone by now.
 var ErrClosed = errors.New("the tab has closed")
 
 // Available reports whether this process runs in a Rex terminal.
@@ -57,6 +57,13 @@ type OpenSession struct {
 	Message string
 
 	Since time.Time // when the state was reported
+
+	// Beside is what else is in its tab: the other panes there, by their IDs. The pane of this
+	// process is none of them, and neither is a floating board.
+	Beside []string
+
+	// WithBoard is whether the pane of this process is in its tab.
+	WithBoard bool
 
 	// Workers is what the session has running apart from its own turn, such as a server that it
 	// started. They can outlast its turn.
@@ -143,6 +150,17 @@ local function reporting(records)
   return found, pid
 end
 
+-- floating returns the panes that are in floating layers.
+local function floating(view)
+  local found = {}
+  for _, w in ipairs(view and view.windows or {}) do
+    for _, layer in ipairs(w.layers or {}) do
+      for _, b in ipairs(layer.kind == "floating" and layer.blocks or {}) do found[b.block_id] = true end
+    end
+  end
+  return found
+end
+
 -- hidden tells whether a pane does not show in its tab: it is in a floating layer that is
 -- minimized, or another floating layer or a zoomed pane is over it. The layers of a tab go from
 -- the back to the front.
@@ -205,9 +223,19 @@ for _, s in ipairs(sessions) do
       end
     end
   end
+  local floats = floating(view)
   for i = first, #panes do
-    panes[i].here = here
-    panes[i].on_board = boards[focused[panes[i].window_id]] or false
+    local pane, beside = panes[i], {}
+    pane.here = here
+    pane.on_board = boards[focused[pane.window_id]] or false
+    for _, b in ipairs(list.blocks or {}) do
+      if b.window_id == pane.window_id and b.block_id == rex.args.here then
+        pane.with_board = true
+      elseif b.window_id == pane.window_id and b.block_id ~= pane.block_id and not (boards[b.block_id] and floats[b.block_id]) then
+        beside[#beside + 1] = b.block_id
+      end
+    end
+    pane.beside = #beside > 0 and beside or nil
   end
 end
 -- An empty table would become {} instead of [].
@@ -267,6 +295,10 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 			Hidden  bool   `json:"hidden"`
 			OnBoard bool   `json:"on_board"`
 			PID     int    `json:"pid"`
+
+			Beside    []string `json:"beside"`
+			WithBoard bool     `json:"with_board"`
+
 			Records []struct {
 				ID      string    `json:"id"`
 				State   string    `json:"state"`
@@ -290,7 +322,7 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: claude.OneLine(given(f.Label, f.ID)), PID: f.PID}
+		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: claude.OneLine(given(f.Label, f.ID)), PID: f.PID, Beside: f.Beside, WithBoard: f.WithBoard}
 		if open.Label == "" {
 			open.Dir = claude.DirOf(f.PID)
 		}
@@ -439,6 +471,9 @@ type process struct {
 		Name string `json:"argv0"`
 		PID  int    `json:"pid"`
 	} `json:"child"`
+	Front *struct {
+		PID int `json:"pid"`
+	} `json:"foreground"` // the first process of the group that gets the keys
 	Exit *struct{} `json:"last_exit"`
 }
 

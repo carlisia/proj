@@ -20,14 +20,16 @@ const (
 	approveButton = " Approve "
 	signInButton  = " Sign in "
 	commitButton  = " Commit "
-	openButton    = " Open "  // of a session that failed, and in the detail of one that waits for nothing
-	workerMark    = "& "      // goes before a worker of a session
-	minTitleWidth = 12        // that the state leaves to the title of a card on the same line
-	cardEdge      = 2         // columns on each side of the text of a card or a line: its outline, and a space
-	folderMark    = "/"       // ends the name of a folder on a card, which tells it from a title
-	branchMark    = "@ "      // goes before the name of a branch on a card
-	clearedNote   = "cleared" // goes beside the state of a session that the user cleared
-	waitsNote     = " waits"  // goes after the name of a worker that waits
+	openButton    = " Open "                    // of a session that failed, and in the detail of one that waits for nothing
+	workerMark    = "& "                        // goes before a worker of a session
+	minTitleWidth = 12                          // that the state leaves to the title of a card on the same line
+	cardEdge      = 2                           // columns on each side of the text of a card or a line: its outline, and a space
+	folderMark    = "/"                         // ends the name of a folder on a card, which tells it from a title
+	branchMark    = "@ "                        // goes before the name of a branch on a card
+	clearedNote   = "cleared"                   // goes beside the state of a session that the user cleared
+	savesNote     = "closes after a checkpoint" // the same, of one whose tab does
+	closesNote    = "closes"                    // savesNote on a card
+	waitsNote     = " waits"                    // goes after the name of a worker that waits
 )
 
 // asked has the button of a card whose session asks, by what it waits for.
@@ -58,7 +60,9 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 	badge := s.state.traits()
 	word := span{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}
 	status := []span{word}
-	if s.cleared { // before the state, which stays where it is on every card
+	if m.saves(s) {
+		status = append([]span{{closesNote + "  ", muted}}, status...)
+	} else if s.cleared { // before the state, which stays where it is on every card
 		status = append([]span{{clearedNote + "  ", muted}}, status...)
 	}
 	if at := s.stateSince(); !at.IsZero() {

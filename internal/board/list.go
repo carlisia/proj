@@ -354,11 +354,14 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 }
 
 // nameSpans is the name of a session on its row, in a room, and after it what runs beside the
-// session, and that the user cleared it or that the board does not know its state. The name is
+// session, and that the user cleared it or that the board does not know its state, or that its
+// tab closes once it has saved a checkpoint. The name is
 // cut first, down to minNameWidth.
 func (m model) nameSpans(s session, room int) []span {
 	var note []span
 	switch {
+	case m.saves(s):
+		note = []span{{"  " + savesNote, m.muted()}}
 	case s.cleared && !s.state.needsYou():
 		note = []span{{"  " + clearedNote, m.muted()}}
 	case s.state.traits().group == groupUnknown:

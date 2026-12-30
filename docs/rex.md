@@ -25,6 +25,26 @@ Rex reports neither which app is in front on the Mac nor when a key or the mouse
 
 A pane has a label of its own beside that of its tab, and the board reads the pane's. In Rex 1.0.1 a pane that nobody named has the label `shell`, also when it runs a command and when its tab has a name, and one whose label was taken away has `Block` and the last eight digits of its ID (`Block 89abcdef`). `rex.OpenSession.Label` is empty for both, and the board then names the session by itself. A pane that somebody names `shell` looks the same as one that nobody named.
 
+## Closing a tab
+
+`rex window close` and `session.close_window` ask nothing, whatever runs in the tab, and return once its panes have closed.
+
+- Each program there gets a SIGHUP. One that has not ended a second later is killed, so a call for a tab with such a program takes a second.
+- A close goes through once Rex has it, also when the caller ends before the answer: a board can close the tab that it is in.
+- The last tab of a Rex session can close. The Rex session stays, without a tab.
+- `session.attach` comes first for a tab of another Rex session. A tab that is gone gives `not_found`.
+- An undo is only for the client that closed the tab, and so of no use to a command that ends.
+
+## Typing in a pane
+
+`CloseTab`, `Prompt` and `Type` in `internal/rex/tab.go` rest on these.
+
+- The method `write` of a terminal types text as it is, and `"\r"` is the enter key. Rex does not say what became of it, so `Type` reads the screen before it presses enter.
+- `format` with `vt` gives the text of a terminal with its colors, from the start of what was scrolled away. What `max_bytes` cuts off is there under an ID for `blob_read`, which takes an offset, so the end of a long one is cheap to read.
+- `process` has a `foreground`: the first process of the group that gets the keys. Claude Code that was started by a shell which waits for it is in the group of that shell, so its own process ID is not the one there.
+- Rex does not know of the prompt of Claude Code. It is on the screen between two lines of `─`, after a `❯`. Dim text there is a suggestion, and nothing that the user typed. A question to choose from has no such box, and neither has a shell.
+- With the keys of vim, a letter is a command unless the line under the box says `-- INSERT --`. A setting of Claude Code can hide that, and the board then types nothing.
+
 ## Answers
 
 - `rex window new --json` names the window and its panes, but not the Rex session. `rex block inspect PANE --json` gives both, and exits 3 once the pane has closed.

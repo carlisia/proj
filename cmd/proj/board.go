@@ -89,6 +89,9 @@ func boardCmd() *cobra.Command {
 						return withWorkers(store, found)
 					}
 				}
+				opts.CloseTab, opts.Unsent = closeTab, unsent
+				saver := newSaver(root, watcher.OpenSessions)
+				opts.Unsaved, opts.Save = saver.unsaved, saver.save
 				opts.Rounded = true
 				if floating {
 					opts.Hide = func() error { return rex.Hide(floatLabel) }

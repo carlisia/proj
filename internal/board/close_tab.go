@@ -1,0 +1,458 @@
+package board
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/rex"
+)
+
+// closing is what the user is asked about a tab before it closes: the tab as it was when the
+// question came up. The question stays as it is, and what changed since is looked up once more
+// before the tab closes.
+type closing struct {
+	was  session
+	name string // that the question gives the session
+
+	// unsent is the text in the prompt that the user did not send, and isRead whether the prompt
+	// could be read. Until the reading is back, both are as for a prompt that cannot be read.
+	unsent string
+	isRead bool
+
+	// checkpoint is what the question says of the checkpoint of the project, or empty while that is
+	// not known and for a session of no project. offers is whether saveKey saves one first.
+	checkpoint string
+	offers     bool
+}
+
+// tabClosing is a tab that closes, or that does once its session has saved a checkpoint.
+type tabClosing struct {
+	name   string
+	cancel context.CancelFunc // calls off the wait for a checkpoint, or nil where there is none
+}
+
+type (
+	// closedMsg is the end of Options.CloseTab, or of the wait before it.
+	closedMsg struct {
+		tab    *tabClosing
+		was    session
+		of     *call
+		closed bool // whether the tab is gone, else of says why it is not
+	}
+	// unsavedMsg is what Options.Unsent and Options.Unsaved returned for a session.
+	unsavedMsg struct {
+		asked   *closing
+		unsent  string
+		isRead  bool
+		checked bool // whether Options.Unsaved was asked
+		unsaved bool
+		err     error
+	}
+)
+
+// askClose asks whether to close the tab of the selected session, or says why there is none to
+// close. While its session saves a checkpoint first, it calls that off instead.
+func (m model) askClose() (model, tea.Cmd) {
+	if m.opts.CloseTab == nil {
+		m.report("this board cannot close a tab", nil)
+		return m, nil
+	}
+	p := m.selected()
+	if p == nil {
+		return m, nil
+	}
+	if m.looked == nil {
+		m.report("the board does not know the open sessions yet", nil)
+		return m, nil
+	}
+	s, isOpen := m.session(*p)
+	if !isOpen {
+		m.report(m.name(*p)+" has no open session, so it has no tab to close", nil)
+		return m, nil
+	}
+	if tab := m.closings[s.pane]; tab != nil {
+		if tab.cancel == nil {
+			m.report("closing the tab of "+tab.name+"...", nil)
+			return m, nil
+		}
+		tab.cancel()
+		m.forget(s.pane)
+		m.report("called off: the tab of "+tab.name+" stays open; a checkpoint that has begun goes on", nil)
+		return m, nil
+	}
+	asked := &closing{was: s, name: s.name}
+	if !isNoProject(s.project) {
+		asked.name = m.name(s.project)
+	}
+	m.aimed = aim{key: key(*p), tab: asked}
+	return m, m.unsavedOf(asked)
+}
+
+// unsavedOf finds out what the question says of the prompt and of the checkpoint. The question is
+// up meanwhile.
+func (m model) unsavedOf(asked *closing) tea.Cmd {
+	unsent, unsaved, s := m.opts.Unsent, m.opts.Unsaved, asked.was
+	if isNoProject(s.project) {
+		unsaved = nil
+	}
+	if unsaved != nil {
+		if why := s.takesNothing(); why != "" {
+			asked.checkpoint, unsaved = byHand(why), nil
+		}
+	}
+	if unsent == nil && unsaved == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := unsavedMsg{asked: asked}
+		if unsent != nil {
+			text, err := unsent(s.open)
+			msg.unsent, msg.isRead = text, err == nil
+		}
+		if unsaved != nil {
+			msg.checked = true
+			msg.unsaved, msg.err = unsaved(s.open, s.project)
+		}
+		return msg
+	}
+}
+
+func byHand(why string) string {
+	return "To save a checkpoint first, run /proj there yourself: " + why + "."
+}
+
+// takesNothing says why nothing may be typed in a session, or is empty for one whose turn is over.
+// What it started still reports to it, so it counts as at work until that is over too.
+func (s session) takesNothing() string {
+	switch {
+	case s.reported == stateWorking || s.running+s.waiting > 0:
+		return "it is at work"
+	case s.reported == stateAsks && !s.offers():
+		return "it waits for your answer"
+	case s.reported == stateFailed:
+		return "its last turn failed"
+	case s.reported.traits().group == groupUnknown:
+		return "the board does not know what it does"
+	}
+	return ""
+}
+
+// unsaved puts what is not saved in the question that it was looked up for.
+func (m *model) unsaved(msg unsavedMsg) {
+	if m.aimed.tab != msg.asked {
+		return
+	}
+	now := *msg.asked
+	now.unsent, now.isRead = msg.unsent, msg.isRead
+	switch {
+	case !msg.checked:
+	case msg.err != nil && msg.unsent != "":
+		now.checkpoint = "To save a checkpoint first, send or clear that text and run /proj there yourself."
+	case msg.err != nil:
+		now.checkpoint = byHand(msg.err.Error())
+	case !msg.unsaved:
+		now.checkpoint = "Its checkpoint is up to date."
+	case now.was.project.Checkpoint == "":
+		now.checkpoint, now.offers = "It has no checkpoint: "+saveKey+" saves one first.", true
+	default:
+		now.checkpoint, now.offers = "It said more since its checkpoint: "+saveKey+" saves one first.", true
+	}
+	m.aimed.tab = &now
+}
+
+// question is what the board asks about a tab: its name first, and then what closing it takes away,
+// in the order of what matters most, for the end is what a small terminal has no room for. The name
+// is cut to a room.
+func (c closing) question(room int) (asks, loses string) {
+	s := c.was
+	asks = "close the tab of " + ansi.Truncate(c.name, room, cutMark) + "?"
+	if s.tab != "" {
+		asks = "close the tab " + s.tab + " of " + ansi.Truncate(c.name, room, cutMark) + "?"
+	}
+	var says []string
+	if c.unsent != "" { // first, as nothing brings it back
+		says = append(says, "The unsent text in its prompt is lost.")
+	}
+	if s.busy() {
+		says = append(says, "It is at work.")
+	}
+	if runs := s.runs(); runs != "" {
+		says = append(says, "It still runs "+runs+".")
+	}
+	switch n := len(s.open.Beside); {
+	case n == 1:
+		says = append(says, "Another pane in the tab closes too.")
+	case n > 1:
+		says = append(says, fmt.Sprintf("%d other panes in the tab close too.", n))
+	}
+	switch {
+	case s.cleared:
+	case s.reported == stateAsks:
+		says = append(says, "It asks you something.")
+	case s.reported == stateCommit:
+		says = append(says, "Its commit is not made yet.")
+	}
+	if s.open.WithBoard {
+		says = append(says, "This board closes too.")
+	}
+	if c.checkpoint != "" {
+		says = append(says, c.checkpoint)
+	}
+	for _, one := range says {
+		loses += " " + one
+	}
+	return asks, loses
+}
+
+// runs counts the workers and the shells of a session that have not ended, or is empty for none.
+func (s session) runs() string {
+	count := func(n int, what string) string {
+		switch n {
+		case 0:
+			return ""
+		case 1:
+			return "1 " + what
+		}
+		return fmt.Sprintf("%d %ss", n, what)
+	}
+	workers, shells := s.unended()
+	return strings.Join(slices.DeleteFunc([]string{count(workers, "worker"), count(shells, "shell")}, func(one string) bool { return one == "" }), " and ")
+}
+
+func (s session) unended() (workers, shells int) {
+	for _, w := range s.workers {
+		switch {
+		case workerState(w) == stateIdle:
+		case w.Shell:
+			shells++
+		default:
+			workers++
+		}
+	}
+	return workers, shells
+}
+
+// lines are the question as the footer has it.
+func (c closing) lines(m model) []string {
+	width, most := max(1, m.width), m.mostLines()
+	const least = 12 // columns that the name keeps
+	var wrapped [][]span
+	for room := width; ; room = max(least, room-4) {
+		asks, loses := c.question(room)
+		wrapped = wrapSpans([]span{{asks, bold}, {loses, normal}}, width)
+		if len(wrapped) <= most || room == least {
+			break
+		}
+	}
+	return m.fitted(wrapped)
+}
+
+// gains says what a session has now that closing its tab would take away and that the question did
+// not name, or is empty.
+func (s session) gains(now session) string {
+	workers, shells := s.unended()
+	nowWorkers, nowShells := now.unended()
+	switch {
+	case now.busy() && (!s.busy() || s.open.State != now.open.State):
+		return "is at work now"
+	case state(now.open.State) == stateAsks && state(s.open.State) != stateAsks:
+		return "asks you something now"
+	case state(now.open.State) == stateCommit && state(s.open.State) != stateCommit:
+		return "has a commit ready now"
+	case nowWorkers > workers || nowShells > shells:
+		return "runs " + now.runs() + " now"
+	case now.open.WithBoard && !s.open.WithBoard:
+		return "has this board in its tab now"
+	}
+	return ""
+}
+
+// gainsText is gains for the prompt of the session, which it reads once more. Text that is there
+// before the question could name it counts as well.
+func (c closing) gainsText(unsent func(rex.OpenSession) (string, error)) string {
+	if unsent == nil {
+		return ""
+	}
+	switch text, err := unsent(c.was.open); {
+	case errors.Is(err, rex.ErrClosed):
+		return ""
+	case err != nil && c.isRead:
+		return "does not show its prompt any more"
+	case err == nil && text != "" && text != c.unsent:
+		return "has unsent text in its prompt now"
+	}
+	return ""
+}
+
+// closeAsked closes the tab that the user was asked about, as long as its session is still the one
+// that is selected. With first, the session saves a checkpoint before that.
+func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
+	asked := aimed.tab
+	if p := m.selected(); p == nil || key(*p) != aimed.key {
+		m.report("another session is selected now, so nothing was closed", nil)
+		return m, nil
+	}
+	was, tab := asked.was, &tabClosing{name: asked.name}
+	ctx := context.Background()
+	if first {
+		ctx, tab.cancel = context.WithCancel(m.refreshes.ctx)
+		m.report(asked.name+" saves a checkpoint, and then its tab closes; "+closeKey+" calls that off", nil)
+	} else {
+		m.report("closing the tab of "+asked.name+"...", nil)
+	}
+	m.closings = maps.Clone(m.closings)
+	if m.closings == nil {
+		m.closings = map[string]*tabClosing{}
+	}
+	m.closings[was.pane] = tab
+	find, unsent, save, shut, all := m.finder(), m.opts.Unsent, m.opts.Save, m.opts.CloseTab, m.calls
+	return m, func() tea.Msg {
+		closed := false
+		one := all.do(func() (said string, err error) {
+			if first {
+				if err := save(ctx, was.open, was.project); ctx.Err() != nil {
+					return "the tab of " + tab.name + " stays open; a checkpoint that has begun goes on", nil
+				} else if err != nil {
+					return "", fmt.Errorf("the tab of %s stays open: %w", tab.name, err)
+				}
+				// The question that it asked, and the commit that it had ready, came before the
+				// checkpoint. What it asks since is news.
+				was.open.State = string(stateIdle)
+			}
+			asked := *asked
+			asked.was = was
+			said, closed, err = closeTab(ctx, asked, find, unsent, shut)
+			return said, err
+		})
+		if one == nil {
+			return nil
+		}
+		return closedMsg{tab, was, one, closed}
+	}
+}
+
+// closeTab looks at a session once more, closes its tab when that takes away nothing that the user
+// was not told, and returns what to say and whether the tab is gone.
+func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent func(rex.OpenSession) (string, error), shut func(rex.OpenSession) (string, error)) (said string, closed bool, err error) {
+	was, name := asked.was, asked.name
+	found := find()
+	if found.err != nil && found.sessions == nil {
+		return "", false, fmt.Errorf("the tab of %s stays open: %w", name, found.err)
+	}
+	var now session
+	twin := ""
+	for id, open := range found.sessions {
+		switch claude := claudeSession(id, open); {
+		case open.Pane == was.pane && claude == was.claude:
+			now = newSession(id, open, found.did[claude])
+		case claude == was.claude && open.Tab != was.open.Tab:
+			twin = "another tab"
+			if at, _ := tabOf(open.Label); at != "" {
+				twin = "tab " + at
+			}
+		}
+	}
+	if now.pane == "" {
+		return "", false, errors.New(name + " is not in that tab any more, so nothing was closed")
+	}
+	if gains := cmp.Or(was.gains(now), asked.gainsText(unsent)); gains != "" {
+		return "", false, fmt.Errorf("%s %s, so its tab stays open; %s asks again", name, gains, closeKey)
+	}
+	if ctx.Err() != nil {
+		return "the tab of " + name + " stays open", false, nil
+	}
+	resume, err := shut(was.open)
+	switch {
+	case errors.Is(err, rex.ErrClosed):
+		return "the tab of " + name + " was closed already", true, nil
+	case err != nil:
+		return "", false, fmt.Errorf("the tab of %s was not closed: %w", name, err)
+	}
+	said = "closed the tab of " + name + "; "
+	switch {
+	case twin != "":
+		return said + "its session is still open in " + twin, true, nil
+	case resume == "":
+		return said + "nothing was said in its session, so there is nothing to resume", true, nil
+	case !isNoProject(was.project):
+		return said + openKey + " on its card resumes the session", true, nil
+	}
+	return said + "to resume its session:\n" + resume, true, nil
+}
+
+// closed takes the row of a tab that closed off the board, without waiting for the next look. A
+// tab that stays open keeps its row, and the footer says why it does.
+func (m *model) closed(msg closedMsg) {
+	waits := m.closings[msg.was.pane] == msg.tab // or the user called it off, which the board told them
+	if waits {
+		m.forget(msg.was.pane)
+	}
+	switch {
+	case msg.closed:
+		m.report(msg.of.text, nil)
+	case !waits:
+		return
+	case msg.tab.cancel == nil:
+		m.report(msg.of.text, msg.of.err)
+		return
+	default:
+		m.cover(cmp.Or(msg.of.err, errors.New(msg.of.text)))
+		return
+	}
+	m.gone = maps.Clone(m.gone)
+	if m.gone == nil {
+		m.gone = map[string]bool{}
+	}
+	m.gone[msg.was.open.Tab] = true
+	m.looked = maps.Clone(m.looked)
+	maps.DeleteFunc(m.looked, func(_ string, s session) bool { return m.gone[s.open.Tab] })
+	if m.loaded {
+		m.place(m.all)
+	}
+}
+
+// forget drops what the board knows of the closing of the tab that a pane is in.
+func (m *model) forget(pane string) {
+	m.closings = maps.Clone(m.closings)
+	delete(m.closings, pane)
+}
+
+// saves reports whether the tab of a session closes once the session has saved a checkpoint.
+func (m model) saves(s session) bool {
+	tab := m.closings[s.pane]
+	return tab != nil && tab.cancel != nil
+}
+
+// closes says what closeKey does to what is selected, or is empty where that has no tab to close.
+func (m model) closes() string {
+	p := m.selected()
+	if p == nil || m.opts.CloseTab == nil {
+		return ""
+	}
+	s, isOpen := m.session(*p)
+	switch {
+	case !isOpen:
+		return ""
+	case m.saves(s):
+		return "keep the tab"
+	}
+	return "close the tab"
+}
+
+// lookedUp is what a look finds of the open sessions.
+type lookedUp struct {
+	sessions map[string]rex.OpenSession // as in Options.Sessions, with what the board makes of their states
+	did      map[string]claude.Activity // by Claude Code session ID
+	at       time.Time                  // when Options.Sessions returned
+	err      error
+}

@@ -11,7 +11,7 @@ import (
 // callsEnd is how long a board that ends waits for what it is still opening or making.
 var callsEnd = 30 * time.Second
 
-// call is one of Options.Open or Options.Create. Its outcome is there once over is closed.
+// call is one of Options.Open, Options.Create or Options.CloseTab. Its outcome is there once over is closed.
 type call struct {
 	text string
 	err  error
@@ -69,7 +69,7 @@ func (c *calls) wait(late func(text string, err error)) {
 		case <-one.over:
 			late(one.text, one.err)
 		default:
-			late("", errors.New("the board closed before it had an answer; look whether what you opened or made is there"))
+			late("", errors.New("the board closed before it had an answer; look whether what you opened, made or closed is as you want it"))
 		}
 	}
 }

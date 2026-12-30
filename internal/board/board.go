@@ -42,7 +42,7 @@ type Options struct {
 	CategoryFile string
 
 	// Sessions finds the open Claude Code sessions. When it is nil, cards carry no badges
-	// and there is no list of sessions.
+	// and there is no list of sessions. It may be called concurrently.
 	Sessions func() (map[string]rex.OpenSession, error)
 
 	// Used returns when the user last used a key or the mouse while the Rex app was in front,
@@ -84,7 +84,28 @@ type Options struct {
 	// link it. It is nil for a board that cannot make one. It is never called concurrently.
 	Create func(New) (p project.Project, said string, err error)
 
-	// Late gets what Open or Create returned that the board did not show, because it closed first.
+	// CloseTab closes the tab of a session with everything in it, and returns the command that
+	// resumes the session, or "" when there is nothing to resume. It closes nothing when that is no
+	// longer the tab that the look found. When it is nil, the board cannot close a tab. It may be
+	// called concurrently.
+	CloseTab func(rex.OpenSession) (resume string, err error)
+
+	// Unsaved reports whether a session said more since the checkpoint of its project was saved. An
+	// error says why the board cannot have it save one. It is nil for a board that cannot, and may
+	// be called concurrently.
+	Unsaved func(rex.OpenSession, project.Project) (bool, error)
+
+	// Unsent returns the text in the prompt of a session that the user did not send, or "" for none.
+	// An error means that the prompt cannot be read. When it is nil, the board says nothing of such
+	// text. It may be called concurrently.
+	Unsent func(rex.OpenSession) (text string, err error)
+
+	// Save has a session save a checkpoint of its project, and returns nil only once that is saved
+	// and the turn is over. It goes on for as long as that takes, or until the context ends. It is
+	// there whenever Unsaved is, and may be called concurrently.
+	Save func(context.Context, rex.OpenSession, project.Project) error
+
+	// Late gets what Open, Create or CloseTab returned that the board did not show, as it closed first.
 	// Run calls it before it returns, one call at a time, and waits for what is under way for
 	// callsEnd at most: an error then says that there was no answer. It can be nil.
 	Late func(text string, err error)
@@ -203,6 +224,9 @@ type model struct {
 	picks      map[string]string // the picked of each category that was left
 	aimed      aim
 	naming     naming
+
+	closings map[string]*tabClosing // by the pane of the session
+	gone     map[string]bool        // the tabs that this board closed: a look that began before that still finds them
 
 	// The open sessions as the last look found them, by their IDs, and with their projects, see
 	// joined. The first are nil before that look, and the second while no project is loaded.
@@ -443,13 +467,36 @@ func (m model) reader() func(sessions map[string]bool) map[string]claude.Activit
 }
 
 func (m model) loadSessions() tea.Cmd {
-	find, read, committed, providers := m.opts.Sessions, m.reader(), m.opts.Committed, m.providers
+	find, providers := m.finder(), m.providers
 	lastUse, known := m.opts.Used, m.looked
 	if find == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		began := time.Now()
+		found := find()
+		var used time.Time
+		for id, open := range found.sessions {
+			if lastUse != nil && mayBeRead(open, known[id]) {
+				used = lastUse()
+				break
+			}
+		}
+		limits := make([]usage.Limits, len(providers))
+		for i, p := range providers {
+			limits[i] = p.Read(oldLimits)
+		}
+		return sessionsMsg{found.sessions, found.did, limits, began, found.at, used, found.err}
+	}
+}
+
+// finder returns what finds the open sessions, or nil for a board without Options.Sessions.
+func (m model) finder() func() lookedUp {
+	find, read, committed := m.opts.Sessions, m.reader(), m.opts.Committed
+	if find == nil {
+		return nil
+	}
+	return func() lookedUp {
 		sessions, err := find()
 		at := time.Now()
 		did := map[string]claude.Activity{}
@@ -487,18 +534,7 @@ func (m model) loadSessions() tea.Cmd {
 				sessions[id] = open
 			}
 		}
-		var used time.Time
-		for id, open := range sessions {
-			if lastUse != nil && mayBeRead(open, known[id]) {
-				used = lastUse()
-				break
-			}
-		}
-		limits := make([]usage.Limits, len(providers))
-		for i, p := range providers {
-			limits[i] = p.Read(oldLimits)
-		}
-		return sessionsMsg{sessions, did, limits, began, at, used, err}
+		return lookedUp{sessions, did, at, err}
 	}
 }
 
@@ -592,6 +628,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:
+		maps.DeleteFunc(msg.sessions, func(_ string, open rex.OpenSession) bool { return m.gone[open.Tab] })
 		m.outcome(&m.sessionsError, msg.err)
 		m.learn(msg.limits)
 		if msg.err == nil || msg.sessions != nil {
@@ -660,6 +697,11 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 	case createdMsg:
 		m.created(msg)
+		m.calls.shown(msg.of)
+	case unsavedMsg:
+		m.unsaved(msg)
+	case closedMsg:
+		m.closed(msg)
 		m.calls.shown(msg.of)
 	case tea.KeyPressMsg:
 		m.started, m.cameFrom, m.copying = true, "", nil

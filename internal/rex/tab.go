@@ -1,0 +1,205 @@
+package rex
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+)
+
+var (
+	// ErrMoved is the error of CloseTab for a session that is in another tab by now.
+	ErrMoved = errors.New("it is in another tab now")
+
+	// ErrJoined is the error of CloseTab for a tab that has got another pane since the look.
+	ErrJoined = errors.New("its tab has another pane now")
+)
+
+// CloseTab closes the tab of a session with every pane in it, and returns once their programs have
+// ended: Rex hangs up on each, and ends one that goes on. It closes nothing when that is no
+// longer the tab that the look found: with the session in it, and with no pane that the look did
+// not have in Beside.
+func CloseTab(p OpenSession) error {
+	return talking(func(t *talk) error {
+		// Rex answers for another session only once the talk is attached to it.
+		var attached struct {
+			View view `json:"view"`
+		}
+		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), &attached); errors.Is(err, errNotFound) {
+			return ErrClosed
+		} else if err != nil {
+			return err
+		}
+		tab, panes := "", []string(nil)
+		for _, w := range attached.View.Windows {
+			var there []string
+			has := false
+			for _, l := range w.Layers {
+				for _, b := range l.Blocks {
+					has = has || b.ID == p.Pane
+					if known := b.ID == p.Pane || b.ID == os.Getenv("REX_BLOCK") || slices.Contains(p.Beside, b.ID); !known && (l.Kind != "floating" || !t.isBoard(p.RexSession, b.ID)) {
+						there = append(there, b.ID)
+					}
+				}
+			}
+			if has {
+				tab, panes = w.ID, there
+			}
+		}
+		switch {
+		case tab == "":
+			return ErrClosed
+		case tab != p.Tab:
+			return ErrMoved
+		case len(panes) > 0:
+			return ErrJoined
+		}
+		err := t.call("session.close_window", in(p.RexSession, map[string]any{"window_id": tab}), nil)
+		if errors.Is(err, errNotFound) {
+			return ErrClosed
+		}
+		return err
+	})
+}
+
+// isBoard reports whether a board runs in a pane.
+func (t *talk) isBoard(session, pane string) bool {
+	var status struct {
+		Records []struct {
+			App string `json:"effective_app"`
+		} `json:"records"`
+	}
+	err := t.call("block.method", in(session, map[string]any{"block_id": pane, "method": "program_status"}), &status)
+	if err != nil {
+		return false
+	}
+	for _, r := range status.Records {
+		if r.App == "proj" {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	errAway     = errors.New("another program takes the keys in its tab")
+	errNoPrompt = errors.New("its prompt cannot be read")
+)
+
+// Prompt returns the prompt of a session as its pane shows it.
+func Prompt(p OpenSession) (prompt claude.Prompt, err error) {
+	err = talking(func(t *talk) error {
+		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
+			return err
+		}
+		prompt, err = t.prompt(p)
+		return err
+	})
+	if errors.Is(err, errNotFound) {
+		err = ErrClosed
+	}
+	return prompt, err
+}
+
+// screenEnd is how much of the end of a screen has its prompt, in bytes with the escape sequences.
+const screenEnd = 1 << 16
+
+// prompt is Prompt for a talk that is attached to the Rex session.
+func (t *talk) prompt(p OpenSession) (claude.Prompt, error) {
+	on, err := t.process(p.RexSession, p.Pane)
+	if err != nil {
+		return claude.Prompt{}, err
+	}
+	// Claude Code can run under a shell that waits for it: the two are in one process group, which
+	// has the shell's ID. A shell that has the user's Claude Code in the background is in another.
+	group, err := groupOf(p.PID)
+	if p.PID <= 0 || err != nil || on.Front == nil || on.Front.PID != group && on.Front.PID != p.PID {
+		return claude.Prompt{}, errAway
+	}
+	terminal := func(method string, args map[string]any, into any) error {
+		return t.call("block.method", in(p.RexSession, map[string]any{"block_id": p.Pane, "method": method, "args": args}), into)
+	}
+	// The answer has the start of what was scrolled away too, so the end is asked for apart.
+	var screen struct {
+		Content string `json:"content"`
+		ID      int    `json:"id"`
+		Total   int    `json:"total"`
+	}
+	if err := terminal("format", map[string]any{"format": "vt", "max_bytes": 1}, &screen); err != nil {
+		return claude.Prompt{}, err
+	}
+	text := screen.Content
+	if screen.ID != 0 {
+		var end struct {
+			Data string `json:"data"`
+		}
+		from := max(0, screen.Total-screenEnd)
+		if err := terminal("blob_read", map[string]any{"id": screen.ID, "offset": from, "max_bytes": 8 * screenEnd}, &end); err != nil {
+			return claude.Prompt{}, err
+		}
+		if text = end.Data; from > 0 {
+			_, text, _ = strings.Cut(text, "\n") // the first line is most likely cut
+		}
+	}
+	prompt, found := claude.PromptOn(text)
+	if !found {
+		return claude.Prompt{}, errNoPrompt
+	}
+	return prompt, nil
+}
+
+// typeLimit is how long a prompt has to show what was typed in it.
+var typeLimit = 3 * time.Second
+
+// Type sends a session a message, as the user does who types it in the prompt and presses enter.
+// It types only in an empty prompt that takes text, and presses enter only once the prompt has
+// that text and nothing else. Else it takes back what it typed, where it can see that, and
+// returns why.
+func Type(p OpenSession, message string) error {
+	err := talking(func(t *talk) error {
+		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
+			return err
+		}
+		write := func(text string) error {
+			return t.call("block.method", in(p.RexSession, map[string]any{"block_id": p.Pane, "method": "write", "args": map[string]any{"data": text}}), nil)
+		}
+		prompt, err := t.prompt(p)
+		if err != nil {
+			return err
+		}
+		if err := prompt.Takes(); err != nil {
+			return err
+		}
+		if err := write(message); err != nil {
+			return err
+		}
+		want := strings.Join(strings.Fields(message), "")
+		for began := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+			prompt, err = t.prompt(p)
+			if err == nil && prompt.Typed == want {
+				return write("\r")
+			}
+			if errors.Is(err, errNotFound) || errors.Is(err, errSilent) {
+				return err
+			}
+			if time.Since(began) > typeLimit {
+				break
+			}
+		}
+		if err == nil && strings.Contains(prompt.Typed, want) {
+			if err := write(strings.Repeat("\x7f", utf8.RuneCountInString(message))); err != nil {
+				return err
+			}
+			return errors.New("something else was typed in its prompt")
+		}
+		return errors.New("its prompt does not show what was typed there; look whether some of \"" + message + "\" is left in it")
+	})
+	if errors.Is(err, errNotFound) {
+		return ErrClosed
+	}
+	return err
+}

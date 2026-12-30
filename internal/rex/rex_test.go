@@ -97,7 +97,7 @@ end
 
 func TestFindSessions(t *testing.T) {
 	startServer(t)
-	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude", Beside: []string{"closed", "ended"}, WithBoard: true}
 	seen := want
 	seen.State, seen.Kind, seen.Message = "blocked", "permission", "approve it"
 	// A worker has the time of its record, and none where Rex has none.
@@ -144,7 +144,7 @@ func TestSessionWithoutAReport(t *testing.T) {
 	asked := `if a.method == "program_status" then`
 	quiet := strings.Replace(stub, asked, asked+" return {records = {}} end\n  if false then", 1)
 	got, err := findSessions(strings.Replace(quiet, "%", "", 1) + panesScript)
-	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := OpenSession{Pane: "claude", Claude: "id1", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude", Beside: []string{"closed", "ended"}, WithBoard: true}
 	if err != nil || len(got) != 1 || !reflect.DeepEqual(got["id1"], want) {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
@@ -164,7 +164,7 @@ func TestSessionWithoutAResumeRecord(t *testing.T) {
 	if !strings.Contains(stub, resumed) || !strings.Contains(stub, own) {
 		t.Fatal("the stub has changed")
 	}
-	want := OpenSession{Pane: "claude", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude"}
+	want := OpenSession{Pane: "claude", RexSession: "s1", Tab: "w1", Here: true, Active: true, Front: true, Label: "A1 - claude", Beside: []string{"closed", "ended"}, WithBoard: true}
 	want.State, want.Kind, want.Message = "blocked", "permission", "approve it"
 	began := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
 	want.Workers = []Worker{

@@ -14,6 +14,10 @@ _Avoid_: session
 One tab of the Rex window. It holds panes.
 _Avoid_: window (the word of Rex's command line)
 
+**Close the tab**:
+To end a tab with every pane in it, and so the programs there. The session that was open there is a closed one after that, and can be resumed.
+_Avoid_: kill, delete, end the session
+
 **Pane**:
 The part of a Rex tab that one program runs in. It is Rex's word, and no part of the board is one.
 _Avoid_: block (the word of Rex's command line, said only when quoting a Rex command)
@@ -38,6 +42,7 @@ _Avoid_: reopen, restart, continue
 
 **Checkpoint**:
 The notes about where a project's work stands, which `/proj` writes for a fresh session to read. Any text in the project's `README.md` counts as one.
+It is up to date until something more is said in the session that saved it.
 _Avoid_: summary, handoff, recap (Claude Code's own, of one session)
 
 **Fresh**:

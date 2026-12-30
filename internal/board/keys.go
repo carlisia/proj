@@ -41,6 +41,9 @@ const (
 	moveToKey   = "m" // moves the selected project to another category, which it asks for
 	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
 
+	closeKey = "d" // closes the tab of the selected session, once the user has said yes
+	saveKey  = "s" // has the session save a checkpoint before its tab closes, while closeKey asks
+
 	openKey     = "enter"     // opens the session of what is selected
 	freshKey    = "R"         // starts the project fresh, once the user has said yes to losing what is not in a checkpoint
 	findKey     = "/"         // starts a search
@@ -110,8 +113,12 @@ type shortcut struct {
 // lastRank is the rank of the key that stays when there is no room for any other.
 const lastRank = -1
 
-// markRank is above the rank of every key of projectsKeys and listKeys.
-const markRank = 8
+// markRank is above the rank of every key of projectsKeys and listKeys, and closeRank above that:
+// closeKey goes before any other key where there is no room.
+const (
+	markRank  = 8
+	closeRank = 9
+)
 
 // The keys that select a card of the projects, and a row of the list.
 const (
@@ -203,6 +210,14 @@ var freshKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
+// closeKeys is the help line while the board asks whether to close a tab. saveKey is in it only
+// where the board offers that.
+var closeKeys = []shortcut{
+	{openKey, "close the tab", 0},
+	{saveKey, "checkpoint first", 0},
+	{escKey, "leave it", 0},
+}
+
 // newKeys is the help line while the board asks for the title of a new project. stateKey is in it only
 // where there is another category.
 var newKeys = []shortcut{
@@ -262,6 +277,7 @@ var explained = []struct {
 		{keys: []string{openKey}, sessions: "resume the session, or go to its tab", projects: "resume the project's session, or go to its tab"},
 		{keys: []string{freshKey}, does: "a fresh session that reads the checkpoint first"},
 		{keys: []string{newKey}, does: "a new project, from a session of no project"},
+		{keys: []string{closeKey, saveKey}, shown: closeKey + " then enter or " + saveKey, does: "close the tab, " + saveKey + " with a checkpoint first"},
 	}},
 	{"Needs you", []explainer{
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
@@ -271,8 +287,7 @@ var explained = []struct {
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
 		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
 		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text", projects: "copy text of a card, with a drag alone"},
-		{keys: []string{moveToKey}, projects: "to another category, once you say yes"},
-		{keys: []string{inactiveKey}, projects: "make it inactive, once you say yes"},
+		{keys: []string{moveToKey, inactiveKey}, projects: "another category, or inactive; asks"},
 	}},
 	{"Go to", []explainer{
 		{keys: []string{stateKey, backStateKey}, sessions: "the next group, or the one before", projects: "the next filter, or the one before"},
@@ -321,6 +336,8 @@ var taps = map[string]tea.KeyPressMsg{
 	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
 	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
+	closeKey:    {Code: rune(closeKey[0]), Text: closeKey},
+	saveKey:     {Code: rune(saveKey[0]), Text: saveKey},
 }
 
 // press takes a key on the board, as the terminal reports it. The area that owns the view
@@ -361,6 +378,8 @@ func (m model) press(key string) (model, tea.Cmd) {
 		return m.open(false)
 	case freshKey:
 		return m.open(true)
+	case closeKey:
+		return m.askClose()
 	}
 	return m, nil
 }

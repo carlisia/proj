@@ -38,6 +38,8 @@ type session struct {
 
 	did claude.Activity
 
+	open rex.OpenSession // as the look found it
+
 	// offer is the session as the look found it, with a commit ready, once the user cleared that
 	// commit and its message asks something too: the session itself then asks that. Else it is nil.
 	offer *session
@@ -71,7 +73,7 @@ func newSession(id string, open rex.OpenSession, did claude.Activity) session {
 		reported: state(open.State), state: state(open.State), kind: open.Kind, message: open.Message,
 		since: open.Since, active: open.Active, front: open.Front, hidden: open.Hidden, onBoard: open.OnBoard, label: open.Label, dir: open.Dir,
 		workers: open.Workers, running: open.Count(string(stateWorking)), waiting: open.Count(string(stateAsks)),
-		did: did,
+		did: did, open: open,
 	}
 }
 
