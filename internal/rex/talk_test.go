@@ -101,3 +101,65 @@ func TestTalkOnAServer(t *testing.T) {
 		t.Errorf("a layer that is gone, closed again: %v", err)
 	}
 }
+
+// On a real server, a floating pane opens over the current tab and goes from every other Rex
+// session, shown or hidden there. One of the user's with that label stays, and so does a tab that
+// runs the same program.
+func TestFloatOverSessionsOnAServer(t *testing.T) {
+	startServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	sessions := []string{"one", "two", "three"}
+	pane := map[string]string{}
+	at := func(session string) view {
+		t.Helper()
+		var now view
+		if err := query(&now, "api", "call", "-s", session, "session.view"); err != nil {
+			t.Fatal(err)
+		}
+		return now
+	}
+	for _, name := range sessions {
+		if out, err := run("new", name, "--shell=none", "--", "/bin/cat"); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		pane[name] = at(name).Windows[0].Layers[0].Blocks[0].ID
+	}
+	float := func(session, program string) {
+		t.Helper()
+		t.Setenv("REX_BLOCK", pane[session])
+		if err := Float("Projects", []string{program}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(when string, want map[string]string) {
+		t.Helper()
+		for _, name := range sessions {
+			var got []string
+			tiled := 0
+			for _, w := range at(name).Windows {
+				for _, l := range w.Layers {
+					if l.floats("Projects") {
+						got = append(got, "floating"+l.State)
+					} else {
+						tiled++
+					}
+				}
+			}
+			if all := strings.Join(got, " "); all != want[name] || tiled != 1 {
+				t.Errorf("%s, %s has %q and %d tabs; want %q and 1", when, name, all, tiled, want[name])
+			}
+		}
+	}
+	float("one", "/bin/cat")
+	is("opened in one", map[string]string{"one": "floating"})
+	float("two", "/bin/cat")
+	is("opened in two", map[string]string{"two": "floating"})
+	float("two", "/bin/cat")
+	is("hidden in two", map[string]string{"two": "floating" + minimized})
+	float("three", "/bin/cat")
+	is("opened in three", map[string]string{"three": "floating"})
+	float("one", "/usr/bin/yes") // stands for a program of the user's
+	is("another program in one", map[string]string{"one": "floating", "three": "floating"})
+	float("two", "/bin/cat")
+	is("opened in two again", map[string]string{"one": "floating", "two": "floating"})
+}

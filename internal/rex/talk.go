@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// talk is one rex command that calls methods of Rex's API on the current Rex session, one after
-// another, because starting the rex command takes longer than all of their answers.
+// talk is one rex command that calls methods of Rex's API, one after another, on the current Rex
+// session or on the one that the input of a call names, because starting the rex command takes longer than all of their answers.
 type talk struct {
 	ask     *json.Encoder
 	answers *json.Decoder
@@ -25,7 +25,7 @@ type talk struct {
 const calling = `
 for line in io.lines() do
   local ask = rex.json.decode(line)
-  ask.input.session_id = rex.session_id
+  ask.input.session_id = ask.input.session_id or rex.session_id
   local found, err = rex.call(ask.method, ask.input)
   io.write(rex.json.encode(err and {failed = err} or {found = found}), "\n")
   io.stdout:flush()
@@ -51,7 +51,7 @@ func (t *talk) call(method string, input map[string]any, into any) error {
 		return fmt.Errorf("rex api: %w", err)
 	}
 	switch {
-	case strings.Contains(answer.Failed, "code=not_found"):
+	case strings.Contains(answer.Failed, "code=not_found"), strings.Contains(answer.Failed, "code=session_not_found"):
 		return fmt.Errorf("rex api: %w", errNotFound)
 	case answer.Failed != "":
 		return fmt.Errorf("rex api: Error: %s", answer.Failed)

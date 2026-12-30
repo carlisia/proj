@@ -18,7 +18,8 @@ const (
 	closed  = ""
 )
 
-// floating is a floating pane labelled Projects. The tab that is up is "up".
+// floating is a floating pane labelled Projects. The tab that is up is "up", and "other" is the tab of
+// another Rex session.
 type floating struct{ tab, id, state, runs string }
 
 // float calls Float with a made-up rex command, and returns what that changed. A call of the
@@ -33,22 +34,34 @@ func float(t *testing.T, panes []floating, breaks, failure string) (string, erro
 			t.Fatal(err)
 		}
 	}
-	var windows []any
-	for _, tab := range []string{"before", "up", "after"} {
+	var windows, others []any
+	for _, tab := range []string{"before", "up", "after", "other"} {
 		layers := []any{map[string]any{"layer_id": "tiled", "kind": "tiled", "blocks": []any{map[string]string{"block_id": "b", "label": "shell"}}}}
 		for _, p := range panes {
 			if p.tab == tab {
 				layers = append(layers, map[string]any{"layer_id": p.id, "kind": "floating", "state": p.state, "blocks": []any{map[string]string{"block_id": p.id, "label": "Projects"}}})
 			}
 		}
+		if tab == "other" {
+			others = append(others, map[string]any{"window_id": tab, "layers": layers})
+			continue
+		}
 		windows = append(windows, map[string]any{"window_id": tab, "layers": layers})
 	}
-	view, err := json.Marshal(map[string]any{"active_window_id": "up", "windows": windows})
+	view, err := json.Marshal(map[string]any{"session_id": "s", "active_window_id": "up", "windows": windows})
 	if err != nil {
 		t.Fatal(err)
 	}
 	write("view", string(view), 0o600)
+	attached, err := json.Marshal(map[string]any{"view": map[string]any{"session_id": "o", "active_window_id": "other", "windows": others}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("attached", string(attached), 0o600)
 	for _, p := range panes {
+		if p.tab == "other" { // as Rex does, the fake finds a pane in its own Rex session alone
+			p.id = "o-" + p.id
+		}
 		if p.runs != closed {
 			write("on-"+p.id, p.runs, 0o600)
 		}
@@ -58,20 +71,30 @@ cd "`+dir+`" || exit
 echo started >>starts
 while read -r line; do
 	method=${line#*\"method\":\"} method=${method##*\"method\":\"}
-	pane=${line#*\"block_id\":\"} layer=${line#*\"layer_id\":\"} state=${line#*\"state\":\"}
+	case $line in *\"session_id\"*) at=${line#*\"session_id\":\"} at=${at%%\"*}- ;; *) at= ;; esac
+	pane=$at${line#*\"block_id\":\"} layer=${line#*\"layer_id\":\"} state=${line#*\"state\":\"}
 	case $method in
 	session.view*) printf '{"found":%s}\n' "$(cat view)"; continue ;;
+	session.attach*)
+		case $at in
+		o-) printf '{"found":%s}\n' "$(cat attached)" ;;
+		ended-) echo '{"failed":"gone (code=session_not_found)"}' ;;
+		*) echo '{"failed":"timed out"}' ;;
+		esac
+		continue ;;
+	session.list*) ;;
 	block.method*)
 		if [ -e "on-${pane%%\"*}" ]; then printf '{"found":%s}\n' "$(cat "on-${pane%%\"*}")"; else echo '{"failed":"gone (code=not_found)"}'; fi
 		continue ;;
 	session.new_layer*) echo new >>calls ;;
 	session.disown_block*) pane=${line#*\"block_ids\":\[\"}; echo "give up ${pane%%\"*}" >>calls ;;
-	session.close_layer*) echo "close ${layer%%\"*}" >>calls ;;
+	session.close_layer*) echo "close $at${layer%%\"*}" >>calls ;;
 	*) echo "${state%%\"*} ${layer%%\"*}" >>calls ;;
 	esac
 	case $method in
 	"`+breaks+`"\"*) echo '{"failed":"`+failure+`"}' ;;
 	session.new_layer*) echo '{"found":{"block_ids":["made"]}}' ;;
+	session.list*) echo '{"found":{"sessions":[{"session_id":"ended"},{"session_id":"stuck"},{"session_id":"s"},{"session_id":"o"}]}}' ;;
 	*) echo '{"found":{}}' ;;
 	esac
 done
@@ -110,6 +133,17 @@ func TestFloat(t *testing.T) {
 		"a program of the user's, another tab": {[]floating{{"before", "a", "", another}}, "new, give up made"},
 		"a board that has closed by now":       {[]floating{{"up", "a", "", closed}}, "new, give up made"},
 		"Rex does not say what runs":           {[]floating{{"up", "a", "", "{}"}}, "minimized a"},
+
+		"a board of another Rex session":       {[]floating{{"other", "a", "", aBoard}}, "new, give up made, close o-a"},
+		"one that is hidden there":             {[]floating{{"other", "a", minimized, aBoard}}, "new, give up made, close o-a"},
+		"one that failed there":                {[]floating{{"other", "a", "", failed}}, "new, give up made, close o-a"},
+		"two there":                            {[]floating{{"other", "a", "", aBoard}, {"other", "b", "", aBoard}}, "new, give up made, close o-a, close o-b"},
+		"boards of this tab and there":         {[]floating{{"up", "a", "", aBoard}, {"other", "b", "", aBoard}}, "minimized a, close o-b"},
+		"a hidden one of this tab, and there":  {[]floating{{"up", "a", minimized, aBoard}, {"other", "b", "", aBoard}}, "normal a, close o-b"},
+		"boards of another tab and there":      {[]floating{{"after", "a", "", aBoard}, {"other", "b", "", aBoard}}, "new, give up made, close a, close o-b"},
+		"a program of the user's there":        {[]floating{{"other", "a", "", another}, {"other", "b", "", aBoard}}, "new, give up made, close o-b"},
+		"the shell that Rex put for one there": {[]floating{{"other", "a", "", aShell}}, "new, give up made"},
+		"a board there that has closed by now": {[]floating{{"other", "a", "", closed}, {"other", "b", "", aBoard}}, "new, give up made, close o-b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if did, err := float(t, tt.panes, "none", ""); err != nil || did != tt.want {
@@ -133,6 +167,24 @@ func TestFloatThatFailsHalfway(t *testing.T) {
 	}
 	if did, err := float(t, elsewhere, "session.close_layer", "gone (code=not_found)"); err != nil || did != "new, give up made, close a" {
 		t.Errorf("the old board has closed by itself: did %q, %v", did, err)
+	}
+}
+
+// A board of another Rex session goes only once there is one here too. What Rex cannot do there
+// is an error, with the new board up.
+func TestFloatThatFailsElsewhere(t *testing.T) {
+	there := []floating{{"other", "a", "", aBoard}, {"other", "b", "", aBoard}}
+	for _, tt := range []struct{ breaks, failure, want string }{
+		{"session.new_layer", "timed out", "new"},
+		{"session.list", "timed out", "new, give up made"},
+		{"session.close_layer", "timed out", "new, give up made, close o-a, close o-b"},
+	} {
+		if did, err := float(t, there, tt.breaks, tt.failure); err == nil || did != tt.want {
+			t.Errorf("%s fails: did %q, %v; want %q and an error", tt.breaks, did, err, tt.want)
+		}
+	}
+	if did, err := float(t, there[:1], "session.close_layer", "gone (code=session_not_found)"); err != nil || did != "new, give up made, close o-a" {
+		t.Errorf("the other Rex session has ended: did %q, %v", did, err)
 	}
 }
 
@@ -178,7 +230,8 @@ func TestFloatKeepsItsTurnUntilTheCommandRuns(t *testing.T) {
 			script := `#!/bin/sh
 while read -r line; do
 	case $line in
-	*session.view*) echo '{"found":{"active_window_id":"w"}}' ;;
+	*session.view*) echo '{"found":{"session_id":"s","active_window_id":"w"}}' ;;
+	*session.list*) echo '{"found":{}}' ;;
 	*session.new_layer*) echo '{"found":{"block_ids":["new"]}}' ;;
 	*session.disown_block*) echo '{"found":{}}' ;;
 	*) echo asked >>"` + dir + `/asked"; sed -n "$(($(wc -l <"` + dir + `/asked")))p" "` + dir + `/answers" ;;

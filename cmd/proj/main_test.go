@@ -127,7 +127,7 @@ func fakeRex(args []string, out io.Writer) int {
 			state, _ := os.ReadFile(filepath.Join(dir, "layers", id))
 			layers = append(layers, map[string]any{"layer_id": id, "kind": "floating", "state": string(state), "blocks": []any{map[string]string{"block_id": "pane-" + id, "label": "Projects"}}})
 		}
-		answer = map[string]any{"active_window_id": "w", "windows": []any{map[string]any{"window_id": "w", "layers": layers}}}
+		answer = map[string]any{"session_id": "s1", "active_window_id": "w", "windows": []any{map[string]any{"window_id": "w", "layers": layers}}}
 	case strings.Contains(line, "session.new_layer"):
 		set(filepath.Join("layers", fmt.Sprint(os.Getpid())), "")
 		set("floated", args[len(args)-1])
