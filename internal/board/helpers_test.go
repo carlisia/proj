@@ -26,7 +26,21 @@ func TestMain(m *testing.M) {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(200)
 	}
-	os.Exit(m.Run())
+	os.Exit(inOwnHome(m))
+}
+
+// inOwnHome runs the tests with a cache folder of their own: the locks there are those of the boards
+// that are open, and a board and a test would each keep the other from saving.
+func inOwnHome(m *testing.M) int {
+	home, err := os.MkdirTemp("", "board")
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	if err := os.Setenv("HOME", home); err != nil {
+		panic(err)
+	}
+	return m.Run()
 }
 
 // atOneMoment runs a test at half past nine in the morning, see atHours.
