@@ -553,7 +553,8 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	side = []span{name}
 	if warned {
 		side = append(side, under)
-	} else if more > 0 {
+	}
+	if more > 0 {
 		side = append(side, span{moreLimits(more), m.muted()})
 	}
 	for form := withBack; form <= withShare; form++ {

@@ -268,8 +268,8 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	switch {
 	case errors.Is(swapped, fs.ErrNotExist):
 		return false, nil // somebody took the note away
-	case errors.Is(swapped, syscall.EDEADLK):
-		return false, swapped // iCloud did, and a rename would go over what it has
+	case offDisk(path, swapped):
+		return false, swapped // a cloud drive did, and a rename would go over what it has
 	case swapped != nil:
 		// A disk that offers no swap takes the rename, which goes over such a save.
 		if err := os.Rename(tmp, path); err != nil {
@@ -422,7 +422,8 @@ func replaceFile(path string, data []byte, mode fs.FileMode, flush bool) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	// The file is this call's own: where another writer has put one or a link since, it fails.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

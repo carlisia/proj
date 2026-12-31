@@ -424,9 +424,12 @@ func (m model) Init() tea.Cmd {
 
 func (m model) loadProjects() tea.Cmd {
 	load, edits, read, known, open := m.opts.Load, m.edits, m.reader(), m.said, m.looked
-	list, categories := m.opts.Categories, m.categories
+	list, categories, all := m.opts.Categories, m.categories, m.all
 	return func() tea.Msg {
 		projects, err := load()
+		if err != nil && projects != nil {
+			projects = append(projects, unlisted(all, projects)...)
+		}
 		// What keeps the categories from being read keeps the projects too, whose error says so.
 		if list != nil {
 			if now, err := list(); err == nil {

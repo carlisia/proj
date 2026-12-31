@@ -4,7 +4,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/text"
@@ -71,4 +75,18 @@ func (m model) recalled(projects []project.Project) []project.Project {
 		}
 	}
 	return projects
+}
+
+// unlisted returns the known projects that a look with an error did not list, but for those whose folder
+// is gone. The error can be about them or about their category, so nothing new is known of them. Their
+// cards stay, and no other card is selected right before a key moves it.
+func unlisted(known, listed []project.Project) []project.Project {
+	return slices.DeleteFunc(slices.Clone(known), func(p project.Project) bool {
+		// The disk of a Mac still finds a folder by the name that it had in another letter case.
+		if slices.ContainsFunc(listed, func(l project.Project) bool { return strings.EqualFold(l.Dir, p.Dir) }) {
+			return true
+		}
+		_, err := os.Lstat(p.Dir)
+		return errors.Is(err, fs.ErrNotExist)
+	})
 }

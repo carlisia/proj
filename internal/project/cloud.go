@@ -101,7 +101,7 @@ type download struct {
 	over    chan struct{} // closed when nothing more is to be waited for
 	ended   time.Time     // zero until the last of it is done, which a stuck read can put off
 	why     string        // as in InCloud, at first that of the download before it
-	foreign bool          // whether iCloud does not have the file, which is then read as any other
+	foreign bool          // whether iCloud does not have the file and a direct read of it ends at once
 
 	elsewhere bool // as in InCloud, at first that of the download before it
 }
@@ -159,18 +159,20 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	}
 	// Where macOS lets this program download by reading, that works for other cloud drives too. It
 	// can take any time, and nothing can stop it.
-	var reading chan bool
+	type outcome struct{ err error }
+	var reading chan outcome
+	var unread error
 	if err != nil && ctx.Err() == nil {
-		reading = make(chan bool, 1)
+		reading = make(chan outcome, 1)
 		go func() {
 			_, err := from.Read(path)
-			reading <- err == nil && !from.Missing(path)
+			reading <- outcome{err}
 		}()
 		select {
 		case <-ctx.Done():
-		case came := <-reading:
+		case read := <-reading:
 			reading = nil
-			if came {
+			if unread = read.err; unread == nil && !from.Missing(path) {
 				err = nil
 			}
 		}
@@ -182,9 +184,11 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	case ctx.Err() != nil:
 		d.why = fmt.Sprintf("its README.md did not arrive in %v", limit)
 	default:
-		d.foreign = errors.Is(err, icloud.ErrNotInCloud)
+		elsewhere := errors.Is(err, icloud.ErrNotInCloud)
+		// A drive that timed out can take any time at the next read, so that one is made here too.
+		d.foreign = elsewhere && !errors.Is(unread, syscall.ETIMEDOUT)
 		d.why = "macOS did not download its README.md"
-		if !d.foreign {
+		if !elsewhere {
 			d.why += " (" + err.Error() + ")"
 		}
 	}
@@ -219,10 +223,17 @@ func onDisk(path string) error {
 	return d.away(path)
 }
 
+// offDisk reports whether an error is that of a file or a folder which is off the disk. macOS gives
+// EDEADLK to a program that may not download it, and ETIMEDOUT to one that may when the drive does not
+// deliver, as without a network. A network folder gives the second one too, for a file that is there.
+func offDisk(path string, err error) bool {
+	return errors.Is(err, syscall.EDEADLK) || errors.Is(err, syscall.ETIMEDOUT) && Cloud.Missing(path)
+}
+
 // inCloud gives the error of a file that is off the disk its words, one that iCloud took after onDisk
 // too. Any other error stays as it is.
 func inCloud(path string, err error) error {
-	if !errors.Is(err, syscall.EDEADLK) {
+	if !offDisk(path, err) {
 		return err
 	}
 	d := request(path)
@@ -243,7 +254,7 @@ func ReadNote(path string) ([]byte, error) {
 // readDir lists a folder. One whose list is off the disk is not downloaded.
 func readDir(dir string) ([]fs.DirEntry, error) {
 	entries, err := listFolder(dir)
-	if errors.Is(err, syscall.EDEADLK) {
+	if offDisk(dir, err) {
 		err = InCloud{Name: dir, Folder: true}
 	}
 	return entries, err

@@ -455,6 +455,10 @@ func (m *model) moveTo(aimed aim) {
 		m.report("", unmoved(was, err))
 		return
 	}
+	if now.Away != nil {
+		// Its README.md is off the disk, so the card stays in the column that the board knows.
+		now.Status, now.Session, now.Finished, now.Changed = was.Status, was.Session, was.Finished, was.Changed
+	}
 	name := text.Shown(was.FullName())
 	said := name + " is now " + text.Shown(now.FullName())
 	if now.Inactive() {

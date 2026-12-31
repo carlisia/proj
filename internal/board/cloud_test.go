@@ -1,7 +1,9 @@
 package board
 
 import (
+	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -166,5 +168,73 @@ func TestAFolderInICloudBesideAnotherError(t *testing.T) {
 	m = update(m, projectsMsg{projects: m.all, edits: m.edits, err: errors.Join(folder, broken)})
 	if !m.failed || m.message != broken.Error() {
 		t.Errorf("failed = %v, message = %q", m.failed, m.message)
+	}
+}
+
+// What one look cannot read stays on the board as it was, with the error, and the same card stays
+// selected: a key that moves it means that one. A project whose folder is gone leaves the board, and one
+// whose folder has its name in another letter case now is there once.
+func TestAFailedLookKeepsTheCards(t *testing.T) {
+	for what, hidden := range map[string]string{"a category": "work", "a README.md": "work/P-002 c/README.md"} {
+		m, root := filedBoard(t, Options{}, "home/P-001 a", "home/P-005 e", "work/P-001 b", "work/P-002 c", "work/P-003 d", "work/P-004 e")
+		m = press(onProjects(m), categoryKey)
+		for m.card().Name != "P-002 c" {
+			m = press(m, downKey)
+		}
+		if err := os.Chmod(filepath.Join(root, hidden), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, hidden), 0o755) })
+		m = reload(m)
+		if m.category != "work" || m.card() == nil || m.card().Name != "P-002 c" || cards(m) != "P-001 b, P-002 c, P-003 d, P-004 e" || !m.failed {
+			t.Errorf("without %s, %q has %q with %v selected, and failed is %v", what, m.category, cards(m), m.card(), m.failed)
+			continue
+		}
+		m = press(m, moveRightKey)
+		for _, p := range m.all {
+			if p.Status != project.Active {
+				t.Errorf("without %s, the key moved %s", what, p.FullName())
+			}
+		}
+		for was, now := range map[string]string{"home/P-001 a": "home/x_P-001 a", "home/P-005 e": "home/P-005 E"} {
+			if err := os.Rename(filepath.Join(root, was), filepath.Join(root, now)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if m = press(reload(m), backCategoryKey); cards(m) != "P-005 E" {
+			t.Errorf("without %s, home has %q", what, cards(m))
+		}
+		if err := os.Chmod(filepath.Join(root, hidden), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if m = press(reload(m), categoryKey); m.failed || m.card().Name != "P-002 c" || cards(m) != "P-001 b, P-002 c, P-003 d, P-004 e" {
+			t.Errorf("with %s again, failed is %v, and work has %q with %v selected", what, m.failed, cards(m), m.card())
+		}
+	}
+}
+
+// A project that goes to another category while its README.md is off the disk stays in its column.
+func TestAMoveOfAProjectInICloud(t *testing.T) {
+	m, _ := filedBoard(t, Options{}, "home/P-001 a", "work/P-001 b")
+	was := project.Cloud
+	project.WaitForCloud(false)
+	t.Cleanup(func() {
+		project.Cloud = was
+		project.WaitForCloud(true)
+	})
+	project.Cloud.Missing = func(file string) bool { return strings.HasSuffix(filepath.Dir(file), " a") }
+	project.Cloud.Ask = func(ctx context.Context, _ string) error { return errors.New("no network") }
+	project.Cloud.Read = func(file string) ([]byte, error) {
+		if project.Cloud.Missing(file) {
+			return nil, errors.New("no network")
+		}
+		return os.ReadFile(file)
+	}
+	m = press(reload(onProjects(m)), moveToKey, openKey, categoryKey)
+	for _, when := range []string{"after the move", "at the next look"} {
+		if len(m.cards[active]) != 2 || len(m.cards[unsorted]) != 0 {
+			t.Errorf("%s, active has %d cards and unsorted %d: %q", when, len(m.cards[active]), len(m.cards[unsorted]), m.message)
+		}
+		m = reload(m)
 	}
 }

@@ -540,6 +540,34 @@ func warningNeverOutOfSight(t *testing.T) {
 	}
 }
 
+// Where one limit alone has room, the rest is counted also while another provider warns, at every width
+// and whether or not one of them warns itself.
+func TestTheRestIsCountedBesideAWarning(t *testing.T) { atHours(t, restCountedBesideAWarning, 9, 12) }
+
+func restCountedBesideAWarning(t *testing.T) {
+	lasts, tight, out := ofWindow("5h", 5, 5*time.Hour, 2*time.Hour), ofWindow("Fable", 50, 7*aDay, 3*aDay), ofWindow("All models", 70, 7*aDay, 3*aDay)
+	board := providersBoard(t, "Claude Codex", toldNow(lasts, out, tight), toldNow(out))
+	for _, view := range []view{sessionsView, projectsView} {
+		board.show(view)
+		alone := 0
+		for width := minMetersWidth; width <= 200; width++ {
+			m := update(board, tea.WindowSizeMsg{Width: width, Height: 40})
+			lines := headerText(m)
+			text := strings.Join(lines, "\n")
+			shown := strings.Count(text, usedWord)
+			if shown == 1 {
+				alone++
+			}
+			if (shown == 1) != strings.Contains(text, moreLimits(2)) || shown != 1 && shown != 3 || !strings.Contains(text, warnMark+"Codex") {
+				t.Errorf("view %d, %d columns: %d limits of 3:\n%s", view, width, shown, text)
+			}
+		}
+		if alone == 0 {
+			t.Errorf("view %d: no width has one limit alone", view)
+		}
+	}
+}
+
 // The warning of another provider counts how many more of those that are not up warn, in the color of the
 // one that it names: the worst, and the first by name among equals. It counts no limits, and not the one
 // that is up.

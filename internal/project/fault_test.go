@@ -771,3 +771,42 @@ func TestAnUnreadableFolderHidesNoOther(t *testing.T) {
 		t.Errorf("found %s, %v", fullNames(found), err)
 	}
 }
+
+// A save writes the note to a file of its own beside it, which then takes the note's place. Where
+// something else puts a file or a link there in the meantime, the save fails, and what it writes
+// goes nowhere else.
+func TestWriteMakesItsOwnFileBesideTheNote(t *testing.T) {
+	syncFile = func(*os.File) error { return nil }
+	t.Cleanup(func() { syncFile = (*os.File).Sync })
+	dir, elsewhere := t.TempDir(), filepath.Join(t.TempDir(), "elsewhere")
+	path := filepath.Join(dir, "README.md")
+	write(t, path, "---\nstatus: active\n---\n# X\n")
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = os.Symlink(elsewhere, filepath.Join(dir, ".proj-tmp"))
+			}
+		}
+	}()
+	defer func() {
+		close(stop)
+		<-stopped
+	}()
+	for save := range 200 {
+		status := []string{Waiting, Active}[save%2]
+		if err := writeFields(path, only(field{keyStatus, status})); err != nil && !errors.Is(err, os.ErrExist) {
+			t.Fatalf("save %d: %v", save, err)
+		}
+		if _, err := os.Lstat(elsewhere); err == nil {
+			t.Fatalf("save %d wrote %q to another file than its own", save, read(t, elsewhere))
+		}
+	}
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		t.Errorf("the note is not the file that it was: %v", err)
+	}
+}
