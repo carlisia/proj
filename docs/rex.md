@@ -11,6 +11,14 @@ The server has an active tab, and the app has a tab on its screen. They can diff
 
 So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/rex` do. In `cmd/proj/main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
 
+## Several calls through one command
+
+Each `rex` command takes over 20 ms to start, and the server answers in under 1 ms. A talk, in `internal/rex/talk.go`, makes several calls of methods through one command.
+
+- `session.focus_block` is `rex focus`, and `client.perform` with the action `session.select` is `rex do session.select`.
+- `client.list` with `{"kinds": ["app"]}` names the connected apps. With exactly one, `proj` asks that one. In any other case it leaves the choice to `rex do session.select`.
+- A call for another Rex session than the talk's own needs `session.attach` first, or it fails with `code=conflict`.
+
 ## Who is looking
 
 Rex reports neither which app is in front on the Mac nor when a key or the mouse was used: no method and no event has it. `LastUse` in `internal/rex` asks macOS.
