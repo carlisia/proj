@@ -9,65 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/carlisia/rex-proj/internal/integrations/github"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
-
-// A connection can stay open with nothing coming through it, as on the network of a hotel or
-// after the computer slept.
-func TestUpdateGivesUpOnAServerThatFallsSilent(t *testing.T) {
-	for name, half := range map[string]bool{"before the answer": false, "in the middle of a file": true} {
-		t.Run(name, func(t *testing.T) {
-			_, file := updateWorld(t, "v0.2.0")
-			was, done := textOf(t, file), make(chan struct{})
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if half {
-					w.Header().Set("Content-Length", "100")
-					_, _ = w.Write([]byte("half"))
-					w.(http.Flusher).Flush()
-				}
-				<-done
-			}))
-			defer server.Close()
-			defer close(done)
-			releases = server.URL
-			defer func(limit time.Duration) { silenceLimit = limit }(silenceLimit)
-			silenceLimit = 100 * time.Millisecond
-			_, err := updated()
-			if err == nil {
-				t.Fatal("no error")
-			}
-			for _, says := range []string{"sent nothing for 100ms", "check your connection", "nothing was changed: " + file + " is still v0.2.0"} {
-				if !strings.Contains(err.Error(), says) {
-					t.Errorf("%v\nwant it to say %q", err, says)
-				}
-			}
-			if textOf(t, file) != was {
-				t.Error("the program was changed")
-			}
-			alone(t, file)
-		})
-	}
-}
-
-// A file that comes slowly is no silence.
-func TestUpdateWaitsForASlowFile(t *testing.T) {
-	updateWorld(t, "v0.2.0")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for range 8 {
-			_, _ = w.Write([]byte("x"))
-			w.(http.Flusher).Flush()
-			time.Sleep(100 * time.Millisecond)
-		}
-	}))
-	defer server.Close()
-	releases = server.URL
-	defer func(limit time.Duration) { silenceLimit = limit }(silenceLimit)
-	silenceLimit = 500 * time.Millisecond
-	if data, err := fetch(t.Context(), "v0.3.0", checksums); err != nil || string(data) != "xxxxxxxx" {
-		t.Errorf("got %q, %v", data, err)
-	}
-}
 
 // GitHub leads the addresses of a repository that got another name to the new ones.
 func TestUpdateFollowsARepositoryToItsNewName(t *testing.T) {
@@ -86,7 +31,7 @@ func TestUpdateFollowsARepositoryToItsNewName(t *testing.T) {
 		})).ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	releases = server.URL + "/old"
+	github.Releases = server.URL + "/old"
 	out, err := updated()
 	if err != nil || !strings.Contains(out, "updated: "+file+" from v0.2.0 to v0.3.0\n") {
 		t.Errorf("%q, %v", out, err)

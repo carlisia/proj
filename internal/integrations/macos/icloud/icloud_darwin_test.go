@@ -1,4 +1,4 @@
-package project
+package icloud
 
 import (
 	"errors"
@@ -7,18 +7,25 @@ import (
 	"testing"
 )
 
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // No file on the disk is missing, and neither is one that is not there at all.
 func TestAFileOnTheDiskIsNotMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "README.md")
 	write(t, path, "x")
-	if missing(path) || missing(filepath.Dir(path)) || missing(path+" that is not there") {
+	if Missing(path) || Missing(filepath.Dir(path)) || Missing(path+" that is not there") {
 		t.Error("something here counts as missing")
 	}
 }
 
 // The answers have the form that brctl gives them, with iCloud Drive and on a Mac that is signed out. A
 // stand-in gives them here, so the test is the same on every Mac.
-func TestAskSaysWhyNothingIsDownloaded(t *testing.T) {
+func TestDownloadSaysWhyNothingIsDownloaded(t *testing.T) {
 	const domain = "brctl: Unable to start downloads: Error Domain=BRCloudDocsErrorDomain "
 	real := brctl
 	t.Cleanup(func() { brctl = real })
@@ -47,9 +54,9 @@ func TestAskSaysWhyNothingIsDownloaded(t *testing.T) {
 			if err := os.Chmod(brctl, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			err := ask(t.Context(), filepath.Join(dir, "README.md"))
+			err := Download(t.Context(), filepath.Join(dir, "README.md"))
 			if !errors.Is(err, tt.want) && (err == nil || tt.want == nil || err.Error() != tt.want.Error()) {
-				t.Errorf("ask: %v, want %v", err, tt.want)
+				t.Errorf("Download: %v, want %v", err, tt.want)
 			}
 		})
 	}

@@ -11,12 +11,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -29,11 +26,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/carlisia/rex-proj/internal/integrations/github"
 	"github.com/carlisia/rex-proj/internal/lock"
 )
-
-// releases is where GitHub has the releases of rex-proj. A test puts a server of its own there.
-var releases = "https://github.com/carlisia/rex-proj/releases"
 
 // howToInstall is the part of the README on both ways to install rex-proj.
 const howToInstall = "https://github.com/carlisia/rex-proj#install"
@@ -213,91 +208,16 @@ func newer(release, than string) bool {
 
 const checksums = "checksums.txt"
 
-// latestRelease returns the tag of the latest release, which is never a pre-release. The fixed
-// URL of a file leads to the same file under that tag. After the repository gets another name, it
-// leads to the fixed URL there first.
+// latestRelease returns the tag of the latest release, which is never a pre-release.
 func latestRelease(ctx context.Context) (string, error) {
-	fixed := "/latest/download/" + checksums
-	from := releases + fixed
-	answer, _, err := get(ctx, from, func(next *http.Request, asked []*http.Request) error {
-		if strings.HasSuffix(next.URL.Path, fixed) && len(asked) < 10 {
-			return nil
-		}
-		return http.ErrUseLastResponse
-	})
+	latest, from, to, err := github.Latest(ctx, checksums)
 	if err != nil {
 		return "", err
 	}
-	to, err := answer.Location()
-	if err != nil {
-		return "", fmt.Errorf("%s names no release; try again later", from)
-	}
-	latest := path.Base(path.Dir(to.Path))
 	if !isRelease(latest) || strings.Contains(latest, "-") {
 		return "", fmt.Errorf("%s leads to %s, which is no release of rex-proj; try again later", from, to)
 	}
 	return latest, nil
-}
-
-// fetch returns a file of a release.
-func fetch(ctx context.Context, release, name string) ([]byte, error) {
-	_, data, err := get(ctx, releases+"/download/"+release+"/"+name, nil)
-	return data, err
-}
-
-// fetchLimit is how long one file may take, and fetchMost how large it may be.
-const (
-	fetchLimit = 10 * time.Minute
-	fetchMost  = 200 << 20
-)
-
-// silenceLimit is how long a server may send nothing. A test makes it shorter.
-var silenceLimit = 30 * time.Second
-
-// heard is a reader that calls a function each time that something was read.
-type heard struct {
-	io.Reader
-	on func()
-}
-
-func (h heard) Read(p []byte) (int, error) {
-	n, err := h.Reader.Read(p)
-	if n > 0 {
-		h.on()
-	}
-	return n, err
-}
-
-// get asks for a URL, and returns the answer and what it holds. redirect is as in http.Client.
-func get(ctx context.Context, from string, redirect func(*http.Request, []*http.Request) error) (*http.Response, []byte, error) {
-	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	silence := time.AfterFunc(silenceLimit, func() { stop(fmt.Errorf("the server sent nothing for %v", silenceLimit)) })
-	defer silence.Stop()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	answer, err := (&http.Client{Timeout: fetchLimit, CheckRedirect: redirect}).Do(request)
-	if on, ok := errors.AsType[*url.Error](err); ok {
-		return nil, nil, fmt.Errorf("cannot reach %s: %w; check your connection and run the command again", from, on.Err)
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = answer.Body.Close() }()
-	if answer.StatusCode >= http.StatusBadRequest {
-		return nil, nil, fmt.Errorf("%s answers %s; try again later", from, answer.Status)
-	}
-	silence.Reset(silenceLimit)
-	data, err := io.ReadAll(io.LimitReader(heard{answer.Body, func() { silence.Reset(silenceLimit) }}, fetchMost+1))
-	if err != nil {
-		return nil, nil, fmt.Errorf("%s broke off: %w; check your connection and run the command again", from, err)
-	}
-	if len(data) > fetchMost {
-		return nil, nil, fmt.Errorf("%s is larger than any rex-proj; try again later", from)
-	}
-	return answer, data, nil
 }
 
 // newName begins the name of the new program until it takes its place. A run that was killed
@@ -325,11 +245,11 @@ func (p program) replace(ctx context.Context, release string) error {
 	defer tmp.Close()
 
 	name := fmt.Sprintf("proj_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
-	sums, err := fetch(ctx, release, checksums)
+	sums, err := github.Fetch(ctx, release, checksums)
 	if err != nil {
 		return err
 	}
-	archive, err := fetch(ctx, release, name)
+	archive, err := github.Fetch(ctx, release, name)
 	if err != nil {
 		return err
 	}
@@ -377,7 +297,7 @@ func matches(sums []byte, name string, data []byte) error {
 			return fmt.Errorf("%s does not match its checksum; run the command again, and if it says so again, report it at https://github.com/carlisia/rex-proj/issues", name)
 		}
 	}
-	return fmt.Errorf("the release has no checksum for %s, so there may be no rex-proj for this computer; see %s", name, releases)
+	return fmt.Errorf("the release has no checksum for %s, so there may be no rex-proj for this computer; see %s", name, github.Releases)
 }
 
 // unpack writes the program in an archive of a release to a file.

@@ -1,4 +1,4 @@
-package project
+package icloud
 
 import (
 	"context"
@@ -19,7 +19,8 @@ var brctl = "/usr/bin/brctl"
 // elsewhere.
 const dataless = 0x40000000
 
-func missing(path string) bool {
+// Missing reports whether a file is there by its name alone. It downloads nothing.
+func Missing(path string) bool {
 	info, err := os.Stat(path)
 	if err != nil {
 		return errors.Is(err, syscall.EDEADLK) // a folder on the way there is in iCloud
@@ -28,7 +29,8 @@ func missing(path string) bool {
 	return ok && stat.Flags&dataless != 0
 }
 
-func ask(ctx context.Context, path string) error {
+// Download has macOS download one file. It can return before the file is there.
+func Download(ctx context.Context, path string) error {
 	if file, err := filepath.EvalSymlinks(path); err == nil {
 		path = file // a link is not in iCloud, and what it leads to can be
 	}

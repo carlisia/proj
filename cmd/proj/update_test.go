@@ -19,11 +19,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/carlisia/rex-proj/internal/integrations/github"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// github stands in for the releases of rex-proj on GitHub.
-type github struct {
+// gitHub stands in for the releases of rex-proj on GitHub.
+type gitHub struct {
 	latest  string            // the tag of the latest release
 	files   map[string][]byte // of the latest release, by name
 	asked   []string
@@ -31,7 +32,7 @@ type github struct {
 	arrived func() // runs when the archive is asked for
 }
 
-func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (g *gitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.asked = append(g.asked, r.URL.Path)
 	name := filepath.Base(r.URL.Path)
 	data, there := g.files[name]
@@ -84,7 +85,7 @@ func packed(t *testing.T, program string) []byte {
 }
 
 // release makes a program the latest release, with its checksum.
-func (g *github) release(t *testing.T, tag, program string) {
+func (g *gitHub) release(t *testing.T, tag, program string) {
 	t.Helper()
 	archive := packed(t, program)
 	g.latest = tag
@@ -108,7 +109,7 @@ func projOf(t *testing.T, version string) string {
 
 // updateWorld has a proj of a version in a folder of its own, a GitHub, and an empty config
 // folder of Claude Code. It returns the path of that proj.
-func updateWorld(t *testing.T, installed string) (hub *github, file string) {
+func updateWorld(t *testing.T, installed string) (hub *gitHub, file string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", "")
@@ -122,15 +123,15 @@ func updateWorld(t *testing.T, installed string) (hub *github, file string) {
 	if err := os.WriteFile(file, []byte(projOf(t, installed)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	hub = &github{}
+	hub = &gitHub{}
 	hub.release(t, "v0.3.0", projOf(t, "v0.3.0"))
 	server := httptest.NewServer(hub)
-	wasReleases, wasVersion, wasExecutable := releases, version, executable
+	wasReleases, wasVersion, wasExecutable := github.Releases, version, executable
 	t.Cleanup(func() {
 		server.Close()
-		releases, version, executable = wasReleases, wasVersion, wasExecutable
+		github.Releases, version, executable = wasReleases, wasVersion, wasExecutable
 	})
-	releases = server.URL
+	github.Releases = server.URL
 	version = func() string { return installed }
 	executable = func() (string, error) { return file, nil }
 	return hub, file
@@ -229,26 +230,26 @@ func TestUpdateNeverGoesBack(t *testing.T) {
 // Whatever goes wrong, the program is as it was, and nothing else is left in its folder.
 func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 	for name, test := range map[string]struct {
-		breaks func(hub *github, file string)
+		breaks func(hub *gitHub, file string)
 		says   []string
 	}{
-		"no network":        {func(*github, string) { releases = "http://127.0.0.1:1" }, []string{"cannot reach", "check your connection"}},
-		"no release":        {func(hub *github, _ string) { hub.latest = "" }, []string{"404", "try again later"}},
-		"a strange tag":     {func(hub *github, _ string) { hub.latest = "nightly" }, []string{"no release of rex-proj"}},
-		"a pre-release":     {func(hub *github, _ string) { hub.latest = "v0.4.0-rc.1" }, []string{"no release of rex-proj"}},
-		"a wrong checksum":  {func(hub *github, _ string) { hub.files[archiveName()] = packed(t, "bad") }, []string{"does not match its checksum", "run the command again"}},
-		"no checksum":       {func(hub *github, _ string) { hub.files[checksums] = nil }, []string{"no checksum for " + archiveName()}},
-		"no archive":        {func(hub *github, _ string) { delete(hub.files, archiveName()) }, []string{"404"}},
-		"a broken download": {func(hub *github, _ string) { hub.broken = true }, []string{"broke off", "check your connection"}},
-		"no program inside": {func(hub *github, _ string) { hub.empty(t) }, []string{"the archive has no proj"}},
-		"one that fails":    {func(hub *github, _ string) { hub.release(t, "v0.3.0", "#!/bin/sh\necho no >&2; exit 1\n") }, []string{"does not start on this computer", "no"}},
-		"one that hangs": {func(hub *github, _ string) {
+		"no network":        {func(*gitHub, string) { github.Releases = "http://127.0.0.1:1" }, []string{"cannot reach", "check your connection"}},
+		"no release":        {func(hub *gitHub, _ string) { hub.latest = "" }, []string{"404", "try again later"}},
+		"a strange tag":     {func(hub *gitHub, _ string) { hub.latest = "nightly" }, []string{"no release of rex-proj"}},
+		"a pre-release":     {func(hub *gitHub, _ string) { hub.latest = "v0.4.0-rc.1" }, []string{"no release of rex-proj"}},
+		"a wrong checksum":  {func(hub *gitHub, _ string) { hub.files[archiveName()] = packed(t, "bad") }, []string{"does not match its checksum", "run the command again"}},
+		"no checksum":       {func(hub *gitHub, _ string) { hub.files[checksums] = nil }, []string{"no checksum for " + archiveName()}},
+		"no archive":        {func(hub *gitHub, _ string) { delete(hub.files, archiveName()) }, []string{"404"}},
+		"a broken download": {func(hub *gitHub, _ string) { hub.broken = true }, []string{"broke off", "check your connection"}},
+		"no program inside": {func(hub *gitHub, _ string) { hub.empty(t) }, []string{"the archive has no proj"}},
+		"one that fails":    {func(hub *gitHub, _ string) { hub.release(t, "v0.3.0", "#!/bin/sh\necho no >&2; exit 1\n") }, []string{"does not start on this computer", "no"}},
+		"one that hangs": {func(hub *gitHub, _ string) {
 			runLimit = 300 * time.Millisecond
 			hub.release(t, "v0.3.0", "#!/bin/sh\nexec sleep 30\n")
 		}, []string{"does not start on this computer: no answer in 300ms"}},
-		"another version":    {func(hub *github, _ string) { hub.release(t, "v0.3.0", projOf(t, "v0.1.0")) }, []string{"says that it is"}},
-		"a full disk":        {func(*github, string) { flush = func(*os.File) error { return syscall.ENOSPC } }, []string{"cannot be written", "no space left"}},
-		"a protected folder": {func(_ *github, file string) { _ = os.Chmod(filepath.Dir(file), 0o555) }, []string{"cannot be written to", howToInstall}},
+		"another version":    {func(hub *gitHub, _ string) { hub.release(t, "v0.3.0", projOf(t, "v0.1.0")) }, []string{"says that it is"}},
+		"a full disk":        {func(*gitHub, string) { flush = func(*os.File) error { return syscall.ENOSPC } }, []string{"cannot be written", "no space left"}},
+		"a protected folder": {func(_ *gitHub, file string) { _ = os.Chmod(filepath.Dir(file), 0o555) }, []string{"cannot be written to", howToInstall}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if name == "a protected folder" && os.Getuid() == 0 {
@@ -278,7 +279,7 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 }
 
 // empty makes the latest release one whose archive has no proj.
-func (g *github) empty(t *testing.T) {
+func (g *gitHub) empty(t *testing.T) {
 	t.Helper()
 	var all bytes.Buffer
 	zipped := gzip.NewWriter(&all)

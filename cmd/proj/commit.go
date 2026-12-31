@@ -2,18 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/git"
 )
 
 // committedBy reports whether a repository that Claude worked in has had a commit of the
@@ -28,8 +25,8 @@ func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bo
 	}
 	var repos []string
 	add := func(dir string, onlyMain bool) {
-		repo := repository(dir)
-		if repo != "" && !slices.Contains(repos, repo) && (!onlyMain || isMainFolder(repo)) {
+		repo := git.Repository(dir)
+		if repo != "" && !slices.Contains(repos, repo) && (!onlyMain || git.IsMainFolder(repo)) {
 			repos = append(repos, repo)
 		}
 	}
@@ -46,33 +43,6 @@ func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bo
 		}
 	}
 	return slices.ContainsFunc(repos, func(repo string) bool { return in(repo, c) })
-}
-
-// repository returns the closest directory with a .git, from dir up, and is empty when there
-// is none. It finds the main folder from inside a worktree there that has been removed.
-func repository(dir string) string {
-	for filepath.IsAbs(dir) {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return dir
-		}
-		up := filepath.Dir(dir)
-		if up == dir {
-			break
-		}
-		dir = up
-	}
-	return ""
-}
-
-// isMainFolder reports whether a repository is a main folder, as a submodule is too. The git
-// folder of a linked worktree names the one that it shares.
-func isMainFolder(repo string) bool {
-	git := gitFolder(repo)
-	if git == "" {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(git, "commondir"))
-	return errors.Is(err, fs.ErrNotExist)
 }
 
 // commits answers committedBy for the same offers again and again. It asks git about a
@@ -162,7 +132,7 @@ func (k *commits) question(taken offer, c claude.Commit) *question {
 
 func (k *commits) committedIn(repo string, c claude.Commit) bool {
 	asked := offer{repo, c.Title, c.At}
-	moved := headLog(repo)
+	moved := git.HeadLog(repo)
 	k.mu.Lock()
 	last, known := k.known[asked]
 	k.mu.Unlock()
@@ -203,39 +173,6 @@ func (k *commits) keep(asked offer, is answer) {
 	k.known[asked] = is
 }
 
-// gitFolder returns the folder where git keeps what is checked out in a repository, and is
-// empty when there is none. In a worktree and in a submodule, .git is a file that names it.
-func gitFolder(repo string) string {
-	git := filepath.Join(repo, ".git")
-	if link, err := os.ReadFile(git); err == nil {
-		dir, ok := strings.CutPrefix(strings.TrimSpace(string(link)), "gitdir: ")
-		if !ok {
-			return ""
-		}
-		if git = dir; !filepath.IsAbs(git) {
-			git = filepath.Join(repo, git)
-		}
-	}
-	if info, err := os.Stat(git); err != nil || !info.IsDir() {
-		return ""
-	}
-	return git
-}
-
-// headLog returns the file where git notes every commit, checkout and reset of what is checked
-// out in a repository, or nil when there is none.
-func headLog(repo string) fs.FileInfo {
-	git := gitFolder(repo)
-	if git == "" {
-		return nil
-	}
-	info, err := os.Stat(filepath.Join(git, "logs", "HEAD"))
-	if err != nil {
-		return nil
-	}
-	return info
-}
-
 // committedIn asks git about one repository. The error is why git cannot tell. A commit counts
 // when what is checked out has it, and when it was made there since the offer, as git's log of
 // HEAD says: another branch can have it by now, or an amended commit its place.
@@ -243,21 +180,18 @@ func committedIn(repo string, c claude.Commit) (made bool, unknown error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
 	defer cancel()
 	title := claude.Plain(c.Title)
-	for _, from := range [][]string{{"--format=%s"}, {"--walk-reflogs", "--format=%gs"}} {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo, "log", "--since=" + c.At.Format(time.RFC3339),
-			"--no-show-signature", "--encoding=UTF-8"}, from...)...)
-		endsWhole(cmd)
-		// A git command that runs the board can name its own repository, which -C does not undo.
-		cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_DIR=") })
-		// A repository can name a program for git to get what it lacks. This only reads what is there.
-		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
-		subjects, err := cmd.Output()
+	for _, moves := range []bool{false, true} {
+		ask := git.Titles
+		if moves {
+			ask = git.Moves
+		}
+		subjects, err := ask(ctx, repo, c.At)
 		if err != nil {
 			unknown = err
 			continue
 		}
-		for subject := range strings.Lines(string(subjects)) {
-			if len(from) > 1 {
+		for subject := range strings.Lines(subjects) {
+			if moves {
 				// The log of HEAD has "commit: TITLE" and "commit (amend): TITLE".
 				how, title, _ := strings.Cut(subject, ": ")
 				if !strings.HasPrefix(how, "commit") {

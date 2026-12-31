@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/integrations/macos/icloud"
 )
 
 // iCloud can move a file off the disk that was not used for a while. Its name stays, and macOS brings
@@ -67,15 +69,13 @@ func (e InCloud) Error() string {
 	return fmt.Sprintf("%s is still %s; its README.md is being downloaded, so try again in a moment", e.Name, e.Place())
 }
 
-// ErrNotInCloud is what CloudDrive.Ask returns for a file that iCloud does not have.
-var ErrNotInCloud = errors.New("not in iCloud")
-
 // CloudDrive is what macOS says and does about files in iCloud.
 type CloudDrive struct {
 	// Missing reports whether a file is there by its name alone. It downloads nothing.
 	Missing func(path string) bool
 
-	// Ask has macOS download one file. It can return before the file is there.
+	// Ask has macOS download one file. It can return before the file is there. Its error is
+	// icloud.ErrNotInCloud for a file that iCloud does not have.
 	Ask func(ctx context.Context, path string) error
 
 	// Read reads one file, which downloads it where macOS lets this program do that.
@@ -83,7 +83,7 @@ type CloudDrive struct {
 }
 
 // Cloud is the drive of this Mac, for a test to have another.
-var Cloud = CloudDrive{missing, ask, os.ReadFile}
+var Cloud = CloudDrive{icloud.Missing, icloud.Download, os.ReadFile}
 
 var (
 	// cloudLimit is how long a download may take. A README.md takes about two seconds.
@@ -148,7 +148,7 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	err := from.Ask(ctx, path)
 	<-askers
 	downloads.Lock()
-	d.elsewhere = errors.Is(err, ErrNotInCloud) || err != nil && ctx.Err() != nil
+	d.elsewhere = errors.Is(err, icloud.ErrNotInCloud) || err != nil && ctx.Err() != nil
 	downloads.Unlock()
 	for err == nil && from.Missing(path) {
 		select {
@@ -182,7 +182,7 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	case ctx.Err() != nil:
 		d.why = fmt.Sprintf("its README.md did not arrive in %v", limit)
 	default:
-		d.foreign = errors.Is(err, ErrNotInCloud)
+		d.foreign = errors.Is(err, icloud.ErrNotInCloud)
 		d.why = "macOS did not download its README.md"
 		if !d.foreign {
 			d.why += " (" + err.Error() + ")"

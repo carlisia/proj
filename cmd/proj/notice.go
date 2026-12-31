@@ -9,11 +9,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/process"
 )
 
 // oneNotifier returns give for one board at a time: the first that has a notice to give, and
@@ -96,7 +96,7 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", watched, "sh", strconv.Itoa(int(limit.Seconds())+1), command)
-	endsWhole(cmd)
+	process.EndsWhole(cmd)
 	// What the command says goes to a file. A pipe would break when the board quits, and end a
 	// command that still has its notice to give.
 	out, unsaid := os.CreateTemp("", "proj-notify-")
@@ -122,12 +122,4 @@ func notifyWithin(limit time.Duration, command string, n board.Notice) error {
 		return fmt.Errorf("notify: %w: %s", err, strings.TrimSpace(string(said)))
 	}
 	return nil
-}
-
-// endsWhole puts a command in a process group of its own, which ends as a whole with the
-// command's context: what the command started can outlive it and hold its output open.
-func endsWhole(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
 }

@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/integrations/macos/icloud"
 )
 
 // drive stands in for iCloud: the files that are away have their names on the disk, and reading one
@@ -322,7 +324,7 @@ func TestAFileOfAnotherCloudDrive(t *testing.T) {
 	readme := filepath.Join(dir, "README.md")
 	write(t, readme, text)
 	d := newDrive(t, readme)
-	d.err, cloudAgain = ErrNotInCloud, 0
+	d.err, cloudAgain = icloud.ErrNotInCloud, 0
 	open := readOpen
 	t.Cleanup(func() { readOpen = open })
 	readOpen = func(from io.Reader) ([]byte, error) {
@@ -362,7 +364,7 @@ func TestAFileOfAnotherCloudDriveWithAnotherError(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "P-003 a")
 	readme := filepath.Join(dir, "README.md")
 	write(t, readme, "x")
-	newDrive(t, readme).err = ErrNotInCloud
+	newDrive(t, readme).err = icloud.ErrNotInCloud
 	denied := &fs.PathError{Op: "read", Path: readme, Err: syscall.EACCES}
 	Cloud.Read = func(string) ([]byte, error) { return nil, denied }
 	if _, err := Load(dir); !errors.Is(err, denied) || err.Error() != denied.Error() {
@@ -374,7 +376,7 @@ func TestAFileOfAnotherCloudDriveWithAnotherError(t *testing.T) {
 func TestACheckpointOnAnotherCloudDrive(t *testing.T) {
 	checkpoint := filepath.Join(t.TempDir(), "P-003 a", "notes", "README.md")
 	write(t, checkpoint, "x")
-	newDrive(t, checkpoint).err = ErrNotInCloud
+	newDrive(t, checkpoint).err = icloud.ErrNotInCloud
 	if _, err := ReadNote(checkpoint); err == nil || !strings.HasPrefix(err.Error(), "P-003 a is still on your") || !strings.Contains(err.Error(), "open notes/README.md there") {
 		t.Errorf("ReadNote: %v", err)
 	}
@@ -384,7 +386,7 @@ func TestACheckpointOnAnotherCloudDrive(t *testing.T) {
 // read of another drive goes on, the words hold for every drive.
 func TestOnlyWhatICloudHasIsSaidToBeThere(t *testing.T) {
 	unwaiting(t)
-	for name, answer := range map[string]error{"iCloud": nil, "another drive": ErrNotInCloud} {
+	for name, answer := range map[string]error{"iCloud": nil, "another drive": icloud.ErrNotInCloud} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "P-003 a")
 			readme := filepath.Join(dir, "README.md")
@@ -435,7 +437,7 @@ func TestADownloadByReading(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "P-003 a")
 	readme := filepath.Join(dir, "README.md")
 	write(t, readme, "---\nstatus: active\n---\n")
-	for _, refused := range []error{ErrNotInCloud, errors.New("a sandboxed process")} {
+	for _, refused := range []error{icloud.ErrNotInCloud, errors.New("a sandboxed process")} {
 		d := newDrive(t, readme)
 		d.err, cloudLimit, cloudAgain = refused, 300*time.Millisecond, 0
 		var reads atomic.Int32

@@ -16,6 +16,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/git"
 )
 
 const theOne = "fix: The one"
@@ -53,31 +54,6 @@ func brokenGit(t *testing.T, script string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
-}
-
-// To ask about a commit is to read a repository. Nothing that its settings name is started for it, also
-// where they say how to get what is missing there.
-func TestCommittedStartsNoProgramOfARepository(t *testing.T) {
-	repo := plainGit(t)
-	started := filepath.Join(t.TempDir(), "started")
-	program := filepath.Join(t.TempDir(), "program")
-	if err := os.WriteFile(program, []byte("#!/bin/sh\n: >'"+started+"'\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, set := range [][2]string{
-		{"core.repositoryformatversion", "1"}, {"extensions.partialClone", "origin"}, {"remote.origin.promisor", "true"},
-		{"remote.origin.url", repo}, {"remote.origin.uploadpack", program}, {"mailmap.blob", strings.Repeat("1", 40)},
-	} {
-		gitIn(t, repo, "config", set[0], set[1])
-	}
-	commitIn(t, repo, "")
-	_, _ = committedIn(repo, offered(repo, theOne))
-	if _, err := os.Stat(started); err == nil {
-		t.Error("the program that the repository names was started")
-	}
-	if made, err := committedIn(repo, offered(repo, "docs: Write it down")); !made {
-		t.Errorf("a commit there is not seen: %v", err)
-	}
 }
 
 func offered(dir, title string) claude.Commit {
@@ -176,7 +152,7 @@ func TestACommitIsSeen(t *testing.T) {
 func TestAnOfferIsTakenInASubmodule(t *testing.T) {
 	repo := plainGit(t)
 	gitIn(t, repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", oldRepository(t, t.TempDir()), "theme")
-	if gone := t.TempDir(); os.WriteFile(filepath.Join(gone, ".git"), []byte("gitdir: "+gone+"/pruned\n"), 0o644) != nil || isMainFolder(gone) {
+	if gone := t.TempDir(); os.WriteFile(filepath.Join(gone, ".git"), []byte("gitdir: "+gone+"/pruned\n"), 0o644) != nil || git.IsMainFolder(gone) {
 		t.Error("a worktree whose git folder is gone counts as a main folder")
 	}
 	theme, work := filepath.Join(repo, "theme"), oldRepository(t, t.TempDir())

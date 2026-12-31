@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/board"
+	"github.com/carlisia/rex-proj/internal/integrations/macos/icloud"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
@@ -54,7 +55,7 @@ func inCloud(t *testing.T, stays bool, paths ...string) (asked func() []string) 
 func onAnotherDrive(t *testing.T, paths ...string) {
 	t.Helper()
 	inCloud(t, true, paths...)
-	project.Cloud.Ask = func(context.Context, string) error { return project.ErrNotInCloud }
+	project.Cloud.Ask = func(context.Context, string) error { return icloud.ErrNotInCloud }
 	project.Cloud.Read = func(path string) ([]byte, error) {
 		if slices.ContainsFunc(paths, func(p string) bool { return project.Same(p, path) }) {
 			return nil, &fs.PathError{Op: "read", Path: path, Err: syscall.EDEADLK}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/git"
 	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/worker"
@@ -239,11 +240,11 @@ func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
 	// A worktree has a history of its own, and no log means no answer is kept.
 	tree := filepath.Join(t.TempDir(), "tree")
 	gitIn(t, repo, "worktree", "add", "-q", tree)
-	if log := headLog(tree); log == nil {
+	if log := git.HeadLog(tree); log == nil {
 		t.Error("no log of HEAD for a worktree")
 	}
 	bare := t.TempDir()
-	if log := headLog(bare); log != nil {
+	if log := git.HeadLog(bare); log != nil {
 		t.Error("a log of HEAD where there is no repository")
 	}
 	asked = 0

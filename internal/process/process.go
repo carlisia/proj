@@ -1,0 +1,16 @@
+// Package process has how a command that rex-proj starts ends.
+package process
+
+import (
+	"os/exec"
+	"syscall"
+	"time"
+)
+
+// EndsWhole puts a command in a process group of its own, which ends as a whole with the
+// command's context: what the command started can outlive it and hold its output open.
+func EndsWhole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+}
