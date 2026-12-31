@@ -5,7 +5,7 @@ package main
 import (
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // ofSessions is the world of the board that starts on its sessions, of which one belongs to a
@@ -30,7 +30,7 @@ What solves it is one field in their API: a key that you make up for each refund
 
 May a refund come a day late? If not, some customers are paid twice, as today, until the payments API changes.`},
 			recap: "Stopping refunds that are paid twice. Next: send the proposal to the payments team.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("List the refunds that were paid twice this year", 150),
 			},
 		}},
@@ -94,7 +94,7 @@ Running failed tests again is no way out: it hid two real bugs for a month.
 
 Four subagents now change a package each. A fifth looks at the other 9.`, step{"go test -count=200 ./cart", "Run the cart tests 200 times"}},
 			recap: "Getting the tests to pass without running them twice. Next: make the build fail when new code asks for the time directly.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("Pass the clock into checkout", 40),
 				w.runs("Pass the clock into payments", 100),
 				w.runs("Pass the clock into email", 190),
@@ -109,7 +109,7 @@ Four subagents now change a package each. A fifth looks at the other 9.`, step{"
 
 The five would lose control over the wording. Before I propose that, I replay last month through it, to see which emails it would have held back.`, step{"go run ./replay -since 30d", "Replay the emails of last month"}},
 			recap: "Deciding who decides what a customer hears from you. Next: show the two teams who will not like it what changes for them.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("List what each of the five sends", 90),
 				w.runs("Find the emails that must never be held back", 170),
 			},
@@ -257,7 +257,7 @@ func orderHistory(w *world) entry {
 It costs you in one place, and for good: an event that is stored keeps its shape. After three versions of "order placed", every reader has to understand all three.`, step{"go test ./history", "Rebuild 1,000 orders from their history"}},
 		recap:   "Deciding whether orders are stored as a list of events or as rows with a history. Next: see which questions the history cannot answer.",
 		settled: "The tables stay the truth while a history beside them is tried.",
-		workers: []rex.Worker{
+		workers: []sessions.Worker{
 			w.runs("Collect the questions support asks about orders", 200),
 			w.runs("Write the same feature on events alone", 340),
 		},

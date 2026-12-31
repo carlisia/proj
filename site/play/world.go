@@ -14,7 +14,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -35,7 +35,7 @@ type world struct {
 	config   string // the folder of Claude Code, which all worlds share
 	name     string // tells its sessions from those of another world
 	start    time.Time
-	open     []rex.OpenSession
+	open     []sessions.OpenSession
 	numbers  map[string]int  // the last project number of each category
 	talks    map[string]talk // what each session holds, by its ID
 }
@@ -85,7 +85,7 @@ type talk struct {
 	then                string // what it says to the user while the visitor watches, for one at work
 	recap               string
 	settled             string // what the checkpoint of its project keeps
-	workers             []rex.Worker
+	workers             []sessions.Worker
 }
 
 // place is the pane of an open session, a letter for its tab and a number, and what the session is
@@ -142,7 +142,7 @@ func (w *world) transcript(t talk) string {
 // session has a session open.
 func (w *world) session(t talk) string {
 	id := w.transcript(t)
-	open := rex.OpenSession{Pane: "pane-" + id, Claude: id, RexSession: "made-up", Tab: "tab-" + id, Here: true, Label: t.label, State: t.state, Since: w.start.Add(-t.ago), Workers: t.workers}
+	open := sessions.OpenSession{Pane: "pane-" + id, Claude: id, RexSession: "made-up", Tab: "tab-" + id, Here: true, Label: t.label, State: t.state, Since: w.start.Add(-t.ago), Workers: t.workers}
 	open.Message = t.asks
 	w.open = append(w.open, open)
 	return id
@@ -154,8 +154,8 @@ func closed(dir, you, said string, days int) talk {
 }
 
 // runs is a worker that started some seconds ago.
-func (w *world) runs(name string, seconds int) rex.Worker {
-	return rex.Worker{Name: name, State: "working", Since: w.start.Add(-Age(seconds) * time.Second)}
+func (w *world) runs(name string, seconds int) sessions.Worker {
+	return sessions.Worker{Name: name, State: "working", Since: w.start.Add(-Age(seconds) * time.Second)}
 }
 
 // ask has the session at work that has something to say end its turn with it, and returns its place.

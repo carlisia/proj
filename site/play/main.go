@@ -21,7 +21,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/codex"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -59,10 +59,10 @@ func play(on js.Value) any {
 	opts := board.Options{
 		Load:       func() ([]project.Project, error) { return project.Current(w.projects) },
 		Categories: func() ([]string, error) { return project.Categories(w.projects) },
-		Sessions: func() (map[string]rex.OpenSession, error) {
+		Sessions: func() (map[string]sessions.OpenSession, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			found := map[string]rex.OpenSession{}
+			found := map[string]sessions.OpenSession{}
 			for _, s := range w.open {
 				found[s.Claude] = s
 			}

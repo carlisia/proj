@@ -5,7 +5,7 @@ package main
 import (
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // ofProjects is the world of the board that starts on its projects. All of it is made up.
@@ -31,7 +31,7 @@ I recommend the first. The part that is hard to undo is Enqueue(tx, job): every 
 May an order exist without its job? If not, the queue has to live in the orders database, and it moves when orders move.`},
 			recap:   "Deciding if Postgres can be your job queue, before you add Kafka. Next: decide who counts the attempts of a job that keeps failing.",
 			settled: "SKIP LOCKED gives each job to one worker. LISTEN/NOTIFY is out as the only signal: a worker that is not connected never hears about the job.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("List the callers that have no transaction to pass", 180),
 			},
 		}},
@@ -193,7 +193,7 @@ Payments can stay where they are for now: they share 6 tables with orders.
 Shall I go ahead with steps 1 and 2? Both can be undone. Step 3 cannot, so I come back before it with two weeks of compared answers.`},
 			recap:   "Moving orders out of the shop into a service, step by step. Next: put the 12 places that write behind the door first.",
 			settled: "Payments stay in the shop: they share 6 tables with orders.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("Draft the interface for the one door", 120),
 				w.runs("Write the check that compares the answers", 240),
 			},
@@ -212,7 +212,7 @@ Shall I go ahead with steps 1 and 2? Both can be undone. Step 3 cannot, so I com
 I recommend the sample, and am trying it now. The repo that writes the log would own it: it knows first when something changes, and its tests can fail before the reader does.`, step{"go test ./eventlog -run Sample", "Check that the sample is not stale"}},
 			recap:   "Keeping two repos in step on one log format. Next: change a field on purpose, and see which test fails.",
 			settled: "The repo that writes the log owns the format, and a sample of the log is in both.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("Make the sample log in the writer's tests", 140),
 				w.runs("Read the sample in the reader's tests", 150),
 			},
@@ -274,7 +274,7 @@ Search changed alone in 38 of 40. That one is right.`},
 So a center wins wherever there can be one. What is left for the peers is the one without: nodes that cannot all reach one place, or must not depend on it.`, step{"go run ./simulate -lost 0.33", "Simulate the peers with a third of the nodes cut off"}},
 			recap:   "Deciding if peers or a center pick the times. Next: compare the three runs of the peers.",
 			settled: "Where something hears from every node, a center wins. What is left for the peers is the case without one.",
-			workers: []rex.Worker{
+			workers: []sessions.Worker{
 				w.runs("Let each node hear 4 others, then 8", 90),
 				w.runs("Let 50 nodes join halfway", 160),
 				w.runs("Take the center away halfway", 230),
