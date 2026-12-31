@@ -540,6 +540,71 @@ func warningNeverOutOfSight(t *testing.T) {
 	}
 }
 
+// The warning of another provider counts how many more of those that are not up warn, in the color of the
+// one that it names: the worst, and the first by name among equals. It counts no limits, and not the one
+// that is up.
+func TestTheWarningCountsTheRest(t *testing.T) { atHours(t, warningCountsTheRest, 12) }
+
+func warningCountsTheRest(t *testing.T) {
+	lasts, tight, out := ofWindow("Fable", 5, 7*aDay, 3*aDay), ofWindow("All models", 50, 7*aDay, 3*aDay), ofWindow("All models", 70, 7*aDay, 3*aDay)
+	quiet, near, over := toldNow(lasts), toldNow(tight, tight), toldNow(out)
+	names := "Claude Cursor Gemini Quartz" // of one width, so that a quiet one has the same column
+	for what, tt := range map[string]struct {
+		limits []usage.Limits
+		says   []string // under each that is up, empty where no other warns
+		colors []hue
+	}{
+		"none":  {[]usage.Limits{quiet, quiet, quiet, quiet}, make([]string, 4), make([]hue, 4)},
+		"one":   {[]usage.Limits{quiet, over, quiet, quiet}, []string{"! Cursor", "", "! Cursor", "! Cursor"}, []hue{red, {}, red, red}},
+		"two":   {[]usage.Limits{near, over, quiet, quiet}, []string{"! Cursor", "! Claude", "! Cursor +1", "! Cursor +1"}, []hue{red, straw, red, red}},
+		"three": {[]usage.Limits{near, over, near, quiet}, []string{"! Cursor +1", "! Claude +1", "! Cursor +1", "! Cursor +2"}, []hue{red, straw, red, red}},
+	} {
+		board := providersBoard(t, names, tt.limits...)
+		board.background = color.Black
+		for _, view := range []view{sessionsView, projectsView} {
+			board.show(view)
+			counted := 0
+			for width := minMetersWidth; width <= 180; width++ {
+				m := update(board, tea.WindowSizeMsg{Width: width, Height: 40})
+				columns, numbers := map[int]bool{}, map[bool]bool{}
+				for i, name := range strings.Fields(names) {
+					text := strings.Join(headerText(m), "\n")
+					full := tt.says[i]
+					says, _, counts := strings.Cut(full, " +")
+					if counts {
+						numbers[strings.Contains(text, full)] = true
+						if strings.Contains(text, full) {
+							says, counted = full, counted+1
+						}
+					}
+					if says == "" {
+						if strings.Contains(text, warnMark+"C") {
+							t.Errorf("%s warn, view %d, %d columns: a warning is under %s:\n%s", what, view, width, name, text)
+						}
+					} else if want, _ := strings.CutSuffix(normal.Foreground(m.strong(tt.colors[i])).Render(says), "\x1b[m"); !strings.Contains(m.header(), want) || strings.Contains(text, says+" +") {
+						t.Fatalf("%s warn, view %d, %d columns: under %s is not %q:\n%s", what, view, width, name, says, text)
+					}
+					for line := range strings.SplitSeq(text, "\n") {
+						if before, _, isIts := strings.Cut(line, name); isIts && !strings.HasSuffix(before, warnMark) {
+							columns[ansi.StringWidth(before)] = true
+						}
+						if ansi.StringWidth(line) > width {
+							t.Errorf("%s warn, view %d, %d columns: too wide: %q", what, view, width, line)
+						}
+					}
+					m = press(m, usageKey)
+				}
+				if len(columns) != 1 || len(numbers) > 1 {
+					t.Errorf("%s warn, view %d, %d columns: the names start in the columns %v, and a number shows: %v", what, view, width, columns, numbers)
+				}
+			}
+			if most := strings.Count(strings.Join(tt.says, ""), " +") * (180 - minMetersWidth + 1); (counted > 0) != (most > 0) || most > 0 && counted == most {
+				t.Errorf("%s warn, view %d: a number shows %d times of %d", what, view, counted, most)
+			}
+		}
+	}
+}
+
 // headerFrame is a board to draw the header of.
 type headerFrame struct {
 	name   string
@@ -918,7 +983,7 @@ func reasonBesideTheAge(t *testing.T) {
 	names := []string{"Claude", "Codex", "Amp"}
 	for what, tells := range map[string][]usage.Limits{
 		"one limit": {old(toldNow(week))}, "three limits": {old(toldNow(hours, week, fable))}, "a balance": {old(usage.Limits{Balance: "$5.00 of credit left"})},
-		"three providers": {old(toldNow(hours, week, fable)), old(toldNow(week)), old(usage.Limits{Balance: "$5.00 of credit left"})},
+		"three providers": {old(toldNow(hours, week, fable)), old(toldNow(ofWindow("All models", 9, 7*aDay, 2*aDay))), old(usage.Limits{Balance: "$5.00 of credit left"})},
 	} {
 		plain := providersBoard(t, strings.Join(names[:len(tells)], " "), tells...)
 		for i := range 2 * len(tells) {

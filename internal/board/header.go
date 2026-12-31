@@ -164,6 +164,60 @@ func (m model) header() string {
 		lines[at-1], lines[at+1] = pillEdges(lines[at])
 	}
 	lines[viewRow-1], lines[viewRow+1] = pillEdges(lines[viewRow])
+	table, start := m.countedBeside(lines)
+	ends := make([][]span, len(lines))
+	copy(ends[start:], table)
+	drawn := make([]string, len(lines))
+	for i := range lines {
+		if lines[i] != nil || ends[i] != nil {
+			drawn[i] = row(m.width, nil, lines[i], ends[i])
+		}
+	}
+	return strings.Join(drawn, "\n")
+}
+
+// countedBeside is usageBeside with how many more providers warn, after the one that is named under the
+// provider that is up. The last column is wider for it whichever is up, so that the names stay in their
+// place, and the number is left out for all where the table of one has no room for it as it is.
+func (m model) countedBeside(lines [][]span) (table [][]span, start int) {
+	table, start = m.usageBeside(lines)
+	providers, at := m.cycle()
+	column, count := 0, ""
+	for i := range providers {
+		if name, _, rest := warningBeside(providers, i, m.now()); rest > 0 {
+			text := warnMark + name + moreProviders(rest)
+			column = max(column, lipgloss.Width(text))
+			if i == at {
+				count = text
+			}
+		}
+	}
+	if column == 0 {
+		return table, start
+	}
+	wider := func(line []span) int { return max(0, column-lipgloss.Width(line[len(line)-1].text)) }
+	for _, p := range providers {
+		m.shown = p.Name
+		its, from := m.usageBeside(lines)
+		for i, line := range its[:min(len(its), len(lines)-from)] {
+			if spanWidth(lines[from+i])+usageGap+spanWidth(line)+wider(line) > m.width {
+				return table, start
+			}
+		}
+	}
+	for i, line := range table {
+		last := &line[len(line)-1]
+		room := strings.Repeat(" ", wider(line))
+		if last.text += room; i == 1 && count != "" {
+			last.text = count + strings.Repeat(" ", lipgloss.Width(last.text)-lipgloss.Width(count))
+		}
+	}
+	return table, start
+}
+
+// usageBeside is the usage table with the age of old limits, as there is room for them beside the left
+// side of the header, and the line of it that the table starts on.
+func (m model) usageBeside(lines [][]span) (table [][]span, start int) {
 	beside := func(height int) int {
 		left := spanWidth(lines[viewRow])
 		if height >= categoryRow && m.listsCategories() {
@@ -171,9 +225,9 @@ func (m model) header() string {
 		}
 		return m.width - usageGap - left
 	}
-	table := m.usageTable(beside)
+	table = m.usageTable(beside)
 	// The table starts beside the names where an empty line is left under it, and else over them.
-	start, under := 0, len(lines)
+	under := len(lines)
 	if m.listsCategories() {
 		under = categoryRow
 	}
@@ -205,15 +259,7 @@ func (m model) header() string {
 			table[0] = append([]span{{age, m.muted()}, {ageGap, normal}}, table[0]...)
 		}
 	}
-	ends := make([][]span, len(lines))
-	copy(ends[start:], table)
-	drawn := make([]string, len(lines))
-	for i := range lines {
-		if lines[i] != nil || ends[i] != nil {
-			drawn[i] = row(m.width, nil, lines[i], ends[i])
-		}
-	}
-	return strings.Join(drawn, "\n")
+	return table, start
 }
 
 // pillGap is between the name of a view and the first of its counts, so that the pills of both stay
@@ -476,7 +522,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	var side []span
 	if len(providers) > 1 {
 		name, under = span{providers[at].Name, normal}, span{usageKey + " next", m.muted()}
-		if other, h := warningBeside(providers, at, now); h != green {
+		if other, h, _ := warningBeside(providers, at, now); h != green {
 			warned, under = true, span{warnMark + other, normal.Foreground(m.strong(h))}
 		}
 		side = []span{name, under}
@@ -528,22 +574,31 @@ func (m model) usageTable(room func(height int) int) [][]span {
 // warnMark goes before the name of a provider that warns while another one is up.
 const warnMark = "! "
 
-// warningBeside finds the provider that warns the most among those that are not up, and its color,
-// which is green when none does.
-func warningBeside(providers []provider, at int, now time.Time) (name string, most hue) {
-	most = green
+// warningBeside finds the provider that warns the most among those that are not up, its color, which is
+// green when none does, and how many more of them warn.
+func warningBeside(providers []provider, at int, now time.Time) (name string, most hue, rest int) {
+	most, rest = green, -1
 	for i, p := range providers {
 		if i == at {
 			continue
 		}
+		warns := false
 		for _, l := range current(p.limits, now) {
-			if h := verdict(l, now); h == red && most != red || h == straw && most == green {
+			h := verdict(l, now)
+			warns = warns || h != green
+			if h == red && most != red || h == straw && most == green {
 				name, most = p.Name, h
 			}
 		}
+		if warns {
+			rest++
+		}
 	}
-	return name, most
+	return name, most, max(rest, 0)
 }
+
+// moreProviders counts, after the name of a provider that warns, the others that do.
+func moreProviders(n int) string { return fmt.Sprintf(" +%d", n) }
 
 // moreLimits counts the limits that the usage table leaves out.
 func moreLimits(n int) string { return fmt.Sprintf("+%d more", n) }
@@ -561,7 +616,7 @@ func (m model) sideWidth(providers []provider, more int) int {
 	if len(providers) > 1 {
 		for _, p := range providers {
 			name := warnMark + p.Name
-			if _, h := warningBeside([]provider{p}, -1, m.now()); h == green && m.padding == tightPad {
+			if _, h, _ := warningBeside([]provider{p}, -1, m.now()); h == green && m.padding == tightPad {
 				name = p.Name
 			}
 			width = max(width, lipgloss.Width(name))
