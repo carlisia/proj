@@ -124,7 +124,9 @@ func TestProvidersThatAreInstalled(t *testing.T) {
 		{"", "Claude"},
 		{"amp", "Claude Amp"},
 		{"codex", "Claude Codex"},
-		{"amp codex claude", "Claude Codex Amp"},
+		{"copilot", "Claude Copilot"},
+		{"grok", "Claude Grok"},
+		{"grok copilot amp codex claude", "Claude Codex Amp Copilot Grok"},
 	} {
 		bin := t.TempDir()
 		t.Setenv("PATH", bin)

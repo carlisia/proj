@@ -15,6 +15,8 @@ import (
 	"github.com/carlisia/rex-proj/internal/integrations/agents/amp"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/codex"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/copilot"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/grok"
 	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/sessions"
@@ -181,11 +183,15 @@ func takeFrom() string {
 // through them: Claude, and each other one whose command is installed.
 func providers() []board.Provider {
 	all := []board.Provider{{Name: "Claude", Read: claude.ReadLimits, Refresh: claude.RefreshLimits}}
-	if _, err := exec.LookPath("codex"); err == nil {
-		all = append(all, board.Provider{Name: "Codex", Read: codex.ReadLimits, Refresh: codex.RefreshLimits})
-	}
-	if _, err := exec.LookPath("amp"); err == nil {
-		all = append(all, board.Provider{Name: "Amp", Read: amp.ReadLimits, Refresh: amp.RefreshLimits})
+	for _, p := range []board.Provider{
+		{Name: "Codex", Read: codex.ReadLimits, Refresh: codex.RefreshLimits},
+		{Name: "Amp", Read: amp.ReadLimits, Refresh: amp.RefreshLimits},
+		{Name: "Copilot", Read: copilot.ReadLimits, Refresh: copilot.RefreshLimits},
+		{Name: "Grok", Read: grok.ReadLimits, Refresh: grok.RefreshLimits},
+	} {
+		if _, err := exec.LookPath(strings.ToLower(p.Name)); err == nil {
+			all = append(all, p)
+		}
 	}
 	return all
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -14,6 +15,8 @@ import (
 	"github.com/carlisia/rex-proj/internal/integrations/agents/amp"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/codex"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/copilot"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/grok"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
@@ -65,13 +68,17 @@ func uninstallWorld(t *testing.T) *installed {
 	}
 	must(lock.Claim("open x", time.Minute))
 	notices{"n": {At: time.Now()}}.keep()
-	bin := t.TempDir() // without claude, codex and amp in it, so each keeps why it has no limits
+	bin := t.TempDir() // without the command of a provider in it, so each keeps why it has no limits
 	t.Setenv("PATH", bin)
-	_, _, _ = claude.RefreshLimits(t.Context()), codex.RefreshLimits(t.Context()), amp.RefreshLimits(t.Context())
+	for _, refresh := range []func(context.Context) error{
+		claude.RefreshLimits, codex.RefreshLimits, amp.RefreshLimits, copilot.RefreshLimits, grok.RefreshLimits,
+	} {
+		_ = refresh(t.Context())
+	}
 	t.Setenv("PATH", filepath.Dir(w.program))
 	must(store.Put(worker.Worker{ID: "over", Until: time.Now().Add(-time.Hour)}))
 	for _, name := range []string{
-		"seen.json", "seen.json.tmp", "notices.json.tmp", "claude.json", "claude.json.tmp", "codex.json", "amp.json",
+		"seen.json", "seen.json.tmp", "notices.json.tmp", "claude.json", "claude.json.tmp", "codex.json", "amp.json", "copilot.json", "copilot.json.tmp", "grok.json",
 		"provider", "category", "view", "from", ".provider-123", ".category-4567", ".view-89", "workers/.put-89", "tasks/" + strings.Repeat("0a", 16) + ".json",
 	} {
 		if _, err := os.Stat(filepath.Join(w.cache, name)); err != nil {

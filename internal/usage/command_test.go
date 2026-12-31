@@ -237,6 +237,31 @@ func TestAnAnswerCountsWhateverGoesOn(t *testing.T) {
 	}
 }
 
+// A command that stays is ended once it has answered, and the folder that it writes in is gone then.
+func TestACommandThatStays(t *testing.T) {
+	c, run, got := madeUp(t, true)
+	c.Args, c.Stays = []string{"--logs", Folder, "last"}, true
+	run("trap '' TERM\ntouch \"$2/log\"\nls \"$2\" >> \"$LOG\"\necho $$ >> \"$LOG\"\n" + says(true, `{"Used":9}`) + "while :; do sleep 0.1; done\n")
+	start := time.Now()
+	if err := c.Refresh(t.Context()); err != nil || len(c.Read(time.Hour).Each) != 1 || time.Since(start) > 15*time.Second {
+		t.Errorf("limits are %+v after %s, %v", c.Read(time.Hour), time.Since(start), err)
+	}
+	lines := strings.Split(got(), "\n")
+	args := strings.Fields(lines[0])
+	if len(args) != 3 || args[0] != "--logs" || args[2] != "last" || lines[1] != "log" {
+		t.Fatalf("it says %q", lines)
+	}
+	if _, err := os.Stat(args[1]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s is still there: %v", args[1], err)
+	}
+	if pid, err := strconv.Atoi(lines[2]); err != nil || syscall.Kill(pid, 0) == nil {
+		t.Errorf("process %d is still there, %v", pid, err)
+	}
+	if c.Args[1] != Folder {
+		t.Errorf("the next run gets %s", c.Args[1])
+	}
+}
+
 // Text of a provider moves no cursor and colors nothing, and a limit always has a name.
 func TestAnAnswerIsMadePrintable(t *testing.T) {
 	c, run, _ := madeUp(t, false)

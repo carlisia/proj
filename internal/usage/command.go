@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ type Command struct {
 	// the file with what it reported last.
 	Name string
 
+	// Args are its arguments. In place of Folder it gets the path of a new folder.
 	Args []string
 
 	// Refusals are what the provider is known to say in place of its limits. For anything else that
@@ -39,16 +41,24 @@ type Command struct {
 	Parse func(answer []byte) (Limits, error)
 
 	// Talk gets the answer from a command that is asked on its input, which ends once Talk returns.
-	// The command then has the rest of its time to end by itself. An error is a Refused, ErrForm or
-	// one of encoding/json for an answer of another form, and else means that there was no answer.
+	// The command then has the rest of its time to end by itself, unless it Stays. An error is a
+	// Refused, ErrForm or one of encoding/json for an answer of another form, and else means that
+	// there was no answer.
 	//
 	// Without Talk the answer is what the command prints, and one that exits with an error has
 	// refused with what it wrote to its standard error.
 	Talk func(in io.Writer, out io.Reader) ([]byte, error)
 
+	// Stays is for a command that is not known to end once its input does. It is ended after Talk.
+	Stays bool
+
 	named sync.Once
 	store Store
 }
+
+// Folder stands in Args for an empty folder, for what the command writes at each run and nobody reads.
+// It is there for that run alone.
+const Folder = "{folder}"
 
 // Refusal is a text that a provider says somewhere in what it refuses with, and what that means in
 // a few words for the user.
@@ -124,14 +134,23 @@ func (c *Command) Refresh(ctx context.Context) error {
 func (c *Command) ask(ctx context.Context) (Limits, error) {
 	ctx, cancel := context.WithTimeout(ctx, askLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, c.command(), c.Args...)
-	cmd.Dir = os.TempDir()
-	process.EndsAsked(cmd)
-	hear := c.run
-	if c.Talk != nil {
-		hear = c.talk
+	args := slices.Clone(c.Args)
+	var err error
+	if i := slices.Index(args, Folder); i >= 0 {
+		args[i], err = os.MkdirTemp("", "proj-")
+		defer func() { _ = os.RemoveAll(args[i]) }()
 	}
-	answer, err := hear(ctx, cmd)
+	var answer []byte
+	if err == nil {
+		cmd := exec.CommandContext(ctx, c.command(), args...)
+		cmd.Dir = os.TempDir()
+		process.EndsAsked(cmd)
+		if c.Talk != nil {
+			answer, err = c.talk(ctx, cmd)
+		} else {
+			answer, err = c.run(ctx, cmd)
+		}
+	}
 	var limits Limits
 	if err == nil {
 		limits, err = c.Parse(answer)
@@ -186,6 +205,9 @@ func (c *Command) talk(ctx context.Context, cmd *exec.Cmd) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = cmd.Wait() }()
+	if c.Stays {
+		defer func() { _ = cmd.Cancel() }()
+	}
 	defer func() { _ = in.Close() }()
 	// A process that left the group can hold the output open after the end of the command.
 	defer context.AfterFunc(ctx, func() { _ = out.Close() })()

@@ -29,7 +29,7 @@ _Avoid_: block (the word of Rex's command line, said only when quoting a Rex com
 
 **Agent**:
 The program that a session runs in, such as Claude Code. A command that uses a model by itself is one too, also where it runs as a worker.
-_Avoid_: agent for what a session started (that is a worker), and for Codex and Amp where the header shows them (each is a provider there)
+_Avoid_: agent for what a session started (that is a worker), and for Codex, Amp, Copilot and Grok where the header shows them (each is a provider there)
 
 **Session**:
 One Claude Code conversation. It has an identity that survives being closed, and it can be opened again.
@@ -169,7 +169,7 @@ _Avoid_: notice, notification
 ### What is used
 
 **Provider**:
-A service that models are used through, and that reports how much of it the user has used: Claude, Codex or Amp. The header shows what one of them reports.
+A service that models are used through, and that reports how much of it the user has used: Claude, Codex, Amp, Copilot or Grok. The header shows what one of them reports.
 _Avoid_: plan, account, model, agent
 
 **Limit**:
