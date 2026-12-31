@@ -108,6 +108,7 @@ It ends with what only you can take away: `REXPROJ`, `PROJ_NOTIFY` and the folde
 | `proj record PATH`            | Links the current session and sets `checkpoint` to `PATH` (must have `README.md`; sets only checkpoint outside Claude Code). |
 | `proj move PROJECT CATEGORY`  | Files the project under another category, with the next free number there.                                                   |
 | `proj categories`             | Lists the categories, with how many projects each has and which one the board showed last.                                   |
+| `proj list [PROJECT]`         | Lists the projects by category with their status, or the ones that match (`work/` is one category, `--inactive` adds the inactive ones, `--paths` prints their folders alone). |
 | `proj board`                  | Opens the board (`--once` closes after opening a session or a card, and leaves in the shell what the footer said; `--float` / `-f` toggles one overlay for all of Rex). |
 | `proj worker`                 | Reports a worker that Claude Code did not start, to its session ([Workers](#workers-outside-claude-code)).                   |
 | `proj skill`                  | Sets up the `/proj` skill in Claude Code: `setup`, `status`, `remove`, `show` ([The `/proj` skill](#the-proj-skill)).        |
@@ -122,9 +123,10 @@ It ends with what only you can take away: `REXPROJ`, `PROJ_NOTIFY` and the folde
 - **`proj new` with categories:** Asks which one the project goes into. `--category` or `-c` names it, which it needs where there is no terminal to answer in, as in a script or a Claude Code session: there it stops and lists them.
 - **`proj move` details:** The project keeps its title, status, session and checkpoint, and an inactive one stays inactive. A project in no category is refused: drag its folder into one, which keeps its number. The folder is renamed on disk, so a link that spells out the old folder breaks. An open session of the project still has the old folder, and a file that it writes there can make that folder again. In Rex the command says so first (`Its session is open: close it first.`), and then moves the project all the same: close the session, or tell it the new folder. A project that is itself a link to a folder somewhere else is refused when the link would not lead to that folder from its new place: move it by hand.
 - **`proj categories` details:** Has a line for each category, in the order of the board, after a line of headings. `PROJECTS` counts those on the board and `INACTIVE` those in its `x_inActive/`; `SEEN` is `last` for the one that the board showed last, or the first when it has shown none, or every one when it showed `All`, and `-` for the others. Projects beside the categories are `in no category`, and so are those in an `x_inActive/` beside them. The columns are at least two spaces apart. In a workspace without categories it prints a note alone, to standard error.
+- **`proj list` details:** Without `PROJECT` it has every category, whatever the board showed last. With one it finds what `proj open` finds: under `PROJECT` what that takes or asks about, and under `IN ANOTHER CATEGORY` what matches in a category that the board did not show last. An empty line stands between two categories. `STATUS` is `-` for a project without one or whose `README.md` cannot be read, and says `inactive` for one in `x_inActive/`: a number or a word finds those too, and a whole list has them with `--inactive`. With `--paths` each line is the full path of one folder and nothing else, so names with spaces need no care: `proj list --paths | while IFS= read -r folder; do ...; done`. What matches in another category is then a note on standard error. It exits with an error when nothing matches, and without one when you have no projects yet.
 - **`proj new` details:** Quotes around `TITLE` are only needed for characters the shell interprets (such as `&`). Concurrent `proj new` calls safely receive distinct numbers.
 - **A project that was moved or renamed:** Its session opens again, also when it was started in the project's own folder: Claude Code then resumes it in the folder that the project has now. That holds for moves within your workspace. If you move the workspace itself and point `REXPROJ` at its new place, a session that ran in its project's own folder does not open: `proj open` names the folder that is gone, and `--fresh` starts a new session in the project's folder. When the folder that is gone was somewhere else, such as a removed worktree with the project's number, `proj open` says so and starts nothing.
-- **A project that cannot be read:** One `README.md` that cannot be read stops `proj open` and `proj record` for its own project alone, with an error that names it. Every other project works as usual.
+- **A project that cannot be read:** One `README.md` that cannot be read stops `proj open` and `proj record` for its own project alone, with an error that names it. Every other project works as usual. `proj list` still has it, with `-` for its status.
 - **Duplicate-open guard:** Running `proj open` while a project's Rex tab is still starting switches to that tab so a session never runs twice. If Rex hasn't reported the tab ID yet, re-opening is blocked for 15 seconds, or for as long as Rex takes to make the tab if that is longer.
 - **Exit behavior:** Rex tabs close automatically when Claude Code exits cleanly. On error, a shell stays open with the failure output above it.
 
@@ -198,15 +200,17 @@ The skill is in no plugin marketplace, because it is part of the program: `proj 
 
 Then type it in the session you want to keep:
 
-| Input                     | What Claude does                                        |
-| ------------------------- | ------------------------------------------------------- |
-| `/proj`                   | Uses the project that covers this work, or creates one  |
-| `/proj 26`                | Uses project 26; title words and paths work too         |
-| `/proj work/26`           | Uses project 26 of the category `work`                  |
-| `/proj 26 the parser bug` | The same, with the checkpoint focused on the parser bug |
-| `/proj 26 minimal`        | The same, with `README.md` alone                        |
+| Input                      | What Claude does                                                             |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `/proj`                    | Uses the project that covers this work, or creates one                       |
+| `/proj 26`                 | Uses project 26; title words and paths work too                              |
+| `/proj work/26`            | Uses project 26 of the category `work`                                       |
+| `/proj work/`              | Uses the project in `work` that covers this work, or creates one there       |
+| `/proj side projects/nvim` | Uses the project in `side projects` with `nvim` in its title, without quotes |
+| `/proj 26 the parser bug`  | The same as `/proj 26`, with the checkpoint focused on the parser bug        |
+| `/proj 26 minimal`         | The same, with `README.md` alone                                             |
 
-If it isn't clear which project you mean, Claude asks before it writes anything. Running it again updates the checkpoint and keeps the sections you added to it. In Rex, the session's tab takes the name of the project's folder. It only runs when you type it, or answer `s` when the board asks about closing its tab. When the folder that `REXPROJ` names is not there, it stops and says so.
+If it isn't clear which project you mean, Claude asks before it writes anything. A category that does not exist makes no folder: Claude names the ones there are and asks. Running it again updates the checkpoint and keeps the sections you added to it. A `README.md` with your own notes stays as it is, apart from the frontmatter that `proj record` writes: the checkpoint goes to a subfolder named for the time, and the next one updates it there. Claude knows a checkpoint by its section Sessions, which lists session IDs. In Rex, the session's tab takes the name of the project's folder. It only runs when you type it, or answer `s` when the board asks about closing its tab. When the folder that `REXPROJ` names is not there, it stops and says so.
 
 ## Board
 
