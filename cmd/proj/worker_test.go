@@ -89,7 +89,10 @@ func recorded(t *testing.T) []string {
 // sleeper starts a process for a worker to be bound to.
 func sleeper(t *testing.T) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command("sleep", "600")
+	cmd := exec.Command("cat")
+	if _, err := cmd.StdinPipe(); err != nil { // which closes with this process, however that ends
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -373,6 +376,9 @@ func running(t *testing.T, script string, flags ...string) (proj *os.Process, to
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out
+	if _, err := cmd.StdinPipe(); err != nil { // which closes with this process, however that ends
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -405,8 +411,8 @@ func running(t *testing.T, script string, flags ...string) (proj *os.Process, to
 	}
 }
 
-// waitFor is a script that ends with an exit code once the test lets it go.
-const waitFor = `while [ ! -e "$GO" ]; do sleep 0.02; done; exit 3`
+// waitFor is a script that ends with an exit code once the test lets it go or its process is gone.
+const waitFor = `while [ ! -e "$GO" ] && kill -0 $PPID 2>/dev/null; do sleep 0.02; done; exit 3`
 
 func TestWorkerRun(t *testing.T) {
 	store := workersOf(t, "s1")
@@ -520,7 +526,7 @@ func TestWorkerRunSetsEachVariableOnce(t *testing.T) {
 // Whoever ends proj ends the worker, and a command that is killed ends its worker.
 func TestWorkerRunEndsWithItsCommand(t *testing.T) {
 	store := workersOf(t, "s1")
-	_, told, end := running(t, "exec sleep 600")
+	_, told, end := running(t, "exec cat")
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}
@@ -535,7 +541,7 @@ func TestWorkerRunEndsWithItsCommand(t *testing.T) {
 		t.Errorf("on record after the command was killed: %s", got)
 	}
 
-	proj, told, end := running(t, "exec sleep 600")
+	proj, told, end := running(t, "exec cat")
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}
@@ -557,7 +563,7 @@ func TestWorkerRunGetsOneCtrlC(t *testing.T) {
 	workersOf(t, "s1")
 	// The command waits without a process of its own in front of it: a shell that waits for one
 	// counts the interrupts that come in the meantime as one.
-	proj, told, end := running(t, `trap 'echo >>"$TOLD.int"' INT; : >"$TOLD.trapped"; while [ ! -e "$GO" ]; do :; done; exit 3`)
+	proj, told, end := running(t, `trap 'echo >>"$TOLD.int"' INT; : >"$TOLD.trapped"; while [ ! -e "$GO" ] && kill -0 $PPID 2>/dev/null; do :; done; exit 3`)
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}

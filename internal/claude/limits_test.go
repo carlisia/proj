@@ -120,8 +120,8 @@ func TestRefreshLimitsAsksOnce(t *testing.T) {
 	config, bin := t.TempDir(), t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
 	state, calls := filepath.Join(config, ".claude.json"), filepath.Join(bin, "calls")
-	// The command stays until each of the others has had its answer.
-	script := "#!/bin/sh\necho x >> '" + calls + "'\nwhile [ ! -e '" + bin + "/end' ]; do sleep 0.01; done\n" +
+	// The command stays until each of the others has had its answer, or this process is gone.
+	script := "#!/bin/sh\necho x >> '" + calls + "'\nwhile [ ! -e '" + bin + "/end' ] && kill -0 $PPID 2>/dev/null; do sleep 0.01; done\n" +
 		"echo \"{\\\"cachedUsageUtilization\\\":{\\\"fetchedAtMs\\\":$(date +%s)000}}\" > '" + state + "'\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)

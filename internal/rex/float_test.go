@@ -278,7 +278,7 @@ func TestFloatSignalsAHiddenBoard(t *testing.T) {
 		"shown":                 {"", "proj", false},
 		"a program of the user": {minimized, "nvim", false},
 	} {
-		cmd := exec.Command("/bin/sh", "-c", `trap 'echo signal; exit' WINCH; echo ready; while :; do sleep 0.02; done`)
+		cmd := exec.Command("/bin/sh", "-c", `trap 'echo signal; exit' WINCH; echo ready; while kill -0 $PPID 2>/dev/null; do sleep 0.02; done`)
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -286,6 +286,7 @@ func TestFloatSignalsAHiddenBoard(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
 		said := bufio.NewReader(out)
 		if _, err := said.ReadString('\n'); err != nil {
 			t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -31,7 +30,9 @@ type Watcher struct {
 	again time.Time
 	rest  time.Duration
 
-	cancel atomic.Pointer[context.CancelFunc] // ends the last look
+	ending sync.Mutex         // guards looks and end, and is held for a moment alone
+	looks  context.Context    // that of every look which began since the last Close; nil before one
+	end    context.CancelFunc // ends looks
 }
 
 // leastRest is how long the Watcher goes without a command the first time that one ended
@@ -54,11 +55,13 @@ end
 
 // OpenSessions is OpenSessions of the package.
 func (w *Watcher) OpenSessions() (map[string]OpenSession, error) {
+	// Taken before the turn, so that Close ends a look that still waits for that.
+	ctx := w.begin()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	w.cancel.Store(&cancel)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	script := cmp.Or(w.script, panesScript)
 	if found, ok := w.look(ctx, script); ok {
 		return readSessions(found)
@@ -72,12 +75,25 @@ func (w *Watcher) OpenSessions() (map[string]OpenSession, error) {
 	return sessions, err
 }
 
-// Close ends the rex command, and a look that waits for an answer. The Watcher starts another
-// command at its next look.
-func (w *Watcher) Close() {
-	if cancel := w.cancel.Load(); cancel != nil {
-		(*cancel)()
+// begin returns the context of a look that begins now.
+func (w *Watcher) begin() context.Context {
+	w.ending.Lock()
+	defer w.ending.Unlock()
+	if w.looks == nil {
+		w.looks, w.end = context.WithCancel(context.Background())
 	}
+	return w.looks
+}
+
+// Close ends the rex command, and every look that waits for an answer or for its turn. The
+// Watcher starts another command at its next look.
+func (w *Watcher) Close() {
+	w.ending.Lock()
+	if w.end != nil {
+		w.end()
+	}
+	w.looks, w.end = nil, nil
+	w.ending.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.served = true
@@ -148,7 +164,11 @@ func (w *Watcher) start(script string) bool {
 			if err != nil {
 				return
 			}
-			answers <- line
+			select {
+			case answers <- line:
+			default: // more lines than looks, so none of them can be told to be the answer
+				return
+			}
 		}
 	}()
 	w.cmd, w.ask, w.answers, w.served = cmd, ask, answers, false

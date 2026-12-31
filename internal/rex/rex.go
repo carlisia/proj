@@ -825,13 +825,16 @@ func output(cmd *exec.Cmd) ([]byte, error) {
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return nil, failure(cmd.Args[1], exit, exit.Stderr)
 	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return out, nil // rex ended well, and left a process that holds the output open
+	}
 	return out, err
 }
 
-// failure is the error of a rex command that ended with an exit code, and what it said.
+// failure is the error of a rex command that failed, with what it said, or else how it ended.
 func failure(command string, exit *exec.ExitError, said []byte) error {
 	if exit.ExitCode() == exitNotFound {
 		return fmt.Errorf("rex %s: %w", command, errNotFound)
 	}
-	return fmt.Errorf("rex %s: %s", command, strings.TrimSpace(string(said)))
+	return fmt.Errorf("rex %s: %s", command, cmp.Or(strings.TrimSpace(string(said)), exit.Error()))
 }

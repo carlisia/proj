@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,12 +69,12 @@ func TestOpenWhileRexIsSlow(t *testing.T) {
 // meanwhile is set.
 func openWhileRexIsSlow(t *testing.T, fresh, meanwhile bool) {
 	w := newWorld(t)
-	// The made-up rex answers "window new" once the file "go" is there.
+	// The made-up rex answers "window new" once the file "go" is there, or this process is gone.
 	slow := t.TempDir()
 	w.write(filepath.Join(slow, "rex"), `#!/bin/sh
 if [ "$1" = window ]; then
-  echo >>"$FAKE_REX/asked"
-  while [ ! -e "$FAKE_REX/go" ]; do /bin/sleep 0.02; done
+  echo $$ >>"$FAKE_REX/asked"
+  while [ ! -e "$FAKE_REX/go" ] && kill -0 $PPID 2>/dev/null; do /bin/sleep 0.02; done
 fi
 exec "`+filepath.Join(os.Getenv("PATH"), "rex")+`" "$@"
 `)
@@ -82,9 +83,14 @@ exec "`+filepath.Join(os.Getenv("PATH"), "rex")+`" "$@"
 	}
 	t.Setenv("PATH", slow+string(os.PathListSeparator)+os.Getenv("PATH"))
 	w.write(filepath.Join(w.fake, "silent"), "")
+	var runs sync.WaitGroup
+	t.Cleanup(func() { // also when the test fails before it lets them go
+		w.write(filepath.Join(w.fake, "go"), "")
+		runs.Wait()
+	})
 	start := func() chan error {
 		ended := make(chan error, 1)
-		go func() { ended <- open(io.Discard, w.p, fresh) }()
+		runs.Go(func() { ended <- open(io.Discard, w.p, fresh) })
 		return ended
 	}
 	until := func(what string, done func() bool) {
@@ -100,7 +106,7 @@ exec "`+filepath.Join(os.Getenv("PATH"), "rex")+`" "$@"
 	w.age(startup + time.Second)
 	if meanwhile {
 		second := start()
-		until("the second run", func() bool { return len(w.read("asked")) > 1 || len(second) > 0 })
+		until("the second run", func() bool { return strings.Count(w.read("asked"), "\n") > 1 || len(second) > 0 })
 		if len(second) == 0 {
 			t.Error("a second tab is asked for while the first is on its way")
 		} else if err := <-second; err == nil || !strings.Contains(err.Error(), "its tab may still be starting; try again in 15 seconds") {

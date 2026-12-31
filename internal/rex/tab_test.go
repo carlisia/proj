@@ -181,7 +181,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 	closed("a tab of another Rex session", elsewhere)
 
 	// One that ignores the hangup is ended too.
-	pane := newTab(t, "one", "/bin/sh", "-c", `trap '' HUP; `+strings.Replace(reportsClaude, "exec sleep 600", "while :; do sleep 1; done", 1))
+	pane := newTab(t, "one", "/bin/sh", "-c", `trap '' HUP; `+strings.Replace(reportsClaude, "exec sleep 600", "while kill -0 $PPID; do sleep 1; done", 1))
 	closed("a tab whose program ignores a hangup", lookFor(t, pane, any))
 
 	pane = newTab(t, "one", "/bin/sh", "-c", reportsClaude)
@@ -203,7 +203,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 	}
 
 	// One that ignores the hangup is ended too, and a pane that joined since the look stays.
-	pane = newTab(t, "one", "/bin/sh", "-c", `trap '' HUP; `+strings.Replace(reportsClaude, "exec sleep 600", "while :; do sleep 1; done", 1))
+	pane = newTab(t, "one", "/bin/sh", "-c", `trap '' HUP; `+strings.Replace(reportsClaude, "exec sleep 600", "while kill -0 $PPID; do sleep 1; done", 1))
 	other = split(t, "one", pane, "/bin/cat")
 	both = lookFor(t, pane, func(p OpenSession) bool { return len(p.Beside) > 0 })
 	joined := split(t, "one", pane, "/bin/cat")

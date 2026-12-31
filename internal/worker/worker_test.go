@@ -17,7 +17,10 @@ import (
 // sleeper starts a process that runs until the test ends it.
 func sleeper(t *testing.T) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command("sleep", "600")
+	cmd := exec.Command("cat")
+	if _, err := cmd.StdinPipe(); err != nil { // which closes with this process, however that ends
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

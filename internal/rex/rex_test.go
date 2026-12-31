@@ -32,12 +32,17 @@ func startServer(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("REX_SERVER", "unix://"+socket)
 	t.Setenv("REX_BLOCK", "gone")
-	server := exec.Command("rex", "server", "run", "--listen", socket)
+	// The shell ends the server once its input closes, which it does with this process too.
+	server := exec.Command("/bin/sh", "-c", `trap '' INT; rex server run --listen "$0" & read -r _; kill $!; wait`, socket)
+	input, err := server.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = server.Process.Signal(os.Interrupt)
+		_ = input.Close()
 		_ = server.Wait()
 	})
 	// A busy computer can take seconds to start it.

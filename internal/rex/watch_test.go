@@ -3,13 +3,14 @@ package rex
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
 // watched is a made-up rex command for a Watcher. The command that stays up does at each look
-// what the file "mode" says: it serves, it fails, it hangs, or it ends. One that started
+// what the file "mode" says: it serves, it fails, it hangs, it ends, or it has much to say. One that started
 // before the file "server" changed has lost its server, and fails.
 type watched struct {
 	t   *testing.T
@@ -36,6 +37,7 @@ while read -r _; do
   fail) echo '{"failed":"the connection is lost"}' ;;
   hang) exec sleep 30 ;;
   end) exit 1 ;;
+  chat) printf 'a warning\n\nof many\nlines\n'; exec sleep 30 ;;
   esac
 done
 `
@@ -119,7 +121,29 @@ func TestWatcherTriesAgain(t *testing.T) {
 	}
 }
 
-// Close does not wait for a Rex that hangs, whichever command the look waits for.
+// A command that says more than its one answer is ended, and what read it ends too.
+func TestWatcherLeavesNoReader(t *testing.T) {
+	was := leastRest
+	t.Cleanup(func() { leastRest = was })
+	leastRest = 0
+	world, watcher := watchedWorld(t), new(Watcher)
+	defer watcher.Close()
+	world.set("mode", "chat")
+	before := runtime.NumGoroutine()
+	for range 5 {
+		if got := world.look(watcher); got != "--args --json" {
+			t.Fatalf("the look started %q", got)
+		}
+	}
+	for end := time.Now().Add(5 * time.Second); runtime.NumGoroutine() > before; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d goroutines, and %d before the looks", runtime.NumGoroutine(), before)
+		}
+	}
+}
+
+// Close does not wait for a Rex that hangs, whichever command the look waits for, nor for a look
+// that has not had its turn.
 func TestCloseEndsALookThatHangs(t *testing.T) {
 	for _, mode := range []string{"hang", "end"} {
 		t.Run(mode, func(t *testing.T) {
@@ -127,16 +151,20 @@ func TestCloseEndsALookThatHangs(t *testing.T) {
 			world.look(watcher)
 			world.set("mode", mode)
 			world.set("hangs", "")
-			looked := make(chan error, 1)
-			go func() { _, err := watcher.OpenSessions(); looked <- err }()
-			time.Sleep(300 * time.Millisecond)
+			looked := make(chan error, 2)
+			for range 2 {
+				go func() { _, err := watcher.OpenSessions(); looked <- err }()
+				time.Sleep(300 * time.Millisecond)
+			}
 			began := time.Now()
 			watcher.Close()
 			if took := time.Since(began); took > 5*time.Second {
 				t.Errorf("Close took %v", took)
 			}
-			if err := <-looked; err == nil {
-				t.Error("the look that was ended has no error")
+			for range 2 {
+				if err := <-looked; err == nil {
+					t.Error("a look that was ended has no error")
+				}
 			}
 			if watcher.cmd != nil {
 				t.Error("the command is still there")
