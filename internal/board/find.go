@@ -47,13 +47,32 @@ func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {
 // paste adds pasted text to the query.
 func (m *model) paste(text string) {
 	m.report("", nil)
-	m.search(m.query + pasted(text))
+	m.search(pasted(m.query, text))
 }
 
-// pasted is pasted text on one line, without what a terminal would act on.
-func pasted(text string) string {
+// pasted is what the user has typed with pasted text after it, on one line and without what a
+// terminal would act on. The lines of a table that a terminal drew, from U+2500 to U+257F, only set
+// words apart.
+func pasted(typed, text string) string {
 	lines := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\r\n\t", r) })
-	return claude.Shown(strings.Join(lines, " "))
+	text = claude.Shown(strings.Join(lines, " "))
+	isDrawn := func(r rune) bool { return r >= '\u2500' && r <= '\u257f' }
+	if !strings.ContainsFunc(text, isDrawn) {
+		return typed + text
+	}
+	var cells []string
+	for _, cell := range strings.FieldsFunc(text, isDrawn) {
+		if cell = strings.TrimSpace(cell); cell != "" {
+			cells = append(cells, cell)
+		}
+	}
+	if len(cells) == 0 {
+		return typed
+	}
+	if typed != "" && !strings.HasSuffix(typed, " ") && !strings.HasPrefix(text, cells[0]) {
+		typed += " "
+	}
+	return typed + strings.Join(cells, " ")
 }
 
 // search shows the cards that a query names, and selects the one whose number it is, or else

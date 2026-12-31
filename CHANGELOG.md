@@ -160,6 +160,7 @@ What changes for someone who uses rex-proj. The section of a version is the text
 - **Tab completion:** the line that `proj completion bash --help` gives for the current session works in the bash of macOS, where it did nothing and said nothing. Tab completes the states after `--state` and the command of `proj worker run`, and no longer offers files for the flags of `proj worker` that take none.
 - **`proj worker list`** gives the day too when a worker ends on another day, and says when no worker runs.
 - **A workspace in iCloud Drive:** a project whose `README.md` iCloud has moved off the disk no longer fails with `resource deadlock avoided`. rex-proj has that file downloaded, and only a `README.md` that it reads: no other file, and no folder. The board does not wait. It keeps the card in its place, says in one line that the project is still in iCloud, and fills the card in once the file is there. A command waits up to 15 seconds, and then names the project and says what to do. Nothing is written to a `README.md` that could not be read.
+- **A search for text from a table:** when you paste text that a terminal drew a table around, such as `│ Garden shed │`, the board leaves out the lines of the table. The search found nothing, since it took each line for a word. The title of a new project leaves them out too. What you type stays as it is.
 
 ## v0.2.0 - 2026-12-27
 

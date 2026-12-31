@@ -732,7 +732,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		switch m.input() {
 		case namingInput:
 			if !m.naming.making {
-				m.naming.title, m.naming.refused = m.naming.title+pasted(msg.Content), ""
+				m.naming.title, m.naming.refused = pasted(m.naming.title, msg.Content), ""
 			}
 		case findInput:
 			m.paste(msg.Content)
