@@ -14,23 +14,24 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // closeTab closes the tab of a session, and returns the command that resumes the session, or "" for
 // one without a transcript. For a transcript that cannot be read, the command names no folder.
-func closeTab(on rex.OpenSession) (resume string, err error) {
+func closeTab(on sessions.OpenSession) (resume string, err error) {
 	if dir, err := claude.SessionDir(on.Claude); on.Claude != "" && !errors.Is(err, claude.ErrNoTranscript) {
 		resume = "claude --resume " + on.Claude
 		if dir != "" {
 			resume = "cd " + quoted(dir) + " && " + resume
 		}
 	}
-	return resume, rex.CloseTab(on)
+	return resume, rex.CloseTab(on.RexPane())
 }
 
 // unsent returns the text in the prompt of a session that the user did not send.
-func unsent(on rex.OpenSession) (string, error) {
-	prompt, err := rex.Prompt(on)
+func unsent(on sessions.OpenSession) (string, error) {
+	prompt, err := sessions.Prompt(on)
 	return prompt.Typed, err
 }
 
@@ -39,22 +40,22 @@ func unsent(on rex.OpenSession) (string, error) {
 type saver struct {
 	root string
 
-	find   func() (map[string]rex.OpenSession, error)
-	prompt func(rex.OpenSession) (claude.Prompt, error)
-	send   func(rex.OpenSession, string) error
+	find   func() (map[string]sessions.OpenSession, error)
+	prompt func(sessions.OpenSession) (claude.Prompt, error)
+	send   func(sessions.OpenSession, string) error
 
 	every  time.Duration // between two looks at the session
 	begins time.Duration // that a session has to take up what was sent
 	ends   time.Duration // that a transcript has to say how a turn ended
 }
 
-func newSaver(root string, find func() (map[string]rex.OpenSession, error)) saver {
-	return saver{root, find, rex.Prompt, rex.Type, time.Second, 15 * time.Second, 5 * time.Second}
+func newSaver(root string, find func() (map[string]sessions.OpenSession, error)) saver {
+	return saver{root, find, sessions.Prompt, sessions.Type, time.Second, 15 * time.Second, 5 * time.Second}
 }
 
 // unsaved reports whether a session said more since it last saved a checkpoint of a project. The
 // error is why the session cannot be sent /proj now.
-func (s saver) unsaved(on rex.OpenSession, p project.Project) (bool, error) {
+func (s saver) unsaved(on sessions.OpenSession, p project.Project) (bool, error) {
 	if at, readme, err := claude.LastRecord(on.Claude); err == nil && readme != "" && p.Checkpoint != "" && project.Same(filepath.Dir(readme), p.Dir) {
 		since, err := claude.WhatCameAfter(on.Claude, at)
 		_, gone := os.Stat(p.Checkpoint)
@@ -66,7 +67,7 @@ func (s saver) unsaved(on rex.OpenSession, p project.Project) (bool, error) {
 }
 
 // takes returns why a session cannot be sent /proj, or nil.
-func (s saver) takes(ctx context.Context, on rex.OpenSession, p project.Project) error {
+func (s saver) takes(ctx context.Context, on sessions.OpenSession, p project.Project) error {
 	if !p.Numbered() {
 		return errors.New("its project has no number")
 	}
@@ -79,7 +80,7 @@ func (s saver) takes(ctx context.Context, on rex.OpenSession, p project.Project)
 
 // isOver reports whether the turn of a session is over, with nothing that it started at work or
 // waiting. The board offers a save by the same rule, see takesNothing there.
-func isOver(on rex.OpenSession) bool {
+func isOver(on sessions.OpenSession) bool {
 	return (on.State == "idle" || on.State == "done") && on.Count("working")+on.Count("blocked") == 0
 }
 
@@ -89,7 +90,7 @@ func isOver(on rex.OpenSession) bool {
 //
 // It returns as soon as the context ends, also while Rex does not answer, and the session can be sent
 // another /proj then. It waits for Rex only while it types, which nothing else may do meanwhile.
-func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project) error {
+func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Project) error {
 	held, err := lock.Try("checkpoint " + was.Pane)
 	if err != nil {
 		return err
@@ -167,7 +168,7 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 
 // saved returns nil when a session whose turn is over saved the checkpoint of a project since a
 // time, and nothing more came after that. before is what writtenIn returned at that time.
-func (s saver) saved(ctx context.Context, on rex.OpenSession, p project.Project, since claude.After, before written, began time.Time) error {
+func (s saver) saved(ctx context.Context, on sessions.OpenSession, p project.Project, since claude.After, before written, began time.Time) error {
 	if now, ok := p.Renamed(); ok {
 		p = now
 	}
@@ -248,17 +249,17 @@ var errLeft = errors.New("the session is not in it any more")
 
 // look returns a session as it is now. An error that comes with the sessions is about the records
 // of workers, and stops no save.
-func (s saver) look(ctx context.Context, was rex.OpenSession) (rex.OpenSession, error) {
+func (s saver) look(ctx context.Context, was sessions.OpenSession) (sessions.OpenSession, error) {
 	found, err := until(ctx, s.find)
 	if err != nil && found == nil {
-		return rex.OpenSession{}, err
+		return sessions.OpenSession{}, err
 	}
 	for _, on := range found {
 		if on.Pane == was.Pane && on.Claude == was.Claude {
 			return on, nil
 		}
 	}
-	return rex.OpenSession{}, errLeft
+	return sessions.OpenSession{}, errLeft
 }
 
 // until returns what a function that only reads returns, or the error of the context when that ends

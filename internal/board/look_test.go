@@ -13,7 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -21,22 +21,22 @@ import (
 // projects without one, in the same columns. Half of them are open, and Waiting and Done are empty.
 func bothKinds(t *testing.T) model {
 	t.Helper()
-	opts := Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
+	opts := Options{Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }}
 	var folders []string
 	for i := range 12 {
 		folders = append(folders, fmt.Sprintf("%s/P-%03d no%03d", []string{"career", "work"}[i%2], i+1, i+1))
 	}
 	m, _ := filedBoard(t, opts, folders...)
-	sessions := map[string]rex.OpenSession{}
+	open := map[string]sessions.OpenSession{}
 	for i := range m.all {
 		m.all[i].Status = []string{"", project.Backlog, project.Active}[i%3]
 		m.all[i].Session = fmt.Sprintf("s%d", i)
 		if i%5 < 2 {
-			sessions[m.all[i].Session] = rex.OpenSession{Label: fmt.Sprintf("A%d - x", i), State: []string{"blocked", "working"}[i%2], Kind: "question", Message: "Paint it green?", Since: time.Now().Add(-time.Minute)}
+			open[m.all[i].Session] = sessions.OpenSession{Label: fmt.Sprintf("A%d - x", i), State: []string{"blocked", "working"}[i%2], Kind: "question", Message: "Paint it green?", Since: time.Now().Add(-time.Minute)}
 		}
 	}
 	m.place(m.all)
-	m = onProjects(update(m, sessionsMsg{sessions: sessions}))
+	m = onProjects(update(m, sessionsMsg{sessions: open}))
 	return update(m, tea.BackgroundColorMsg{Color: color.Black})
 }
 
@@ -323,7 +323,7 @@ func TestALongTitleKeepsItsWord(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{
 		"P-001 " + title: "active", "P-002 " + title: "active", "P-003 " + title: "active",
 		"P-004 a": "backlog", "P-005 b": "waiting", "P-006 c": "done", "P-007 d": "",
-	}, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
+	}, Options{Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }})
 	words := map[string][2]string{
 		"P-001 " + title: {"closed", "enter resumes it"},
 		"P-002 " + title: {"checkpoint", "enter starts a session from it"},
@@ -337,7 +337,7 @@ func TestALongTitleKeepsItsWord(t *testing.T) {
 			m.all[i].Checkpoint = "c"
 		}
 	}
-	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{}}))
 	for _, width := range []int{78, 80, 100, 126, 168, 200, 300} {
 		for name, want := range words {
 			on := update(m, tea.WindowSizeMsg{Width: width, Height: 40})
@@ -381,9 +381,9 @@ func TestTheFooterTellsWhatALineLeavesOut(t *testing.T) {
 		{"paused", "gone", "", "/code/harbor", "P-001 Tides   session closed, enter resumes it   paused   harbor/"},
 		{"active", "s1", "", "/code/harbor", "P-001 Tides"},
 	} {
-		m, _ := newBoard(t, map[string]string{"P-001 Tides": tt.status}, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
+		m, _ := newBoard(t, map[string]string{"P-001 Tides": tt.status}, Options{Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }})
 		m.all[0].Session, m.all[0].Checkpoint, m.all[0].Cwd = tt.session, tt.checkpoint, tt.cwd
-		m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {Label: "A1 - x", State: "idle"}}}))
+		m = onProjects(update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {Label: "A1 - x", State: "idle"}}}))
 		at := m.headerHeight() + m.bodyHeight() + 1
 		if got := strings.TrimRight(strings.Split(ansi.Strip(m.render()), "\n")[at], " "); got != tt.want {
 			t.Errorf("%+v: the footer has %q", tt, got)

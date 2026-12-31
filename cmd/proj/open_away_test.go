@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // linkAway makes a path a link to a disk that is not connected.
@@ -70,7 +70,7 @@ func TestFreshNamesTheWayBackWhileTranscriptsAreAway(t *testing.T) {
 		linkAway(t, filepath.Join(projects, folder.Name()))
 	}
 	var out bytes.Buffer
-	if err := open(&out, rex.OpenSessions, w.p, true); err != nil {
+	if err := open(&out, sessions.OpenSessions, w.p, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := namedBack(t, out.String()); got[len(got)-1] != old {

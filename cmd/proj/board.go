@@ -17,6 +17,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/codex"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
@@ -77,14 +78,14 @@ func boardCmd() *cobra.Command {
 					fmt.Fprintln(cmd.OutOrStdout(), text)
 				}
 			}
-			watcher := new(rex.Watcher)
+			watcher := sessions.NewWatcher()
 			defer watcher.Close()
 			if rex.Available() {
 				opts.Sessions = watcher.OpenSessions
 				opts.Used = rex.LastUse
 				opts.Create = func(n board.New) (project.Project, string, error) { return createFrom(root, n) }
 				if store, err := worker.Open(); err == nil {
-					opts.Sessions = func() (map[string]rex.OpenSession, error) {
+					opts.Sessions = func() (map[string]sessions.OpenSession, error) {
 						found, err := watcher.OpenSessions()
 						if err != nil {
 							return nil, err
@@ -134,7 +135,7 @@ func boardCmd() *cobra.Command {
 			}
 			watcher.Close()
 			project.WaitForCloud(true)
-			return open(cmd.OutOrStdout(), rex.OpenSessions, choice.Project, choice.Fresh)
+			return open(cmd.OutOrStdout(), sessions.OpenSessions, choice.Project, choice.Fresh)
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a session or a project")
@@ -216,17 +217,17 @@ var runBoard = board.Run
 // the session that it was reported for, which can be open elsewhere by now. A worker whose
 // session is not open goes to none. With an error it returns the sessions all the same, which
 // are worth showing without the workers that cannot be read.
-func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) (map[string]rex.OpenSession, error) {
+func withWorkers(store worker.Store, found map[string]sessions.OpenSession) (map[string]sessions.OpenSession, error) {
 	workers, unread := store.List()
 	var unmoved error
 	for _, w := range workers {
-		session, open := sessionOf(w.Parent, sessions)
+		session, open := sessionOf(w.Parent, found)
 		if !open {
 			continue
 		}
-		on := sessions[session]
-		on.Workers = append(on.Workers, rex.Worker{Name: w.Name(), State: w.State, Note: w.Note, Model: w.Model, Since: w.Since, Changed: w.Changed})
-		sessions[session] = on
+		on := found[session]
+		on.Workers = append(on.Workers, sessions.Worker{Name: w.Name(), State: w.State, Note: w.Note, Model: w.Model, Since: w.Since, Changed: w.Changed})
+		found[session] = on
 		// A clear gives the session another ID, and resuming it another pane and process.
 		// The record takes what the session has now, so that the next such change finds it.
 		now := cmp.Or(on.Claude, session)
@@ -239,11 +240,11 @@ func withWorkers(store worker.Store, sessions map[string]rex.OpenSession) (map[s
 			unmoved = store.Rehome(w.ID, w.Parent, w.Parent.Moved(now, on.Pane, on.PID))
 		}
 	}
-	return sessions, errors.Join(unread, unmoved)
+	return found, errors.Join(unread, unmoved)
 }
 
 // sessionOf returns the session that is on the pane of a worker's parent.
-func sessionOf(parent worker.Parent, sessions map[string]rex.OpenSession) (session string, open bool) {
+func sessionOf(parent worker.Parent, sessions map[string]sessions.OpenSession) (session string, open bool) {
 	for session, on := range sessions {
 		if parent.In(on.Pane, on.PID) {
 			return session, true

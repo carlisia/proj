@@ -16,7 +16,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // cell is a character on the screen, with the colors and the attributes that it is drawn in.
@@ -71,7 +71,7 @@ func everyState(t *testing.T) (model, *[]string) {
 		"P-009 shut": "backlog", "P-010 past": "done",
 	}, Options{
 		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Open: func(p project.Project, _ bool) (string, error) {
 			*opened = append(*opened, p.Name)
 			return "", nil
@@ -82,7 +82,7 @@ func everyState(t *testing.T) (model, *[]string) {
 	}
 	since := time.Now().Add(-5 * time.Minute)
 	m = update(m, sessionsMsg{
-		sessions: map[string]rex.OpenSession{
+		sessions: map[string]sessions.OpenSession{
 			"s001": {Label: "A1 - ask", State: "blocked", Kind: "question", Message: "Paint it green?", Since: since, Workers: atWork("measure")},
 			"s002": {Label: "A2 - commit", State: string(stateCommit), Message: "feat: Add the index", Since: since},
 			"s003": {Label: "A3 - fail", State: "error", Message: "API Error: 529", Since: since},

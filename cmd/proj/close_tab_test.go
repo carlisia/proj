@@ -15,6 +15,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
@@ -22,7 +23,7 @@ import (
 type talks struct {
 	t      *testing.T
 	w      *world
-	on     rex.OpenSession
+	on     sessions.OpenSession
 	typed  string // what is in its prompt
 	blind  bool   // whether the prompt cannot be read
 	unread error  // what a look says beside the sessions
@@ -36,7 +37,7 @@ type talks struct {
 func (s *talks) saver() saver {
 	return saver{
 		root: os.Getenv("REXPROJ"),
-		find: func() (map[string]rex.OpenSession, error) {
+		find: func() (map[string]sessions.OpenSession, error) {
 			if len(s.sent) > 0 {
 				s.looks++
 				if does := s.later[s.looks]; does != nil {
@@ -46,15 +47,15 @@ func (s *talks) saver() saver {
 			if s.on.Pane == "" {
 				return nil, nil
 			}
-			return map[string]rex.OpenSession{old: s.on}, s.unread
+			return map[string]sessions.OpenSession{old: s.on}, s.unread
 		},
-		prompt: func(rex.OpenSession) (claude.Prompt, error) {
+		prompt: func(sessions.OpenSession) (claude.Prompt, error) {
 			if s.blind {
 				return claude.Prompt{}, errors.New("its prompt cannot be read")
 			}
 			return claude.Prompt{Typed: s.typed}, nil
 		},
-		send: func(_ rex.OpenSession, message string) error {
+		send: func(_ sessions.OpenSession, message string) error {
 			s.sent = append(s.sent, message)
 			if s.answer != nil {
 				s.answer(s)
@@ -112,7 +113,7 @@ func (s *talks) recordsAnew() {
 
 func newTalks(t *testing.T) *talks {
 	w := newWorld(t)
-	return &talks{t: t, w: w, on: rex.OpenSession{Pane: "p1", Claude: old, State: "idle"}, later: map[int]func(*talks){}}
+	return &talks{t: t, w: w, on: sessions.OpenSession{Pane: "p1", Claude: old, State: "idle"}, later: map[int]func(*talks){}}
 }
 
 // takesUp is a session that begins to work on /proj, and does more at the third look.
@@ -147,12 +148,12 @@ func TestSave(t *testing.T) {
 			s.later[3] = func(s *talks) { s.on.State = "working"; s.later[40] = saves }
 		}},
 		"a worker waits when the turn is over": {answer: takesUp(func(s *talks) {
-			s.on.Workers = []rex.Worker{{State: "blocked"}}
+			s.on.Workers = []sessions.Worker{{State: "blocked"}}
 			saves(s)
 			s.later[40] = func(s *talks) { s.on.Workers[0].State = "working" }
 			s.later[60] = func(s *talks) { s.on.Workers[0].State = "idle"; s.done = true }
 		}), done: true},
-		"with an idle worker":                 {before: func(s *talks) { s.on.Workers = []rex.Worker{{State: "idle"}} }, answer: takesUp(saves)},
+		"with an idle worker":                 {before: func(s *talks) { s.on.Workers = []sessions.Worker{{State: "idle"}} }, answer: takesUp(saves)},
 		"a record of a worker cannot be read": {before: func(s *talks) { s.unread = errors.New("permission denied") }, answer: takesUp(saves)},
 		"no checkpoint":                       {answer: takesUp((*talks).ends), want: "its turn ended without a checkpoint of P-001 x"},
 		"of another project":                  {answer: takesUp(func(s *talks) { s.records("/other/README.md"); s.ends() }), want: "its turn ended without a checkpoint of P-001 x"},
@@ -176,12 +177,12 @@ func TestSave(t *testing.T) {
 		"is sent another":         {answer: takesUp(func(s *talks) { s.hears("and this"); saves(s) }), want: "it was sent something else meanwhile"},
 		"is typed in":             {answer: takesUp(func(s *talks) { s.typed = "and"; saves(s) }), want: "its prompt has text in it now"},
 		"goes on":                 {answer: takesUp(func(s *talks) { saves(s); s.ends() }), want: "it went on after the checkpoint"},
-		"closes":                  {answer: takesUp(func(s *talks) { s.on = rex.OpenSession{} }), want: "the session is not in it any more"},
+		"closes":                  {answer: takesUp(func(s *talks) { s.on = sessions.OpenSession{} }), want: "the session is not in it any more"},
 		"becomes another":         {answer: takesUp(func(s *talks) { s.on.Claude = "new" }), want: "the session is not in it any more"},
 		"at work":                 {before: func(s *talks) { s.on.State = "working" }, want: "it is at work or waits for you", unsent: true},
 		"waits":                   {before: func(s *talks) { s.on.State = "blocked" }, want: "it is at work or waits for you", unsent: true},
-		"runs a worker":           {before: func(s *talks) { s.on.Workers = []rex.Worker{{State: "working"}} }, want: "it is at work or waits for you", unsent: true},
-		"has a worker that waits": {before: func(s *talks) { s.on.Workers = []rex.Worker{{State: "blocked"}} }, answer: takesUp(saves), want: "it is at work or waits for you", unsent: true},
+		"runs a worker":           {before: func(s *talks) { s.on.Workers = []sessions.Worker{{State: "working"}} }, want: "it is at work or waits for you", unsent: true},
+		"has a worker that waits": {before: func(s *talks) { s.on.Workers = []sessions.Worker{{State: "blocked"}} }, answer: takesUp(saves), want: "it is at work or waits for you", unsent: true},
 		"no report":               {before: func(s *talks) { s.on.State = "" }, want: "it is at work or waits for you", unsent: true},
 		"half-written":            {before: func(s *talks) { s.typed = "and" }, want: "its prompt has text in it", unsent: true},
 		"no prompt":               {before: func(s *talks) { s.blind = true }, want: "its prompt cannot be read", unsent: true},
@@ -194,7 +195,7 @@ func TestSave(t *testing.T) {
 				tt.before(s)
 			}
 			s.answer = tt.answer
-			err := s.saver().save(t.Context(), rex.OpenSession{Pane: "p1", Claude: old}, s.w.p)
+			err := s.saver().save(t.Context(), sessions.OpenSession{Pane: "p1", Claude: old}, s.w.p)
 			if got := fmt.Sprint(err); tt.want == "" && err != nil || !strings.Contains(got, tt.want) {
 				t.Errorf("got %v, want %q", err, tt.want)
 			}
@@ -231,7 +232,7 @@ func TestTheBoardSavesNothingWhileAReportedWorkerRuns(t *testing.T) {
 		}
 		var saved error
 		runBoard = func(opts board.Options) (*board.Choice, error) {
-			saved = opts.Save(t.Context(), rex.OpenSession{Pane: old, Claude: old}, w.p)
+			saved = opts.Save(t.Context(), sessions.OpenSession{Pane: old, Claude: old}, w.p)
 			return nil, nil
 		}
 		cmd := boardCmd()
@@ -328,11 +329,11 @@ func TestUnsavedInTheFolderOfTheProject(t *testing.T) {
 // transcript.
 func TestCloseTabSaysHowToResume(t *testing.T) {
 	w := newWorld(t)
-	resume, err := closeTab(rex.OpenSession{Pane: "tab gone", Claude: old, RexSession: "s1", Tab: "w"})
+	resume, err := closeTab(sessions.OpenSession{Pane: "tab gone", Claude: old, RexSession: "s1", Tab: "w"})
 	if want := "cd '" + w.cwd + "' && claude --resume " + old; resume != want || !errors.Is(err, rex.ErrClosed) {
 		t.Errorf("got %q, %v; want %q for a tab that is closed", resume, err, want)
 	}
-	if resume, _ := closeTab(rex.OpenSession{Pane: "gone", Claude: "none", RexSession: "s1"}); resume != "" {
+	if resume, _ := closeTab(sessions.OpenSession{Pane: "gone", Claude: "none", RexSession: "s1"}); resume != "" {
 		t.Errorf("without a transcript: %q", resume)
 	}
 	folder := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-w")
@@ -340,7 +341,7 @@ func TestCloseTabSaysHowToResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
-	if resume, _ := closeTab(rex.OpenSession{Pane: "gone", Claude: old, RexSession: "s1"}); resume != "claude --resume "+old {
+	if resume, _ := closeTab(sessions.OpenSession{Pane: "gone", Claude: old, RexSession: "s1"}); resume != "claude --resume "+old {
 		t.Errorf("with a transcript that cannot be read: %q", resume)
 	}
 }
@@ -354,14 +355,14 @@ func TestSaveIsCalledOffWhileRexHangs(t *testing.T) {
 	}{
 		"at the first look": {func(s *saver, hang func()) {
 			find := s.find
-			s.find = func() (map[string]rex.OpenSession, error) { found, err := find(); hang(); return found, err }
+			s.find = func() (map[string]sessions.OpenSession, error) { found, err := find(); hang(); return found, err }
 		}, 0},
 		"at the prompt": {func(s *saver, hang func()) {
-			s.prompt = func(rex.OpenSession) (claude.Prompt, error) { hang(); return claude.Prompt{}, nil }
+			s.prompt = func(sessions.OpenSession) (claude.Prompt, error) { hang(); return claude.Prompt{}, nil }
 		}, 0},
 		"at a later look": {func(s *saver, hang func()) {
 			find, looks := s.find, 0
-			s.find = func() (map[string]rex.OpenSession, error) {
+			s.find = func() (map[string]sessions.OpenSession, error) {
 				found, err := find()
 				if looks++; looks > 1 {
 					hang()

@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 const toDetail, toCard = viewKey + " Details", viewKey + " Project"
@@ -224,16 +224,16 @@ func TestAClickOnTheHint(t *testing.T) {
 // needs the user.
 func tallColumn(t *testing.T, n int) model {
 	t.Helper()
-	statuses, look := map[string]string{}, map[string]rex.OpenSession{}
+	statuses, look := map[string]string{}, map[string]sessions.OpenSession{}
 	for i := range n {
 		statuses[fmt.Sprintf("P-%03d card", i+1)] = "active"
-		open := rex.OpenSession{Label: fmt.Sprintf("A%d - card", i+1), State: "idle"}
+		open := sessions.OpenSession{Label: fmt.Sprintf("A%d - card", i+1), State: "idle"}
 		if i%3 == 0 {
 			open.State, open.Message = "blocked", "Now what?"
 		}
 		look[fmt.Sprintf("s%03d", i+1)] = open
 	}
-	m, _ := newBoard(t, statuses, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
+	m, _ := newBoard(t, statuses, Options{Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }})
 	for i, p := range m.all {
 		m.all[i].Session = "s" + p.Name[2:5]
 	}

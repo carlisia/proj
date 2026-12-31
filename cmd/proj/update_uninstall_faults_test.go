@@ -19,7 +19,7 @@ func TestUpdateGivesUpOnAServerThatFallsSilent(t *testing.T) {
 	for name, half := range map[string]bool{"before the answer": false, "in the middle of a file": true} {
 		t.Run(name, func(t *testing.T) {
 			_, file := updateWorld(t, "v0.2.0")
-			was, done := text(t, file), make(chan struct{})
+			was, done := textOf(t, file), make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if half {
 					w.Header().Set("Content-Length", "100")
@@ -42,7 +42,7 @@ func TestUpdateGivesUpOnAServerThatFallsSilent(t *testing.T) {
 					t.Errorf("%v\nwant it to say %q", err, says)
 				}
 			}
-			if text(t, file) != was {
+			if textOf(t, file) != was {
 				t.Error("the program was changed")
 			}
 			alone(t, file)
@@ -145,7 +145,7 @@ func TestUpdateKeepsOneCopyOfASkill(t *testing.T) {
 		t.Errorf("kept in %s, %v; want %s", again, err, first)
 	}
 	s.text += "more\n"
-	if other, err := s.keep(); err != nil || other == first || text(t, other) != s.text {
+	if other, err := s.keep(); err != nil || other == first || textOf(t, other) != s.text {
 		t.Errorf("another text is kept in %s, %v", other, err)
 	}
 }
@@ -223,12 +223,12 @@ func TestUninstallSaysWhatIsWrittenWhileItRemoves(t *testing.T) {
 func TestUninstallAsksAgainWhenTheSkillChangesWhileItAsks(t *testing.T) {
 	w := uninstallWorld(t)
 	file := filepath.Join(w.skillDir, "SKILL.md")
-	out, err := w.asked(func() { put(t, file, text(t, file)+"mine\n") })
+	out, err := w.asked(func() { put(t, file, textOf(t, file)+"mine\n") })
 	if err == nil || !strings.Contains(err.Error(), "nothing was removed: "+w.skillDir+" changed") {
 		t.Errorf("%q, %v", out, err)
 	}
 	w.wantLeft("cache", "program", "skill")
-	if !strings.HasSuffix(text(t, file), "mine\n") {
+	if !strings.HasSuffix(textOf(t, file), "mine\n") {
 		t.Error("the change is gone")
 	}
 }

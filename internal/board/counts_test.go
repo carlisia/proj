@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The row, the detail and the card of a session say the same number of workers, for every mix of up
@@ -17,7 +17,7 @@ import (
 func TestTheCountsOfWorkersAgree(t *testing.T) {
 	m, _ := newBoard(t, nil, Options{})
 	numbers, more := regexp.MustCompile(`\d+`), regexp.MustCompile(`(\d+) more workers`)
-	of := func(n int, w rex.Worker) (all []rex.Worker) {
+	of := func(n int, w sessions.Worker) (all []sessions.Worker) {
 		for range n {
 			all = append(all, w)
 		}
@@ -26,14 +26,14 @@ func TestTheCountsOfWorkersAgree(t *testing.T) {
 	counted, onCards := 0, 0
 	for mix := range 4 * 4 * 4 * 3 * 3 {
 		runs, waits, idles, shells, asking := mix%4, mix/4%4, mix/16%4, mix/64%3, mix/192%3
-		workers := of(runs, rex.Worker{Name: "r", State: "working"})
-		workers = append(workers, of(waits, rex.Worker{Name: "w", State: "blocked"})...)
-		workers = append(workers, of(idles, rex.Worker{Name: "i", State: "idle"})...)
-		workers = append(workers, of(shells, rex.Worker{Name: "s", State: "working", Shell: true})...)
-		workers = append(workers, of(asking, rex.Worker{Name: "q", State: "blocked", Shell: true})...)
+		workers := of(runs, sessions.Worker{Name: "r", State: "working"})
+		workers = append(workers, of(waits, sessions.Worker{Name: "w", State: "blocked"})...)
+		workers = append(workers, of(idles, sessions.Worker{Name: "i", State: "idle"})...)
+		workers = append(workers, of(shells, sessions.Worker{Name: "s", State: "working", Shell: true})...)
+		workers = append(workers, of(asking, sessions.Worker{Name: "q", State: "blocked", Shell: true})...)
 		for _, state := range []string{"idle", "working", "blocked", "done", ""} {
 			name := fmt.Sprintf("%d run, %d wait, %d idle, %d and %d shells, %q", runs, waits, idles, shells, asking, state)
-			s := newSession("s1", rex.OpenSession{State: state, Workers: workers}, claude.Activity{})
+			s := newSession("s1", sessions.OpenSession{State: state, Workers: workers}, claude.Activity{})
 			row, sum := textOf(m.beside(s, false)), 0
 			if s.showsWorkers() {
 				for _, n := range numbers.FindAllString(textOf(m.workerCount(s)), -1) {
@@ -59,7 +59,7 @@ func TestTheCountsOfWorkersAgree(t *testing.T) {
 					t.Fatalf("%s: the row says %q, and the card names %d and %d more", name, row, len(lines)-1, rest)
 				}
 			}
-			without := newSession("s1", rex.OpenSession{State: state, Workers: append(workers[:runs+waits:runs+waits], workers[runs+waits+idles:]...)}, claude.Activity{})
+			without := newSession("s1", sessions.OpenSession{State: state, Workers: append(workers[:runs+waits:runs+waits], workers[runs+waits+idles:]...)}, claude.Activity{})
 			if s.state != without.state || s.kind != without.kind {
 				t.Fatalf("%s: the idle workers take the session from %v to %v", name, without.state, s.state)
 			}

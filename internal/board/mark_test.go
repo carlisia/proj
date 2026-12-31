@@ -11,24 +11,26 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // markWorld is one session, s1 of P-001 a, and the boards that look at it.
 type markWorld struct {
 	t    *testing.T
 	opts Options
-	on   rex.OpenSession
+	on   sessions.OpenSession
 	gave int // notices
 }
 
 func newMarkWorld(t *testing.T, reports string) *markWorld {
-	w := &markWorld{t: t, on: rex.OpenSession{State: reports, Since: time.Now().Add(-time.Hour)}}
+	w := &markWorld{t: t, on: sessions.OpenSession{State: reports, Since: time.Now().Add(-time.Hour)}}
 	w.opts = Options{
 		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Sessions: func() (map[string]rex.OpenSession, error) { return map[string]rex.OpenSession{"s1": w.on}, nil },
-		Open:     func(project.Project, bool) (string, error) { return "", nil },
-		Notify:   func(Notice) error { w.gave++; return nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": w.on}, nil
+		},
+		Open:   func(project.Project, bool) (string, error) { return "", nil },
+		Notify: func(Notice) error { w.gave++; return nil },
 	}
 	return w
 }
@@ -264,7 +266,7 @@ func TestAMarkMovesTheSelectedOneAlone(t *testing.T) {
 		t.Errorf("marked as unread: %s selected of %s", chosenTab(m), tabs(m))
 	}
 
-	look := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done"}, "s2": {State: "done"}}}
+	look := sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "done"}, "s2": {State: "done"}}}
 	m, _ = clearBoard(t, Options{})
 	m = update(m, look)
 	m.setFilter(unread)
@@ -309,11 +311,11 @@ func TestTheMarkButtonsTakeAClick(t *testing.T) {
 func TestAMarkOfAnOldReportOutlastsALook(t *testing.T) {
 	for _, state := range []string{"idle", "done", "blocked"} {
 		m, r := closeBoard(t)
-		r.change("c1", func(s *rex.OpenSession) { s.State, s.Since = state, time.Now().Add(-2*keepClosed) })
+		r.change("c1", func(s *sessions.OpenSession) { s.State, s.Since = state, time.Now().Add(-2*keepClosed) })
 		m = press(onTab(t, update(m, m.loadSessions()()), "C1"), clearKey)
 		s, _ := m.chosenRow()
 		all := r.open
-		r.open = map[string]rex.OpenSession{"s2": all["s2"]}
+		r.open = map[string]sessions.OpenSession{"s2": all["s2"]}
 		m = update(m, m.loadSessions()())
 		r.open = all
 		m = onTab(t, update(m, m.loadSessions()()), "C1")
@@ -327,7 +329,7 @@ func TestAMarkOfAnOldReportOutlastsALook(t *testing.T) {
 // marked as unread from being read once they go to its tab.
 func TestAMarkFromAClockThatWasAhead(t *testing.T) {
 	m, r := closeBoard(t)
-	r.change("c1", func(s *rex.OpenSession) { s.State, s.Since = "done", time.Now().Add(-time.Hour) })
+	r.change("c1", func(s *sessions.OpenSession) { s.State, s.Since = "done", time.Now().Add(-time.Hour) })
 	m = press(onTab(t, update(m, m.loadSessions()()), "C1"), clearKey)
 	s, _ := m.chosenRow()
 	was := m.seen.all[markRecord+s.id]
@@ -344,7 +346,7 @@ func TestAMarkFromAClockThatWasAhead(t *testing.T) {
 	ahead.ClearedAt = ahead.ClearedAt.Add(time.Hour)
 	m.seen.all[markRecord+s.id] = ahead
 	for _, up := range []bool{false, true} {
-		r.change("c1", func(s *rex.OpenSession) { s.Active = up })
+		r.change("c1", func(s *sessions.OpenSession) { s.Active = up })
 		m = update(m, m.loadSessions()())
 	}
 	if s, _ = onTab(t, m, "C1").chosenRow(); s.state != stateIdle {

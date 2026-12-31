@@ -15,6 +15,8 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // closing is what the user is asked about a tab before it closes: the tab as it was when the
@@ -202,7 +204,7 @@ func (m *model) unsaved(msg unsavedMsg) {
 	case msg.err != nil && msg.unsent != "":
 		now.checkpoint = "To save a checkpoint first, send or clear that text and run /proj there yourself."
 	case msg.err != nil:
-		now.checkpoint = byHand(claude.OneLine(msg.err.Error()))
+		now.checkpoint = byHand(text.OneLine(msg.err.Error()))
 	case !msg.unsaved:
 		now.checkpoint = "Its checkpoint is up to date."
 	case now.was.project.Checkpoint == "":
@@ -332,7 +334,7 @@ func (s session) gains(now session) string {
 
 // gainsText is gains for the prompt of the session, which it reads once more. Text that is there
 // before the question could name it counts as well.
-func (c closing) gainsText(unsent func(rex.OpenSession) (string, error)) string {
+func (c closing) gainsText(unsent func(sessions.OpenSession) (string, error)) string {
 	if unsent == nil {
 		return ""
 	}
@@ -396,7 +398,7 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 
 // closeTab looks at a session once more, closes its tab when that takes away nothing that the user
 // was not told, and returns what to say and whether the tab is gone.
-func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent func(rex.OpenSession) (string, error), shut func(rex.OpenSession) (string, error)) (said string, closed bool, err error) {
+func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent func(sessions.OpenSession) (string, error), shut func(sessions.OpenSession) (string, error)) (said string, closed bool, err error) {
 	was, name, what := asked.was, asked.name, asked.was.place()
 	found := find()
 	if found.err != nil && found.sessions == nil {
@@ -456,7 +458,7 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 // isGone reports whether the pane of a session is there no more, once closing it failed. It takes both
 // signs: a look does not have a pane that Claude Code has left, and Rex does not find one that went to
 // another Rex session where it was. known is false when neither can tell.
-func isGone(was session, find func() lookedUp, unsent func(rex.OpenSession) (string, error)) (gone, known bool) {
+func isGone(was session, find func() lookedUp, unsent func(sessions.OpenSession) (string, error)) (gone, known bool) {
 	found := find()
 	for _, open := range found.sessions {
 		if open.Pane == was.pane {
@@ -536,8 +538,8 @@ func (m model) closes() string {
 
 // lookedUp is what a look finds of the open sessions.
 type lookedUp struct {
-	sessions map[string]rex.OpenSession // as in Options.Sessions, with what the board makes of their states
-	did      map[string]claude.Activity // by Claude Code session ID
-	at       time.Time                  // when Options.Sessions returned
+	sessions map[string]sessions.OpenSession // as in Options.Sessions, with what the board makes of their states
+	did      map[string]claude.Activity      // by Claude Code session ID
+	at       time.Time                       // when Options.Sessions returned
 	err      error
 }

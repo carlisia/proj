@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -20,8 +20,8 @@ const copyHint = copyKey + " copy"
 func hintBoard(t *testing.T) model {
 	t.Helper()
 	m := detailBoard(t)
-	m.opts.CloseTab = func(rex.OpenSession) (string, error) { return "", nil }
-	m.opts.Unsaved = func(rex.OpenSession, project.Project) (bool, error) { return false, nil }
+	m.opts.CloseTab = func(sessions.OpenSession) (string, error) { return "", nil }
+	m.opts.Unsaved = func(sessions.OpenSession, project.Project) (bool, error) { return false, nil }
 	m.opts.Message = func(string) (string, error) { return "Built **it**.", nil }
 	m.providers = []provider{{Provider: Provider{Name: "Claude"}}, {Provider: Provider{Name: "Codex"}}}
 	look := detailLook()

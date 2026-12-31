@@ -13,7 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -589,7 +589,7 @@ func withMore(m model) model {
 	m.all = slices.Clone(m.all)
 	for i := range 80 {
 		id := fmt.Sprint("more", i)
-		look.sessions[id] = rex.OpenSession{Label: id, State: string([]state{stateAsks, stateUnread, stateWorking, stateIdle}[i%4])}
+		look.sessions[id] = sessions.OpenSession{Label: id, State: string([]state{stateAsks, stateUnread, stateWorking, stateIdle}[i%4])}
 		m.all = append(m.all, project.Project{Name: fmt.Sprintf("P-%d more", 100+i), Dir: id, Status: "active", Session: id})
 	}
 	return update(m, look)

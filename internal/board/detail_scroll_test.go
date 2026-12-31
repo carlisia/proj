@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // numbered returns a message of so many lines, each a row of the detail that says which it is.
@@ -156,7 +156,7 @@ func TestThePlaceInTheLastMessage(t *testing.T) {
 		return m, look, rows[0]
 	}
 	// change returns a look in which the session of the message has changed.
-	change := func(look sessionsMsg, by func(*rex.OpenSession, *claude.Activity)) sessionsMsg {
+	change := func(look sessionsMsg, by func(*sessions.OpenSession, *claude.Activity)) sessionsMsg {
 		now := detailLook()
 		s, did := look.sessions["s4"], look.did["s4"]
 		did.Said = slices.Clone(did.Said)
@@ -170,10 +170,10 @@ func TestThePlaceInTheLastMessage(t *testing.T) {
 	}{
 		"the same look": {func(m model, look sessionsMsg) model { return update(m, look) }, true},
 		"it is read again": {func(m model, look sessionsMsg) model {
-			return update(m, change(look, func(*rex.OpenSession, *claude.Activity) {}))
+			return update(m, change(look, func(*sessions.OpenSession, *claude.Activity) {}))
 		}, true},
 		"it goes to work, with workers and a goal": {func(m model, look sessionsMsg) model {
-			return update(m, change(look, func(s *rex.OpenSession, did *claude.Activity) {
+			return update(m, change(look, func(s *sessions.OpenSession, did *claude.Activity) {
 				s.State, s.Workers = "working", atWork("watch the tray", "npm run dev")
 				did.Goal, did.Steps = "We fire the pots.", []claude.Step{{Text: "Read kiln.md"}}
 			}))
@@ -187,15 +187,15 @@ func TestThePlaceInTheLastMessage(t *testing.T) {
 			return detailOn(t, press(detailOn(t, m, "B1"), "z"), "A10")
 		}, false},
 		"another message": {func(m model, look sessionsMsg) model {
-			return update(m, change(look, func(_ *rex.OpenSession, did *claude.Activity) {
+			return update(m, change(look, func(_ *sessions.OpenSession, did *claude.Activity) {
 				did.Said, did.SaidAt = append(did.Said, "And one more."), did.SaidAt.Add(time.Minute)
 			}))
 		}, false},
 		"the same words, said again": {func(m model, look sessionsMsg) model {
-			return update(m, change(look, func(_ *rex.OpenSession, did *claude.Activity) { did.SaidAt = did.SaidAt.Add(time.Minute) }))
+			return update(m, change(look, func(_ *sessions.OpenSession, did *claude.Activity) { did.SaidAt = did.SaidAt.Add(time.Minute) }))
 		}, false},
 		"other words of no known time": {func(m model, look sessionsMsg) model {
-			return update(m, change(look, func(_ *rex.OpenSession, did *claude.Activity) { did.Said[299] = "Line 300, and the end." }))
+			return update(m, change(look, func(_ *sessions.OpenSession, did *claude.Activity) { did.Said[299] = "Line 300, and the end." }))
 		}, false},
 	} {
 		m, look, top := scrolled(t)

@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // newProjects is the list of listBoard in a wide window, where a project can be made: made gets each
@@ -131,7 +131,7 @@ func TestNoProjectFromThere(t *testing.T) {
 		"a session of a project":   {onTab(t, m, "B1"), "belongs to P-001 Garden shed already"},
 		"the projects":             {press(m, viewKey), "in the list of sessions"},
 		"a session without an ID":  {onTab(t, update(m, noID), "A1"), "has no ID yet"},
-		"a list without a session": {update(m, sessionsMsg{sessions: map[string]rex.OpenSession{}}), "no session is selected"},
+		"a list without a session": {update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{}}), "no session is selected"},
 	} {
 		if tt.m.view == sessionsView && len(tt.m.rows) > 0 && strings.Contains(buttonsOf(tt.m, detailWide, detailHigh), "New project") {
 			t.Errorf("%s: the detail offers a new project", name)

@@ -13,11 +13,13 @@ import (
 	"time"
 )
 
-// Watcher answers OpenSessions again and again through one rex command that stays up, because
+// Watcher answers Panes again and again through one rex command that it keeps running, because
 // starting the rex command takes longer than its answer. Whatever goes wrong with that
-// command, the look is made by a rex command of its own, as OpenSessions makes it. The zero
-// value is ready to use.
+// command, the look is made by a rex command of its own, as Panes makes it. It is ready to
+// use with a Program.
 type Watcher struct {
+	Program Program // set before the first look, and left as it is
+
 	mu      sync.Mutex
 	script  string // panesScript when empty
 	cmd     *exec.Cmd
@@ -53,8 +55,8 @@ while read("*l") do
 end
 `
 
-// OpenSessions is OpenSessions of the package.
-func (w *Watcher) OpenSessions() (map[string]OpenSession, error) {
+// Panes is Panes of the package, for its Program.
+func (w *Watcher) Panes() ([]Pane, error) {
 	// Taken before the turn, so that Close ends a look that still waits for that.
 	ctx := w.begin()
 	w.mu.Lock()
@@ -64,15 +66,15 @@ func (w *Watcher) OpenSessions() (map[string]OpenSession, error) {
 	}
 	script := cmp.Or(w.script, panesScript)
 	if found, ok := w.look(ctx, script); ok {
-		return readSessions(found)
+		return readPanes(found, w.Program)
 	}
-	sessions, err := findSessionsWithin(ctx, script)
+	panes, err := findPanesWithin(ctx, w.Program, script)
 	if err == nil {
 		// The command failed where another one does not. One whose server has ended does so at
 		// every look, also when there is a server again.
 		w.stop()
 	}
-	return sessions, err
+	return panes, err
 }
 
 // begin returns the context of a look that begins now.
@@ -133,7 +135,7 @@ func (w *Watcher) look(ctx context.Context, script string) (found []byte, ok boo
 }
 
 func (w *Watcher) start(script string) bool {
-	args, env, err := lookingAtPanes()
+	args, env, err := lookingAtPanes(w.Program)
 	if err != nil {
 		return false
 	}

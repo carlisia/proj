@@ -14,14 +14,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // offerWorld is what the boards of a test look at: the session s1 of P-001 a, whose last message
 // has a commit ready, in as many tabs as open has.
 type offerWorld struct {
 	file  string // the seen file
-	open  map[string]rex.OpenSession
+	open  map[string]sessions.OpenSession
 	did   claude.Activity
 	made  bool     // whether the commit is made
 	given []string // the needs that the boards gave a notice of
@@ -33,7 +33,7 @@ func newOfferWorld(t *testing.T) *offerWorld {
 	at := time.Now().Add(-time.Hour).UTC() // as Rex and a transcript have it
 	return &offerWorld{
 		file: filepath.Join(t.TempDir(), "seen.json"),
-		open: map[string]rex.OpenSession{"s1": {Claude: "s1", Label: "B1 - a", State: "done", Since: at}},
+		open: map[string]sessions.OpenSession{"s1": {Claude: "s1", Label: "B1 - a", State: "done", Since: at}},
 		did:  offer(at),
 	}
 }
@@ -54,7 +54,7 @@ func (w *offerWorld) board(t *testing.T, up view) model {
 	t.Helper()
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
 		SeenFile:  w.file,
-		Sessions:  func() (map[string]rex.OpenSession, error) { return maps.Clone(w.open), nil },
+		Sessions:  func() (map[string]sessions.OpenSession, error) { return maps.Clone(w.open), nil },
 		Activity:  func(string) claude.Activity { return w.did },
 		Committed: func(claude.Commit) bool { return w.made },
 		Notify:    func(Notice) error { return nil },
@@ -176,7 +176,7 @@ func TestAClearedCommitLastsUntilALaterMessage(t *testing.T) {
 		{"its branch is left", func() { w.made = false }, true},
 		{"a look misses the message", func() { w.did = claude.Activity{} }, false},
 		{"the next one has it", func() { w.did = said }, true},
-		{"Rex could not tell the state", func() { w.open["s1"] = rex.OpenSession{Claude: "s1"} }, true},
+		{"Rex could not tell the state", func() { w.open["s1"] = sessions.OpenSession{Claude: "s1"} }, true},
 		{"the session was resumed", func() { pane.Since = pane.Since.Add(time.Minute); w.open["s1"] = pane }, true},
 	} {
 		step.does()
@@ -249,9 +249,9 @@ func TestTheQuestionBehindAClearedCommitIsNoNews(t *testing.T) {
 	}
 	later := w.did.SaidAt.Add(time.Minute)
 	w.did = claude.Activity{Text: "Which color?", Asks: true, SaidAt: later}
-	w.open["s1"] = rex.OpenSession{Claude: "s1", Label: "B1 - a", State: "working", Since: later}
+	w.open["s1"] = sessions.OpenSession{Claude: "s1", Label: "B1 - a", State: "working", Since: later}
 	other = w.look(other)
-	w.open["s1"] = rex.OpenSession{Claude: "s1", Label: "B1 - a", State: "done", Since: later}
+	w.open["s1"] = sessions.OpenSession{Claude: "s1", Label: "B1 - a", State: "done", Since: later}
 	if w.look(other); len(w.given) != 1 {
 		t.Errorf("a later question gave %d notices, want 1", len(w.given))
 	}
@@ -264,7 +264,7 @@ func TestClearingACommitGoesForEachTab(t *testing.T) {
 		if asks {
 			w.asking()
 		}
-		w.open["b2"] = rex.OpenSession{Claude: "s1", Label: "B2 - a", State: "idle", Since: w.open["s1"].Since.Add(time.Second)}
+		w.open["b2"] = sessions.OpenSession{Claude: "s1", Label: "B2 - a", State: "idle", Since: w.open["s1"].Since.Add(time.Second)}
 		m := w.board(t, sessionsView)
 		for _, tab := range []string{"B1", "B2"} {
 			cleared := w.press(onTab(t, m, tab), clearKey)
@@ -307,7 +307,7 @@ func TestClearingACommitDuringALook(t *testing.T) {
 			at := w.did.SaidAt.Add(time.Minute)
 			w.did = offer(at)
 			w.did.Asks, w.did.Text = asks, text
-			w.open["s1"] = rex.OpenSession{Claude: "s1", Label: "B1 - a", State: "done", Since: at}
+			w.open["s1"] = sessions.OpenSession{Claude: "s1", Label: "B1 - a", State: "done", Since: at}
 		} else {
 			w.made = true
 		}

@@ -11,7 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -99,7 +99,7 @@ func TestTheHeaderFollowsTheTimeZone(t *testing.T) {
 
 	limits := weekOf("All models", 5)
 	m := newModel(Options{
-		Sessions:  func() (map[string]rex.OpenSession, error) { return listLook().sessions, nil },
+		Sessions:  func() (map[string]sessions.OpenSession, error) { return listLook().sessions, nil },
 		Providers: []Provider{{Name: "Claude", Read: func(time.Duration) usage.Limits { return limits }}},
 	})
 	m.width, m.height, m.loaded = 160, 40, true

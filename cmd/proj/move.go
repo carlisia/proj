@@ -9,6 +9,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func moveCmd() *cobra.Command {
@@ -73,7 +74,7 @@ func warnOpen(out io.Writer, p project.Project) {
 	if p.Session == "" || !rex.Available() {
 		return
 	}
-	sessions, err := rex.OpenSessions()
+	sessions, err := sessions.OpenSessions()
 	if err != nil {
 		fmt.Fprintf(out, "note: cannot tell whether its session is open: %v\n", err)
 	} else if _, open := sessions[p.Session]; open {

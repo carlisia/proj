@@ -179,7 +179,7 @@ func TestSkillSetupKeepsWhatWasChanged(t *testing.T) {
 		put(t, file, mine)
 		out, err := skill("setup")
 		kept, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md"))
-		if err != nil || len(kept) != 1 || text(t, kept[0]) != mine || !strings.Contains(out, "it is kept in "+kept[0]+"\nupdated: "+dir) {
+		if err != nil || len(kept) != 1 || textOf(t, kept[0]) != mine || !strings.Contains(out, "it is kept in "+kept[0]+"\nupdated: "+dir) {
 			t.Fatalf("%q, %v; kept %q", out, err, kept)
 		}
 		wantState(t, "current")
@@ -189,7 +189,7 @@ func TestSkillSetupKeepsWhatWasChanged(t *testing.T) {
 	put(t, file, mine+"more\n")
 	flush = func(*os.File) error { return syscall.ENOSPC }
 	t.Cleanup(func() { flush = project.Flush })
-	if out, err := skill("setup"); !errors.Is(err, syscall.ENOSPC) || text(t, file) != mine+"more\n" {
+	if out, err := skill("setup"); !errors.Is(err, syscall.ENOSPC) || textOf(t, file) != mine+"more\n" {
 		t.Errorf("on a full disk: %q, %v", out, err)
 	}
 	if now, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md")); len(now) != len(kept) {

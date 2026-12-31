@@ -15,8 +15,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // noCategory is what the board calls the place of the projects that are in no category.
@@ -47,9 +47,9 @@ func (m model) stops() []string {
 // all of them are shown, as in "career/P-004 Kiln", since two projects can then have one number.
 func (m model) name(p project.Project) string {
 	if m.showsAll() {
-		return claude.Shown(p.FullName())
+		return text.Shown(p.FullName())
 	}
-	return claude.Shown(p.Name)
+	return text.Shown(p.Name)
 }
 
 // in says which category a project of this one is in, for after another word. It is empty in a
@@ -63,7 +63,7 @@ func (m model) in(category string) string {
 	case category == project.All:
 		return " in all categories"
 	}
-	return " in " + claude.Shown(category)
+	return " in " + text.Shown(category)
 }
 
 // categoryLabel is a category as the header and the headings of the columns have it. One with
@@ -75,9 +75,9 @@ func categoryLabel(category string) string {
 	case category == project.All:
 		return allLabel
 	case strings.EqualFold(category, allLabel):
-		return claude.Shown(category) + folderMark
+		return text.Shown(category) + folderMark
 	}
-	return claude.Shown(category)
+	return text.Shown(category)
 }
 
 // categoryEntry is a part of the line of the categories: one of them, or the count of those that
@@ -279,7 +279,7 @@ func (m *model) aim(after string) {
 	}
 	to := m.aims(*p)
 	if len(to) == 0 {
-		m.report("there is no category but "+claude.Shown(p.Category)+"; a folder beside it makes one", nil)
+		m.report("there is no category but "+text.Shown(p.Category)+"; a folder beside it makes one", nil)
 		return
 	}
 	refused := p.CanMoveTo(to[0])
@@ -355,7 +355,7 @@ func (a aim) question(name string) (asks, does string) {
 	if a.to == "" {
 		return "make " + name + " inactive?", " Its folder goes to x_inActive, and it leaves the board."
 	}
-	return "move " + name + " to " + claude.Shown(a.to) + "?", " It gets the next number there."
+	return "move " + name + " to " + text.Shown(a.to) + "?", " It gets the next number there."
 }
 
 // aims returns the categories that a project can move to.
@@ -455,8 +455,8 @@ func (m *model) moveTo(aimed aim) {
 		m.report("", unmoved(was, err))
 		return
 	}
-	name := claude.Shown(was.FullName())
-	said := name + " is now " + claude.Shown(now.FullName())
+	name := text.Shown(was.FullName())
+	said := name + " is now " + text.Shown(now.FullName())
 	if now.Inactive() {
 		said = name + " is inactive now; \"proj open\" still finds it"
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func TestFilter(t *testing.T) {
@@ -20,7 +20,7 @@ func TestFilter(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked"}, "s3": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked"}, "s3": {State: "idle"}}})
 	shown := func() int { return len(slices.Concat(m.cards...)) }
 	if m.filter != everything || shown() != 3 {
 		t.Fatalf("starts with filter %d, which shows %d", m.filter, shown())
@@ -60,7 +60,7 @@ func TestNeedsYouFilter(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	at := func(first string) sessionsMsg {
-		return sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: string(stateCommit)}}}
+		return sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: first}, "s2": {State: "working"}, "s3": {State: string(stateCommit)}}}
 	}
 	m = update(m, at("blocked"))
 	if m.setFilter(needsYou); m.filter != needsYou || order(m) != "c a" {
@@ -71,7 +71,7 @@ func TestNeedsYouFilter(t *testing.T) {
 		t.Errorf("after an answer: filter %d shows %q", m.filter, order(m))
 	}
 	gone := at("working")
-	gone.sessions["s3"] = rex.OpenSession{State: "done"}
+	gone.sessions["s3"] = sessions.OpenSession{State: "done"}
 	// The selected card's commit was made, so the view goes with it to where it is now.
 	if m = update(update(m, gone), gone); m.filter != idle || m.selected().Name != "P-003 c" {
 		t.Errorf("with nothing left to wait for: filter %d, selected %s", m.filter, m.selected().Name)
@@ -89,7 +89,7 @@ func TestViewFollowsTheSelectedCard(t *testing.T) {
 		return m
 	}
 	at := func(first, second string) sessionsMsg {
-		sessions := map[string]rex.OpenSession{"s1": {State: first, Message: "ok?"}, "s2": {State: second}, "s3": {State: "blocked"}}
+		sessions := map[string]sessions.OpenSession{"s1": {State: first, Message: "ok?"}, "s2": {State: second}, "s3": {State: "blocked"}}
 		if first == "closed" {
 			delete(sessions, "s1")
 		}
@@ -178,7 +178,7 @@ func TestClearedCardLeavesTheViewWhereItIs(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	look := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
+	look := sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}}
 	m = update(m, look)
 	m.setFilter(needsYou)
 	m.picked = key(m.all[0])
@@ -225,11 +225,11 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 			m.all[i].Session = "s" + m.all[i].Name[4:5]
 		}
 		at := func(states map[string]string) sessionsMsg {
-			sessions := map[string]rex.OpenSession{}
+			open := map[string]sessions.OpenSession{}
 			for session, state := range states {
-				sessions[session] = rex.OpenSession{State: state, Message: "ok?"}
+				open[session] = sessions.OpenSession{State: state, Message: "ok?"}
 			}
-			return sessionsMsg{sessions: sessions}
+			return sessionsMsg{sessions: open}
 		}
 		m = update(m, at(states))
 		m.setFilter(on)
@@ -297,13 +297,13 @@ func TestEmptiedFilterGoesToTheOneOnItsLeft(t *testing.T) {
 // A terminal too low for the header keeps the filters, on one line, where a click reaches them.
 func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 	})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
-	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "working"}, "s2": {State: "blocked"}, "s3": {State: "working"}}}))
 	m.setFilter(needsYou)
 	lines := strings.Split(ansi.Strip(m.render()), "\n")
 	if len(lines) != 20 {

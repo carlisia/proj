@@ -22,6 +22,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func openCmd() *cobra.Command {
@@ -53,7 +54,7 @@ func openCmd() *cobra.Command {
 					return err
 				}
 			}
-			if err := open(cmd.OutOrStdout(), rex.OpenSessions, p, fresh); err != nil {
+			if err := open(cmd.OutOrStdout(), sessions.OpenSessions, p, fresh); err != nil {
 				return err
 			}
 			// Outside Rex this is never reached, and the board has no such session.
@@ -67,8 +68,8 @@ func openCmd() *cobra.Command {
 	return cmd
 }
 
-// look returns the sessions that are open in Rex, as rex.OpenSessions does.
-type look func() (map[string]rex.OpenSession, error)
+// look returns the sessions that are open in Rex, as sessions.OpenSessions does.
+type look func() (map[string]sessions.OpenSession, error)
 
 func open(out io.Writer, look look, p project.Project, fresh bool) error {
 	if p.Dir != "" {
@@ -162,7 +163,7 @@ func resume(out io.Writer, look look, p project.Project) error {
 // is for launch.
 func resumeSession(out io.Writer, look look, p project.Project, session, note string) error {
 	if rex.Available() {
-		open, err := rex.Switch(look, session)
+		open, err := sessions.Switch(look, session)
 		if open && err == nil {
 			fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
 			if note != "" {

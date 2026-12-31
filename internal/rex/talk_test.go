@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/rextest"
 )
 
 // A talk whose rex command ends or hangs fails with the reason, and leaves nothing to wait for.
@@ -54,7 +56,7 @@ func TestTalkThatEnds(t *testing.T) {
 // The calls themselves, against a real server: a floating pane opens, hides and shows again, and a
 // layer that is gone is not found.
 func TestTalkOnAServer(t *testing.T) {
-	startServer(t)
+	rextest.StartServer(t)
 	t.Setenv("SHELL", "/bin/sh")
 	if out, err := run("new", "one", "--shell=none", "--", "/bin/cat"); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -106,7 +108,7 @@ func TestTalkOnAServer(t *testing.T) {
 // session, shown or hidden there. One of the user's with that label stays, and so does a tab that
 // runs the same program.
 func TestFloatOverSessionsOnAServer(t *testing.T) {
-	startServer(t)
+	rextest.StartServer(t)
 	t.Setenv("SHELL", "/bin/sh")
 	sessions := []string{"one", "two", "three"}
 	pane := map[string]string{}

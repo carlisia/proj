@@ -10,53 +10,43 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // errNotFound means that Rex has no such Rex session or pane.
 var errNotFound = errors.New("not found")
 
-// ErrClosed is the error of Focus, of CloseTab and of Type for a session whose pane is gone by now.
+// ErrClosed is the error of Focus, of CloseTab and of Type for a pane that has closed in between.
 var ErrClosed = errors.New("the tab has closed")
 
 // Available reports whether this process runs in a Rex terminal.
 func Available() bool { return os.Getenv("REX_BLOCK") != "" }
 
-// OpenSession is a Claude Code session that is on a pane in Rex.
-type OpenSession struct {
-	Pane       string // the pane that it is on, by its ID
-	Claude     string // the Claude Code session, by its ID, or empty when nothing gives it
-	RexSession string // the Rex session that holds the pane
-	Tab        string // the tab that holds the pane
+// Program is what a look goes by to find the panes that run a program.
+type Program struct {
+	Name   string // of the program, in the records of how Rex would resume it
+	Resume string // the option before the ID of a session, in the command that such a record has
+	App    string // the name of the program in the reports of its status
+}
+
+// Pane is a pane in Rex, with what a look finds of the program that it is made for.
+type Pane struct {
+	ID         string
+	RexSession string // the Rex session that holds it
+	Tab        string // the tab that holds it
 	Here       bool   // whether that is the Rex session this process runs in
 	Active     bool   // whether its tab is the one that is up in its Rex session
 	Front      bool   // whether that tab is up in a Rex app that shows the Rex session, see panesScript
-	Hidden     bool   // whether the pane does not show in that tab, see hidden in panesScript
+	Hidden     bool   // whether it does not show in that tab, see hidden in panesScript
 	OnBoard    bool   // whether a board has the focus in that tab, and so gets the keys
-	Label      string // the pane's label, or empty when it is one that Rex gives by itself, see given
-	Dir        string // where Claude Code says it runs, for a session without a Label
-	PID        int    // the Claude Code process, or zero when Rex does not say
-
-	// State is what Claude Code reports: idle, working, blocked, done or error. It is empty
-	// when there is no report.
-	State string
-
-	// Kind says what a blocked session waits for, when Claude Code says: "permission",
-	// "question" or "auth".
-	Kind string
-
-	// Message goes with the state. For a blocked session it is what Claude Code asks for,
-	// such as "approve Bash: go test".
-	Message string
-
-	Since time.Time // when the state was reported
+	Label      string // or empty when it is one that Rex gives by itself, see given
+	PID        int    // the process of the program, or zero when Rex does not say
 
 	// Beside is what else is in its tab: the other panes there, by their IDs. The pane of this
 	// process is none of them, and neither is a floating board.
@@ -65,60 +55,21 @@ type OpenSession struct {
 	// WithBoard is whether the pane of this process is in its tab.
 	WithBoard bool
 
-	// Workers is what the session has running apart from its own turn, such as a server that it
-	// started. They can outlast its turn.
-	Workers []Worker
+	Resumes string   // the session that Rex would resume there, by its ID, or empty for none
+	Reports []Report // what the program reports there
 }
 
-// Worker is something that a session started and that runs apart from the session's own turn.
-type Worker struct {
-	Name string
-
-	// State is "working" for a worker that runs, "blocked" for one that waits for an answer,
-	// and "idle" for one that is idle between two turns of its own.
-	State string
-
-	// Note goes with the state. For a blocked worker it is what the worker waits for, when it
-	// says.
-	Note string
-
-	// Model is the model that the worker runs on, such as "Opus 5.6". It is empty when no
-	// record says.
-	Model string
-
-	// Shell is whether the worker is a shell command, which no model runs.
-	Shell bool
-
-	// Since is when the worker began, as its record says. A worker that Claude Code reports to
-	// Rex has the time of its last report there, which is all that Rex keeps of it. It is
-	// zero when no record says.
-	Since time.Time
-
-	// Changed is when the worker came to its state. It is zero when no record says, as for a
-	// worker that Claude Code reports to Rex.
-	Changed time.Time
+// Report is what a program reports to Rex of itself, or of something that it runs.
+type Report struct {
+	ID      string // of what it runs, or empty for the program itself
+	State   string
+	Kind    string
+	Message string
+	Title   string
+	Updated time.Time
 }
 
-// Count returns how many of the session's workers are in a state.
-func (p OpenSession) Count(state string) int {
-	n := 0
-	for _, worker := range p.Workers {
-		if worker.State == state {
-			n++
-		}
-	}
-	return n
-}
-
-// unnamed is the name of a worker that reports none.
-const unnamed = "worker"
-
-// shellTask is the form of the ID that Claude Code gives a shell command in the background, a
-// monitor that runs one included. The ID of each of its tasks starts with a letter for the
-// kind of the task, and b is a shell command.
-var shellTask = regexp.MustCompile(`^b[0-9a-z]{8}$`)
-
-// panesScript collects the panes that run Claude Code. A Rex session or pane that closed after it
+// panesScript collects the panes that run a Program. A Rex session or a pane that closed after it
 // was listed has nothing to report, and any other failure ends the script with an error. One
 // script asks for everything, because starting the rex command takes longer than its answer.
 const panesScript = `
@@ -130,22 +81,22 @@ local function ask(method, args)
   error(method .. ": " .. err, 0)
 end
 
--- claude returns the Claude Code session that Rex would resume in a pane, and its process ID.
-local function claude(pane)
+-- resumed returns the session of the program that Rex would resume in a pane, and its process ID.
+local function resumed(pane)
   local resume = ask("block.method", pane)
   for _, r in ipairs(resume and resume.records or {}) do
-    for i, word in ipairs(r.program == "claude" and r.command or {}) do
-      if word == "--resume" and r.command[i + 1] then return r.command[i + 1], r.owner and r.owner.pid end
+    for i, word in ipairs(r.program == rex.args.program and r.command or {}) do
+      if word == rex.args.resume and r.command[i + 1] then return r.command[i + 1], r.owner and r.owner.pid end
     end
   end
 end
 
--- reporting tells whether Claude Code reports a status among a pane's records, and the ID of
+-- reporting tells whether the program reports a status among a pane's records, and the ID of
 -- its process when Rex tells it. A report stays only while its program runs in the pane.
 local function reporting(records)
   local found, pid = false, nil
   for _, r in ipairs(records or {}) do
-    if r.effective_app == "claude-code" then found, pid = true, pid or (r.owner and r.owner.pid) end
+    if r.effective_app == rex.args.app then found, pid = true, pid or (r.owner and r.owner.pid) end
   end
   return found, pid
 end
@@ -202,9 +153,9 @@ for _, s in ipairs(sessions) do
     here = here or b.block_id == rex.args.here
     if b.creator_name == "com.superlogical.terminal" then
       local pane = {session_id = s.session_id, block_id = b.block_id, method = "program_resume_records"}
-      local id, pid = claude(pane)
+      local id, pid = resumed(pane)
       pane.method = "program_status"
-      -- With no session to resume, only its reports tell that a pane runs Claude Code, so the
+      -- With no session to resume, only its reports tell that a pane runs the program, so the
       -- look needs them. With one, they add a state, and a look goes without.
       local status = (id and rex.call or ask)("block.method", pane) or {}
       -- An empty table would become {} instead of [], so a session with no report has none.
@@ -212,7 +163,7 @@ for _, s in ipairs(sessions) do
       local reports, reporter = reporting(records)
       if id or reports then
         panes[#panes + 1] = {
-          claude = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
+          resumes = id, session_id = s.session_id, block_id = b.block_id, window_id = b.window_id,
           label = b.label, active = view ~= nil and b.window_id == view.active_window_id,
           front = shown and view ~= nil and b.window_id == view.active_window_id,
           hidden = view ~= nil and hidden(view, b.block_id),
@@ -242,24 +193,17 @@ end
 return {sessions = #sessions, panes = #panes > 0 and panes or nil}
 `
 
-// OpenSessions returns the sessions that are open in Rex, keyed by Claude Code session ID. It
-// fails when it cannot look into every pane, because a session that is left out looks like
-// one that is not open.
-//
-// Rex names the session of a pane that it can resume. For a pane where Claude Code only
-// reports a status, Claude Code names the session of its process, and a pane that neither
-// names a session for is keyed by its own ID.
-//
-// A session that is open in several panes is the key of the first of them, and each other
-// one is keyed by its own ID.
-func OpenSessions() (map[string]OpenSession, error) { return findSessions(panesScript) }
+// Panes returns the panes that run a program: those where Rex could resume a session of it, and
+// those where it reports a status. It fails when it cannot look into every pane, because one that
+// is left out looks like one that is not there.
+func Panes(of Program) ([]Pane, error) { return findPanes(of, panesScript) }
 
-func findSessions(script string) (map[string]OpenSession, error) {
-	return findSessionsWithin(context.Background(), script)
+func findPanes(of Program, script string) ([]Pane, error) {
+	return findPanesWithin(context.Background(), of, script)
 }
 
-func findSessionsWithin(ctx context.Context, script string) (map[string]OpenSession, error) {
-	args, env, err := lookingAtPanes()
+func findPanesWithin(ctx context.Context, of Program, script string) ([]Pane, error) {
+	args, env, err := lookingAtPanes(of)
 	if err != nil {
 		return nil, err
 	}
@@ -267,24 +211,24 @@ func findSessionsWithin(ctx context.Context, script string) (map[string]OpenSess
 	if err != nil {
 		return nil, err
 	}
-	return readSessions(out)
+	return readPanes(out, of)
 }
 
 // lookingAtPanes returns the arguments and the environment for a script that looks at the
 // panes.
-func lookingAtPanes() (args string, env []string, err error) {
-	here, err := json.Marshal(map[string]string{"here": os.Getenv("REX_BLOCK")})
+func lookingAtPanes(of Program) (args string, env []string, err error) {
+	asked, err := json.Marshal(map[string]string{"here": os.Getenv("REX_BLOCK"), "program": of.Name, "resume": of.Resume, "app": of.App})
 	// Rex refuses to run a script for a pane that is gone, though this one looks at them all.
 	env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_BLOCK=") })
-	return string(here), env, err
+	return string(asked), env, err
 }
 
-// readSessions reads what a script that looks at the panes found.
-func readSessions(out []byte) (map[string]OpenSession, error) {
+// readPanes reads what a script that looks at the panes found.
+func readPanes(out []byte, of Program) ([]Pane, error) {
 	var found struct {
 		Sessions int `json:"sessions"`
 		Panes    []struct {
-			Claude  string `json:"claude"`
+			Resumes string `json:"resumes"`
 			ID      string `json:"block_id"`
 			Session string `json:"session_id"`
 			Window  string `json:"window_id"`
@@ -316,50 +260,21 @@ func readSessions(out []byte) (map[string]OpenSession, error) {
 	if found.Sessions == 0 {
 		return nil, errors.New("rex do: no Rex sessions, not even the one this runs in")
 	}
-	sessions := map[string]OpenSession{}
+	var panes []Pane
 	for _, f := range found.Panes {
-		// Rex keeps listing a Claude Code that ended for a few seconds.
+		// Rex keeps listing a program that ended for a few seconds.
 		if f.PID > 0 && errors.Is(syscall.Kill(f.PID, 0), syscall.ESRCH) {
 			continue
 		}
-		open := OpenSession{Pane: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: claude.OneLine(given(f.Label, f.ID)), PID: f.PID, Beside: f.Beside, WithBoard: f.WithBoard}
-		if open.Label == "" {
-			open.Dir = claude.DirOf(f.PID)
-		}
-		// The record without an ID is the session's own. One with an ID is of something that
-		// the session started, and has the session's app as well, so the app alone does not
-		// tell the two apart.
-		own := false
+		p := Pane{ID: f.ID, RexSession: f.Session, Tab: f.Window, Here: f.Here, Active: f.Active, Front: f.Front, Hidden: f.Hidden, OnBoard: f.OnBoard, Label: text.OneLine(given(f.Label, f.ID)), PID: f.PID, Beside: f.Beside, WithBoard: f.WithBoard, Resumes: f.Resumes}
 		for _, r := range f.Records {
-			switch {
-			case r.App != "claude-code":
-			case r.ID != "":
-				switch r.State {
-				case "working":
-					open.Workers = append(open.Workers, Worker{Name: cmp.Or(claude.OneLine(r.Title), claude.OneLine(r.Message), unnamed), State: r.State, Shell: shellTask.MatchString(r.ID), Since: r.Updated})
-				case "blocked":
-					// The message of a worker that waits is what it waits for, and so not its name.
-					open.Workers = append(open.Workers, Worker{Name: cmp.Or(claude.OneLine(r.Title), unnamed), State: r.State, Note: claude.OneLine(r.Message), Shell: shellTask.MatchString(r.ID), Since: r.Updated})
-				}
-			case !own:
-				own = true
-				open.State, open.Since, open.Message = r.State, r.Updated, claude.OneLine(r.Message)
-				if r.State == "blocked" {
-					open.Kind = r.Kind
-				}
+			if r.App == of.App {
+				p.Reports = append(p.Reports, Report{ID: r.ID, State: r.State, Kind: r.Kind, Message: text.OneLine(r.Message), Title: text.OneLine(r.Title), Updated: r.Updated})
 			}
 		}
-		if open.Claude = f.Claude; open.Claude == "" {
-			open.Claude = claude.SessionOf(f.PID)
-		}
-		session := cmp.Or(open.Claude, f.ID)
-		// Another pane is under the session already, and this one must not take its place.
-		if _, taken := sessions[session]; taken {
-			session = f.ID
-		}
-		sessions[session] = open
+		panes = append(panes, p)
 	}
-	return sessions, nil
+	return panes, nil
 }
 
 // given returns the label of a pane when somebody gave it, and nothing for one that Rex gives by
@@ -372,9 +287,9 @@ func given(label, pane string) string {
 	return label
 }
 
-// Focus brings a session's pane to the front of its Rex session, and shows its tab in the Rex
+// Focus brings a pane to the front of its Rex session, and shows the tab of the pane in the Rex
 // app, even when that Rex session is not the one on screen.
-func Focus(p OpenSession) error {
+func Focus(p Pane) error {
 	shown := false
 	err := talkingTo(p.RexSession, func(t *talk) (err error) {
 		shown, err = t.focus(p)
@@ -383,22 +298,21 @@ func Focus(p OpenSession) error {
 	return focused(p, shown, err)
 }
 
-// Switch is Focus on the pane of a Claude Code session that a look finds. It reports false when the
-// look does not find that session. look is OpenSessions, or that of a Watcher. The talk starts beside
-// it, because each of them takes most of its time to start a rex command.
-func Switch(look func() (map[string]OpenSession, error), session string) (open bool, err error) {
-	var all map[string]OpenSession
+// Switch is Focus on the pane that a look finds. It reports false when the look finds none, or fails.
+// The talk starts beside the look, because each of them takes most of its time to start a rex command.
+func Switch(look func() (p Pane, found bool, err error)) (open bool, err error) {
+	var p Pane
+	var found bool
 	var failed error
 	looked := make(chan struct{})
 	go func() {
 		defer close(looked)
-		all, failed = look()
+		p, found, failed = look()
 	}()
 	shown := false
 	err = talking(func(t *talk) (err error) {
 		<-looked
-		p, open := all[session]
-		if !open {
+		if !found {
 			return nil
 		}
 		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
@@ -408,11 +322,10 @@ func Switch(look func() (map[string]OpenSession, error), session string) (open b
 		return err
 	})
 	<-looked // a talk that never started did not wait for it
-	p, open := all[session]
 	switch {
 	case failed != nil:
-		return false, fmt.Errorf("cannot tell whether the session is open: %w", failed)
-	case !open:
+		return false, failed
+	case !found:
 		return false, nil
 	case shown:
 		return true, unseen(p, err)
@@ -425,15 +338,15 @@ func Switch(look func() (map[string]OpenSession, error), session string) (open b
 }
 
 // focus is Focus for a talk that is attached to the pane's Rex session. shown is as in shows.
-func (t *talk) focus(p OpenSession) (shown bool, err error) {
-	if err := t.call("session.focus_block", in(p.RexSession, map[string]any{"block_id": p.Pane}), nil); err != nil {
+func (t *talk) focus(p Pane) (shown bool, err error) {
+	if err := t.call("session.focus_block", in(p.RexSession, map[string]any{"block_id": p.ID}), nil); err != nil {
 		return false, err
 	}
 	return t.shows(p)
 }
 
 // focused does what is left of Focus after the focus of a talk.
-func focused(p OpenSession, shown bool, err error) error {
+func focused(p Pane, shown bool, err error) error {
 	switch {
 	case shown:
 		return unseen(p, err)
@@ -448,7 +361,7 @@ func focused(p OpenSession, shown bool, err error) error {
 // shows is show without a rex command of its own, where nothing is left to choose or to explain: a
 // single app, which does it. It reports whether the app is done with, and leaves any other case to
 // show. An app that is slow to answer may still do it later, so it is not asked again.
-func (t *talk) shows(p OpenSession) (done bool, err error) {
+func (t *talk) shows(p Pane) (done bool, err error) {
 	var apps struct {
 		Clients []struct {
 			ID    string `json:"client_id"`
@@ -471,7 +384,7 @@ func (t *talk) shows(p OpenSession) (done bool, err error) {
 
 // Show shows the tab of a pane that OpenTab made in the Rex app.
 func Show(id string) error {
-	var p OpenSession
+	var p Pane
 	shown := false
 	err := talkingTo(id, func(t *talk) (err error) {
 		if p, err = t.find(id); err == nil {
@@ -490,14 +403,14 @@ func Show(id string) error {
 	return show(p)
 }
 
-func show(p OpenSession) error {
+func show(p Pane) error {
 	// The app can stay on another tab when only the server changes tabs.
 	_, err := run("do", "session.select", "session_id="+p.RexSession, "window_id="+p.Tab)
 	return unseen(p, err)
 }
 
 // unseen is the error of show for that of the question to the app.
-func unseen(p OpenSession, err error) error {
+func unseen(p Pane, err error) error {
 	switch {
 	case err == nil:
 		return nil
@@ -551,14 +464,14 @@ const maxLabel = 128
 // make it an option. A name has no escape sequences to take out: an escape character in one is
 // a character like any other, and what follows it is part of the name.
 func tabLabel(name string) string {
-	label := []rune(strings.TrimLeft(claude.Inert(name), "- "))
+	label := []rune(strings.TrimLeft(text.Inert(name), "- "))
 	return string(label[:min(len(label), maxLabel)])
 }
 
 // FocusRunning brings a pane that OpenTab made to the front, if its command still runs. It
 // reports false when the command or the pane is gone.
 func FocusRunning(id string) (bool, error) {
-	var at OpenSession
+	var at Pane
 	runs, shown := false, false
 	err := talkingTo(id, func(t *talk) error {
 		on, err := t.process("", id)
@@ -609,13 +522,13 @@ func processOn(id string) (on process, err error) {
 	return on, err
 }
 
-// find returns where a pane is, for a talk with its Rex session, and nothing of the session on it.
-func (t *talk) find(id string) (OpenSession, error) {
+// find returns where a pane is, for a talk with its Rex session, and nothing of what runs there.
+func (t *talk) find(id string) (Pane, error) {
 	var v view
 	if err := t.call("session.view", map[string]any{}, &v); err != nil {
-		return OpenSession{}, err
+		return Pane{}, err
 	}
-	at := OpenSession{Pane: id, RexSession: v.Session}
+	at := Pane{ID: id, RexSession: v.Session}
 	for _, w := range v.Windows {
 		for _, l := range w.Layers {
 			for _, b := range l.Blocks {
@@ -627,7 +540,7 @@ func (t *talk) find(id string) (OpenSession, error) {
 		}
 	}
 	if at.Tab == "" {
-		return OpenSession{}, fmt.Errorf("rex api: %w", errNotFound)
+		return Pane{}, fmt.Errorf("rex api: %w", errNotFound)
 	}
 	return at, nil
 }

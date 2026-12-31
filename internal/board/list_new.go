@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // New is a project to make from a session of no project.
@@ -47,7 +47,7 @@ func (m *model) ask() {
 	case !listed:
 		m.report("no session is selected to make a project from", nil)
 	case !isNoProject(s.project):
-		m.report("this session belongs to "+claude.Shown(s.project.FullName())+" already", nil)
+		m.report("this session belongs to "+text.Shown(s.project.FullName())+" already", nil)
 	case !s.isNamed():
 		m.report("this session has no ID yet to link a project to; send it a message, and try again", nil)
 	case m.opts.Create == nil:
@@ -55,7 +55,7 @@ func (m *model) ask() {
 	default:
 		m.held.key = ""
 		// A folder's name has no slash.
-		title := strings.TrimSpace(claude.Shown(strings.ReplaceAll(s.name, "/", "-")))
+		title := strings.TrimSpace(text.Shown(strings.ReplaceAll(s.name, "/", "-")))
 		m.naming = naming{key: key(s.target), from: s.name, title: title}
 		if to := m.newIn(); len(to) > 0 {
 			m.naming.to = to[0]
@@ -117,7 +117,7 @@ func (m model) create() (model, tea.Cmd) {
 	case !isOpen:
 		return m.named(asked.from+" is closed or belongs to a project now, so nothing was made", nil)
 	case !isNoProject(s.project):
-		return m.named("this session belongs to "+claude.Shown(s.project.FullName())+" now, so nothing was made", nil)
+		return m.named("this session belongs to "+text.Shown(s.project.FullName())+" now, so nothing was made", nil)
 	case strings.TrimSpace(asked.title) == "":
 		m.naming.refused = "a project needs a title"
 		return m, nil
@@ -162,7 +162,7 @@ func (m model) created(msg createdMsg) (model, tea.Cmd) {
 	if msg.project.Dir == "" {
 		asked, reason := m.naming, ""
 		if m.naming.making = false; msg.err != nil {
-			reason = claude.Shown(strings.Join(strings.Fields(msg.err.Error()), " "))
+			reason = text.Shown(strings.Join(strings.Fields(msg.err.Error()), " "))
 		}
 		if asked.back == nil || reason == "" {
 			m.naming.refused = reason

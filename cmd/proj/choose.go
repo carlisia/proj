@@ -16,8 +16,8 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // isPath reports whether an argument is a path. One such as "work/26", which names a project by
@@ -281,5 +281,5 @@ func pick(found []project.Project, answer []string) []project.Project {
 // quotes none of them acts on a "$" or a backtick. A quote and a backslash, which fish acts on there
 // too, go in double ones.
 func quoted(name string) string {
-	return "'" + strings.NewReplacer("'", `'"'"'`, `\`, `'"\\"'`).Replace(claude.Shown(name)) + "'"
+	return "'" + strings.NewReplacer("'", `'"'"'`, `\`, `'"\\"'`).Replace(text.Shown(name)) + "'"
 }

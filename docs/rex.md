@@ -31,7 +31,7 @@ Rex reports neither which app is in front on the Mac nor when a key or the mouse
 
 `rex window new LABEL` refuses a label over 128 characters or with a control character, and reads a leading dash as an option: `--help` prints help, exits 0 and makes no tab. `tabLabel` handles all three.
 
-A pane has a label of its own beside that of its tab, and the board reads the pane's. In Rex 1.0.1 a pane that nobody named has the label `shell`, also when it runs a command and when its tab has a name, and one whose label was taken away has `Block` and the last eight digits of its ID (`Block 89abcdef`). `rex.OpenSession.Label` is empty for both, and the board then names the session by itself. A pane that somebody names `shell` looks the same as one that nobody named.
+A pane has a label of its own beside that of its tab, and the board reads the pane's. In Rex 1.0.1 a pane that nobody named has the label `shell`, also when it runs a command and when its tab has a name, and one whose label was taken away has `Block` and the last eight digits of its ID (`Block 89abcdef`). `rex.Pane.Label` is empty for both, and the board then names the session by itself. A pane that somebody names `shell` looks the same as one that nobody named.
 
 ## Marking a tab as read
 

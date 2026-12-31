@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The spinner turns for each session at work, one whose workers alone go on too, and for nothing
@@ -12,7 +12,7 @@ import (
 func TestTheSpinnerTurnsForEachSessionAtWork(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	for session, workers := range map[string][]rex.Worker{
+	for session, workers := range map[string][]sessions.Worker{
 		"s1": atWork("measure"),       // needs you
 		"s4": atWork("glaze", "fire"), // its turn is over
 		"s5": atWork("scan"),          // idle
@@ -47,7 +47,7 @@ func TestTheSpinnerTurnsForEachSessionAtWork(t *testing.T) {
 
 	// Nothing moves once no session works.
 	for _, session := range []string{"s2", "s4", "s6"} {
-		look.sessions[session] = rex.OpenSession{Label: look.sessions[session].Label, State: "idle"}
+		look.sessions[session] = sessions.OpenSession{Label: look.sessions[session].Label, State: "idle"}
 	}
 	if m = update(update(m, look), spinMsg{}); m.moves() || m.spinning {
 		t.Errorf("with no session at work: moves %v, spinning %v", m.moves(), m.spinning)

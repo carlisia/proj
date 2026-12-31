@@ -13,7 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The detail shows for the selected session what a row has no room for.
@@ -98,7 +98,7 @@ func TestDetailHasOneColor(t *testing.T) {
 		look.did[session] = did
 	}
 	failed := look.sessions["s7"]
-	failed.Workers = []rex.Worker{
+	failed.Workers = []sessions.Worker{
 		{Name: "bind", State: "working", Note: "page 3", Model: "Opus 5.6", Since: time.Now().Add(-time.Hour)},
 		{Name: "make watch", State: "working", Shell: true},
 	}
@@ -240,23 +240,23 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	m := detailBoard(t)
 	m.idling = true
 	look := detailLook()
-	show := func(workers ...rex.Worker) []string {
+	show := func(workers ...sessions.Worker) []string {
 		t.Helper()
 		session := look.sessions["s5"]
 		session.Workers = workers
 		look.sessions["s5"] = session
 		return detailLines(detailOn(t, update(m, look), "A1"), detailWide, detailHigh)
 	}
-	resting := rex.Worker{Name: "scan", State: "idle", Note: "between two batches"}
-	detail := show(resting, rex.Worker{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv"},
-		rex.Worker{Name: "bind", State: "working", Note: "page 3 of 9"}, rex.Worker{Name: "file them", State: "blocked"})
+	resting := sessions.Worker{Name: "scan", State: "idle", Note: "between two batches"}
+	detail := show(resting, sessions.Worker{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv"},
+		sessions.Worker{Name: "bind", State: "working", Note: "page 3 of 9"}, sessions.Worker{Name: "file them", State: "blocked"})
 	// The count is in words beside the label, and the names are under it, where its text starts.
 	if got, want := under(detail, workersLabel), []string{
 		"1 running, 2 wait, 1 idle   w Hide", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(detail, "\n"))
 	}
-	for want, workers := range map[string][]rex.Worker{
+	for want, workers := range map[string][]sessions.Worker{
 		"1 waits":            {{Name: "a", State: "blocked"}},
 		"1 idle":             {resting},
 		"2 idle":             {resting, {Name: "b", State: "idle"}},
@@ -264,7 +264,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		"1 running":          atWork("a"),
 		"2 running":          atWork("a", "b"),
 		"1 running, 1 waits": {{Name: "a", State: "working"}, {Name: "b", State: "blocked"}},
-		"3 running, 2 wait":  append(atWork("a", "b", "c"), rex.Worker{Name: "d", State: "blocked"}, rex.Worker{Name: "e", State: "blocked"}),
+		"3 running, 2 wait":  append(atWork("a", "b", "c"), sessions.Worker{Name: "d", State: "blocked"}, sessions.Worker{Name: "e", State: "blocked"}),
 		"1 running, 1 idle":  {resting, {Name: "a", State: "working"}},
 	} {
 		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || strings.TrimSuffix(got[0], "   w Hide") != want {
@@ -275,15 +275,15 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		t.Errorf("a session that started nothing has a line for it:\n%s", detail)
 	}
 	// A name and a note too long for a row go on under the name, on a row more at most.
-	long := under(show(rex.Worker{Name: "paint the shed", State: "blocked", Note: "approve Bash: " + strings.Repeat("paint --coat ", 12)}, resting), workersLabel)
+	long := under(show(sessions.Worker{Name: "paint the shed", State: "blocked", Note: "approve Bash: " + strings.Repeat("paint --coat ", 12)}, resting), workersLabel)
 	if len(long) != 3+maxWorkerRows || !strings.HasPrefix(long[1], "!  paint the shed: approve Bash: paint") ||
 		!strings.HasPrefix(long[2], "   paint --coat") || !strings.HasSuffix(long[2], "...") || long[3] != "" || long[4] != "o  scan: between two batches" {
 		t.Errorf("a worker with a long note has %q", long)
 	}
 	// Past the lines there are for them, the last one counts the rest.
-	var many []rex.Worker
+	var many []sessions.Worker
 	for i := range detailHigh {
-		many = append(many, rex.Worker{Name: "worker " + string(rune('a'+i)), State: "working"})
+		many = append(many, sessions.Worker{Name: "worker " + string(rune('a'+i)), State: "working"})
 	}
 	if got := under(show(many...), workersLabel); len(got) != 14 || got[1] != "*  worker a" || got[12] != "*  worker l" || got[13] != "   11 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
@@ -299,19 +299,19 @@ func TestAWorkingSessionCountsFromTheLatestMessageOfTheUser(t *testing.T) {
 	now := time.Now()
 	reported := now.Add(-6*time.Minute - 5*time.Second)
 	for name, tt := range map[string]struct {
-		open       rex.OpenSession
+		open       sessions.OpenSession
 		sent       time.Duration
 		word, want string // the state, and the time on the row and on the card
 		long       string // the time in the detail
 	}{
-		"at work":                         {rex.OpenSession{State: "working", Since: reported}, 10 * time.Hour, "* working", "10h", "10 hours"},
-		"at work, with no message":        {rex.OpenSession{State: "working", Since: reported}, 0, "* working", "6m", "6 minutes"},
-		"at work through what it started": {rex.OpenSession{State: "working", Kind: onlyWorkers, Since: reported, Workers: atWork("proof")}, 3 * 24 * time.Hour, "* working", "3d", "3 days"},
-		"at work without its own report":  {rex.OpenSession{State: "working"}, 2 * time.Minute, "* working", "2m", "2 minutes"},
-		"with neither time":               {rex.OpenSession{State: "working"}, 0, "* working", "", ""},
-		"that waits":                      {rex.OpenSession{State: "blocked", Kind: "question", Message: "Salt?", Since: reported}, 10 * time.Hour, "! asks", "6m", "6 minutes"},
-		"that is idle":                    {rex.OpenSession{State: "idle", Since: reported}, 10 * time.Hour, "o idle", "6m", "6 minutes"},
-		"that is done":                    {rex.OpenSession{State: "done", Since: reported}, 10 * time.Hour, "+ unread", "6m", "6 minutes"},
+		"at work":                         {sessions.OpenSession{State: "working", Since: reported}, 10 * time.Hour, "* working", "10h", "10 hours"},
+		"at work, with no message":        {sessions.OpenSession{State: "working", Since: reported}, 0, "* working", "6m", "6 minutes"},
+		"at work through what it started": {sessions.OpenSession{State: "working", Kind: onlyWorkers, Since: reported, Workers: atWork("proof")}, 3 * 24 * time.Hour, "* working", "3d", "3 days"},
+		"at work without its own report":  {sessions.OpenSession{State: "working"}, 2 * time.Minute, "* working", "2m", "2 minutes"},
+		"with neither time":               {sessions.OpenSession{State: "working"}, 0, "* working", "", ""},
+		"that waits":                      {sessions.OpenSession{State: "blocked", Kind: "question", Message: "Salt?", Since: reported}, 10 * time.Hour, "! asks", "6m", "6 minutes"},
+		"that is idle":                    {sessions.OpenSession{State: "idle", Since: reported}, 10 * time.Hour, "o idle", "6m", "6 minutes"},
+		"that is done":                    {sessions.OpenSession{State: "done", Since: reported}, 10 * time.Hour, "+ unread", "6m", "6 minutes"},
 	} {
 		look := detailLook()
 		did := look.did["s2"]
@@ -349,7 +349,7 @@ func workerTimes(t *testing.T) {
 	m := detailBoard(t)
 	m.idling = true
 	look := detailLook()
-	show := func(workers ...rex.Worker) (model, []string) {
+	show := func(workers ...sessions.Worker) (model, []string) {
 		t.Helper()
 		session := look.sessions["s5"]
 		session.Workers = workers
@@ -359,11 +359,11 @@ func workerTimes(t *testing.T) {
 	}
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
 	on, got := show(
-		rex.Worker{Name: "scan", State: "idle", Note: "between two batches", Since: ago(40 * time.Second)},
-		rex.Worker{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv", Since: ago(9 * time.Minute)},
-		rex.Worker{Name: "bind", State: "working", Note: "page 3 of 9", Since: ago(3 * time.Hour)},
-		rex.Worker{Name: "file them", State: "blocked"},
-		rex.Worker{Name: "press", State: "working", Since: ago(50 * time.Hour)},
+		sessions.Worker{Name: "scan", State: "idle", Note: "between two batches", Since: ago(40 * time.Second)},
+		sessions.Worker{Name: "sort the receipts", State: "blocked", Note: "approve Bash: mv", Since: ago(9 * time.Minute)},
+		sessions.Worker{Name: "bind", State: "working", Note: "page 3 of 9", Since: ago(3 * time.Hour)},
+		sessions.Worker{Name: "file them", State: "blocked"},
+		sessions.Worker{Name: "press", State: "working", Since: ago(50 * time.Hour)},
 	)
 	if want := []string{
 		"2 running, 2 wait, 1 idle   w Hide",
@@ -383,8 +383,8 @@ func workerTimes(t *testing.T) {
 	// The rows of a long note go on under the name, and are cut within the width that the
 	// column leaves.
 	note := "approve Bash: " + strings.Repeat("paint --coat ", 12)
-	_, long := show(rex.Worker{Name: "paint the shed", State: "blocked", Note: note, Since: ago(12 * time.Minute)}, rex.Worker{Name: "scan", State: "idle"})
-	_, bare := show(rex.Worker{Name: "paint the shed", State: "blocked", Note: note}, rex.Worker{Name: "scan", State: "idle"})
+	_, long := show(sessions.Worker{Name: "paint the shed", State: "blocked", Note: note, Since: ago(12 * time.Minute)}, sessions.Worker{Name: "scan", State: "idle"})
+	_, bare := show(sessions.Worker{Name: "paint the shed", State: "blocked", Note: note}, sessions.Worker{Name: "scan", State: "idle"})
 	if len(long) != 3+maxWorkerRows || !strings.HasPrefix(long[1], "!  12m  paint the shed: approve Bash: paint") ||
 		!strings.HasPrefix(long[2], "        ") || strings.TrimLeft(long[2], " ") != long[2][8:] || !strings.HasSuffix(long[2], "...") || long[4] != "o       scan" {
 		t.Errorf("a worker with a time and a long note has %q", long)
@@ -394,13 +394,13 @@ func workerTimes(t *testing.T) {
 		t.Errorf("without a time the worker has %q, and with one %q", bare, long)
 	}
 	// The column is as wide as the longest time, wherever in the list that one is.
-	if _, got := show(rex.Worker{Name: "glue", State: "working", Since: ago(12 * time.Minute)}, rex.Worker{Name: "trim", State: "working", Since: ago(5 * time.Minute)}); !slices.Equal(got[1:], []string{"*  12m  glue", "*   5m  trim"}) {
+	if _, got := show(sessions.Worker{Name: "glue", State: "working", Since: ago(12 * time.Minute)}, sessions.Worker{Name: "trim", State: "working", Since: ago(5 * time.Minute)}); !slices.Equal(got[1:], []string{"*  12m  glue", "*   5m  trim"}) {
 		t.Errorf("two workers with times of two widths have %q", got)
 	}
 	// The line that counts the workers past those that are named is under the names.
-	var many []rex.Worker
+	var many []sessions.Worker
 	for i := range detailHigh {
-		many = append(many, rex.Worker{Name: "worker " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Second)})
+		many = append(many, sessions.Worker{Name: "worker " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Second)})
 	}
 	if _, got := show(many...); len(got) != 14 || got[1] != "*   1s  worker a" || got[12] != "*  12s  worker l" || got[13] != "        11 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
@@ -411,18 +411,18 @@ func workerTimes(t *testing.T) {
 // word of a worker goes for it, and none is there without a worker above it.
 func TestTheIdleWorkersStandApart(t *testing.T) {
 	m := detailBoard(t)
-	waits, works := rex.Worker{Name: "sort", State: "blocked", Note: "approve"}, rex.Worker{Name: "bind", State: "working", Note: strings.Repeat("page ", 12) + "9"}
-	idle, other := rex.Worker{Name: "scan", State: "idle"}, rex.Worker{Name: "file", State: "idle"}
+	waits, works := sessions.Worker{Name: "sort", State: "blocked", Note: "approve"}, sessions.Worker{Name: "bind", State: "working", Note: strings.Repeat("page ", 12) + "9"}
+	idle, other := sessions.Worker{Name: "scan", State: "idle"}, sessions.Worker{Name: "file", State: "idle"}
 	for name, tt := range map[string]struct {
-		workers []rex.Worker
+		workers []sessions.Worker
 		apart   int // the row of the first one that is idle, or 0
 	}{
-		"of each":        {[]rex.Worker{idle, works, other, waits}, 5},
-		"none that work": {[]rex.Worker{idle, waits, other}, 3},
-		"idle alone":     {[]rex.Worker{idle, other}, 0},
-		"none idle":      {[]rex.Worker{works, waits}, 0},
+		"of each":        {[]sessions.Worker{idle, works, other, waits}, 5},
+		"none that work": {[]sessions.Worker{idle, waits, other}, 3},
+		"idle alone":     {[]sessions.Worker{idle, other}, 0},
+		"none idle":      {[]sessions.Worker{works, waits}, 0},
 	} {
-		s := newSession("s1", rex.OpenSession{State: "idle", Workers: tt.workers}, claude.Activity{})
+		s := newSession("s1", sessions.OpenSession{State: "idle", Workers: tt.workers}, claude.Activity{})
 		m.idling = true
 		text := func(most int) (rows []string) {
 			for _, row := range m.workerDetail(s, 50, most) {
@@ -458,21 +458,21 @@ func TestDetailTimesAWorkerInItsState(t *testing.T) {
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
 	began, came := ago(9*time.Hour), ago(5*time.Minute)
 	for name, tt := range map[string]struct {
-		worker rex.Worker
+		worker sessions.Worker
 		want   string
 	}{
-		"at work":                  {rex.Worker{State: "working", Since: began, Changed: came}, "*  9h  w"},
-		"is idle":                  {rex.Worker{State: "idle", Since: began, Changed: came}, "o  5m  w"},
-		"waits":                    {rex.Worker{State: "blocked", Since: began, Changed: came}, "!  5m  w"},
-		"is idle, no change known": {rex.Worker{State: "idle", Since: began}, "o  9h  w"},
-		"waits, no change known":   {rex.Worker{State: "blocked", Since: began}, "!  9h  w"},
-		"is idle, no start known":  {rex.Worker{State: "idle", Changed: came}, "o  5m  w"},
-		"at work, no start known":  {rex.Worker{State: "working", Changed: came}, "*  w"},
+		"at work":                  {sessions.Worker{State: "working", Since: began, Changed: came}, "*  9h  w"},
+		"is idle":                  {sessions.Worker{State: "idle", Since: began, Changed: came}, "o  5m  w"},
+		"waits":                    {sessions.Worker{State: "blocked", Since: began, Changed: came}, "!  5m  w"},
+		"is idle, no change known": {sessions.Worker{State: "idle", Since: began}, "o  9h  w"},
+		"waits, no change known":   {sessions.Worker{State: "blocked", Since: began}, "!  9h  w"},
+		"is idle, no start known":  {sessions.Worker{State: "idle", Changed: came}, "o  5m  w"},
+		"at work, no start known":  {sessions.Worker{State: "working", Changed: came}, "*  w"},
 	} {
 		tt.worker.Name = "w"
 		look := detailLook()
 		session := look.sessions["s5"]
-		session.Workers = []rex.Worker{tt.worker}
+		session.Workers = []sessions.Worker{tt.worker}
 		look.sessions["s5"] = session
 		if got := under(detailLines(detailOn(t, update(m, look), "A1"), detailWide, detailHigh), workersLabel); len(got) != 2 || got[1] != tt.want {
 			t.Errorf("a worker that %s has %q, want %q", name, got, tt.want)
@@ -489,7 +489,7 @@ func TestDetailMarksTheWorkers(t *testing.T) {
 	look := detailLook()
 	session := look.sessions["s5"]
 	began := time.Now().Add(-9*time.Hour - time.Minute)
-	session.Workers = []rex.Worker{
+	session.Workers = []sessions.Worker{
 		{Name: "bind", State: "working", Note: "page 3 of 9", Model: "Opus 5.6", Since: began},
 		{Name: "scan", State: "idle", Note: "between two batches", Model: "Opus 5.6", Since: began},
 		{Name: "sort", State: "blocked", Note: "approve Bash: mv", Model: "Opus 5.6", Since: began},
@@ -575,7 +575,7 @@ func spareLook(workers, lines, earlier int) sessionsMsg {
 		did.Said = append(did.Said, fmt.Sprintf("Line %d of it.", i+1))
 	}
 	for i := range workers {
-		session.Workers = append(session.Workers, rex.Worker{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
+		session.Workers = append(session.Workers, sessions.Worker{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "working"})
 	}
 	look.sessions["s1"], look.did["s1"] = session, did
 	return look
@@ -730,7 +730,7 @@ func TestDetailSpareRows(t *testing.T) {
 // The names start at one column, whatever the models are, and none has a row under a model.
 func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	m := detailBoard(t)
-	show := func(m model, workers ...rex.Worker) (model, []string) {
+	show := func(m model, workers ...sessions.Worker) (model, []string) {
 		t.Helper()
 		look := detailLook()
 		session, did := look.sessions["s5"], look.did["s5"]
@@ -740,9 +740,9 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 		return on, under(detailLines(on, detailWide, detailHigh), workersLabel)
 	}
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
-	reader := rex.Worker{Name: "reader fixes", State: "working", Model: "Opus 5.6", Since: ago(15 * time.Minute)}
-	waits := rex.Worker{Name: "sort", State: "blocked", Note: "approve Bash: " + strings.Repeat("mv ", 10) + "now", Model: "Sonnet 5.6", Since: ago(6 * time.Minute)}
-	bare := rex.Worker{Name: "npm run dev", State: "working", Since: ago(3 * time.Hour)}
+	reader := sessions.Worker{Name: "reader fixes", State: "working", Model: "Opus 5.6", Since: ago(15 * time.Minute)}
+	waits := sessions.Worker{Name: "sort", State: "blocked", Note: "approve Bash: " + strings.Repeat("mv ", 10) + "now", Model: "Sonnet 5.6", Since: ago(6 * time.Minute)}
+	bare := sessions.Worker{Name: "npm run dev", State: "working", Since: ago(3 * time.Hour)}
 	on, got := show(m, reader, waits, bare)
 	if want := []string{
 		"2 running, 1 waits",
@@ -767,7 +767,7 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 		t.Errorf("a worker without a model has %q", got)
 	}
 	// A model of any length leaves room for the names.
-	long := rex.Worker{Name: "scan", State: "working", Model: strings.Repeat("a long name ", 9)}
+	long := sessions.Worker{Name: "scan", State: "working", Model: strings.Repeat("a long name ", 9)}
 	if _, got := show(m, long); len(got) != 2 || got[1] != atEnd("*  scan", "a long name a lon...") {
 		t.Errorf("a worker with a long model has %q", got)
 	}
@@ -779,7 +779,7 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	m := detailBoard(t)
 	m.idling = true
-	show := func(workers ...rex.Worker) (model, []string) {
+	show := func(workers ...sessions.Worker) (model, []string) {
 		t.Helper()
 		look := detailLook()
 		session := look.sessions["s5"]
@@ -789,10 +789,10 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 		return on, under(detailLines(on, detailWide, detailHigh), workersLabel)
 	}
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
-	builder := rex.Worker{Name: "brew the tea", State: "working", Model: "Opus 5.6", Since: ago(12 * time.Minute)}
-	shell := rex.Worker{Name: "watch the kettle", State: "working", Shell: true, Since: ago(4 * time.Minute)}
-	waits := rex.Worker{Name: "pour", State: "blocked", Note: "approve " + strings.Repeat("cup ", 9) + "now", Shell: true, Since: ago(time.Minute)}
-	bare := rex.Worker{Name: "count the cups", State: "working", Since: ago(2 * time.Hour)}
+	builder := sessions.Worker{Name: "brew the tea", State: "working", Model: "Opus 5.6", Since: ago(12 * time.Minute)}
+	shell := sessions.Worker{Name: "watch the kettle", State: "working", Shell: true, Since: ago(4 * time.Minute)}
+	waits := sessions.Worker{Name: "pour", State: "blocked", Note: "approve " + strings.Repeat("cup ", 9) + "now", Shell: true, Since: ago(time.Minute)}
+	bare := sessions.Worker{Name: "count the cups", State: "working", Since: ago(2 * time.Hour)}
 	on, got := show(builder, shell, bare, waits)
 	if want := []string{
 		"3 running, 1 waits",
@@ -807,13 +807,13 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	if drawn := detailDrawn(on, detailWide, detailHigh); !strings.Contains(drawn, on.muted().Render(shellNote)) {
 		t.Errorf("the detail lacks a muted %q:\n%q", shellNote, drawn)
 	}
-	for name, shells := range map[string][]rex.Worker{"a shell": {shell}, "two, of which one waits": {shell, waits}} {
+	for name, shells := range map[string][]sessions.Worker{"a shell": {shell}, "two, of which one waits": {shell, waits}} {
 		if on, got := show(shells...); got != nil || strings.Contains(strings.Join(detailLines(on, detailWide, detailHigh), "\n"), "kettle") {
 			t.Errorf("%s alone has %q", name, got)
 		}
 	}
 	// An agent that is idle is one that the session gave work to.
-	if _, got := show(shell, rex.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   w Hide", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
+	if _, got := show(shell, sessions.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   w Hide", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
 		t.Errorf("a shell beside an agent that is idle has %q", got)
 	}
 	if _, got := show(bare); !slices.Equal(got[1:], []string{"*  2h  count the cups"}) {
@@ -942,14 +942,14 @@ func TestDetailTextStartsAtOneColumn(t *testing.T) {
 	m := detailBoard(t)
 	recap := claude.Activity{Goal: "=We bake.", Next: "=Weigh it. Waiting on =the oven.", Steps: []claude.Step{{Text: "=Read it"}}}
 	for name, tt := range map[string]struct {
-		open   rex.OpenSession
+		open   sessions.OpenSession
 		did    claude.Activity
 		labels []string
 	}{
-		"a goal alone":    {rex.OpenSession{State: "idle"}, claude.Activity{Goal: "=We bake."}, []string{goalLabel}},
-		"a step alone":    {rex.OpenSession{State: "working"}, claude.Activity{Steps: recap.Steps}, []string{doingLabel}},
-		"a whole recap":   {rex.OpenSession{State: "idle"}, recap, []string{goalLabel, nextLabel, waitLabel, doneLabel}},
-		"workers as well": {rex.OpenSession{State: "working", Workers: atWork("bake")}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel, workersLabel}},
+		"a goal alone":    {sessions.OpenSession{State: "idle"}, claude.Activity{Goal: "=We bake."}, []string{goalLabel}},
+		"a step alone":    {sessions.OpenSession{State: "working"}, claude.Activity{Steps: recap.Steps}, []string{doingLabel}},
+		"a whole recap":   {sessions.OpenSession{State: "idle"}, recap, []string{goalLabel, nextLabel, waitLabel, doneLabel}},
+		"workers as well": {sessions.OpenSession{State: "working", Workers: atWork("bake")}, recap, []string{goalLabel, nextLabel, waitLabel, doingLabel, workersLabel}},
 	} {
 		look := detailLook()
 		tt.open.Label = "A2 - P-002 Bread"
@@ -982,8 +982,8 @@ func TestDetailTextStartsAtOneColumn(t *testing.T) {
 // counts as working: its own turn is over then. Beside an agent they show in any state that shows
 // workers.
 func TestLoneShellsShowWhereTheyKeepASessionAtWork(t *testing.T) {
-	shell := rex.Worker{Name: "watch the oven", State: "working", Shell: true}
-	asks := rex.Worker{Name: "open the door", State: "blocked", Shell: true}
+	shell := sessions.Worker{Name: "watch the oven", State: "working", Shell: true}
+	asks := sessions.Worker{Name: "open the door", State: "blocked", Shell: true}
 	for name, tt := range map[string]struct {
 		state   string
 		cleared bool
@@ -1001,10 +1001,10 @@ func TestLoneShellsShowWhereTheyKeepASessionAtWork(t *testing.T) {
 		"it asked and was cleared":     {"blocked", true, claude.Activity{Text: "It is up."}, stateIdle, false},
 		"it asked in text and cleared": {"done", true, claude.Activity{Text: "Is it up?", Asks: true}, stateIdle, false},
 	} {
-		for beside, workers := range map[string][]rex.Worker{"one": {shell}, "two": {shell, asks}, "an agent and one": append(atWork("knead"), shell)} {
+		for beside, workers := range map[string][]sessions.Worker{"one": {shell}, "two": {shell, asks}, "an agent and one": append(atWork("knead"), shell)} {
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-				Sessions: func() (map[string]rex.OpenSession, error) {
-					return map[string]rex.OpenSession{"s1": {State: tt.state, Message: "ok?", Since: time.Now(), Workers: workers}}, nil
+				Sessions: func() (map[string]sessions.OpenSession, error) {
+					return map[string]sessions.OpenSession{"s1": {State: tt.state, Message: "ok?", Since: time.Now(), Workers: workers}}, nil
 				},
 				Activity: func(string) claude.Activity { return tt.did },
 			})
@@ -1085,7 +1085,7 @@ func TestDetailNextMayBeDone(t *testing.T) {
 // of the session's own or outside of one, where its label is Done.
 func TestDetailDoing(t *testing.T) {
 	m := detailBoard(t)
-	show := func(session rex.OpenSession, steps ...claude.Step) model {
+	show := func(session sessions.OpenSession, steps ...claude.Step) model {
 		t.Helper()
 		look := detailLook()
 		did := look.did["s2"]
@@ -1093,16 +1093,16 @@ func TestDetailDoing(t *testing.T) {
 		look.sessions["s2"], look.did["s2"] = session, did
 		return detailOn(t, update(m, look), "A2")
 	}
-	doing := func(session rex.OpenSession, steps ...claude.Step) []string {
+	doing := func(session sessions.OpenSession, steps ...claude.Step) []string {
 		t.Helper()
 		return under(detailLines(show(session, steps...), detailWide, detailHigh), doingLabel)
 	}
-	done := func(session rex.OpenSession, steps ...claude.Step) []string {
+	done := func(session sessions.OpenSession, steps ...claude.Step) []string {
 		t.Helper()
 		return under(detailLines(show(session, steps...), detailWide, detailHigh), doneLabel)
 	}
 	// inks reports whether the detail has a text as it is, and whether it has it in dim.
-	inks := func(session rex.OpenSession, text string, steps ...claude.Step) (plain, faint bool) {
+	inks := func(session sessions.OpenSession, text string, steps ...claude.Step) (plain, faint bool) {
 		t.Helper()
 		drawn := detailDrawn(show(session, steps...), detailWide, detailHigh)
 		return strings.Contains(drawn, "\x1b[m"+text), strings.Contains(drawn, dim.Render(text))
@@ -1129,7 +1129,7 @@ func TestDetailDoing(t *testing.T) {
 	if plain, faint := inks(working, "Weigh the flour", read, weigh, said); !plain || faint {
 		t.Errorf("in a turn the step is plain: %v, dim: %v", plain, faint)
 	}
-	for name, session := range map[string]rex.OpenSession{
+	for name, session := range map[string]sessions.OpenSession{
 		"an idle session":              {Label: working.Label, State: "idle"},
 		"an unread session":            {Label: working.Label, State: "done"},
 		"a session that failed":        {Label: working.Label, State: "error", Message: "API Error: 529"},
@@ -1162,26 +1162,28 @@ func TestDetailDoingOrDone(t *testing.T) {
 	commit := said
 	commit.Commit = claude.Commit{Title: "fix: Bake"}
 	for name, tt := range map[string]struct {
-		session rex.OpenSession
+		session sessions.OpenSession
 		did     claude.Activity
 		clear   bool
 		want    string
 	}{
-		"at work":                        {rex.OpenSession{State: "working"}, said, false, doingLabel},
-		"at work, with workers":          {rex.OpenSession{State: "working", Workers: atWork("knead")}, said, false, doingLabel},
-		"asks for an approval":           {rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}, said, false, doingLabel},
-		"asks for an approval, cleared":  {rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}, said, true, doingLabel},
-		"asks in the middle of its turn": {rex.OpenSession{State: "blocked", Kind: "question", Message: "answer: Which one?"}, said, false, doingLabel},
-		"asks in its last message":       {rex.OpenSession{State: "done"}, asks, false, doneLabel},
-		"asked there, cleared":           {rex.OpenSession{State: "done"}, asks, true, doneLabel},
-		"unread":                         {rex.OpenSession{State: "done"}, said, false, doneLabel},
-		"idle":                           {rex.OpenSession{State: "idle"}, said, false, doneLabel},
-		"a commit ready":                 {rex.OpenSession{State: "done"}, commit, false, doneLabel},
-		"failed":                         {rex.OpenSession{State: "error"}, said, false, doneLabel},
-		"only its workers go on":         {rex.OpenSession{State: "done", Workers: atWork("knead")}, said, false, doneLabel},
+		"at work":                        {sessions.OpenSession{State: "working"}, said, false, doingLabel},
+		"at work, with workers":          {sessions.OpenSession{State: "working", Workers: atWork("knead")}, said, false, doingLabel},
+		"asks for an approval":           {sessions.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}, said, false, doingLabel},
+		"asks for an approval, cleared":  {sessions.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls"}, said, true, doingLabel},
+		"asks in the middle of its turn": {sessions.OpenSession{State: "blocked", Kind: "question", Message: "answer: Which one?"}, said, false, doingLabel},
+		"asks in its last message":       {sessions.OpenSession{State: "done"}, asks, false, doneLabel},
+		"asked there, cleared":           {sessions.OpenSession{State: "done"}, asks, true, doneLabel},
+		"unread":                         {sessions.OpenSession{State: "done"}, said, false, doneLabel},
+		"idle":                           {sessions.OpenSession{State: "idle"}, said, false, doneLabel},
+		"a commit ready":                 {sessions.OpenSession{State: "done"}, commit, false, doneLabel},
+		"failed":                         {sessions.OpenSession{State: "error"}, said, false, doneLabel},
+		"only its workers go on":         {sessions.OpenSession{State: "done", Workers: atWork("knead")}, said, false, doneLabel},
 	} {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-			Sessions: func() (map[string]rex.OpenSession, error) { return map[string]rex.OpenSession{"s1": tt.session}, nil },
+			Sessions: func() (map[string]sessions.OpenSession, error) {
+				return map[string]sessions.OpenSession{"s1": tt.session}, nil
+			},
 			Activity: func(string) claude.Activity { return tt.did },
 		})
 		m = update(update(m, m.loadSessions()()), tea.WindowSizeMsg{Width: 150, Height: 40})

@@ -16,7 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // allLines returns the lines of the listing, without their groups.
@@ -271,7 +271,7 @@ func TestTheListingLetsGoOfACard(t *testing.T) {
 // it is closed.
 func TestTheBoardGoesOnUnderTheListing(t *testing.T) {
 	m := openedHelp(t, update(helpBoards(t)["sessions"], tea.WindowSizeMsg{Width: 160, Height: 40}))
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {Label: "B1 - P-001 Garden shed", State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {Label: "B1 - P-001 Garden shed", State: "idle"}}})
 	if out := ansi.Strip(m.render()); !m.helping || !strings.Contains(out, " SESSIONS 1 ") || !strings.Contains(out, "Keys of the sessions") {
 		t.Errorf("after a look the board is\n%s", out)
 	}
@@ -287,7 +287,7 @@ func TestTheBoardGoesOnUnderTheListing(t *testing.T) {
 	if m = update(m, spinMsg{}); m.draw() == first {
 		t.Error("no mark moves beside the listing")
 	}
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "idle"}}})
 	if m = update(m, escPress); len(m.rows) != 1 {
 		t.Errorf("%d rows after the listing closed, want 1", len(m.rows))
 	}

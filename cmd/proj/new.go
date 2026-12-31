@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func newCmd() *cobra.Command {
@@ -63,7 +63,7 @@ func newCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := open(cmd.OutOrStdout(), rex.OpenSessions, p, false); err != nil {
+			if err := open(cmd.OutOrStdout(), sessions.OpenSessions, p, false); err != nil {
 				// The same command again would make a second project.
 				return fmt.Errorf("the project is made, and did not open: %w; to open it: proj open %s", err, quoted(argument(root, p)))
 			}

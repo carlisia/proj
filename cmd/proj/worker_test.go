@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
@@ -201,7 +201,7 @@ func TestWorkerModelReachesTheBoard(t *testing.T) {
 			t.Fatal(err, out)
 		}
 	}
-	sessions, _ := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
+	sessions, _ := withWorkers(store, map[string]sessions.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
 	if got := sessions["s1"].Workers; len(got) != 2 || got[0].Model != "Opus 5.6" || got[1].Model != "" {
 		t.Errorf("the session has %+v", got)
 	}
@@ -211,12 +211,12 @@ func TestWorkerModelReachesTheBoard(t *testing.T) {
 // that "set" gives it another state. No other change counts as one.
 func TestWorkerStateChangeReachesTheBoard(t *testing.T) {
 	store := workersOf(t, "s1")
-	report := func(args ...string) rex.Worker {
+	report := func(args ...string) sessions.Worker {
 		t.Helper()
 		if out, err := projWorker(args...); err != nil {
 			t.Fatal(err, out)
 		}
-		sessions, _ := withWorkers(store, map[string]rex.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
+		sessions, _ := withWorkers(store, map[string]sessions.OpenSession{"s1": {Pane: "block:b1", PID: nobody}})
 		return sessions["s1"].Workers[0]
 	}
 	first := report("start", "a")
@@ -615,7 +615,7 @@ func TestWorkerReportTakesOlderWorkersAlong(t *testing.T) {
 	if len(told) != 3 {
 		t.Fatalf("the command was told %q", told)
 	}
-	resumed := map[string]rex.OpenSession{"s2": {Pane: "block:b2", PID: another}}
+	resumed := map[string]sessions.OpenSession{"s2": {Pane: "block:b2", PID: another}}
 	if got := workersOn(store, resumed); got != "s2: after working, s2: before working" {
 		t.Errorf("on the resumed session: %s", got)
 	}
@@ -831,7 +831,7 @@ func TestWorkerOfAWorkerAfterAResumeAndAClear(t *testing.T) {
 	}
 	claude := sleeper(t).Process.Pid
 	look := func(session string) string {
-		return workersOn(store, map[string]rex.OpenSession{session: {Pane: "block:b2", PID: claude, Claude: session}})
+		return workersOn(store, map[string]sessions.OpenSession{session: {Pane: "block:b2", PID: claude, Claude: session}})
 	}
 	look("s1")
 	look("s2")

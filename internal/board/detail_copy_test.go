@@ -13,7 +13,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // copyBoard is scrollBoard with a clipboard of its own, and what is on that.
@@ -168,11 +168,11 @@ const claudeLine = 2100 // half of a line that claude.IsCut reports
 func TestADragOverTheMessage(t *testing.T) {
 	goal := "We build the kiln from the plan that the potter drew, with the bricks that are in the yard, and light it before the first frost of the winter."
 	note := "carries the bricks from the yard to the place where the kiln goes, forty at a time"
-	m := crewBoard(t, []rex.Worker{{Name: "bricks", State: "working", Note: note, Model: "claude-opus-5-6"}, {Name: "mortar", State: "working"}}, 5)
+	m := crewBoard(t, []sessions.Worker{{Name: "bricks", State: "working", Note: note, Model: "claude-opus-5-6"}, {Name: "mortar", State: "working"}}, 5)
 	look := detailLook()
 	did, open := look.did["s4"], look.sessions["s4"]
 	did.Goal, did.Next, did.Said, did.Text = goal, "Light the kiln.", numbered(5), "It is done."
-	open.Workers = []rex.Worker{{Name: "bricks", State: "working", Note: note, Model: "claude-opus-5-6"}, {Name: "mortar", State: "working"}}
+	open.Workers = []sessions.Worker{{Name: "bricks", State: "working", Note: note, Model: "claude-opus-5-6"}, {Name: "mortar", State: "working"}}
 	look.did["s4"], look.sessions["s4"] = did, open
 	var clipboard string
 	m.opts.Copy = func(text string) error { clipboard = text; return nil }
@@ -261,7 +261,7 @@ func TestALookDuringADrag(t *testing.T) {
 	before := panel(held)
 	look := detailLook()
 	look.did["s4"] = claude.Activity{Text: "Another.", Said: []string{"Another."}, Goal: "A new goal."}
-	for _, found := range []sessionsMsg{look, {sessions: map[string]rex.OpenSession{"s9": {Claude: "s9", State: "idle"}}}} {
+	for _, found := range []sessionsMsg{look, {sessions: map[string]sessions.OpenSession{"s9": {Claude: "s9", State: "idle"}}}} {
 		on := update(held, found)
 		if after := panel(on); !slices.Equal(after, before) {
 			t.Errorf("a look changes the detail under the pointer:\n%s", strings.Join(after, "\n"))
@@ -278,7 +278,7 @@ func TestALookDuringADrag(t *testing.T) {
 	}
 	// With no session left there is no detail to copy from.
 	*clipboard = ""
-	if done := letGoAt(dragTo(update(held, sessionsMsg{sessions: map[string]rex.OpenSession{}}), x, y+1), x, y+1); *clipboard != "" || done.copying != nil {
+	if done := letGoAt(dragTo(update(held, sessionsMsg{sessions: map[string]sessions.OpenSession{}}), x, y+1), x, y+1); *clipboard != "" || done.copying != nil {
 		t.Errorf("without a session %q is copied", *clipboard)
 	}
 	// Another size, a key and another press end the selection.

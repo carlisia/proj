@@ -12,14 +12,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func TestFailedLookKeepsSessions(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 	})
-	sessions := map[string]rex.OpenSession{"s": {Pane: "b", Label: "no project", State: "working"}}
+	sessions := map[string]sessions.OpenSession{"s": {Pane: "b", Label: "no project", State: "working"}}
 	m = update(m, sessionsMsg{sessions: sessions})
 	m = update(m, sessionsMsg{err: errors.New("rex ls: timed out")})
 	if len(m.sessions) != 1 || !m.failed {
@@ -85,12 +85,12 @@ func TestSlowLoadAfterMove(t *testing.T) {
 func TestFailedSessionNeedsYou(t *testing.T) {
 	var got []Notice
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Notify:   func(n Notice) error { got = append(got, n); return nil },
 	})
 	m.all[0].Session = "s1"
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}}})
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "error", Message: "API error"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "working"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "error", Message: "API error"}}})
 	if cmd := m.notify(); cmd != nil {
 		cmd()
 	}
@@ -119,7 +119,7 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 	t.Cleanup(func() { retryAfter = was })
 	calls, down := 0, true
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Notify: func(Notice) error {
 			if calls++; down {
 				return errors.New("network is down")
@@ -131,7 +131,7 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 	// look gives the board the sessions, and runs the notice it then asks for. The answer goes
 	// to handle, since Update would ask for the next notice and leave it for the program to run.
 	look := func(state string) {
-		m.meet(map[string]rex.OpenSession{"s1": {State: state}}, nil)
+		m.meet(map[string]sessions.OpenSession{"s1": {State: state}}, nil)
 		if cmd := m.notify(); cmd != nil {
 			m, _ = m.handle(cmd())
 		}
@@ -166,12 +166,12 @@ func TestFailedNoticeIsGivenAgain(t *testing.T) {
 // user, so its card must not say that it is idle.
 func TestUnknownStateIsNotOpen(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active", "P-003 c": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 	})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {}, "s2": {State: "paused\x1b[2J for a quota that is gone"}, "s3": {State: "idle"}}}))
 	out := aboveFloor(m)
 	for _, want := range []string{"? no report", "? paused for a ..."} {
 		if !strings.Contains(out, want) {
@@ -194,7 +194,7 @@ func TestNoReportHasAGrayStripe(t *testing.T) {
 	m.background = color.Black
 	for _, picked := range []bool{false, true} {
 		side := func(state string) (cells []cell) {
-			m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: state}}})
+			m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: state}}})
 			for _, line := range screenCells(m.renderCard(*m.selected(), 40, picked)) {
 				cells = append(cells, line[0])
 			}
@@ -220,7 +220,7 @@ func TestNoNoticeUntilAllIsLoaded(t *testing.T) {
 	loaded.all[0].Session = "s1"
 	m := newModel(Options{
 		Load:     func() ([]project.Project, error) { return loaded.all, nil },
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Notify:   func(n Notice) error { got = append(got, n.Name); return nil },
 	})
 	give := func() {
@@ -232,15 +232,15 @@ func TestNoNoticeUntilAllIsLoaded(t *testing.T) {
 			}
 		}
 	}
-	asks := rex.OpenSession{State: "blocked", Message: "approve Bash: ls"}
-	m.meet(map[string]rex.OpenSession{"s1": asks, "s2": asks}, nil)
+	asks := sessions.OpenSession{State: "blocked", Message: "approve Bash: ls"}
+	m.meet(map[string]sessions.OpenSession{"s1": asks, "s2": asks}, nil)
 	give()
 	m.place(loaded.all)
 	give()
 	if len(got) != 0 {
 		t.Errorf("the projects load after the sessions: notices for %q", got)
 	}
-	m.meet(map[string]rex.OpenSession{"s1": asks, "s2": asks, "s3": {State: "blocked", Label: "C1 - new"}}, nil)
+	m.meet(map[string]sessions.OpenSession{"s1": asks, "s2": asks, "s3": {State: "blocked", Label: "C1 - new"}}, nil)
 	if give(); !slices.Equal(got, []string{"C1 - new"}) {
 		t.Errorf("a session asks after that: notices for %q", got)
 	}

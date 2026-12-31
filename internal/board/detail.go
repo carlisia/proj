@@ -15,7 +15,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 const (
@@ -305,7 +306,7 @@ func (m model) whereabouts(s session, width int) string {
 	number, category := noProject, ""
 	if !isNoProject(s.project) {
 		number = ""
-		if parts := namePattern.FindStringSubmatch(claude.Shown(s.project.Name)); parts != nil {
+		if parts := namePattern.FindStringSubmatch(text.Shown(s.project.Name)); parts != nil {
 			number = parts[1]
 		}
 		category = m.in(s.project.Category)
@@ -440,7 +441,7 @@ func doing(did claude.Activity) (text string, most int) {
 
 // workerState is the state that the detail shows of a worker. One that neither waits nor works is
 // idle.
-func workerState(worker rex.Worker) state {
+func workerState(worker sessions.Worker) state {
 	switch s := state(worker.State); s {
 	case stateAsks, stateWorking:
 		return s
@@ -450,7 +451,7 @@ func workerState(worker rex.Worker) state {
 
 // byState orders two workers in the detail: what waits, what works, what is idle, and in each a
 // shell command after the agents.
-func byState(a, b rex.Worker) int {
+func byState(a, b sessions.Worker) int {
 	order := cmp.Compare(workerState(a).traits().group, workerState(b).traits().group)
 	if order != 0 || a.Shell == b.Shell {
 		return order
@@ -464,7 +465,7 @@ func byState(a, b rex.Worker) int {
 // workerSince is when the time beside a worker counts from. A worker at work counts from
 // when it began. Any other counts from when it came to its state, or from when it began
 // where no record has that.
-func workerSince(worker rex.Worker) time.Time {
+func workerSince(worker sessions.Worker) time.Time {
 	if state(worker.State) == stateWorking || worker.Changed.IsZero() {
 		return worker.Since
 	}
@@ -527,7 +528,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 	muted, calls := m.muted(), normal.Foreground(m.strong(yellow))
 	workers := slices.Clone(s.workers)
 	if !m.idling {
-		workers = slices.DeleteFunc(workers, func(w rex.Worker) bool { return workerState(w) == stateIdle })
+		workers = slices.DeleteFunc(workers, func(w sessions.Worker) bool { return workerState(w) == stateIdle })
 	}
 	slices.SortStableFunc(workers, byState)
 	lines := [][]span{m.workerCount(s)}

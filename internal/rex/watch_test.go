@@ -26,14 +26,14 @@ echo "$2" >>starts
 server=$(cat server)
 if [ "$2" = --json ]; then
   [ ! -e hangs ] || exec sleep 30
-  echo '{"sessions":1,"panes":[{"claude":"id1"}]}'
+  echo '{"sessions":1,"panes":[{"resumes":"id1"}]}'
   exit
 fi
 while read -r _; do
   mode=$(cat mode)
   [ "$server" = "$(cat server)" ] || mode=fail
   case $mode in
-  serve) echo '{"found":{"sessions":1,"panes":[{"claude":"id1"}]}}' ;;
+  serve) echo '{"found":{"sessions":1,"panes":[{"resumes":"id1"}]}}' ;;
   fail) echo '{"failed":"the connection is lost"}' ;;
   hang) exec sleep 30 ;;
   end) exit 1 ;;
@@ -58,13 +58,13 @@ func (w watched) set(file, text string) {
 	}
 }
 
-// look makes one look, which has to find the session, and returns the commands that it started:
+// look makes one look, which has to find the pane, and returns the commands that it started:
 // "--args" for the one that stays up, and "--json" for one of the look's own.
 func (w watched) look(watcher *Watcher) string {
 	w.t.Helper()
 	w.set("starts", "")
-	if got, err := watcher.OpenSessions(); err != nil || len(got) != 1 {
-		w.t.Fatalf("got %+v, %v; want one session", got, err)
+	if got, err := watcher.Panes(); err != nil || len(got) != 1 {
+		w.t.Fatalf("got %+v, %v; want one pane", got, err)
 	}
 	starts, err := os.ReadFile(filepath.Join(w.dir, "starts"))
 	if err != nil {
@@ -153,7 +153,7 @@ func TestCloseEndsALookThatHangs(t *testing.T) {
 			world.set("hangs", "")
 			looked := make(chan error, 2)
 			for range 2 {
-				go func() { _, err := watcher.OpenSessions(); looked <- err }()
+				go func() { _, err := watcher.Panes(); looked <- err }()
 				time.Sleep(300 * time.Millisecond)
 			}
 			began := time.Now()

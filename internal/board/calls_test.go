@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // lates has what a board that ended gave Options.Late, as "text/error".
@@ -104,10 +104,10 @@ func TestQuittingWaitsForAProjectThatIsMade(t *testing.T) {
 		"/no room": {project.Project{}, "", errors.New("no room")},
 	} {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-			Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+			Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 			Create:   func(New) (project.Project, string, error) { return answer.p, answer.said, answer.err },
 		})
-		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s9": {Label: "loose", State: "idle"}}})
+		m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s9": {Label: "loose", State: "idle"}}})
 		m.naming = naming{key: key(m.sessions[0].target), from: "loose", title: "x"}
 		m, create := m.nameKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if create == nil {

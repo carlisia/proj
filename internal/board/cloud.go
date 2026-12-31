@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // foldersAway takes the folders that are still in iCloud out of an error of Options.Load, and returns the
@@ -29,7 +29,7 @@ func foldersAway(err error) (folders []project.InCloud, rest error) {
 // inCloud says in one line what is still in iCloud, or nothing when all is here.
 func (m model) inCloud(projects []project.Project, folders []project.InCloud) string {
 	if len(folders) > 0 {
-		return claude.Shown(filepath.Base(folders[0].Name)) + " is still in iCloud: open that folder in Finder"
+		return text.Shown(filepath.Base(folders[0].Name)) + " is still in iCloud: open that folder in Finder"
 	}
 	var away []project.Project
 	failed := false

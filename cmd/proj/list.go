@@ -12,8 +12,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 func listCmd() *cobra.Command {
@@ -53,10 +53,10 @@ func listCmd() *cobra.Command {
 				return err
 			}
 			if _, err := project.Tallies(root); err != nil {
-				fmt.Fprintln(notes, "note: projects can be missing here:", claude.Inert(err.Error()))
+				fmt.Fprintln(notes, "note: projects can be missing here:", text.Inert(err.Error()))
 			}
 			if len(found) == 0 && (paths || len(elsewhere) == 0) {
-				none := errors.New(claude.Inert(nothing(root, args, elsewhere).Error()))
+				none := errors.New(text.Inert(nothing(root, args, elsewhere).Error()))
 				if len(args) == 0 {
 					fmt.Fprintln(notes, none)
 					return nil
@@ -68,8 +68,8 @@ func listCmd() *cobra.Command {
 			}
 			if paths {
 				for _, p := range found {
-					if claude.Shown(p.Dir) != p.Dir {
-						fmt.Fprintf(notes, "note: %s is left out: its path has characters that are not text\n", claude.Inert(p.FullName()))
+					if text.Shown(p.Dir) != p.Dir {
+						fmt.Fprintf(notes, "note: %s is left out: its path has characters that are not text\n", text.Inert(p.FullName()))
 						continue
 					}
 					if _, err := fmt.Fprintln(out, p.Dir); err != nil {
@@ -77,15 +77,15 @@ func listCmd() *cobra.Command {
 					}
 				}
 				if len(elsewhere) > 0 {
-					fmt.Fprintln(notes, claude.Inert(matchToo(elsewhere)))
+					fmt.Fprintln(notes, text.Inert(matchToo(elsewhere)))
 				}
 				return nil
 			}
 			away := slices.DeleteFunc(slices.Concat(found, elsewhere), func(p project.Project) bool { return p.Away == nil })
 			if len(away) == 1 {
-				fmt.Fprintln(notes, "note:", claude.Inert(away[0].Away.Error()))
+				fmt.Fprintln(notes, "note:", text.Inert(away[0].Away.Error()))
 			} else if len(away) > 1 {
-				fmt.Fprintf(notes, "note: %d projects are still in iCloud: %s; check that this Mac is online, and try again\n", len(away), claude.Inert(someNames(away)))
+				fmt.Fprintf(notes, "note: %d projects are still in iCloud: %s; check that this Mac is online, and try again\n", len(away), text.Inert(someNames(away)))
 			}
 			return table(out, found, elsewhere)
 		},
@@ -171,7 +171,7 @@ func table(to io.Writer, found, elsewhere []project.Project) error {
 			} else if p.Category != part.projects[i-1].Category {
 				fmt.Fprintln(out)
 			}
-			line(standing(p), claude.Shown(p.FullName()))
+			line(standing(p), text.Shown(p.FullName()))
 			between = "\n"
 		}
 	}
@@ -180,7 +180,7 @@ func table(to io.Writer, found, elsewhere []project.Project) error {
 
 // standing is a project's status as text to show, which says so when the project is inactive.
 func standing(p project.Project) string {
-	status := claude.Shown(p.Status)
+	status := text.Shown(p.Status)
 	if p.Away != nil {
 		status = "in iCloud"
 	}

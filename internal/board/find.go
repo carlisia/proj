@@ -8,8 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // findPrompts say what a search takes, in each view, until the user types something.
@@ -53,9 +53,9 @@ func (m *model) paste(text string) {
 // pasted is what the user has typed with pasted text after it, on one line and without what a
 // terminal would act on. The lines of a table that a terminal drew, from U+2500 to U+257F, only set
 // words apart.
-func pasted(typed, text string) string {
-	lines := strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\r\n\t", r) })
-	text = claude.Shown(strings.Join(lines, " "))
+func pasted(typed, raw string) string {
+	lines := strings.FieldsFunc(raw, func(r rune) bool { return strings.ContainsRune("\r\n\t", r) })
+	text := text.Shown(strings.Join(lines, " "))
 	isDrawn := func(r rune) bool { return r >= '\u2500' && r <= '\u257f' }
 	if !strings.ContainsFunc(text, isDrawn) {
 		return typed + text

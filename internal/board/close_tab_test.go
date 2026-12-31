@@ -12,12 +12,13 @@ import (
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // rexTabs stands in for Rex on the board of twinBoard: its sessions, each in a tab of its own that is
 // named after its pane, and what the board had closed and saved.
 type rexTabs struct {
-	open   map[string]rex.OpenSession
+	open   map[string]sessions.OpenSession
 	closed []string // the panes
 	fails  error    // of CloseTab
 	resume string
@@ -40,14 +41,14 @@ func closeBoard(t *testing.T) (model, *rexTabs) {
 		s.Tab = "w-" + s.Pane
 		r.open[id] = s
 	}
-	m.opts.Sessions = func() (map[string]rex.OpenSession, error) {
-		now := map[string]rex.OpenSession{}
+	m.opts.Sessions = func() (map[string]sessions.OpenSession, error) {
+		now := map[string]sessions.OpenSession{}
 		for id, s := range r.open {
 			now[id] = s
 		}
 		return now, nil
 	}
-	m.opts.CloseTab = func(p rex.OpenSession) (string, error) {
+	m.opts.CloseTab = func(p sessions.OpenSession) (string, error) {
 		if r.fails != nil {
 			return "", r.fails
 		}
@@ -59,9 +60,9 @@ func closeBoard(t *testing.T) (model, *rexTabs) {
 		}
 		return r.resume, nil
 	}
-	m.opts.Unsaved = func(rex.OpenSession, project.Project) (bool, error) { return !r.fresh, r.unread }
-	m.opts.Unsent = func(rex.OpenSession) (string, error) { return r.typed, r.blind }
-	m.opts.Save = func(ctx context.Context, p rex.OpenSession, _ project.Project) error {
+	m.opts.Unsaved = func(sessions.OpenSession, project.Project) (bool, error) { return !r.fresh, r.unread }
+	m.opts.Unsent = func(sessions.OpenSession) (string, error) { return r.typed, r.blind }
+	m.opts.Save = func(ctx context.Context, p sessions.OpenSession, _ project.Project) error {
 		r.saved = append(r.saved, p.Pane)
 		return r.save(ctx)
 	}
@@ -70,7 +71,7 @@ func closeBoard(t *testing.T) (model, *rexTabs) {
 }
 
 // change changes the session on a pane, for the board to find at its next look.
-func (r *rexTabs) change(pane string, how func(*rex.OpenSession)) {
+func (r *rexTabs) change(pane string, how func(*sessions.OpenSession)) {
 	for id, s := range r.open {
 		if s.Pane == pane {
 			how(&s)
@@ -207,19 +208,19 @@ func TestTheRowOfAClosedTabGoesAtOnce(t *testing.T) {
 // the pane of the session that closes, and the board with them stays.
 func TestCloseSaysWhatIsLost(t *testing.T) {
 	const at, pane = "close the tab C1 of seed list?", "close the pane of seed list in the tab C1? The rest of the tab stays."
-	working, shell := rex.Worker{Name: "a", State: "working"}, rex.Worker{Name: "b", State: "working", Shell: true}
+	working, shell := sessions.Worker{Name: "a", State: "working"}, sessions.Worker{Name: "b", State: "working", Shell: true}
 	for name, tt := range map[string]struct {
-		change func(*rex.OpenSession)
+		change func(*sessions.OpenSession)
 		want   string
 	}{
-		"nothing":           {func(*rex.OpenSession) {}, at},
-		"at work":           {func(s *rex.OpenSession) { s.State = "working" }, at + " It is at work."},
-		"workers":           {func(s *rex.OpenSession) { s.Workers = []rex.Worker{working, working, shell, {State: "done"}} }, at + " It still runs 2 workers and 1 shell."},
-		"a worker, at work": {func(s *rex.OpenSession) { s.State, s.Workers = "working", []rex.Worker{working} }, at + " It is at work. It still runs 1 worker."},
-		"another pane":      {func(s *rex.OpenSession) { s.Beside = []string{"x"} }, pane},
-		"panes, the board":  {func(s *rex.OpenSession) { s.Beside, s.WithBoard = []string{"x", "y"}, true }, pane},
-		"a question":        {func(s *rex.OpenSession) { s.State, s.Kind = "blocked", "permission" }, at + " It asks you something."},
-		"the board":         {func(s *rex.OpenSession) { s.WithBoard = true }, at + " This board closes too."},
+		"nothing":           {func(*sessions.OpenSession) {}, at},
+		"at work":           {func(s *sessions.OpenSession) { s.State = "working" }, at + " It is at work."},
+		"workers":           {func(s *sessions.OpenSession) { s.Workers = []sessions.Worker{working, working, shell, {State: "done"}} }, at + " It still runs 2 workers and 1 shell."},
+		"a worker, at work": {func(s *sessions.OpenSession) { s.State, s.Workers = "working", []sessions.Worker{working} }, at + " It is at work. It still runs 1 worker."},
+		"another pane":      {func(s *sessions.OpenSession) { s.Beside = []string{"x"} }, pane},
+		"panes, the board":  {func(s *sessions.OpenSession) { s.Beside, s.WithBoard = []string{"x", "y"}, true }, pane},
+		"a question":        {func(s *sessions.OpenSession) { s.State, s.Kind = "blocked", "permission" }, at + " It asks you something."},
+		"the board":         {func(s *sessions.OpenSession) { s.WithBoard = true }, at + " This board closes too."},
 	} {
 		board, r := closeBoard(t)
 		r.change("c1", tt.change)
@@ -253,8 +254,8 @@ func TestCloseSaysWhatIsLost(t *testing.T) {
 // Of two sessions in one tab, the pane of one closes, and the other keeps its row.
 func TestCloseTakesOnePaneOfATab(t *testing.T) {
 	board, r := closeBoard(t)
-	r.change("b1", func(s *rex.OpenSession) { s.Beside = []string{"c1"} })
-	r.change("c1", func(s *rex.OpenSession) { s.Tab, s.Beside = "w-b1", []string{"b1"} })
+	r.change("b1", func(s *sessions.OpenSession) { s.Beside = []string{"c1"} })
+	r.change("c1", func(s *sessions.OpenSession) { s.Tab, s.Beside = "w-b1", []string{"b1"} })
 	m := onTab(t, update(board, board.loadSessions()()), "C1")
 	before := len(m.rows)
 	if does := m.closes(); does != "close the pane" {
@@ -269,7 +270,7 @@ func TestCloseTakesOnePaneOfATab(t *testing.T) {
 // On a small terminal the name gives way, and then what matters least.
 func TestTheCloseQuestionOnASmallTerminal(t *testing.T) {
 	board, r := closeBoard(t)
-	r.change("b1", func(s *rex.OpenSession) {
+	r.change("b1", func(s *sessions.OpenSession) {
 		s.State, s.Label = "working", "B1 - "+strings.Repeat("Garden shed and ", 9)
 		s.WithBoard = true
 	})
@@ -295,14 +296,14 @@ func TestCloseLooksAgain(t *testing.T) {
 		change func(*rexTabs)
 		want   string
 	}{
-		"at work": {func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.State = "working" }) }, "P-002 Bread is at work now, so its tab stays open; d asks again"},
-		"asks":    {func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.State = "blocked" }) }, "P-002 Bread asks you something now, so its tab stays open; d asks again"},
+		"at work": {func(r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.State = "working" }) }, "P-002 Bread is at work now, so its tab stays open; d asks again"},
+		"asks":    {func(r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.State = "blocked" }) }, "P-002 Bread asks you something now, so its tab stays open; d asks again"},
 		"a worker": {func(r *rexTabs) {
-			r.change("a1", func(s *rex.OpenSession) { s.Workers = []rex.Worker{{State: "working"}} })
+			r.change("a1", func(s *sessions.OpenSession) { s.Workers = []sessions.Worker{{State: "working"}} })
 		}, "P-002 Bread runs 1 worker now, so its tab stays open; d asks again"},
-		"the board":       {func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.WithBoard = true }) }, "P-002 Bread has this board in its tab now, so its tab stays open; d asks again"},
+		"the board":       {func(r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.WithBoard = true }) }, "P-002 Bread has this board in its tab now, so its tab stays open; d asks again"},
 		"gone":            {func(r *rexTabs) { delete(r.open, "s2") }, "P-002 Bread is not in that tab any more, so nothing was closed"},
-		"another session": {func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.Claude = "s9" }) }, "P-002 Bread is not in that tab any more, so nothing was closed"},
+		"another session": {func(r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.Claude = "s9" }) }, "P-002 Bread is not in that tab any more, so nothing was closed"},
 		"moved":           {func(r *rexTabs) { r.fails = rex.ErrMoved }, "the tab of P-002 Bread was not closed: it is in another tab now"},
 		"joined":          {func(r *rexTabs) { r.fails = rex.ErrJoined }, "the tab of P-002 Bread was not closed: its tab has another pane now"},
 	} {
@@ -439,7 +440,7 @@ func TestCloseOffersACheckpoint(t *testing.T) {
 		"at work, with a half-written prompt": {
 			func(_ *model, r *rexTabs) {
 				r.typed = "and"
-				r.change("a1", func(s *rex.OpenSession) { s.State = "working" })
+				r.change("a1", func(s *sessions.OpenSession) { s.State = "working" })
 			},
 			" The unsent text in its prompt is lost. It is at work. To save a checkpoint first, run /proj there yourself: it is at work.", false,
 		},
@@ -451,17 +452,17 @@ func TestCloseOffersACheckpoint(t *testing.T) {
 			" To save a checkpoint first, run /proj there yourself: its prompt cannot be read.", false,
 		},
 		"at work": {
-			func(_ *model, r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.State = "working" }) },
+			func(_ *model, r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.State = "working" }) },
 			" It is at work. To save a checkpoint first, run /proj there yourself: it is at work.", false,
 		},
 		"asks": {
 			func(_ *model, r *rexTabs) {
-				r.change("a1", func(s *rex.OpenSession) { s.State, s.Kind = "blocked", "permission" })
+				r.change("a1", func(s *sessions.OpenSession) { s.State, s.Kind = "blocked", "permission" })
 			},
 			" It asks you something. To save a checkpoint first, run /proj there yourself: it waits for your answer.", false,
 		},
 		"no report": {
-			func(_ *model, r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.State = "" }) },
+			func(_ *model, r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.State = "" }) },
 			" To save a checkpoint first, run /proj there yourself: the board does not know what it does.", false,
 		},
 	} {
@@ -521,7 +522,7 @@ func TestCloseAfterACheckpoint(t *testing.T) {
 	t.Run("asks in the end", func(t *testing.T) {
 		m, r := ask(t)
 		r.save = func(context.Context) error {
-			r.change("a1", func(s *rex.OpenSession) { s.State = "blocked" })
+			r.change("a1", func(s *sessions.OpenSession) { s.State = "blocked" })
 			return nil
 		}
 		if m = pressed(t, m, saveKey); len(r.closed) != 0 || !strings.Contains(m.message, "asks you something now") {
@@ -626,7 +627,7 @@ func TestAFloatingBoardWaitsForACloseToEnd(t *testing.T) {
 func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
 	const closed, stays = "closed the tab of P-002 Bread; enter on its card resumes the session", "the tab of P-002 Bread was not closed: no answer in 20s"
 	const nobodyKnows = "it is not known whether the tab of P-002 Bread closed: no answer in 20s"
-	elsewhere := func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.Pane, s.Tab = "a9", "w-a9" }) }
+	elsewhere := func(r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.Pane, s.Tab = "a9", "w-a9" }) }
 	leaves := func(r *rexTabs) {
 		for id, s := range r.open {
 			if s.Pane == "a1" {
@@ -651,20 +652,20 @@ func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
 		m, r := closeBoard(t)
 		m = pressed(t, onTab(t, m, "A1"), closeKey)
 		find, over := m.opts.Sessions, false
-		m.opts.Sessions = func() (map[string]rex.OpenSession, error) {
+		m.opts.Sessions = func() (map[string]sessions.OpenSession, error) {
 			if over && tt.silent {
 				found, _ := find()
 				return found, errors.New("no answer") // what it has can be a part of them
 			}
 			return find()
 		}
-		m.opts.Unsent = func(rex.OpenSession) (string, error) {
+		m.opts.Unsent = func(sessions.OpenSession) (string, error) {
 			if over {
 				return "", tt.unsent
 			}
 			return "", nil
 		}
-		m.opts.CloseTab = func(rex.OpenSession) (string, error) {
+		m.opts.CloseTab = func(sessions.OpenSession) (string, error) {
 			tt.does(r)
 			over = true
 			return "claude --resume s1", errors.New("no answer in 20s")
@@ -713,7 +714,7 @@ func TestNoQuestionForASessionThatIsStopped(t *testing.T) {
 	for name, pid := range map[string]int{"stopped": 7, "without a process ID": 0} {
 		m, r := closeBoard(t)
 		r.blind = rex.ErrAway
-		r.change("b1", func(s *rex.OpenSession) { s.PID = pid })
+		r.change("b1", func(s *sessions.OpenSession) { s.PID = pid })
 		m = pressed(t, onTab(t, update(m, m.loadSessions()()), "B1"), closeKey)
 		if asks := m.input() == aimInput; asks != (pid == 0) {
 			t.Errorf("%s: the board asks %t: %q", name, asks, overKeys(t, m))

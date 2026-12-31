@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The detail's tests draw it in a width of detailWide, and in a height of detailHigh, or of
@@ -23,7 +23,7 @@ const detailWide, detailHigh, detailTall = 61, 23, 31
 // and one has reported nothing.
 func detailLook() sessionsMsg {
 	return sessionsMsg{
-		sessions: map[string]rex.OpenSession{
+		sessions: map[string]sessions.OpenSession{
 			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
 			"s2": {Label: "A2 - P-002 Bread", State: "working"},
 			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
@@ -31,8 +31,8 @@ func detailLook() sessionsMsg {
 			"s6": {
 				Label: "AA1 - seed list", State: "working",
 				Workers: append(atWork("watch the tray", "npm run dev"),
-					rex.Worker{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
-					rex.Worker{Name: "sort the packets", State: "idle"}),
+					sessions.Worker{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					sessions.Worker{Name: "sort the packets", State: "idle"}),
 			},
 			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
 			"s8": {Label: "D1 - recipe book", State: string(stateCommit), Message: "feat: Add the index"},
@@ -60,7 +60,7 @@ func detailBoard(t *testing.T) model {
 		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
 	}, Options{
 		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 	})
 	for i, p := range m.all {
 		if p.Name != "P-003 Bike" {

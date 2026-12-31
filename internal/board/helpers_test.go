@@ -17,7 +17,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The tests make a lot of short-lived text and keep little of it, so with the usual setting the
@@ -165,10 +165,10 @@ func typed(m model, text string) model {
 }
 
 // atWork returns workers that run, by name.
-func atWork(names ...string) []rex.Worker {
-	var workers []rex.Worker
+func atWork(names ...string) []sessions.Worker {
+	var workers []sessions.Worker
 	for _, name := range names {
-		workers = append(workers, rex.Worker{Name: name, State: "working"})
+		workers = append(workers, sessions.Worker{Name: name, State: "working"})
 	}
 	return workers
 }
@@ -193,7 +193,7 @@ func detailText(m model) []string {
 // reported nothing.
 func listLook() sessionsMsg {
 	return sessionsMsg{
-		sessions: map[string]rex.OpenSession{
+		sessions: map[string]sessions.OpenSession{
 			"s1": {Label: "B1 - P-001 Garden shed", State: "blocked", Kind: "question", Message: "Paint it green?"},
 			"s2": {Label: "A2 - P-002 Bread", State: "working"},
 			"s4": {Label: "A10 - P-004 Kiln", State: "done"},
@@ -201,8 +201,8 @@ func listLook() sessionsMsg {
 			"s6": {
 				Label: "AA1 - seed list", State: "working",
 				Workers: append(atWork("watch the tray", "npm run dev"),
-					rex.Worker{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
-					rex.Worker{Name: "sort the packets", State: "idle"}),
+					sessions.Worker{Name: "count the seeds", State: "blocked", Note: "approve Bash: ls"},
+					sessions.Worker{Name: "sort the packets", State: "idle"}),
 			},
 			"s7": {Label: "C1 - fence quote", State: "error", Message: "API Error: 529"},
 			"s8": {Label: "D1 - recipe book", State: string(stateCommit), Message: "feat: Add the index"},
@@ -231,7 +231,7 @@ func listBoard(t *testing.T) (model, *[]string) {
 		"P-001 Garden shed": "active", "P-002 Bread": "active", "P-003 Bike": "backlog", "P-004 Kiln": "waiting",
 	}, Options{
 		SeenFile: filepath.Join(t.TempDir(), "seen.json"),
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Open: func(p project.Project, fresh bool) (string, error) {
 			if fresh {
 				p.Name += ", fresh"

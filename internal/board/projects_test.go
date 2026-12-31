@@ -15,7 +15,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func TestMoveWritesStatus(t *testing.T) {
@@ -61,7 +61,7 @@ func TestBadge(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked"}}})
 	if out := aboveFloor(m); !strings.Contains(out, "! asks") {
 		t.Errorf("no badge in:\n%s", out)
 	}
@@ -103,8 +103,8 @@ func TestReorderPastEqualRanks(t *testing.T) {
 
 func TestSaid(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			return map[string]rex.OpenSession{"s1": {State: "blocked", Message: "Which color?"}}, nil
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "Which color?"}}, nil
 		},
 		Activity: func(string) claude.Activity {
 			return claude.Activity{Text: "All done.", Steps: []claude.Step{
@@ -118,7 +118,7 @@ func TestSaid(t *testing.T) {
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "Which color?") || strings.Contains(out, "All done.") {
 		t.Errorf("blocked:\n%s", out)
 	}
-	m.meet(map[string]rex.OpenSession{"s1": {State: "working", Message: "Which color?"}}, map[string]claude.Activity{"s1": m.looked["s1"].did})
+	m.meet(map[string]sessions.OpenSession{"s1": {State: "working", Message: "Which color?"}}, map[string]claude.Activity{"s1": m.looked["s1"].did})
 	out := ansi.Strip(m.render())
 	if strings.Contains(out, "Which color?") || !strings.Contains(out, "All done.") {
 		t.Errorf("working:\n%s", out)
@@ -238,7 +238,7 @@ func TestAnswerButton(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = m.all[i].Name
 	}
-	m = pick(t, update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"P-001 a": {State: "blocked", Message: "ok?"}}}), "a")
+	m = pick(t, update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"P-001 a": {State: "blocked", Message: "ok?"}}}), "a")
 	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 		if x := strings.Index(line, answerButton); x >= 0 {
 			click := tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft}
@@ -255,7 +255,7 @@ func TestAnswerButton(t *testing.T) {
 }
 
 func TestCardNamesItsFolder(t *testing.T) {
-	sessions := map[string]rex.OpenSession{
+	open := map[string]sessions.OpenSession{
 		"s1": {State: "working"},
 		"s2": {State: "done", Label: "A2 - Fix the login"},
 		"s3": {State: "done", Label: "api"},
@@ -266,9 +266,9 @@ func TestCardNamesItsFolder(t *testing.T) {
 		"s3": {Dir: "/work/API", Branch: "v2"},
 		"s5": {Dir: "/work/lab"},
 	}
-	sessions["s5"], sessions["s6"] = rex.OpenSession{State: "idle", Label: "bench"}, rex.OpenSession{State: "idle"}
+	open["s5"], open["s6"] = sessions.OpenSession{State: "idle", Label: "bench"}, sessions.OpenSession{State: "idle"}
 	m, root := newBoard(t, map[string]string{"P-001 open": "active", "P-002 closed": "active", "P-003 home": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return sessions, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return open, nil },
 	})
 	for i, p := range m.all {
 		switch p.Name {
@@ -282,7 +282,7 @@ func TestCardNamesItsFolder(t *testing.T) {
 		}
 	}
 	did["s6"] = claude.Activity{Dir: filepath.Join(root, "P-003 home"), Branch: "own"}
-	m = update(m, sessionsMsg{sessions: sessions, did: did})
+	m = update(m, sessionsMsg{sessions: open, did: did})
 	rows := listText(m)
 	m = onProjects(m)
 	out := ansi.Strip(m.render())
@@ -337,7 +337,7 @@ func TestProjectCardNamesItsPosition(t *testing.T) {
 	} {
 		m, _ := newBoard(t, map[string]string{c.name: "active"}, Options{})
 		m.all[0].Session, m.all[0].Cwd = "s1", "/work/repo"
-		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Label: c.label}}})
+		m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "done", Label: c.label}}})
 		lines := strings.Split(ansi.Strip(m.renderCard(*m.selected(), 40, false)), "\n")
 		if last := lines[len(lines)-2]; !strings.HasPrefix(lines[1], "\u2502 a plan ") || !strings.HasPrefix(last, c.want) {
 			t.Errorf("under the label %q the card goes from %q to %q, want %q", c.label, lines[1], last, c.want)
@@ -352,8 +352,8 @@ func TestColumnsStayUnderThePointer(t *testing.T) {
 	for i := range 20 {
 		statuses[fmt.Sprintf("P-%03d a project", i+1)] = []string{"", "backlog", "active", "waiting", "done"}[i%5]
 	}
-	m, _ := newBoard(t, statuses, Options{Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }})
-	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"none": {Label: "notes"}}}))
+	m, _ := newBoard(t, statuses, Options{Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }})
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"none": {Label: "notes"}}}))
 	for _, width := range []int{60, 92, 110} {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
 		for start := range columns {
@@ -416,7 +416,7 @@ func TestColumnsKeepTheirPlace(t *testing.T) {
 		}
 	}
 	m.started = true // by the keys above, on a board that runs
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s4": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s4": {State: "idle"}}})
 	if m = press(m, stateKey); m.selected().Name != "P-004 d" {
 		t.Fatalf("the filter shows %s", m.selected().Name)
 	}
@@ -522,12 +522,14 @@ func TestMovingBackToUnsortedRestoresTheStatus(t *testing.T) {
 // A worker that waits is named before the ones at work and says what it waits for.
 // An idle one is counted and has no line. Neither keeps a session at work, and neither makes it wait.
 func TestWorkersThatWaitOrRest(t *testing.T) {
-	waiting := rex.Worker{Name: "beta", State: "blocked", Note: "approve push"}
-	resting := rex.Worker{Name: "gamma", State: "idle"}
-	show := func(session rex.OpenSession) (model, string) {
+	waiting := sessions.Worker{Name: "beta", State: "blocked", Note: "approve push"}
+	resting := sessions.Worker{Name: "gamma", State: "idle"}
+	show := func(session sessions.OpenSession) (model, string) {
 		t.Helper()
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-			Sessions: func() (map[string]rex.OpenSession, error) { return map[string]rex.OpenSession{"s1": session}, nil },
+			Sessions: func() (map[string]sessions.OpenSession, error) {
+				return map[string]sessions.OpenSession{"s1": session}, nil
+			},
 		})
 		m.all[0].Session = "s1"
 		m.place(m.all)
@@ -535,7 +537,7 @@ func TestWorkersThatWaitOrRest(t *testing.T) {
 		return m, ansi.Strip(m.render())
 	}
 
-	m, card := show(rex.OpenSession{State: "done", Workers: []rex.Worker{waiting, resting}})
+	m, card := show(sessions.OpenSession{State: "done", Workers: []sessions.Worker{waiting, resting}})
 	if got := m.looked["s1"].state; got != "done" {
 		t.Errorf("a session whose workers wait or rest has the state %q, want done:\n%s", got, card)
 	}
@@ -544,7 +546,7 @@ func TestWorkersThatWaitOrRest(t *testing.T) {
 	}
 
 	workers := append(atWork("alpha", "delta"), resting, waiting)
-	m, card = show(rex.OpenSession{State: "done", Workers: workers})
+	m, card = show(sessions.OpenSession{State: "done", Workers: workers})
 	if got := m.looked["s1"]; got.state != "working" || got.kind != onlyWorkers {
 		t.Errorf("a session with workers at work has the state %q of the kind %q", got.state, got.kind)
 	}
@@ -558,7 +560,7 @@ func TestWorkersThatWaitOrRest(t *testing.T) {
 	}
 
 	waiting.Note = ""
-	_, card = show(rex.OpenSession{State: "working", Workers: []rex.Worker{resting, waiting}})
+	_, card = show(sessions.OpenSession{State: "working", Workers: []sessions.Worker{resting, waiting}})
 	if !strings.Contains(card, workerMark+"beta"+waitsNote+"\n") && !strings.Contains(card, workerMark+"beta"+waitsNote+" ") {
 		t.Errorf("no worker that waits on the card:\n%s", card)
 	}
@@ -584,7 +586,7 @@ func TestButtonNamesWhatIsAsked(t *testing.T) {
 		for i := range m.all {
 			m.all[i].Session = m.all[i].Name
 		}
-		m = pick(t, update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"P-001 a": {State: "blocked", Kind: kind, Message: "approve Bash: ls"}}}), "a")
+		m = pick(t, update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"P-001 a": {State: "blocked", Kind: kind, Message: "approve Bash: ls"}}}), "a")
 		for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
 			if x := strings.Index(line, want); x >= 0 {
 				click := tea.MouseClickMsg{X: x + lipgloss.Width(want) - 1, Y: y, Button: tea.MouseLeft}
@@ -634,8 +636,8 @@ func TestRecapIsOnlyShown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			notices := 0
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-				Sessions: func() (map[string]rex.OpenSession, error) {
-					return map[string]rex.OpenSession{"s1": {State: tt.state}}, nil
+				Sessions: func() (map[string]sessions.OpenSession, error) {
+					return map[string]sessions.OpenSession{"s1": {State: tt.state}}, nil
 				},
 				Activity: func(string) claude.Activity { return tt.did },
 				Notify:   func(Notice) error { notices++; return nil },
@@ -671,7 +673,7 @@ func TestRecapIsCutOff(t *testing.T) {
 	m.all[0].Session = "s1"
 	m.place(m.all)
 	m = update(m, sessionsMsg{
-		sessions: map[string]rex.OpenSession{"s1": {State: "done"}},
+		sessions: map[string]sessions.OpenSession{"s1": {State: "done"}},
 		did:      map[string]claude.Activity{"s1": {Text: "said", Goal: long, Next: long}},
 	})
 	m.setFilter(everything)

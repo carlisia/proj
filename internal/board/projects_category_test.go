@@ -17,7 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // filedBoard returns a loaded board over a workspace with these folders in it, each an active
@@ -102,8 +102,8 @@ func TestACategoryAtATime(t *testing.T) {
 // f goes through the categories and F goes back, each round the ends, and neither touches the
 // filter. tab and shift+tab do so with the filters, and leave the category. s has no meaning.
 func TestTheKeysOfTheCategoriesAndTheFilters(t *testing.T) {
-	states := map[string]rex.OpenSession{"a": {State: "idle"}, "b": {State: "done"}, "d": {}}
-	m, _ := filedBoard(t, Options{Sessions: func() (map[string]rex.OpenSession, error) { return states, nil }},
+	states := map[string]sessions.OpenSession{"a": {State: "idle"}, "b": {State: "done"}, "d": {}}
+	m, _ := filedBoard(t, Options{Sessions: func() (map[string]sessions.OpenSession, error) { return states, nil }},
 		"personal/P-001 a", "personal/P-002 b", "side/P-001 d", "work/P-001 c")
 	m = onProjects(update(m, m.loadSessions()()))
 	for _, step := range []struct{ key, up string }{
@@ -229,10 +229,10 @@ func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 }
 
 func openIn(ids ...string) Options {
-	return Options{Sessions: func() (map[string]rex.OpenSession, error) {
-		open := map[string]rex.OpenSession{}
+	return Options{Sessions: func() (map[string]sessions.OpenSession, error) {
+		open := map[string]sessions.OpenSession{}
 		for _, id := range ids {
-			open[id] = rex.OpenSession{Label: "A1 - " + id, State: "idle"}
+			open[id] = sessions.OpenSession{Label: "A1 - " + id, State: "idle"}
 		}
 		return open, nil
 	}}
@@ -264,8 +264,8 @@ func TestTheListHasEveryCategory(t *testing.T) {
 // The counts of the projects are of every category, whichever is up, as those of the sessions are. The
 // footer says how many the one that is up has of a filter, and where it has none, how many the others.
 func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
-	states := map[string]rex.OpenSession{"a": {State: "idle"}, "b": {State: "idle"}, "c": {State: "done"}, "d": {State: "idle"}}
-	m, _ := filedBoard(t, Options{Sessions: func() (map[string]rex.OpenSession, error) { return states, nil }},
+	states := map[string]sessions.OpenSession{"a": {State: "idle"}, "b": {State: "idle"}, "c": {State: "done"}, "d": {State: "idle"}}
+	m, _ := filedBoard(t, Options{Sessions: func() (map[string]sessions.OpenSession, error) { return states, nil }},
 		"personal/P-001 a", "personal/P-002 b", "work/P-001 c", "work/P-003 e", "P-009 d")
 	m = onProjects(update(m, m.loadSessions()()))
 	m = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
@@ -320,12 +320,12 @@ func TestTheProjectCountsAreOfEveryCategory(t *testing.T) {
 		t.Errorf("a click on PROJECTS goes to %q with filter %d", name.category, name.filter)
 	}
 	// The filter goes with the last card of the category that is cleared, though another one has more.
-	states = map[string]rex.OpenSession{"a": {State: "blocked"}, "c": {State: "blocked"}}
+	states = map[string]sessions.OpenSession{"a": {State: "blocked"}, "c": {State: "blocked"}}
 	asks := onChip(update(m, m.loadSessions()()), needsYou)
 	says("one that asks", asks, "personal", needsYou, 1, "only ! needs you 1 in personal")
 	says("cleared", press(asks, clearKey, upKey), "personal", idle, 1, "only o idle 1 in personal")
 	// Once no category has any of it, the filter gives way.
-	states = map[string]rex.OpenSession{"a": {State: "idle"}}
+	states = map[string]sessions.OpenSession{"a": {State: "idle"}}
 	if gone := update(none, none.loadSessions()()); gone.filter != everything || gone.category != "personal" || gone.card() == nil {
 		t.Errorf("with nothing unread anywhere: filter %d in %q", gone.filter, gone.category)
 	}

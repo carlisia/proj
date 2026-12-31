@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 func categoriesCmd() *cobra.Command {
@@ -38,7 +38,7 @@ func categoriesCmd() *cobra.Command {
 				return err
 			}
 			if err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "note: projects can be missing here:", claude.Inert(err.Error()))
+				fmt.Fprintln(cmd.ErrOrStderr(), "note: projects can be missing here:", text.Inert(err.Error()))
 			}
 			if len(tallies) == 0 {
 				fmt.Fprintln(cmd.ErrOrStderr(), noCategory(root))

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // never is a use of Rex that nothing shows.
@@ -64,7 +64,7 @@ func TestATurnIsReadWhereItEnded(t *testing.T) {
 			m := board()
 			m.seen.unmet.last = secondsAfter(end, tt.opened)
 			sees := func(m model, g glance) model {
-				return update(m, sessionsMsg{at: secondsAfter(end, g.at), used: secondsAfter(end, g.used), sessions: map[string]rex.OpenSession{
+				return update(m, sessionsMsg{at: secondsAfter(end, g.at), used: secondsAfter(end, g.used), sessions: map[string]sessions.OpenSession{
 					"s1": {State: "done", Since: end, Active: true, Front: !g.away, Hidden: g.hidden},
 				}})
 			}
@@ -88,7 +88,7 @@ func TestTheNextTurnIsUnread(t *testing.T) {
 	end := time.Now().Add(-time.Hour)
 	for i, want := range []state{stateIdle, stateUnread} {
 		since := end.Add(time.Duration(i) * time.Minute)
-		m = update(m, sessionsMsg{at: end.Add(62 * time.Second), used: end.Add(61 * time.Second), sessions: map[string]rex.OpenSession{
+		m = update(m, sessionsMsg{at: end.Add(62 * time.Second), used: end.Add(61 * time.Second), sessions: map[string]sessions.OpenSession{
 			"s1": {State: "done", Since: since, Active: true, Front: true},
 		}})
 		if got := m.looked["s1"].state; got != want {
@@ -111,7 +111,7 @@ func TestAClearingOfAnotherBoard(t *testing.T) {
 		m, _ := clearBoard(t, Options{SeenFile: file})
 		for i, active := range []bool{true, false, true} {
 			at := asked.Add(time.Duration(i+1) * time.Minute)
-			m = update(m, sessionsMsg{at: at, used: at, sessions: map[string]rex.OpenSession{
+			m = update(m, sessionsMsg{at: at, used: at, sessions: map[string]sessions.OpenSession{
 				"s1": {State: "blocked", Message: "ok?", Since: asked, Active: active, Front: active},
 			}})
 			if s := m.looked["s1"]; !s.cleared || s.state != stateIdle {
@@ -126,24 +126,24 @@ func TestAClearingOfAnotherBoard(t *testing.T) {
 func TestALookAsksForTheLastUse(t *testing.T) {
 	end := time.Now().Add(-time.Hour)
 	for what, tt := range map[string]struct {
-		open rex.OpenSession
+		open sessions.OpenSession
 		asks bool
 	}{
-		"unread in front":   {rex.OpenSession{State: "done", Active: true, Front: true}, true},
-		"unread elsewhere":  {rex.OpenSession{State: "done"}, false},
-		"no app":            {rex.OpenSession{State: "done", Active: true}, false},
-		"at work in front":  {rex.OpenSession{State: "working", Active: true, Front: true}, false},
-		"its workers work":  {rex.OpenSession{State: "done", Active: true, Front: true, Workers: atWork("w")}, false},
-		"it asks in front":  {rex.OpenSession{State: "blocked", Active: true, Front: true}, false},
-		"at rest in front":  {rex.OpenSession{State: "idle", Active: true, Front: true}, false},
-		"no report of it":   {rex.OpenSession{Active: true, Front: true}, false},
-		"a failed in front": {rex.OpenSession{State: "error", Active: true, Front: true}, false},
+		"unread in front":   {sessions.OpenSession{State: "done", Active: true, Front: true}, true},
+		"unread elsewhere":  {sessions.OpenSession{State: "done"}, false},
+		"no app":            {sessions.OpenSession{State: "done", Active: true}, false},
+		"at work in front":  {sessions.OpenSession{State: "working", Active: true, Front: true}, false},
+		"its workers work":  {sessions.OpenSession{State: "done", Active: true, Front: true, Workers: atWork("w")}, false},
+		"it asks in front":  {sessions.OpenSession{State: "blocked", Active: true, Front: true}, false},
+		"at rest in front":  {sessions.OpenSession{State: "idle", Active: true, Front: true}, false},
+		"no report of it":   {sessions.OpenSession{Active: true, Front: true}, false},
+		"a failed in front": {sessions.OpenSession{State: "error", Active: true, Front: true}, false},
 	} {
 		asked, used := 0, time.Time{}
 		tt.open.Since = end
 		m, pick := clearBoard(t, Options{
-			Sessions: func() (map[string]rex.OpenSession, error) {
-				return map[string]rex.OpenSession{"s1": tt.open}, nil
+			Sessions: func() (map[string]sessions.OpenSession, error) {
+				return map[string]sessions.OpenSession{"s1": tt.open}, nil
 			},
 			Used: func() time.Time { asked++; return used },
 		})
@@ -181,8 +181,8 @@ func TestALookAsksForTheLastUse(t *testing.T) {
 		t.Errorf("a board that floats starts from %v", floats.seen.unmet.last)
 	}
 	// Without the field, a look goes on as it does when that gives nothing.
-	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{Sessions: func() (map[string]rex.OpenSession, error) {
-		return map[string]rex.OpenSession{"s1": {State: "done", Since: end, Active: true, Front: true}}, nil
+	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{Sessions: func() (map[string]sessions.OpenSession, error) {
+		return map[string]sessions.OpenSession{"s1": {State: "done", Since: end, Active: true, Front: true}}, nil
 	}})
 	if m = update(m, m.loadSessions()()); m.looked["s1"].state != stateUnread {
 		t.Errorf("without Options.Used it is %s", m.looked["s1"].state)

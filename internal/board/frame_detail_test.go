@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // tall returns a board with rows enough for the detail to have the message of its first
@@ -167,8 +167,8 @@ func TestFrameDetailTakesTheRoomThereIs(t *testing.T) {
 func TestFrameDetailNamesTheWorkersOfASession(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	resting := rex.Worker{Name: "scan", State: "idle", Note: "between two batches"}
-	for name, workers := range map[string][]rex.Worker{
+	resting := sessions.Worker{Name: "scan", State: "idle", Note: "between two batches"}
+	for name, workers := range map[string][]sessions.Worker{
 		"no worker":                   nil,
 		"one that is idle":            {resting},
 		"one that waits":              {{Name: "a", State: "blocked"}},

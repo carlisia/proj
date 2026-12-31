@@ -346,11 +346,11 @@ func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 	}
 	w.wantLeft("cache", "skill")
 	for _, path := range mine {
-		if text(t, path) != "mine" {
+		if textOf(t, path) != "mine" {
 			t.Errorf("%s was changed", path)
 		}
 	}
-	if text(t, another) != "another" {
+	if textOf(t, another) != "another" {
 		t.Errorf("%s was changed", another)
 	}
 	for _, says := range []string{
@@ -361,7 +361,7 @@ func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 			t.Errorf("it does not say %q once:\n%s", says, out)
 		}
 	}
-	if text(t, file) != ownSkill || !onDisk(t, link) {
+	if textOf(t, file) != ownSkill || !onDisk(t, link) {
 		t.Error("the skill or the link was changed")
 	}
 	k, err := findKept()
@@ -404,7 +404,7 @@ func TestUninstallSaysThatChangesOfTheSkillGo(t *testing.T) {
 	if err != nil || !strings.Contains(out, "with any changes that you made to it") || !strings.Contains(out, kept+", beside the skill") {
 		t.Errorf("%q, %v", out, err)
 	}
-	if text(t, kept) != "older" || onDisk(t, filepath.Join(w.skillDir, "SKILL.md")) {
+	if textOf(t, kept) != "older" || onDisk(t, filepath.Join(w.skillDir, "SKILL.md")) {
 		t.Error("the skill is there, or the file beside it was changed")
 	}
 }
@@ -477,7 +477,7 @@ func TestUninstallLeavesASkillThatItCannotRead(t *testing.T) {
 	}
 	w.wantLeft("skill")
 	back()
-	if text(t, filepath.Join(w.skillDir, "SKILL.md")) != skillCopy() {
+	if textOf(t, filepath.Join(w.skillDir, "SKILL.md")) != skillCopy() {
 		t.Error("the skill was changed")
 	}
 }
@@ -509,7 +509,7 @@ func TestUninstallLeavesAFileInThePlaceOfAFolder(t *testing.T) {
 		t.Errorf("%q, %v", out, err)
 	}
 	w.wantLeft("cache")
-	if text(t, file) != "mine" {
+	if textOf(t, file) != "mine" {
 		t.Error("the file was changed")
 	}
 }

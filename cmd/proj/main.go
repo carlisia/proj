@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // helpWidth is how many columns the help takes at most, which is what a terminal has at first.
@@ -61,7 +61,7 @@ type plainText struct{ to io.Writer }
 
 func (p plainText) Write(said []byte) (int, error) {
 	_, err := io.WriteString(p.to, strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && claude.Shown(string(r)) == "" {
+		if r != '\n' && r != '\t' && text.Shown(string(r)) == "" {
 			return -1
 		}
 		return r

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // sleeper starts a process that runs until the test ends it.
@@ -385,8 +385,8 @@ func TestReadMakesTextSafe(t *testing.T) {
 	// Nor does a mark that reorders text, which can make a command read as another one. The
 	// character that joins two emoji into one is no such mark, and stays.
 	for r := range unicode.MaxRune + 1 {
-		if joined := "a" + string(r) + "b"; unicode.Is(unicode.Bidi_Control, r) && claude.OneLine(joined) != "ab" {
-			t.Errorf("%U gets through: %q", r, claude.OneLine(joined))
+		if joined := "a" + string(r) + "b"; unicode.Is(unicode.Bidi_Control, r) && text.OneLine(joined) != "ab" {
+			t.Errorf("%U gets through: %q", r, text.OneLine(joined))
 		}
 	}
 	const pair = "\U0001f469\u200d\U0001f4bb"

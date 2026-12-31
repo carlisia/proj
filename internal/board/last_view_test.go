@@ -13,7 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // floatWorld is what the floating boards of a test share, one after another: the projects and the
@@ -227,12 +227,12 @@ func TestASessionThatTheNextLookFinds(t *testing.T) {
 	late := w.look
 	late.began = begun
 	back = update(back, late)
-	w.look.sessions["new"] = rex.OpenSession{Label: "Z9 - new one", State: "idle", Pane: "on-new"}
+	w.look.sessions["new"] = sessions.OpenSession{Label: "Z9 - new one", State: "idle", Pane: "on-new"}
 	isAt(t, "with the look", w.looks(back), "Z9")
 	isAt(t, "with a key first", w.looks(sent(back, downKey)), "C1")
 	delete(w.look.sessions, "new")
 	back = w.looks(back)
-	w.look.sessions["new"] = rex.OpenSession{Label: "Z9 - new one", State: "idle", Pane: "on-new"}
+	w.look.sessions["new"] = sessions.OpenSession{Label: "Z9 - new one", State: "idle", Pane: "on-new"}
 	isAt(t, "with a later look", w.looks(back), "B1")
 }
 

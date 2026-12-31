@@ -13,6 +13,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 const (
@@ -194,7 +195,7 @@ func (m model) renderClosed(p project.Project, width int, picked bool) string {
 	case p.Away != nil:
 		note = "in iCloud"
 	case hasOddStatus(p):
-		note = ansi.Truncate(claude.Shown(p.Status), max(0, room), cutMark)
+		note = ansi.Truncate(text.Shown(p.Status), max(0, room), cutMark)
 	case p.Session != "":
 		note = "closed"
 	case p.Checkpoint != "":
@@ -240,7 +241,7 @@ func (m model) withClosedNote(name string, room int) string {
 	}
 	told := []string{"", is + does}
 	if hasOddStatus(*p) {
-		told = append(told, claude.Shown(p.Status))
+		told = append(told, text.Shown(p.Status))
 	}
 	if place := locationOf(*p, claude.Activity{}, titleOf(*p)); place != "" {
 		told = append(told, place)
@@ -253,7 +254,7 @@ func hasOddStatus(p project.Project) bool { return p.Status != "" && columnOf(p.
 
 // titleOf is the name of a project without its number, or the number where it has nothing else.
 func titleOf(p project.Project) string {
-	name := claude.Shown(p.Name)
+	name := text.Shown(p.Name)
 	if parts := namePattern.FindStringSubmatch(name); parts != nil && parts[2] != "" {
 		return parts[2]
 	}
@@ -269,7 +270,7 @@ func folderOf(p project.Project, did claude.Activity) string {
 		return ""
 	}
 	if name := filepath.Base(dir); name != "." && name != string(filepath.Separator) {
-		return claude.Shown(name)
+		return text.Shown(name)
 	}
 	return ""
 }

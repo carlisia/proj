@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // filed gives the world these folders in its workspace, which it returns, and has the board
@@ -141,7 +141,7 @@ func TestOpenSaysWhichCategory(t *testing.T) {
 	w.write(filepath.Join(p.Dir, "README.md"), "---\nclaude_session: "+old+"\nclaude_cwd: "+w.cwd+"\n---\n")
 	for _, want := range []string{"opened research/P-001 clay in a new tab\n", "research/P-001 clay was just opened; switched to its tab\n"} {
 		var out strings.Builder
-		if err := open(&out, rex.OpenSessions, p, false); err != nil || out.String() != want {
+		if err := open(&out, sessions.OpenSessions, p, false); err != nil || out.String() != want {
 			t.Errorf("it says %q, %v; want %q", out.String(), err, want)
 		}
 		// The process that rex.FocusRunning looks for.

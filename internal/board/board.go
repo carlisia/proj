@@ -18,7 +18,8 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
+	"github.com/carlisia/rex-proj/internal/text"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -44,7 +45,7 @@ type Options struct {
 
 	// Sessions finds the open Claude Code sessions. When it is nil, cards carry no badges
 	// and there is no list of sessions. It may be called concurrently.
-	Sessions func() (map[string]rex.OpenSession, error)
+	Sessions func() (map[string]sessions.OpenSession, error)
 
 	// Used returns when the user last used a key or the mouse while the Rex app was in front,
 	// and the zero time when it was not or that cannot be known. A look waits for it, and
@@ -89,22 +90,22 @@ type Options struct {
 	// the command that resumes it, or "" when there is nothing to resume. It closes nothing when that is no
 	// longer the tab that the look found. When it is nil, the board cannot close a tab. It may be
 	// called concurrently.
-	CloseTab func(rex.OpenSession) (resume string, err error)
+	CloseTab func(sessions.OpenSession) (resume string, err error)
 
 	// Unsaved reports whether a session said more since the checkpoint of its project was saved. An
 	// error says why the board cannot have it save one. It is nil for a board that cannot, and may
 	// be called concurrently.
-	Unsaved func(rex.OpenSession, project.Project) (bool, error)
+	Unsaved func(sessions.OpenSession, project.Project) (bool, error)
 
 	// Unsent returns the text in the prompt of a session that the user did not send, or "" for none.
 	// An error means that the prompt cannot be read. When it is nil, the board says nothing of such
 	// text. It may be called concurrently.
-	Unsent func(rex.OpenSession) (text string, err error)
+	Unsent func(sessions.OpenSession) (text string, err error)
 
 	// Save has a session save a checkpoint of its project, and returns nil only once that is saved
 	// and the turn is over. It goes on for as long as that takes, or until the context ends. It is
 	// there whenever Unsaved is, and may be called concurrently.
-	Save func(context.Context, rex.OpenSession, project.Project) error
+	Save func(context.Context, sessions.OpenSession, project.Project) error
 
 	// Late gets what Open, Create or CloseTab returned that the board did not show, as it closed first.
 	// Run calls it before it returns, one call at a time, and waits for what is under way for
@@ -363,13 +364,13 @@ type (
 		said       map[string]time.Time // see model.said
 	}
 	sessionsMsg struct {
-		sessions map[string]rex.OpenSession // as in Options.Sessions
-		did      map[string]claude.Activity // by Claude Code session ID
-		limits   []usage.Limits             // in the order of Options.Providers
-		began    time.Time                  // when Options.Sessions was called
-		at       time.Time                  // when Options.Sessions returned
-		used     time.Time                  // as in Options.Used, or zero when it was not asked
-		zone     *time.Location             // of the computer
+		sessions map[string]sessions.OpenSession // as in Options.Sessions
+		did      map[string]claude.Activity      // by Claude Code session ID
+		limits   []usage.Limits                  // in the order of Options.Providers
+		began    time.Time                       // when Options.Sessions was called
+		at       time.Time                       // when Options.Sessions returned
+		used     time.Time                       // as in Options.Used, or zero when it was not asked
+		zone     *time.Location                  // of the computer
 		err      error
 	}
 	openedMsg struct {
@@ -557,7 +558,7 @@ func (m model) finder() func() lookedUp {
 
 // readyCommits returns the sessions whose turn ended with a commit that the user has yet to make.
 // committed is Options.Committed, and answers about all of them side by side.
-func readyCommits(sessions map[string]rex.OpenSession, did map[string]claude.Activity, committed func(claude.Commit) bool) map[string]bool {
+func readyCommits(sessions map[string]sessions.OpenSession, did map[string]claude.Activity, committed func(claude.Commit) bool) map[string]bool {
 	ready := map[string]bool{}
 	var all sync.WaitGroup
 	var one sync.Mutex // held while ready is written
@@ -647,7 +648,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:
-		maps.DeleteFunc(msg.sessions, func(_ string, open rex.OpenSession) bool { return m.gone[open.Tab] || m.gone[open.Pane] })
+		maps.DeleteFunc(msg.sessions, func(_ string, open sessions.OpenSession) bool { return m.gone[open.Tab] || m.gone[open.Pane] })
 		m.outcome(&m.sessionsError, msg.err)
 		m.learn(msg.limits)
 		m.zone = msg.zone
@@ -921,7 +922,7 @@ func (m model) release(x, y int) (model, tea.Cmd) {
 }
 
 // meet takes in what a look found: the open sessions, and what Claude did in them.
-func (m *model) meet(sessions map[string]rex.OpenSession, did map[string]claude.Activity) {
+func (m *model) meet(sessions map[string]sessions.OpenSession, did map[string]claude.Activity) {
 	m.looked = nil
 	if sessions != nil {
 		m.looked = make(map[string]session, len(sessions))
@@ -1153,15 +1154,15 @@ func (m model) hide() (model, tea.Cmd) {
 }
 
 // report shows a message, which can have several lines, or an error, which is put on one.
-func (m *model) report(text string, err error) {
+func (m *model) report(said string, err error) {
 	m.failed, m.covers, m.covered, m.coveredFailed = err != nil, false, "", false
 	if err != nil {
-		text = strings.ReplaceAll(err.Error(), "\n", " ")
+		said = strings.ReplaceAll(err.Error(), "\n", " ")
 	}
 	var lines []string
-	for line := range strings.Lines(text) {
+	for line := range strings.Lines(said) {
 		// An error can name a folder that a transcript names.
-		lines = append(lines, claude.Shown(strings.Join(strings.Fields(line), " ")))
+		lines = append(lines, text.Shown(strings.Join(strings.Fields(line), " ")))
 	}
 	m.message = strings.Join(lines, "\n")
 }

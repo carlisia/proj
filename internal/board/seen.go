@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // lastTurn is what the board knows of the end of a session's last turn.
@@ -177,7 +177,7 @@ func newSeen(opts Options) *seen {
 
 // mayBeRead reports whether when the user last used Rex can show that they read a session that
 // a look found. The other value is that session as the board knows it from the look before.
-func mayBeRead(open rex.OpenSession, known session) bool {
+func mayBeRead(open sessions.OpenSession, known session) bool {
 	switch now := state(open.State); {
 	case !open.Front:
 		return false

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 func TestActivityText(t *testing.T) {
@@ -105,14 +107,14 @@ func TestActivityHasNothingForATerminal(t *testing.T) {
 			t.Fatalf("%s: the transcript is not read as meant: %+v", name, did)
 		}
 		walk(name, reflect.ValueOf(did))
-		if got := Shown(did.Dir); did.Dir != "/w/"+dirt || acts(got) || !strings.HasPrefix(got, "/w/a[31mbc") {
+		if got := text.Shown(did.Dir); did.Dir != "/w/"+dirt || acts(got) || !strings.HasPrefix(got, "/w/a[31mbc") {
 			t.Errorf("%s: the folder %q shows as %q", name, did.Dir, got)
 		}
 	}
 	if seen < 20 {
 		t.Errorf("only %d texts were looked at", seen)
 	}
-	if path := "/home/a  b/\U0001f469\u200d\U0001f4bb"; Shown(path) != path {
-		t.Errorf("%q shows as %q", path, Shown(path))
+	if path := "/home/a  b/\U0001f469\u200d\U0001f4bb"; text.Shown(path) != path {
+		t.Errorf("%q shows as %q", path, text.Shown(path))
 	}
 }

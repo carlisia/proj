@@ -12,7 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // inRex is what the calls of Options.Mark left in Rex, and each of them, as "pane unread".
@@ -93,7 +93,7 @@ func TestAClearingGoesToEachPaneInRex(t *testing.T) {
 		}
 		one, other := w.open["s1"], w.open["s1"]
 		one.Pane, other.Pane, other.Label = "p1", "p2", "B2 - a"
-		w.open = map[string]rex.OpenSession{"s1": one, "p2": other}
+		w.open = map[string]sessions.OpenSession{"s1": one, "p2": other}
 		m := w.board(t, sessionsView)
 		m.opts.Mark = r.mark
 		for i, want := range tt.want {
@@ -138,11 +138,11 @@ func TestWhatDoesNotGoToRex(t *testing.T) {
 		t.Errorf("seen in its tab: Rex got %q", r.calls)
 	}
 
-	two := map[string]rex.OpenSession{
+	two := map[string]sessions.OpenSession{
 		"s1": {Pane: "p1", Claude: "s1", Label: "B1 - a", State: "done", Since: time.Now()},
 		"p2": {Pane: "p2", Claude: "s1", Label: "B2 - a", State: "done", Since: time.Now()},
 	}
-	m, _ = clearBoard(t, Options{Mark: r.mark, Sessions: func() (map[string]rex.OpenSession, error) { return maps.Clone(two), nil }})
+	m, _ = clearBoard(t, Options{Mark: r.mark, Sessions: func() (map[string]sessions.OpenSession, error) { return maps.Clone(two), nil }})
 	m = update(m, m.loadSessions()())
 	for tab, want := range map[string]string{"B1": "p1 false", "B2": "p2 false"} {
 		if _, got := r.pressed(t, onTab(t, m, tab)); !slices.Equal(got, []string{want}) {

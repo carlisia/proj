@@ -50,7 +50,7 @@ func TestTypeSaysWhatMayBeLeft(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			answers(t, tt.process, tt.write)
-			if err := Type(OpenSession{Pane: "p", PID: os.Getpid()}, "/proj 26"); err == nil || err.Error() != tt.want {
+			if err := Type(Pane{ID: "p", PID: os.Getpid()}, "/proj 26", readPrompt); err == nil || err.Error() != tt.want {
 				t.Errorf("typing says %v, want %s", err, tt.want)
 			}
 		})
@@ -61,7 +61,7 @@ func TestTypeSaysWhatMayBeLeft(t *testing.T) {
 // closes such a tab.
 func TestPromptWhereRexDoesNotSayWhoHasTheKeys(t *testing.T) {
 	answers(t, `echo '{"found":{}}'`, "exit 1")
-	if _, err := Prompt(OpenSession{Pane: "p", PID: os.Getpid()}); err == nil || errors.Is(err, ErrAway) || !strings.Contains(err.Error(), "cannot be read") {
+	if _, err := typedIn(Pane{ID: "p", PID: os.Getpid()}); err == nil || errors.Is(err, ErrAway) || !strings.Contains(err.Error(), "cannot be read") {
 		t.Errorf("reading the prompt says %v", err)
 	}
 }

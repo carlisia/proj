@@ -11,80 +11,36 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/term"
-)
+	"github.com/charmbracelet/x/ansi"
 
-// asClaude is set for a process that stands in for Claude Code, to what is odd about it, and
-// heard names the file that it notes in what it is sent.
-const (
-	asClaude = "PROJ_TEST_AS_CLAUDE"
-	heard    = "PROJ_TEST_HEARD"
+	"github.com/carlisia/rex-proj/internal/rextest"
 )
 
 func TestMain(m *testing.M) {
-	if odd := os.Getenv(asClaude); odd != "" {
-		standIn(odd)
+	if rextest.IsStandIn() {
 		return
 	}
 	os.Exit(m.Run())
 }
 
-// standIn reports itself to Rex as Claude Code, draws a prompt as that does, and takes keys in it.
-func standIn(odd string) {
-	was, err := term.MakeRaw(int(os.Stdin.Fd()))
-	if err != nil {
-		panic(err)
+// readPrompt finds the prompt of a stand-in on a screen, as Type takes it. It takes any text.
+func readPrompt(screen string) (typed string, takes func() error, found bool) {
+	const mark = "\u276f\u00a0"
+	at := strings.LastIndex(screen, mark)
+	if at < 0 {
+		return "", nil, false
 	}
-	defer func() { _ = term.Restore(int(os.Stdin.Fd()), was) }()
-	fmt.Print("\x1b]7501;state=idle:app=claude-code\x1b\\")
-	fmt.Print(strings.Repeat("what was said before\r\n", 5000)) // more than a part of the screen that is read
-	typed := map[string]string{"half-written": "run the"}[odd]
-	line := strings.Repeat("\u2500", 60)
-	keys := make([]byte, 99)
-	for {
-		shows := "\u276f\u00a0" + typed
-		switch {
-		case odd == "suggests" && typed == "":
-			shows += "\x1b[7mr\x1b[0m\x1b[2mun the tests\x1b[0m"
-		case odd == "chooses":
-			shows = " Bash command\r\n\u276f 1. Yes\r\n  2. No"
-		case odd == "deaf":
-			shows = "\u276f\u00a0"
-		}
-		if fmt.Print("\x1b[2J\x1b[H", line, "\r\n", shows, "\r\n"); odd != "chooses" {
-			fmt.Print(line, "\r\n  42%\r\n")
-		}
-		n, err := os.Stdin.Read(keys)
-		if err != nil {
-			return
-		}
-		for _, r := range string(keys[:n]) {
-			switch r {
-			case '\r':
-				note(typed)
-				typed = ""
-			case '\x7f':
-				typed = typed[:max(0, len(typed)-1)]
-			default:
-				typed += string(r)
-			}
-		}
-		if odd == "is typed in after" && strings.HasSuffix(typed, "26") {
-			typed += " and me"
-		}
-		if odd == "is typed in" && !strings.HasPrefix(typed, "me: ") {
-			typed = "me: " + typed
-		}
-	}
+	line, _, _ := strings.Cut(screen[at+len(mark):], "\n")
+	return strings.Join(strings.Fields(ansi.Strip(line)), ""), func() error { return nil }, true
 }
 
-func note(text string) {
-	f, err := os.OpenFile(os.Getenv(heard), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		panic(err)
-	}
-	defer f.Close()
-	fmt.Fprintln(f, text)
+// typedIn returns what is typed in the prompt of a stand-in.
+func typedIn(p Pane) (typed string, err error) {
+	err = Prompt(p, func(screen string) (found bool) {
+		typed, _, found = readPrompt(screen)
+		return found
+	})
+	return typed, err
 }
 
 // newTab opens a tab in a Rex session that runs a command, and returns its pane.
@@ -114,21 +70,21 @@ func made(t *testing.T, args []string) string {
 	return tab.Pane
 }
 
-// lookFor returns the session on a pane, once a look finds one that is as it should be.
-func lookFor(t *testing.T, pane string, is func(OpenSession) bool) OpenSession {
+// lookFor returns the pane of an ID, once a look finds one that is as it should be.
+func lookFor(t *testing.T, pane string, is func(Pane) bool) Pane {
 	t.Helper()
-	var found map[string]OpenSession
+	var found []Pane
 	for range 200 {
-		found, _ = OpenSessions()
+		found, _ = Panes(claudeCode)
 		for _, p := range found {
-			if p.Pane == pane && is(p) {
+			if p.ID == pane && is(p) {
 				return p
 			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("no such session on %s in %+v", pane, found)
-	return OpenSession{}
+	t.Fatalf("no such pane as %s in %+v", pane, found)
+	return Pane{}
 }
 
 const reportsClaude = `printf '\033]7501;state=idle:app=claude-code\033\\'; exec sleep 600`
@@ -136,7 +92,7 @@ const reportsClaude = `printf '\033]7501;state=idle:app=claude-code\033\\'; exec
 // The tab of a session closes whole, in this Rex session or another one, with what runs in it. It
 // stays when it is no longer the one that the look found. Beside other panes, only its pane closes.
 func TestCloseTabOnAServer(t *testing.T) {
-	startServer(t)
+	rextest.StartServer(t)
 	t.Setenv("SHELL", "/bin/sh")
 	for _, name := range []string{"one", "two"} {
 		if out, err := run("new", name, "--shell=none", "--", "/bin/cat"); err != nil {
@@ -149,27 +105,27 @@ func TestCloseTabOnAServer(t *testing.T) {
 	}
 	board := now.Windows[0].Layers[0].Blocks[0].ID
 	t.Setenv("REX_BLOCK", board)
-	any := func(OpenSession) bool { return true }
+	any := func(Pane) bool { return true }
 	isThere := func(pane string) bool {
 		_, err := processOn(pane)
 		return !errors.Is(err, errNotFound)
 	}
-	closed := func(what string, p OpenSession) {
+	closed := func(what string, p Pane) {
 		t.Helper()
 		if err := CloseTab(p); err != nil {
 			t.Errorf("%s: %v", what, err)
 		}
-		if isThere(p.Pane) || slices.ContainsFunc(p.Beside, isThere) {
+		if isThere(p.ID) || slices.ContainsFunc(p.Beside, isThere) {
 			t.Errorf("%s: its panes are still there", what)
 		}
 		if err := CloseTab(p); !errors.Is(err, ErrClosed) {
 			t.Errorf("%s, closed again: %v", what, err)
 		}
 	}
-	stays := func(what string, p OpenSession, want error) {
+	stays := func(what string, p Pane, want error) {
 		t.Helper()
-		if err := CloseTab(p); !errors.Is(err, want) || !isThere(p.Pane) {
-			t.Errorf("%s: %v, and it is there: %v; want %v", what, err, isThere(p.Pane), want)
+		if err := CloseTab(p); !errors.Is(err, want) || !isThere(p.ID) {
+			t.Errorf("%s: %v, and it is there: %v; want %v", what, err, isThere(p.ID), want)
 		}
 	}
 
@@ -189,7 +145,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 	before := lookFor(t, pane, any)
 	other := split(t, "one", pane, "/bin/cat")
 	stays("a tab with a new pane", before, ErrJoined)
-	both := lookFor(t, pane, func(p OpenSession) bool { return len(p.Beside) > 0 })
+	both := lookFor(t, pane, func(p Pane) bool { return len(p.Beside) > 0 })
 	if !slices.Equal(both.Beside, []string{other}) {
 		t.Errorf("beside the session is %q, want %q", both.Beside, other)
 	}
@@ -206,7 +162,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 	// One that ignores the hangup is ended too, and a pane that joined since the look stays.
 	pane = newTab(t, "one", "/bin/sh", "-c", `trap '' HUP; `+strings.Replace(reportsClaude, "exec sleep 600", "while kill -0 $PPID; do sleep 1; done", 1))
 	other = split(t, "one", pane, "/bin/cat")
-	both = lookFor(t, pane, func(p OpenSession) bool { return len(p.Beside) > 0 })
+	both = lookFor(t, pane, func(p Pane) bool { return len(p.Beside) > 0 })
 	joined := split(t, "one", pane, "/bin/cat")
 	if err := CloseTab(both); err != nil || isThere(pane) || !isThere(other) || !isThere(joined) {
 		t.Errorf("a pane that ignores a hangup: %v; it is there: %v, the others are: %v %v", err, isThere(pane), isThere(other), isThere(joined))
@@ -226,7 +182,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 	if err := Float("Projects", []string{program}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	under := lookFor(t, pane, func(p OpenSession) bool { return p.OnBoard })
+	under := lookFor(t, pane, func(p Pane) bool { return p.OnBoard })
 	if len(under.Beside) != 0 {
 		t.Errorf("a floating board counts as a pane: %+v", under)
 	}
@@ -236,7 +192,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 // A pane that has left its tab, and one where another program has the keys, stay as they are: the
 // user was asked about neither.
 func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
-	startServer(t)
+	rextest.StartServer(t)
 	t.Setenv("SHELL", "/bin/sh")
 	for _, name := range []string{"one", "two"} {
 		if out, err := run("new", name, "--shell=none", "--", "/bin/cat"); err != nil {
@@ -254,22 +210,22 @@ func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
 			t.Fatalf("%s: %v: %s", method, err, out)
 		}
 	}
-	any := func(OpenSession) bool { return true }
+	any := func(Pane) bool { return true }
 	for _, tt := range []struct {
 		name, program string
-		happens       func(OpenSession)
+		happens       func(Pane)
 		want          error
 	}{
-		{"its tab went to another Rex session", reportsClaude, func(p OpenSession) {
+		{"its tab went to another Rex session", reportsClaude, func(p Pane) {
 			call("session.transfer_window", fmt.Sprintf(`{"window_id":%q,"to_session_id":%q}`, p.Tab, two.Session))
 		}, ErrMoved},
-		{"its pane was taken out of the tab", reportsClaude, func(p OpenSession) {
-			call("session.detach_block", fmt.Sprintf(`{"block_id":%q}`, p.Pane))
+		{"its pane was taken out of the tab", reportsClaude, func(p Pane) {
+			call("session.detach_block", fmt.Sprintf(`{"block_id":%q}`, p.ID))
 		}, ErrMoved},
 		// The report takes a moment to reach Rex, which gives it to the program that is in front then.
-		{"it is stopped, with another program in front", `/bin/sh -c "${1%exec*} sleep 0.3; kill -STOP \$\$"; exec /bin/cat`, func(p OpenSession) {
+		{"it is stopped, with another program in front", `/bin/sh -c "${1%exec*} sleep 0.3; kill -STOP \$\$"; exec /bin/cat`, func(p Pane) {
 			for range 200 {
-				if on, err := processOn(p.Pane); err == nil && on.runs("cat") {
+				if on, err := processOn(p.ID); err == nil && on.runs("cat") {
 					return
 				}
 				time.Sleep(20 * time.Millisecond)
@@ -281,7 +237,7 @@ func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
 			p := lookFor(t, newTab(t, "one", "/bin/sh", "-i", "-c", tt.program, "sh", reportsClaude), any)
 			tt.happens(p)
 			err := CloseTab(p)
-			if _, gone := processOn(p.Pane); !errors.Is(err, tt.want) || gone != nil {
+			if _, gone := processOn(p.ID); !errors.Is(err, tt.want) || gone != nil {
 				t.Errorf("closing says %v, want %v; asking for its pane says %v", err, tt.want, gone)
 			}
 		})
@@ -292,8 +248,7 @@ func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
 // sent, and nothing of the user's is lost, where the prompt has text, does not show, or shows
 // something else than what was typed.
 func TestTypeOnAServer(t *testing.T) {
-	startServer(t)
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	rextest.StartServer(t)
 	t.Setenv("SHELL", "/bin/sh")
 	was := typeLimit
 	typeLimit = 500 * time.Millisecond
@@ -306,10 +261,6 @@ func TestTypeOnAServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("REX_BLOCK", now.Windows[0].Layers[0].Blocks[0].ID)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tt := range []struct {
 		odd, shell    string // the shell is what the stand-in is started from
 		message       string // "/proj work/26" when it is empty
@@ -317,7 +268,6 @@ func TestTypeOnAServer(t *testing.T) {
 		heard, prompt string
 	}{
 		{odd: "nothing", heard: "/proj work/26"},
-		{odd: "suggests", heard: "/proj work/26"},
 		{odd: "nothing", shell: `"$@" || exec sh`, heard: "/proj work/26"},
 		{odd: "nothing", message: "/proj work\rmore/26", says: "a character that is a key"},
 		{odd: "half-written", says: "its prompt has text in it", prompt: "runthe"},
@@ -328,20 +278,20 @@ func TestTypeOnAServer(t *testing.T) {
 	} {
 		t.Run(tt.odd+tt.shell+tt.message, func(t *testing.T) {
 			sent := filepath.Join(t.TempDir(), "sent")
-			command := []string{"/usr/bin/env", asClaude + "=" + tt.odd, heard + "=" + sent, self}
+			command := rextest.StandIn(t, tt.odd, sent)
 			if tt.shell != "" {
 				command = append([]string{"/bin/sh", "-c", tt.shell, "sh"}, command...)
 			}
-			p := lookFor(t, newTab(t, "one", command...), func(p OpenSession) bool { return p.PID > 0 })
+			p := lookFor(t, newTab(t, "one", command...), func(p Pane) bool { return p.PID > 0 })
 			var err error
 			for range 100 { // until it has drawn its prompt
-				if _, err = Prompt(p); err == nil || tt.odd == "chooses" {
+				if _, err = typedIn(p); err == nil || tt.odd == "chooses" {
 					break
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
 			message := cmp.Or(tt.message, "/proj work/26")
-			err = Type(p, message)
+			err = Type(p, message, readPrompt)
 			if tt.says == "" && err != nil || tt.says != "" && (err == nil || !strings.Contains(err.Error(), tt.says)) {
 				t.Errorf("typing says %v, want %q", err, tt.says)
 			}
@@ -349,13 +299,13 @@ func TestTypeOnAServer(t *testing.T) {
 			if got, _ := os.ReadFile(sent); strings.TrimSpace(string(got)) != tt.heard {
 				t.Errorf("it was sent %q, want %q", got, tt.heard)
 			}
-			if left, _ := Prompt(p); left.Typed != tt.prompt {
-				t.Errorf("its prompt has %q now, want %q", left.Typed, tt.prompt)
+			if left, _ := typedIn(p); left != tt.prompt {
+				t.Errorf("its prompt has %q now, want %q", left, tt.prompt)
 			}
 			if err := CloseTab(p); err != nil {
 				t.Error(err)
 			}
-			if err := Type(p, "/proj 26"); !errors.Is(err, ErrClosed) {
+			if err := Type(p, "/proj 26", readPrompt); !errors.Is(err, ErrClosed) {
 				t.Errorf("typing in a pane that is gone: %v", err)
 			}
 		})
@@ -363,9 +313,9 @@ func TestTypeOnAServer(t *testing.T) {
 
 	// A process that is not in the group in front does not get the keys: another program does.
 	sent := filepath.Join(t.TempDir(), "sent")
-	p := lookFor(t, newTab(t, "one", "/usr/bin/env", asClaude+"=nothing", heard+"="+sent, self), func(p OpenSession) bool { return p.PID > 0 })
+	p := lookFor(t, newTab(t, "one", rextest.StandIn(t, "nothing", sent)...), func(p Pane) bool { return p.PID > 0 })
 	p.PID = os.Getpid()
-	if err := Type(p, "/proj 26"); !errors.Is(err, ErrAway) {
+	if err := Type(p, "/proj 26", readPrompt); !errors.Is(err, ErrAway) {
 		t.Errorf("typing where another program has the keys: %v", err)
 	}
 	if got, _ := os.ReadFile(sent); len(got) != 0 {

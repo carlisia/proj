@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 const longName = "The shed at the far end of the garden, with its door, its two windows and the bench that the neighbours lent us for the summer"
@@ -20,19 +20,19 @@ const longName = "The shed at the far end of the garden, with its door, its two 
 // what is special about it. Those of s1, s2 and s4 are of projects.
 func placeLook() sessionsMsg {
 	look := detailLook()
-	add := func(id string, open rex.OpenSession, did claude.Activity) {
+	add := func(id string, open sessions.OpenSession, did claude.Activity) {
 		look.sessions[id], look.did[id] = open, did
 	}
 	long := strings.Repeat("Shall I paint the door of the shed green ", 20) + "now?"
-	add("s1", rex.OpenSession{Label: "B1 - shed", State: "blocked", Kind: "question", Message: long, Since: time.Now().Add(-time.Hour)},
+	add("s1", sessions.OpenSession{Label: "B1 - shed", State: "blocked", Kind: "question", Message: long, Since: time.Now().Add(-time.Hour)},
 		claude.Activity{Text: long, Goal: "We build it.", Said: numbered(40), Dir: "/code/" + strings.Repeat("shed-", 30), Branch: "main", Model: "Opus 5.6"})
-	add("two lines", rex.OpenSession{Label: "F1 - two", State: "blocked", Kind: "question", Message: long[:80]}, claude.Activity{Said: numbered(3)})
-	add("sign-in", rex.OpenSession{Label: "F2 - sign", State: "blocked", Kind: "auth", Message: "Sign in again"}, claude.Activity{})
-	add("approval", rex.OpenSession{Label: "F3 - approve", State: "blocked", Kind: "permission", Message: "approve Bash: " + strings.Repeat("ls -la ", 60)}, claude.Activity{Model: "Opus 5.6"})
-	add("no tab", rex.OpenSession{State: "idle", Label: "bare"}, claude.Activity{})
-	add("no name", rex.OpenSession{State: "done"}, claude.Activity{Title: longName, Text: "It is up."})
-	add("long", rex.OpenSession{Label: "F4 - " + longName, State: "working", Workers: atWork("a", "b")}, claude.Activity{Dir: "/code/shed", Branch: strings.Repeat("branch-", 30)})
-	add("wide", rex.OpenSession{Label: "F5 - " + strings.Repeat("\u7a91\u5143", 80), State: "error", Message: "API Error: 529"}, claude.Activity{})
+	add("two lines", sessions.OpenSession{Label: "F1 - two", State: "blocked", Kind: "question", Message: long[:80]}, claude.Activity{Said: numbered(3)})
+	add("sign-in", sessions.OpenSession{Label: "F2 - sign", State: "blocked", Kind: "auth", Message: "Sign in again"}, claude.Activity{})
+	add("approval", sessions.OpenSession{Label: "F3 - approve", State: "blocked", Kind: "permission", Message: "approve Bash: " + strings.Repeat("ls -la ", 60)}, claude.Activity{Model: "Opus 5.6"})
+	add("no tab", sessions.OpenSession{State: "idle", Label: "bare"}, claude.Activity{})
+	add("no name", sessions.OpenSession{State: "done"}, claude.Activity{Title: longName, Text: "It is up."})
+	add("long", sessions.OpenSession{Label: "F4 - " + longName, State: "working", Workers: atWork("a", "b")}, claude.Activity{Dir: "/code/shed", Branch: strings.Repeat("branch-", 30)})
+	add("wide", sessions.OpenSession{Label: "F5 - " + strings.Repeat("\u7a91\u5143", 80), State: "error", Message: "API Error: 529"}, claude.Activity{})
 	return look
 }
 

@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // asking is a look that finds s1 and s2 waiting for the user since a time.
-func asking(at time.Time) map[string]rex.OpenSession {
-	return map[string]rex.OpenSession{
+func asking(at time.Time) map[string]sessions.OpenSession {
+	return map[string]sessions.OpenSession{
 		"s1": {State: "blocked", Message: "one?", Since: at},
 		"s2": {State: "blocked", Message: "two?", Since: at},
 	}
@@ -43,7 +43,7 @@ func TestASeenFileWithoutRecords(t *testing.T) {
 		m, pick := clearBoard(t, Options{SeenFile: file})
 		at := time.Now().Add(-time.Hour)
 		look := asking(at)
-		look["s2"] = rex.OpenSession{State: "done", Since: at}
+		look["s2"] = sessions.OpenSession{State: "done", Since: at}
 		m = press(pick(update(m, sessionsMsg{sessions: look}), "P-001 a"), clearKey)
 		if all := seenRecords(t, file); !m.looked["s1"].cleared || all["s1"].Cleared == "" || len(all) != 2 {
 			t.Errorf("over %q, cleared is %v and the file has %+v", text, m.looked["s1"].cleared, all)
@@ -115,7 +115,7 @@ func TestAnUnreadableSeenFileIsNotWrittenOver(t *testing.T) {
 	}
 	later, _ := clearBoard(t, Options{SeenFile: file})
 	look := asking(at)
-	look["s2"] = rex.OpenSession{State: "done", Since: at}
+	look["s2"] = sessions.OpenSession{State: "done", Since: at}
 	update(later, sessionsMsg{sessions: look})
 	if err := os.Chmod(file, 0o644); err != nil {
 		t.Fatal(err)
@@ -130,10 +130,10 @@ func TestAnUnreadableSeenFileIsNotWrittenOver(t *testing.T) {
 // goes.
 func TestALookThatMissesASessionKeepsItsRecord(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
-	whole := func() map[string]rex.OpenSession {
-		return map[string]rex.OpenSession{"s1": {State: "blocked", Message: "one?", Since: at}, "s2": {State: "done", Since: at}}
+	whole := func() map[string]sessions.OpenSession {
+		return map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "one?", Since: at}, "s2": {State: "done", Since: at}}
 	}
-	for what, less := range map[string]map[string]rex.OpenSession{
+	for what, less := range map[string]map[string]sessions.OpenSession{
 		"none is listed":         {},
 		"no state could be read": {"s1": {}, "s2": {}},
 	} {
@@ -150,7 +150,7 @@ func TestALookThatMissesASessionKeepsItsRecord(t *testing.T) {
 		m = update(m, openedMsg{key: key(m.all[1])})
 		m = update(m, openedMsg{key: key(m.all[0])})
 		m = press(pick(m, "P-001 a"), clearKey)
-		for _, look := range []map[string]rex.OpenSession{whole(), less, whole()} {
+		for _, look := range []map[string]sessions.OpenSession{whole(), less, whole()} {
 			m = update(m, sessionsMsg{sessions: look})
 		}
 		if !m.looked["s1"].cleared || m.looked["s2"].state != stateIdle {

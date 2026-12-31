@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 const (
@@ -112,7 +112,7 @@ func TestCloseOffersANewProject(t *testing.T) {
 			}
 			saved := project.Project{}
 			save := m.opts.Save
-			m.opts.Save = func(ctx context.Context, on rex.OpenSession, p project.Project) error {
+			m.opts.Save = func(ctx context.Context, on sessions.OpenSession, p project.Project) error {
 				saved = p
 				return save(ctx, on, p)
 			}
@@ -133,12 +133,12 @@ func TestTheCloseQuestionComesBackAsItIsNow(t *testing.T) {
 	}{
 		"as it was": {func(*rexTabs) {}, asksSeeds, asksKiln},
 		"at work": {
-			func(r *rexTabs) { r.change("c1", func(s *rex.OpenSession) { s.State = "working" }) },
+			func(r *rexTabs) { r.change("c1", func(s *sessions.OpenSession) { s.State = "working" }) },
 			"close the tab C1 of seed list? It is at work. It has no project to save a checkpoint in: P makes one first.",
 			"close the tab C1 of P-050 Kiln? It is at work. To save a checkpoint first, run /proj there yourself: it is at work.",
 		},
 		"the board": {
-			func(r *rexTabs) { r.change("c1", func(s *rex.OpenSession) { s.WithBoard = true }) },
+			func(r *rexTabs) { r.change("c1", func(s *sessions.OpenSession) { s.WithBoard = true }) },
 			"close the tab C1 of seed list? This board closes too. It has no project to save a checkpoint in: P makes one first.",
 			"close the tab C1 of P-050 Kiln? This board closes too. It has no checkpoint: s saves one first.",
 		},
@@ -226,8 +226,8 @@ func TestCloseWithAProjectThatIsNotMade(t *testing.T) {
 func TestCloseAfterTheSessionLeft(t *testing.T) {
 	for name, change := range map[string]func(*rexTabs){
 		"closed":          func(r *rexTabs) { delete(r.open, "s3") },
-		"in another tab":  func(r *rexTabs) { r.change("c1", func(s *rex.OpenSession) { s.Tab = "w-x" }) },
-		"another session": func(r *rexTabs) { r.change("c1", func(s *rex.OpenSession) { s.Claude = "s9" }) },
+		"in another tab":  func(r *rexTabs) { r.change("c1", func(s *sessions.OpenSession) { s.Tab = "w-x" }) },
+		"another session": func(r *rexTabs) { r.change("c1", func(s *sessions.OpenSession) { s.Claude = "s9" }) },
 	} {
 		m, r, _ := closeNewBoard(t, nil)
 		m = keyed(m, closeKey, newKey)
@@ -286,7 +286,7 @@ func TestTheCloseQuestionDoesNotInterrupt(t *testing.T) {
 func TestCloseWhereNoProjectCanBeMade(t *testing.T) {
 	const bare = "enter close the tab   esc leave it"
 	m, r, _ := closeNewBoard(t, nil)
-	r.open["c1"] = rex.OpenSession{Pane: "c1", Claude: "", Label: "C1 - seed list", State: "idle", Tab: "w-c1"}
+	r.open["c1"] = sessions.OpenSession{Pane: "c1", Claude: "", Label: "C1 - seed list", State: "idle", Tab: "w-c1"}
 	delete(r.open, "s3")
 	m = onTab(t, update(m, m.loadSessions()()), "C1")
 	noID := keyed(m, closeKey)

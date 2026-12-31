@@ -10,14 +10,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // idleWorkers returns so many workers that are idle.
-func idleWorkers(n int) []rex.Worker {
-	var workers []rex.Worker
+func idleWorkers(n int) []sessions.Worker {
+	var workers []sessions.Worker
 	for i := range n {
-		workers = append(workers, rex.Worker{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "idle", Model: "Opus 5.6"})
+		workers = append(workers, sessions.Worker{Name: fmt.Sprintf("crewmate: lane %d", i+1), State: "idle", Model: "Opus 5.6"})
 	}
 	return workers
 }
@@ -25,7 +25,7 @@ func idleWorkers(n int) []rex.Worker {
 // crewBoard returns the detail's world in 163 columns and 41 rows, which a terminal of 165 by 42
 // leaves the board, with the session in tab A10 selected. That runs these workers, and its last
 // message has so many lines.
-func crewBoard(t *testing.T, workers []rex.Worker, lines int) model {
+func crewBoard(t *testing.T, workers []sessions.Worker, lines int) model {
 	t.Helper()
 	look := detailLook()
 	session := look.sessions["s4"]
@@ -67,14 +67,14 @@ func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 
 // What waits and what works has its line whether the idle ones have theirs or not.
 func TestIdleWorkersBesideTheOthers(t *testing.T) {
-	waits, works := rex.Worker{Name: "sort", State: "blocked", Note: "approve Bash: mv"}, rex.Worker{Name: "bind", State: "working"}
+	waits, works := sessions.Worker{Name: "sort", State: "blocked", Note: "approve Bash: mv"}, sessions.Worker{Name: "bind", State: "working"}
 	for name, tt := range map[string]struct {
-		workers      []rex.Worker
+		workers      []sessions.Worker
 		folded, full []string
 	}{
 		"none":       {nil, nil, nil},
 		"one idle":   {idleWorkers(1), []string{"1 idle   w Show"}, []string{"1 idle   w Hide", "o  crewmate: lane 1"}},
-		"none idle":  {[]rex.Worker{works, waits}, []string{"1 running, 1 waits", "!  sort: approve Bash: mv", "*  bind"}, []string{"1 running, 1 waits", "!  sort: approve Bash: mv", "*  bind"}},
+		"none idle":  {[]sessions.Worker{works, waits}, []string{"1 running, 1 waits", "!  sort: approve Bash: mv", "*  bind"}, []string{"1 running, 1 waits", "!  sort: approve Bash: mv", "*  bind"}},
 		"among them": {append(idleWorkers(2), works, waits), []string{"1 running, 1 waits, 2 idle   w Show", "!  sort: approve Bash: mv", "*  bind"}, []string{"1 running, 1 waits, 2 idle   w Hide", "!  sort: approve Bash: mv", "*  bind", "", "o  crewmate: lane 1", "o  crewmate: lane 2"}},
 	} {
 		m := crewBoard(t, tt.workers, 60)
@@ -124,7 +124,7 @@ func TestTheIdleWorkersOfEverySession(t *testing.T) {
 // A click on the count does what idleKey does. The rest of its line, and a count without idle
 // workers, takes no click.
 func TestAClickOnTheCountOfTheWorkers(t *testing.T) {
-	m := crewBoard(t, append(idleWorkers(4), rex.Worker{Name: "bind", State: "working"}), 60)
+	m := crewBoard(t, append(idleWorkers(4), sessions.Worker{Name: "bind", State: "working"}), 60)
 	y := slices.IndexFunc(panel(m), func(line string) bool { return strings.HasPrefix(line, "  "+workersLabel) })
 	start := m.listWidth() + ruleWidth + detailEdge + labelColumn
 	width := len("1 running, 4 idle   w Show")
@@ -134,7 +134,7 @@ func TestAClickOnTheCountOfTheWorkers(t *testing.T) {
 			t.Errorf("a click %d columns into the count: the idle workers show is %v, want %v", x-start, on.idling, want)
 		}
 	}
-	busy := crewBoard(t, []rex.Worker{{Name: "bind", State: "working"}}, 60)
+	busy := crewBoard(t, []sessions.Worker{{Name: "bind", State: "working"}}, 60)
 	at := tea.MouseClickMsg{X: start, Y: busy.headerHeight() + y, Button: tea.MouseLeft}
 	if on := update(update(busy, at), tea.MouseReleaseMsg(at)); on.idling || on.message != "" {
 		t.Errorf("a click on a count without idle workers shows them, or says %q", on.message)

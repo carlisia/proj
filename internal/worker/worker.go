@@ -16,9 +16,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // The environment of a worker names the session that it works for, and the worker itself.
@@ -254,7 +254,7 @@ func CheckID(id string) error {
 		return errors.New("a worker needs an ID")
 	case len(id) > maxID:
 		return fmt.Errorf("the ID of a worker has %d bytes at most", maxID)
-	case id != claude.OneLine(id):
+	case id != text.OneLine(id):
 		return fmt.Errorf("%q cannot be the ID of a worker: it has a control character, a mark that reorders text, or spaces at an end or in a row", id)
 	}
 	return nil
@@ -425,8 +425,8 @@ func (s Store) read(file string) (Worker, error) {
 		return Worker{}, ErrNone
 	}
 	w.unknown = unknownIn(data, w)
-	w.Title, w.Note, w.State, w.Model = claude.OneLine(w.Title), claude.OneLine(w.Note), claude.OneLine(w.State), claude.OneLine(w.Model)
-	w.Parent.Session, w.Parent.Pane = claude.OneLine(w.Parent.Session), claude.OneLine(w.Parent.Pane)
+	w.Title, w.Note, w.State, w.Model = text.OneLine(w.Title), text.OneLine(w.Note), text.OneLine(w.State), text.OneLine(w.Model)
+	w.Parent.Session, w.Parent.Pane = text.OneLine(w.Parent.Session), text.OneLine(w.Parent.Pane)
 	return w, nil
 }
 

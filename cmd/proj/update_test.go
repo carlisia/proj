@@ -147,7 +147,7 @@ func updated(args ...string) (string, error) {
 	return out.String(), err
 }
 
-func text(t *testing.T, file string) string {
+func textOf(t *testing.T, file string) string {
 	t.Helper()
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -180,7 +180,7 @@ func TestUpdatePutsTheLatestReleaseInPlace(t *testing.T) {
 		!strings.Contains(out, "the /proj skill is not installed; to install it: proj skill setup") {
 		t.Errorf("update: %q, %v", out, err)
 	}
-	if text(t, file) != projOf(t, "v0.3.0") {
+	if textOf(t, file) != projOf(t, "v0.3.0") {
 		t.Error("the program is not that of the release")
 	}
 	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o700 {
@@ -268,7 +268,7 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 					t.Errorf("%q, %v; want %q", out, err, says)
 				}
 			}
-			if text(t, file) != projOf(t, "v0.2.0") || text(t, skillFile) != skillCopy()+"mine\n" {
+			if textOf(t, file) != projOf(t, "v0.2.0") || textOf(t, skillFile) != skillCopy()+"mine\n" {
 				t.Error("the program or the skill was changed")
 			}
 			alone(t, file)
@@ -297,7 +297,7 @@ func TestUpdateThatIsStoppedLeavesTheProgram(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "stopped\nnothing was changed") {
 		t.Errorf("stopped: %v", err)
 	}
-	if text(t, file) != projOf(t, "v0.2.0") {
+	if textOf(t, file) != projOf(t, "v0.2.0") {
 		t.Error("the program was changed")
 	}
 	alone(t, file)
@@ -317,7 +317,7 @@ func TestUpdateFollowsALinkAndKeepsIt(t *testing.T) {
 	if to, err := os.Readlink(link); err != nil || to != file {
 		t.Errorf("the link leads to %q, %v", to, err)
 	}
-	if text(t, file) != projOf(t, "v0.3.0") {
+	if textOf(t, file) != projOf(t, "v0.3.0") {
 		t.Error("the file behind the link was not updated")
 	}
 }
@@ -343,7 +343,7 @@ func TestUpdateLeavesTheProgramOfAPackageManager(t *testing.T) {
 			executable = func() (string, error) { return installed, nil }
 			out, err := updated()
 			if manager == "" {
-				if err != nil || !strings.Contains(out, "updated: "+installed) || text(t, installed) != projOf(t, "v0.3.0") {
+				if err != nil || !strings.Contains(out, "updated: "+installed) || textOf(t, installed) != projOf(t, "v0.3.0") {
 					t.Errorf("%q, %v", out, err)
 				}
 				return
@@ -351,7 +351,7 @@ func TestUpdateLeavesTheProgramOfAPackageManager(t *testing.T) {
 			if err != nil || !strings.Contains(out, "left alone: "+installed+" belongs to "+manager+";") || len(hub.asked) > 0 {
 				t.Errorf("%q, %v, asked for %v", out, err, hub.asked)
 			}
-			if text(t, installed) != projOf(t, "v0.2.0") {
+			if textOf(t, installed) != projOf(t, "v0.2.0") {
 				t.Error("the program was changed")
 			}
 		})
@@ -391,8 +391,8 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 				if (len(kept) == 1) != test.keeps {
 					t.Fatalf("kept %v", kept)
 				}
-				if test.keeps && (text(t, kept[0]) != test.before || !strings.Contains(out, kept[0])) {
-					t.Errorf("%s has %q; said %q", kept[0], text(t, kept[0]), out)
+				if test.keeps && (textOf(t, kept[0]) != test.before || !strings.Contains(out, kept[0])) {
+					t.Errorf("%s has %q; said %q", kept[0], textOf(t, kept[0]), out)
 				}
 			})
 		}
@@ -410,7 +410,7 @@ func TestUpdateReplacesItsOwnSkillWithoutACopy(t *testing.T) {
 	if out, err := updated(); err != nil || !strings.Contains(out, "updated the /proj skill") {
 		t.Errorf("%q, %v", out, err)
 	}
-	if text(t, file) != "next\n" {
+	if textOf(t, file) != "next\n" {
 		t.Error("the skill is not that of the new program")
 	}
 	alone(t, file)
@@ -425,7 +425,7 @@ func TestUpdateSaysWhenTheSkillIsLeftBehind(t *testing.T) {
 	if err == nil || !strings.Contains(out, "updated: "+file) || err.Error() != "the /proj skill was not updated: no room; to update it: proj skill setup" {
 		t.Errorf("%q, %v", out, err)
 	}
-	if text(t, skillFile) != skillCopy() {
+	if textOf(t, skillFile) != skillCopy() {
 		t.Error("the skill was changed")
 	}
 }

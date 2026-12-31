@@ -17,7 +17,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 func TestOpen(t *testing.T) {
@@ -47,7 +47,7 @@ func TestRenderFitsTheTerminal(t *testing.T) {
 		statuses[fmt.Sprintf("P-%03d no%03d is a project with a title of average length", i+1, i+1)] = "active"
 	}
 	m, _ := newBoard(t, statuses, Options{})
-	m.meet(map[string]rex.OpenSession{}, nil)
+	m.meet(map[string]sessions.OpenSession{}, nil)
 	for _, size := range [][2]int{{200, 50}, {120, 30}, {80, 24}, {30, 12}, {20, 8}} {
 		m = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for range 26 {
@@ -72,8 +72,8 @@ func TestPlainQuestionNeedsYou(t *testing.T) {
 		"done": "blocked", "idle": "blocked", "working": "working", "error": "error",
 	} {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-			Sessions: func() (map[string]rex.OpenSession, error) {
-				return map[string]rex.OpenSession{"s1": {State: state}}, nil
+			Sessions: func() (map[string]sessions.OpenSession, error) {
+				return map[string]sessions.OpenSession{"s1": {State: state}}, nil
 			},
 			Activity: func(string) claude.Activity {
 				return claude.Activity{Text: "Want the rest?", Asks: true}
@@ -97,8 +97,8 @@ func TestCommitReady(t *testing.T) {
 		"done": string(stateCommit), "idle": string(stateCommit), "": string(stateCommit), "working": "working", "blocked": "blocked",
 	} {
 		m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-			Sessions: func() (map[string]rex.OpenSession, error) {
-				return map[string]rex.OpenSession{"s1": {State: state}}, nil
+			Sessions: func() (map[string]sessions.OpenSession, error) {
+				return map[string]sessions.OpenSession{"s1": {State: state}}, nil
 			},
 			Activity: func(string) claude.Activity { return said },
 		})
@@ -112,8 +112,8 @@ func TestCommitReady(t *testing.T) {
 
 	made := false
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			return map[string]rex.OpenSession{"s1": {State: "done"}}, nil
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": {State: "done"}}, nil
 		},
 		Activity:  func(string) claude.Activity { return said },
 		Committed: func(c claude.Commit) bool { return made && c.Title == said.Commit.Title },
@@ -132,8 +132,8 @@ func TestCommitReady(t *testing.T) {
 	asks := said
 	asks.Asks = true
 	m, _ = newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			return map[string]rex.OpenSession{"s1": {State: "done"}, "s2": {State: "done"}}, nil
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": {State: "done"}, "s2": {State: "done"}}, nil
 		},
 		Activity: func(session string) claude.Activity {
 			return map[string]claude.Activity{"s1": said, "s2": asks}[session]
@@ -184,8 +184,8 @@ func TestCommitGoesBeforeTheQuestion(t *testing.T) {
 	state, made, did := "working", false, claude.Activity{}
 	var notices []string
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			return map[string]rex.OpenSession{"s1": {State: state, Label: "B1 - P-001 a"}}, nil
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": {State: state, Label: "B1 - P-001 a"}}, nil
 		},
 		Activity:  func(string) claude.Activity { return did },
 		Committed: func(claude.Commit) bool { return made },
@@ -257,8 +257,8 @@ func TestCommitWithoutATitle(t *testing.T) {
 	const said = "Both parts are ready to commit."
 	state, notice, titles := "working", Notice{}, []string{}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			return map[string]rex.OpenSession{"s1": {State: state, Label: "B1 - P-001 a"}}, nil
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": {State: state, Label: "B1 - P-001 a"}}, nil
 		},
 		Activity: func(string) claude.Activity {
 			return claude.Activity{Text: said, Commit: claude.Commit{Title: claude.Untitled}, Said: []string{said, "", "```", "git commit", "```"}}
@@ -297,17 +297,17 @@ func TestCommitWithoutATitle(t *testing.T) {
 // project is in the list of the sessions alone, until a project takes it.
 func TestProjectsHaveOnlyProjects(t *testing.T) {
 	var opened project.Project
-	sessions := map[string]rex.OpenSession{
+	open := map[string]sessions.OpenSession{
 		"s1": {State: "done"},
 		"s2": {State: "blocked", Label: "A2 - Fix the login", Message: "approve Bash: ls"},
 		"s3": {State: "working"},
 	}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return sessions, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return open, nil },
 		Open:     func(p project.Project, _ bool) (string, error) { opened = p; return "", nil },
 	})
 	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-001 a" })].Session = "s1"
-	m = update(m, sessionsMsg{sessions: sessions})
+	m = update(m, sessionsMsg{sessions: open})
 	// The list has the three sessions, and the one of no project that needs the user first.
 	if m.view != sessionsView || len(m.rows) != 3 || m.selected().Session != "s2" {
 		t.Fatalf("the board opens on view %d with %d rows and %+v selected", m.view, len(m.rows), m.selected())
@@ -372,7 +372,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 
 	// A project that takes the session has it on its card.
 	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-002 b" })].Session = "s2"
-	m = update(m, sessionsMsg{sessions: sessions})
+	m = update(m, sessionsMsg{sessions: open})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "A2") || !strings.Contains(out, "approve Bash: ls") || m.count(needsYou) != 1 {
 		t.Errorf("the card of the project that took the session, of %d that need you:\n%s", m.count(needsYou), out)
 	}
@@ -389,7 +389,7 @@ func TestOpensOnTheSessions(t *testing.T) {
 	opts := func(file string, once bool) Options {
 		return Options{
 			SeenFile: file, Once: once,
-			Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+			Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 			Open:     func(project.Project, bool) (string, error) { return "", nil },
 		}
 	}
@@ -405,13 +405,13 @@ func TestOpensOnTheSessions(t *testing.T) {
 		return m
 	}
 	// Five open sessions at rest, but for those in the states given.
-	at := func(states map[string]rex.OpenSession) sessionsMsg {
-		sessions := map[string]rex.OpenSession{}
+	at := func(states map[string]sessions.OpenSession) sessionsMsg {
+		open := map[string]sessions.OpenSession{}
 		for _, session := range []string{"s1", "s2", "s3", "s4", "s5"} {
-			sessions[session] = rex.OpenSession{State: "idle", Since: since}
+			open[session] = sessions.OpenSession{State: "idle", Since: since}
 		}
-		maps.Copy(sessions, states)
-		return sessionsMsg{sessions: sessions}
+		maps.Copy(open, states)
+		return sessionsMsg{sessions: open}
 	}
 	shown := func(m model) int { return len(slices.Concat(m.cards...)) }
 	// enter opens what is selected, and tells whether the board closes.
@@ -438,9 +438,9 @@ func TestOpensOnTheSessions(t *testing.T) {
 		{"none is at work", map[string]string{"s3": "done"}, "P-003 c"},
 		{"all are at rest", nil, "P-001 a"},
 	} {
-		states := map[string]rex.OpenSession{}
+		states := map[string]sessions.OpenSession{}
 		for session, state := range step.states {
-			states[session] = rex.OpenSession{State: state, Since: since}
+			states[session] = sessions.OpenSession{State: state, Since: since}
 		}
 		look := at(states)
 		if m := update(board("", false), look); !up(m, step.want) {
@@ -455,8 +455,8 @@ func TestOpensOnTheSessions(t *testing.T) {
 
 	// Without a session there is no list to come up on, and one that opens later leaves the
 	// view where it is. So does a look that comes after the user pressed a key.
-	busy := at(map[string]rex.OpenSession{"s2": {State: "blocked", Since: since}})
-	m := update(board("", false), sessionsMsg{sessions: map[string]rex.OpenSession{}})
+	busy := at(map[string]sessions.OpenSession{"s2": {State: "blocked", Since: since}})
+	m := update(board("", false), sessionsMsg{sessions: map[string]sessions.OpenSession{}})
 	if m.view != projectsView || m.filter != everything || shown(m) != 6 {
 		t.Errorf("no session open: opens on view %d with %d cards under filter %d", m.view, shown(m), m.filter)
 	}
@@ -473,14 +473,14 @@ func TestOpensOnTheSessions(t *testing.T) {
 	// A board that cannot look at the sessions has its projects alone.
 	bare, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	bare.all[0].Session = "s1"
-	if bare = update(bare, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked"}}}); bare.view != projectsView || bare.filter != everything {
+	if bare = update(bare, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked"}}}); bare.view != projectsView || bare.filter != everything {
 		t.Errorf("a board without a look at the sessions opens on view %d, under filter %d", bare.view, bare.filter)
 	}
 
 	// The board that floats opens on the unread session, and closes when it opens it. The next
 	// one is a new board, which finds that session at rest with the other four.
 	look := func(tabUp bool) sessionsMsg {
-		return at(map[string]rex.OpenSession{"s3": {State: "done", Since: since, Active: tabUp}})
+		return at(map[string]sessions.OpenSession{"s3": {State: "done", Since: since, Active: tabUp}})
 	}
 	file := filepath.Join(t.TempDir(), "seen.json")
 	m = update(board(file, true), look(false))
@@ -507,7 +507,7 @@ func TestFind(t *testing.T) {
 		"P-002 Two gardens": "", "P-012 Rust 2 notes": "backlog", "P-020 Garden shed": "active", "P-021 Bread": "active",
 	}, Options{Open: func(p project.Project, _ bool) (string, error) { opened = p.Name; return "", nil }})
 	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return p.Name == "P-021 Bread" })].Session = "s"
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s": {State: "working"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s": {State: "working"}}})
 	if m.setFilter(working); len(slices.Concat(m.cards...)) != 1 {
 		t.Fatal("the session at work is not alone under its filter")
 	}
@@ -561,21 +561,21 @@ func TestFooterNamesThePickedCard(t *testing.T) {
 }
 
 func TestTellsTheTerminalWhenSomethingNeedsYou(t *testing.T) {
-	sessions := map[string]rex.OpenSession{"s1": {State: "working"}}
+	open := map[string]sessions.OpenSession{"s1": {State: "working"}}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return sessions, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return open, nil },
 	})
 	m.all[0].Session = "s1"
-	m = update(m, sessionsMsg{sessions: sessions})
+	m = update(m, sessionsMsg{sessions: open})
 	if m.reported != "\x1b]7501;state=idle:app=proj\x1b\\" {
 		t.Errorf("at work, the board reports %q", m.reported)
 	}
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked"}}})
 	want := "\x1b]7501;state=blocked:kind=question:app=proj:msg=" + base64.StdEncoding.EncodeToString([]byte("1 need you")) + "\x1b\\"
 	if m.reported != want {
 		t.Errorf("with a session that needs you, the board reports %q", m.reported)
 	}
-	if m = update(m, sessionsMsg{sessions: sessions}); m.reported != "\x1b]7501;state=idle:app=proj\x1b\\" {
+	if m = update(m, sessionsMsg{sessions: open}); m.reported != "\x1b]7501;state=idle:app=proj\x1b\\" {
 		t.Errorf("at work again, the board reports %q", m.reported)
 	}
 
@@ -589,7 +589,7 @@ func TestTellsTheTerminalWhenSomethingNeedsYou(t *testing.T) {
 func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
 	var got []Notice
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Notify:   func(n Notice) error { got = append(got, n); return nil },
 	})
 	for i := range m.all {
@@ -597,11 +597,11 @@ func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
 	}
 	// send gives the board a look at the sessions, and runs the notices it then asks for.
 	send := func(states map[string]string) {
-		sessions := map[string]rex.OpenSession{}
+		open := map[string]sessions.OpenSession{}
 		for session, state := range states {
-			sessions[session] = rex.OpenSession{State: state, Message: "approve Bash: ls"}
+			open[session] = sessions.OpenSession{State: state, Message: "approve Bash: ls"}
 		}
-		m.meet(sessions, nil)
+		m.meet(open, nil)
 		got = nil
 		cmd := m.notify()
 		if cmd == nil {
@@ -646,15 +646,15 @@ func TestNotifiesWhenASessionStartsToNeedYou(t *testing.T) {
 func TestNoNoticeForTheTabInFront(t *testing.T) {
 	var got []string
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Notify:   func(n Notice) error { got = append(got, fmt.Sprintf("%s %d", n.Name, n.Count)); return nil },
 	})
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
 	// look gives the board the sessions, and returns the notices that it then gives.
-	look := func(s1, s2 rex.OpenSession) []string {
-		m.meet(map[string]rex.OpenSession{"s1": s1, "s2": s2}, nil)
+	look := func(s1, s2 sessions.OpenSession) []string {
+		m.meet(map[string]sessions.OpenSession{"s1": s1, "s2": s2}, nil)
 		got = nil
 		if cmd := m.notify(); cmd != nil {
 			switch msg := cmd().(type) {
@@ -669,13 +669,13 @@ func TestNoNoticeForTheTabInFront(t *testing.T) {
 		slices.Sort(got)
 		return got
 	}
-	works, asks := rex.OpenSession{State: "working"}, rex.OpenSession{State: "blocked"}
-	front := rex.OpenSession{State: "blocked", Active: true, Front: true}
+	works, asks := sessions.OpenSession{State: "working"}, sessions.OpenSession{State: "blocked"}
+	front := sessions.OpenSession{State: "blocked", Active: true, Front: true}
 	// A tab that is up in a session that no app shows is not in front.
-	unwatched := rex.OpenSession{State: "blocked", Active: true}
+	unwatched := sessions.OpenSession{State: "blocked", Active: true}
 	for _, step := range []struct {
 		what   string
-		s1, s2 rex.OpenSession
+		s1, s2 sessions.OpenSession
 		want   []string
 	}{
 		{"the board comes up", works, works, nil},
@@ -687,9 +687,9 @@ func TestNoNoticeForTheTabInFront(t *testing.T) {
 		{"and leaves again", asks, asks, nil},
 		{"both are answered", works, works, nil},
 		{"one asks where no app looks", unwatched, works, []string{"P-001 a 1"}},
-		{"it fails in front", rex.OpenSession{State: "error", Front: true}, works, nil},
-		{"and offers a commit there", rex.OpenSession{State: string(stateCommit), Front: true}, works, nil},
-		{"which it then leaves", rex.OpenSession{State: string(stateCommit)}, works, []string{"P-001 a 1"}},
+		{"it fails in front", sessions.OpenSession{State: "error", Front: true}, works, nil},
+		{"and offers a commit there", sessions.OpenSession{State: string(stateCommit), Front: true}, works, nil},
+		{"which it then leaves", sessions.OpenSession{State: string(stateCommit)}, works, []string{"P-001 a 1"}},
 	} {
 		if got := look(step.s1, step.s2); !slices.Equal(got, step.want) {
 			t.Errorf("%s: notices %v, want %v", step.what, got, step.want)
@@ -713,12 +713,12 @@ func helpBoards(t *testing.T) map[string]model {
 	t.Helper()
 	list, _ := listBoard(t)
 	projects, _ := filedBoard(t, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 	}, "personal/P-001 a", "work/P-001 b")
 	for i := range projects.all {
 		projects.all[i].Session = "s1"
 	}
-	projects = onProjects(update(projects, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}}}))
+	projects = onProjects(update(projects, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "ok?"}}}))
 	return map[string]model{"sessions": list, "projects": projects}
 }
 
@@ -783,7 +783,7 @@ func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
 	boards["sessions, cleared"] = press(boards["sessions"], clearKey)
 	boards["sessions, nothing to clear"] = press(boards["sessions"], lastKey)
 	boards["projects, cleared"] = press(boards["projects"], clearKey)
-	idle := update(boards["projects"], sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "idle"}}})
+	idle := update(boards["projects"], sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "idle"}}})
 	boards["projects, nothing to clear"] = idle
 	one, _ := filedBoard(t, openIn("a"), "P-001 a")
 	boards["projects of no category"] = onProjects(update(one, one.loadSessions()()))
@@ -878,7 +878,7 @@ func TestLongMessageShowsItsEnd(t *testing.T) {
 func TestLowTerminalNamesTheFilter(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{})
 	m.all[0].Session = "s1"
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "working"}}})
 	m.setFilter(working)
 	m = update(m, tea.WindowSizeMsg{Width: 60, Height: minChipsHeight - 1})
 	if out := ansi.Strip(m.render()); !strings.Contains(out, "only * working 1") {
@@ -897,7 +897,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 		return quit
 	}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Open: func(p project.Project, fresh bool) (string, error) {
 			opened = append(opened, fmt.Sprintf("%s %v", p.Name, fresh))
 			return "", nil
@@ -906,7 +906,7 @@ func TestClickOnAHintPressesItsKey(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = onProjects(update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}))
+	m = onProjects(update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}))
 	m = withCheckpoints(m)
 	// at returns where a hint starts on the help line, and how wide it is.
 	at := func(m model, text string) (x, width int) {
@@ -1094,12 +1094,14 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 		"unread, with no worker": {"done", said, "done"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			session := rex.OpenSession{State: tt.state, Workers: workers}
+			session := sessions.OpenSession{State: tt.state, Workers: workers}
 			if name == "unread, with no worker" {
 				session.Workers = nil
 			}
 			m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-				Sessions: func() (map[string]rex.OpenSession, error) { return map[string]rex.OpenSession{"s1": session}, nil },
+				Sessions: func() (map[string]sessions.OpenSession, error) {
+					return map[string]sessions.OpenSession{"s1": session}, nil
+				},
 				Activity: func(string) claude.Activity { return tt.did },
 			})
 			m.all[0].Session = "s1"
@@ -1136,7 +1138,7 @@ func TestWorkersKeepASessionAtWork(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "working", Workers: workers[:2]}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "working", Workers: workers[:2]}}})
 	card := ansi.Strip(m.render())
 	if !strings.Contains(card, workerMark+"npm run dev") || !strings.Contains(card, workerMark+"go test ./...") {
 		t.Errorf("two workers have a line each:\n%s", card)
@@ -1158,7 +1160,7 @@ func TestFindSearchesOpenSessions(t *testing.T) {
 		}
 	}
 	m = update(m, sessionsMsg{
-		sessions: map[string]rex.OpenSession{
+		sessions: map[string]sessions.OpenSession{
 			"s1":   {State: "done", Label: "K1 - Newsletter form"},
 			"s2":   {State: "blocked", Message: "approve Bash: go test ./oven"},
 			"s3":   {State: "working", Workers: atWork("npm run dev")},
@@ -1364,7 +1366,7 @@ func TestNeedsYouKeyLeadsToTheList(t *testing.T) {
 // nobody does. The first look then selects the first of them, as the key asks for.
 func TestNeedsYouKeyBeforeTheFirstLook(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 Garden shed": "active", "P-002 Bread": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 	})
 	m = update(m, tea.KeyPressMsg{Code: 'j', Text: "j"})
 	if m = update(m, tea.KeyPressMsg{Code: 'n', Text: "n"}); m.message != "" {
@@ -1380,8 +1382,8 @@ func TestNeedsYouKeyBeforeTheFirstLook(t *testing.T) {
 		}
 	}
 	for name, look := range map[string]sessionsMsg{
-		"no session":       {sessions: map[string]rex.OpenSession{}},
-		"one that is idle": {sessions: map[string]rex.OpenSession{"s": {State: "idle", Label: "A1 - tax forms"}}},
+		"no session":       {sessions: map[string]sessions.OpenSession{}},
+		"one that is idle": {sessions: map[string]sessions.OpenSession{"s": {State: "idle", Label: "A1 - tax forms"}}},
 	} {
 		if got := update(m, look); got.message != nothingNeedsYou {
 			t.Errorf("%s: the first look has the board say %q", name, got.message)

@@ -11,14 +11,14 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // noticeBoard is a board with P-001 and P-002, whose sessions are s1 and s2. A test says what is
 // open and what Claude did last, and has the board look.
 type noticeBoard struct {
 	m     model
-	open  map[string]rex.OpenSession
+	open  map[string]sessions.OpenSession
 	did   map[string]claude.Activity
 	slow  func() // what happens while Rex answers, or nil
 	given int    // how often the command of a notice ran
@@ -27,7 +27,7 @@ type noticeBoard struct {
 
 func newNoticeBoard(t *testing.T, opts Options) *noticeBoard {
 	b := &noticeBoard{did: map[string]claude.Activity{}}
-	opts.Sessions = func() (map[string]rex.OpenSession, error) {
+	opts.Sessions = func() (map[string]sessions.OpenSession, error) {
 		found := maps.Clone(b.open)
 		if b.slow != nil {
 			b.slow()
@@ -45,21 +45,21 @@ func newNoticeBoard(t *testing.T, opts Options) *noticeBoard {
 
 // asks has the board look at what is open, and returns the command of the notice that it then
 // gives, or nil.
-func (b *noticeBoard) asks(open map[string]rex.OpenSession) tea.Cmd {
+func (b *noticeBoard) asks(open map[string]sessions.OpenSession) tea.Cmd {
 	b.open = open
 	b.m, _ = b.m.handle(b.m.loadSessions()())
 	return b.m.notify()
 }
 
 // look is asks for a command that answers at once.
-func (b *noticeBoard) look(open map[string]rex.OpenSession) {
+func (b *noticeBoard) look(open map[string]sessions.OpenSession) {
 	if give := b.asks(open); give != nil {
 		b.m, _ = b.m.handle(give())
 	}
 }
 
-func only(state string, since time.Time) map[string]rex.OpenSession {
-	return map[string]rex.OpenSession{"s1": {State: state, Since: since}}
+func only(state string, since time.Time) map[string]sessions.OpenSession {
+	return map[string]sessions.OpenSession{"s1": {State: state, Since: since}}
 }
 
 // A look that misses a session, or what it said, does not make what it needs new. What it needs
@@ -70,10 +70,10 @@ func TestALookThatMissesASessionGivesNoSecondNotice(t *testing.T) {
 	for what, tt := range map[string]struct {
 		state string
 		did   claude.Activity
-		less  map[string]rex.OpenSession
+		less  map[string]sessions.OpenSession
 	}{
-		"no state could be read":    {"blocked", claude.Activity{}, map[string]rex.OpenSession{"s1": {}}},
-		"none is listed":            {"blocked", claude.Activity{}, map[string]rex.OpenSession{}},
+		"no state could be read":    {"blocked", claude.Activity{}, map[string]sessions.OpenSession{"s1": {}}},
+		"none is listed":            {"blocked", claude.Activity{}, map[string]sessions.OpenSession{}},
 		"no question could be read": {"done", question, only("done", at)},
 		"no commit could be read":   {"done", claude.Activity{Commit: claude.Commit{Title: "fix: One"}}, only("done", at)},
 	} {
@@ -147,19 +147,19 @@ func TestALateAnswerIsOfItsOwnNotice(t *testing.T) {
 func TestALateLookKeepsAClearing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	at := time.Now().Add(-time.Hour)
-	for what, before := range map[string]rex.OpenSession{
+	for what, before := range map[string]sessions.OpenSession{
 		"it was at work":    {State: "working", Since: at},
 		"it asked another":  {State: "blocked", Message: "one?", Since: at},
 		"its turn was over": {State: "done", Since: at},
 	} {
 		file := filepath.Join(t.TempDir(), "seen.json")
 		slow, other := newNoticeBoard(t, Options{SeenFile: file}), newNoticeBoard(t, Options{SeenFile: file})
-		now := map[string]rex.OpenSession{"s1": {State: "blocked", Message: "two?", Since: at.Add(time.Minute)}}
+		now := map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "two?", Since: at.Add(time.Minute)}}
 		slow.slow = func() {
 			other.look(now)
 			other.m = press(onProjects(other.m), clearKey)
 		}
-		slow.look(map[string]rex.OpenSession{"s1": before})
+		slow.look(map[string]sessions.OpenSession{"s1": before})
 		slow.slow = nil
 		if other.look(now); !other.m.looked["s1"].cleared {
 			t.Errorf("a look from when %s took the clearing back", what)
@@ -199,13 +199,13 @@ func TestTheBoardClosesOnceAllIsOpened(t *testing.T) {
 // The other one then goes by the ID of the session, and still waits for the same thing.
 func TestClosingATwinGivesNoSecondNotice(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
-	first := rex.OpenSession{Pane: "b1", Claude: "s1", State: "idle", Since: at}
-	other := rex.OpenSession{Pane: "b2", Claude: "s1", State: "working", Since: at}
+	first := sessions.OpenSession{Pane: "b1", Claude: "s1", State: "idle", Since: at}
+	other := sessions.OpenSession{Pane: "b2", Claude: "s1", State: "working", Since: at}
 	b := newNoticeBoard(t, Options{})
-	b.look(map[string]rex.OpenSession{"s1": first, "b2": other})
+	b.look(map[string]sessions.OpenSession{"s1": first, "b2": other})
 	other.State, other.Message, other.Since = "blocked", "approve Bash: ls", at.Add(time.Minute)
-	b.look(map[string]rex.OpenSession{"s1": first, "b2": other})
-	if b.look(map[string]rex.OpenSession{"s1": other}); b.given != 1 {
+	b.look(map[string]sessions.OpenSession{"s1": first, "b2": other})
+	if b.look(map[string]sessions.OpenSession{"s1": other}); b.given != 1 {
 		t.Errorf("there are %d notices for one approval, want 1", b.given)
 	}
 }
@@ -236,7 +236,7 @@ func TestANoticeForAnotherBoardStaysDue(t *testing.T) {
 // Two boards that look at their own times have one ID for a need, and another one for the next.
 func TestBoardsAgreeOnTheIDOfANotice(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
-	id := func(open map[string]rex.OpenSession, did claude.Activity) string {
+	id := func(open map[string]sessions.OpenSession, did claude.Activity) string {
 		b := newNoticeBoard(t, Options{})
 		b.did["s1"] = did
 		b.look(open)

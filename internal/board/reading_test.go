@@ -9,27 +9,27 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The sessions are read side by side, by the look and for the order of the cards, and no more of
 // them at a time than readers.
 func TestSessionsAreReadSideBySide(t *testing.T) {
-	const sessions = 3 * readers
+	const many = 3 * readers
 	var now, most, calls atomic.Int32
 	full, late := make(chan struct{}), make(chan struct{})
 	time.AfterFunc(10*time.Second, func() { close(late) })
 	opts := Options{
 		Load: func() (all []project.Project, _ error) {
-			for n := range sessions {
+			for n := range many {
 				all = append(all, project.Project{Name: fmt.Sprintf("P-%d", n), Session: fmt.Sprintf("s%d", n), Status: project.Active})
 			}
 			return all, nil
 		},
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			open := map[string]rex.OpenSession{}
-			for n := range sessions {
-				open[fmt.Sprintf("s%d", n)] = rex.OpenSession{State: "idle"}
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			open := map[string]sessions.OpenSession{}
+			for n := range many {
+				open[fmt.Sprintf("s%d", n)] = sessions.OpenSession{State: "idle"}
 			}
 			return open, nil
 		},
@@ -64,16 +64,16 @@ func TestSessionsAreReadSideBySide(t *testing.T) {
 					t.Errorf("session %s has what %s did", id, did.Text)
 				}
 			}
-			if len(got.did) != sessions {
-				t.Errorf("%d sessions, want %d", len(got.did), sessions)
+			if len(got.did) != many {
+				t.Errorf("%d sessions, want %d", len(got.did), many)
 			}
 		case projectsMsg:
-			if len(got.said) != sessions {
-				t.Errorf("%d sessions, want %d", len(got.said), sessions)
+			if len(got.said) != many {
+				t.Errorf("%d sessions, want %d", len(got.said), many)
 			}
 		}
-		if most.Load() != readers || calls.Load() != sessions {
-			t.Errorf("%s: %d reads, up to %d at a time; want %d, and %d", name, calls.Load(), most.Load(), sessions, readers)
+		if most.Load() != readers || calls.Load() != many {
+			t.Errorf("%s: %d reads, up to %d at a time; want %d, and %d", name, calls.Load(), most.Load(), many, readers)
 		}
 	}
 }
@@ -83,12 +83,12 @@ func TestCommitsAreAskedAboutSideBySide(t *testing.T) {
 	const offers = 10
 	var asked atomic.Int32
 	all := make(chan struct{})
-	open := map[string]rex.OpenSession{"works": {State: "working"}, "says": {State: "done"}}
+	open := map[string]sessions.OpenSession{"works": {State: "working"}, "says": {State: "done"}}
 	for n := range offers {
-		open[fmt.Sprint("s", n)] = rex.OpenSession{State: "done"}
+		open[fmt.Sprint("s", n)] = sessions.OpenSession{State: "done"}
 	}
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return maps.Clone(open), nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return maps.Clone(open), nil },
 		Activity: func(id string) claude.Activity {
 			if id == "says" {
 				return claude.Activity{Text: "It is done."}

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 const old = "11111111-1111-1111-1111-111111111111"
@@ -85,7 +85,7 @@ func fakeRex(args []string, out io.Writer) int {
 		for _, pane := range names("panes") {
 			state, _ := os.ReadFile(filepath.Join(dir, "panes", pane))
 			records := []map[string]string{{"effective_app": "claude-code", "state": string(state)}}
-			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "window_id": "w-" + pane, "here": true, "records": records})
+			panes = append(panes, map[string]any{"resumes": pane, "block_id": pane, "session_id": "s1", "window_id": "w-" + pane, "here": true, "records": records})
 		}
 		answer = map[string]any{"sessions": 1, "panes": panes}
 		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
@@ -232,7 +232,7 @@ func (w *world) load(dir string) project.Project {
 // open opens a project. When that succeeds, the app has to show the tab with the focus.
 func (w *world) open(p project.Project, fresh bool) error {
 	w.t.Helper()
-	err := open(io.Discard, rex.OpenSessions, p, fresh)
+	err := open(io.Discard, sessions.OpenSessions, p, fresh)
 	_, noApp := os.Stat(filepath.Join(w.fake, "no app"))
 	if active := w.read("active"); err == nil && noApp != nil && (active == "" || w.read("screen") != active) {
 		w.t.Errorf("the app shows %q while %q has the focus", w.read("screen"), active)

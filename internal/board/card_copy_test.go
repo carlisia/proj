@@ -12,7 +12,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // copyCards is everyState with a clipboard of its own, and what is on that.
@@ -112,7 +112,7 @@ func TestACopyFromANarrowCard(t *testing.T) {
 	m, clipboard, _ := copyCards(t)
 	since := time.Now().Add(-5 * time.Minute)
 	m = update(m, sessionsMsg{
-		sessions: map[string]rex.OpenSession{"s006": {Label: "B2 - work", State: "working", Since: since}},
+		sessions: map[string]sessions.OpenSession{"s006": {Label: "B2 - work", State: "working", Since: since}},
 		did:      map[string]claude.Activity{"s006": {Text: said, Dir: "/code/bread", Branch: "main"}},
 	})
 	for i := range m.all {
@@ -247,9 +247,9 @@ func TestALookDuringADragOnACard(t *testing.T) {
 		was := selected(held)
 		rows := strings.Split(body(held), "\n")
 
-		next := map[string]rex.OpenSession{"s001": {Label: "A1 - ask", State: "working", Since: time.Now()}}
+		next := map[string]sessions.OpenSession{"s001": {Label: "A1 - ask", State: "working", Since: time.Now()}}
 		for i := range 8 {
-			next[fmt.Sprintf("s%03d", i+2)] = rex.OpenSession{Label: fmt.Sprintf("C%d - other", i), State: "blocked", Message: "Now what?", Since: time.Now()}
+			next[fmt.Sprintf("s%03d", i+2)] = sessions.OpenSession{Label: fmt.Sprintf("C%d - other", i), State: "blocked", Message: "Now what?", Since: time.Now()}
 		}
 		after := update(held, sessionsMsg{sessions: next})
 		after.report("something else\nin the footer\nof the board\nat length", nil)
@@ -283,7 +283,7 @@ func TestAPressOnACardEndsTheQuestion(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[2:5]
 	}
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s005": {State: "idle"}, "s004": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s005": {State: "idle"}, "s004": {State: "idle"}}})
 	m = press(clickOn(t, m, "kiln"), inactiveKey)
 	if m.aimed.key == "" {
 		t.Fatal("nothing is asked")

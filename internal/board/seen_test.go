@@ -13,7 +13,7 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // A session whose turn is over has news until the user has gone to its tab, and none after.
@@ -27,7 +27,7 @@ func TestFinishedTurnsIdleOnceSeen(t *testing.T) {
 	}
 	at := time.Now().Add(-time.Hour)
 	look := func(m model, state string, active bool, since time.Time) (model, string) {
-		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: state, Active: active, Since: since}}})
+		m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: state, Active: active, Since: since}}})
 		out := ansi.Strip(m.renderCard(m.all[0], 40, false))
 		for _, badge := range []string{"+ unread", "o idle", "* working"} {
 			if strings.Contains(out, badge) {
@@ -71,10 +71,10 @@ func TestOpeningFromTheBoardSeesIt(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active"}, Options{})
 	m.all[0].Session = "s1"
 	m.place(m.all)
-	sessions := map[string]rex.OpenSession{"s1": {State: "done", Active: true}}
-	m = update(m, sessionsMsg{sessions: sessions})
+	open := map[string]sessions.OpenSession{"s1": {State: "done", Active: true}}
+	m = update(m, sessionsMsg{sessions: open})
 	m = update(m, openedMsg{key: key(m.all[0])})
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Active: true}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "done", Active: true}}})
 	if out := ansi.Strip(m.renderCard(m.all[0], 40, false)); !strings.Contains(out, "o idle") {
 		t.Errorf("the session still has news after it was opened:\n%s", out)
 	}
@@ -86,7 +86,7 @@ func TestFinishedFilter(t *testing.T) {
 	for i := range m.all {
 		m.all[i].Session = "s" + m.all[i].Name[4:5]
 	}
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done"}, "s2": {State: "idle"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "done"}, "s2": {State: "idle"}}})
 	m.setFilter(unread)
 	out := ansi.Strip(m.render())
 	if !strings.Contains(out, " + unread 1 ") || !strings.Contains(out, "news") || strings.Contains(out, "rests") || strings.Contains(out, "closed") {
@@ -105,7 +105,7 @@ func TestSessionIsIdleOnceItsCommitIsMade(t *testing.T) {
 		{string(stateCommit), "$ commit ready"},
 		{"done", "o idle"},
 	} {
-		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: step.state, Since: at}}})
+		m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: step.state, Since: at}}})
 		if out := ansi.Strip(m.renderCard(m.all[0], 40, false)); !strings.Contains(out, step.want) {
 			t.Errorf("as %s, the card lacks %q:\n%s", step.state, step.want, out)
 		}
@@ -138,13 +138,13 @@ func clearBoard(t *testing.T, opts Options) (model, func(m model, name string) m
 // user. It needs the user again once its session reports something new.
 func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
-	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
+	opts := Options{SeenFile: file, Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }}
 	m, pick := clearBoard(t, opts)
 	at := time.Now().Add(-time.Hour)
-	asks := rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at}
-	other := rex.OpenSession{State: "blocked", Kind: "question", Message: "Which color?", Since: at}
-	look := func(m model, s1 rex.OpenSession) model {
-		return update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": s1, "s2": other}})
+	asks := sessions.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at}
+	other := sessions.OpenSession{State: "blocked", Kind: "question", Message: "Which color?", Since: at}
+	look := func(m model, s1 sessions.OpenSession) model {
+		return update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": s1, "s2": other}})
 	}
 	m = pick(onProjects(look(m, asks)), "P-001 a")
 	if help := m.help(); !strings.Contains(help, clearKey+" clear") {
@@ -192,7 +192,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	idles("on a second board", second)
 
 	// Each of these is something new from the session, and ends the clearing.
-	for what, now := range map[string]rex.OpenSession{
+	for what, now := range map[string]sessions.OpenSession{
 		"a later report":  {State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at.Add(time.Minute)},
 		"another message": {State: "blocked", Kind: "permission", Message: "approve Bash: rm", Since: at},
 		"another kind":    {State: "blocked", Kind: "question", Message: "approve Bash: ls", Since: at},
@@ -212,7 +212,7 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 	}
 	// A turn in between ends it too, even when the session then asks the same thing.
 	m = press(pick(look(m, asks), "P-001 a"), clearKey)
-	m = look(m, rex.OpenSession{State: "working", Since: at})
+	m = look(m, sessions.OpenSession{State: "working", Since: at})
 	if m = look(m, asks); m.count(needsYou) != 2 {
 		t.Errorf("after a turn, %d need you", m.count(needsYou))
 	}
@@ -222,10 +222,10 @@ func TestClearedCardRestsUntilItsSessionSaysSomethingNew(t *testing.T) {
 // board that knows of it puts it on file again, for the others.
 func TestClearingOutlastsItsFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "proj", "seen.json")
-	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
-	asks := rex.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: time.Now().Add(-time.Hour)}
+	opts := Options{SeenFile: file, Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }}
+	asks := sessions.OpenSession{State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: time.Now().Add(-time.Hour)}
 	look := func(m model) model {
-		return update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": asks}})
+		return update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": asks}})
 	}
 	m, pick := clearBoard(t, opts)
 	m = press(pick(onProjects(look(m)), "P-001 a"), clearKey)
@@ -244,10 +244,10 @@ func TestClearingOutlastsItsFile(t *testing.T) {
 // there. A notice that the board gives is in retries until its command has answered.
 func TestClearKeyTakesAClearingBack(t *testing.T) {
 	m, pick := clearBoard(t, Options{
-		Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 		Notify:   func(Notice) error { return nil },
 	})
-	look := sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}
+	look := sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "working"}}}
 	m = pick(update(m, look), "P-001 a")
 	for _, step := range []struct{ badge, said string }{
 		{"+ unread", "cleared"},
@@ -263,7 +263,7 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 		}
 	}
 	// A session that starts to need the user by itself does get one.
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "blocked", Message: "ok?"}, "s2": {State: "blocked"}}})
 	if _, gave := m.retries["s2/blocked"]; !gave {
 		t.Errorf("a session that needs you gave no notice: %+v", m.retries)
 	}
@@ -274,7 +274,7 @@ func TestClearKeyTakesAClearingBack(t *testing.T) {
 func TestTheClearKeyLeavesOtherStatesAlone(t *testing.T) {
 	for state, why := range map[state]string{"error": "failed", "working": "is working", "": "gives no report", "paused": "gives no report"} {
 		m, pick := clearBoard(t, Options{})
-		m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: string(state), Message: "fix: Say why"}}})
+		m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: string(state), Message: "fix: Say why"}}})
 		m = pick(m, "P-001 a")
 		if help := m.help(); strings.Contains(help, clearKey+" ") {
 			t.Errorf("as %q, the keys read %q", state, help)
@@ -298,8 +298,8 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	said := claude.Activity{Text: "Want the rest?", Asks: true}
 	opts := Options{
-		Sessions: func() (map[string]rex.OpenSession, error) {
-			return map[string]rex.OpenSession{"s1": {State: "done", Since: at}}, nil
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			return map[string]sessions.OpenSession{"s1": {State: "done", Since: at}}, nil
 		},
 		Activity: func(string) claude.Activity { return said },
 		Open:     func(p project.Project, _ bool) (string, error) { opened = append(opened, p.Name); return "", nil },
@@ -340,11 +340,11 @@ func TestClearedCardOpensAndAHeardQuestionClears(t *testing.T) {
 // the user has left that tab and come back.
 func TestClearedCardStaysIdleWhereverTheUserIs(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "seen.json")
-	opts := Options{SeenFile: file, Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil }}
+	opts := Options{SeenFile: file, Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil }}
 	m, pick := clearBoard(t, opts)
 	at := time.Now().Add(-time.Hour)
 	look := func(m model, active bool) model {
-		return update(m, sessionsMsg{sessions: map[string]rex.OpenSession{
+		return update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{
 			"s1": {State: "blocked", Kind: "permission", Message: "approve Bash: ls", Since: at, Active: active},
 		}})
 	}
@@ -397,7 +397,7 @@ func TestUnknownFieldsOfTheSeenFileAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, pick := clearBoard(t, Options{SeenFile: file})
-	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Since: at}, "s2": {State: "done", Since: at}}})
+	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s1": {State: "done", Since: at}, "s2": {State: "done", Since: at}}})
 	m = update(m, openedMsg{key: key(m.all[0])})
 	press(pick(m, "P-002 b"), clearKey)
 	all := seenRecords(t, file)

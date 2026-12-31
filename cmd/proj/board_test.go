@@ -18,6 +18,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/board"
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
@@ -607,7 +608,7 @@ func TestOneBoardGivesTheNoticesAfterTheLockIsGone(t *testing.T) {
 }
 
 // workersOn says what the board is given: each session's workers as "session: name state note".
-func workersOn(store worker.Store, sessions map[string]rex.OpenSession) string {
+func workersOn(store worker.Store, sessions map[string]sessions.OpenSession) string {
 	var all []string
 	found, _ := withWorkers(store, sessions)
 	for session, open := range found {
@@ -638,23 +639,23 @@ func TestBoardGetsReportedWorkers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sessions := map[string]rex.OpenSession{
-		"s1": {Pane: "block:b1", PID: nobody, State: "done", Workers: []rex.Worker{{Name: "npm run dev", State: "working"}}},
+	open := map[string]sessions.OpenSession{
+		"s1": {Pane: "block:b1", PID: nobody, State: "done", Workers: []sessions.Worker{{Name: "npm run dev", State: "working"}}},
 		"s2": {Pane: "block:b2", PID: another, State: "done"},
 	}
-	got, err := withWorkers(store, sessions)
+	got, err := withWorkers(store, open)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A worker has the time that it was reported at, whatever its state is. What Claude
 	// Code runs has the time that Rex gave it, which here is none.
-	want := []rex.Worker{
+	want := []sessions.Worker{
 		{Name: "npm run dev", State: "working"},
 		{Name: "api tests", State: "working", Since: at},
 		{Name: "fm/docs", State: "blocked", Note: "approve Bash: git push", Since: at.Add(time.Second)},
 		{Name: "fm/idle", State: "idle", Since: at.Add(2 * time.Second)},
 	}
-	same := func(a, b rex.Worker) bool {
+	same := func(a, b sessions.Worker) bool {
 		return a.Name == b.Name && a.State == b.State && a.Note == b.Note && a.Since.Equal(b.Since)
 	}
 	if !slices.EqualFunc(got["s1"].Workers, want, same) {
@@ -667,7 +668,7 @@ func TestBoardGetsReportedWorkers(t *testing.T) {
 		t.Errorf("%d at work and %d that wait", got["s1"].Count("working"), got["s1"].Count("blocked"))
 	}
 	// The worker of the closed session stays on record for when the session is back.
-	if on := workersOn(store, map[string]rex.OpenSession{"s9": {Pane: "block:b7", PID: nobody}}); on != "s9: closed working" {
+	if on := workersOn(store, map[string]sessions.OpenSession{"s9": {Pane: "block:b7", PID: nobody}}); on != "s9: closed working" {
 		t.Errorf("after its session was resumed: %s", on)
 	}
 	if on := workersOn(store, nil); on != "" {
@@ -685,24 +686,24 @@ func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	onPane := func(block string, pid int) rex.OpenSession {
-		return rex.OpenSession{Pane: "block:" + block, PID: pid, State: "done"}
+	onPane := func(block string, pid int) sessions.OpenSession {
+		return sessions.OpenSession{Pane: "block:" + block, PID: pid, State: "done"}
 	}
 	put("w", worker.Parent{Session: "s1", Pane: "b1", PID: nobody})
 	for _, step := range []struct {
 		name     string
-		sessions map[string]rex.OpenSession
+		sessions map[string]sessions.OpenSession
 		want     string
 	}{
-		{"reported", map[string]rex.OpenSession{"s1": onPane("b1", nobody)}, "s1: w working"},
-		{"cleared: another session ID", map[string]rex.OpenSession{"s2": onPane("b1", nobody)}, "s2: w working"},
-		{"closed", map[string]rex.OpenSession{"s8": onPane("b8", 1)}, ""},
+		{"reported", map[string]sessions.OpenSession{"s1": onPane("b1", nobody)}, "s1: w working"},
+		{"cleared: another session ID", map[string]sessions.OpenSession{"s2": onPane("b1", nobody)}, "s2: w working"},
+		{"closed", map[string]sessions.OpenSession{"s8": onPane("b8", 1)}, ""},
 		{"resumed in another pane, and a new session in the old one",
-			map[string]rex.OpenSession{"s2": onPane("b2", another), "s9": onPane("b1", 1)}, "s2: w working"},
-		{"cleared again", map[string]rex.OpenSession{"s3": onPane("b2", another)}, "s3: w working"},
+			map[string]sessions.OpenSession{"s2": onPane("b2", another), "s9": onPane("b1", 1)}, "s2: w working"},
+		{"cleared again", map[string]sessions.OpenSession{"s3": onPane("b2", another)}, "s3: w working"},
 		{"the session from before the clear is resumed beside it",
-			map[string]rex.OpenSession{"s3": onPane("b2", another), "s2": onPane("b5", 1)}, "s3: w working"},
-		{"resumed where Rex does not tell the process", map[string]rex.OpenSession{"s3": onPane("b6", 0)}, "s3: w working"},
+			map[string]sessions.OpenSession{"s3": onPane("b2", another), "s2": onPane("b5", 1)}, "s3: w working"},
+		{"resumed where Rex does not tell the process", map[string]sessions.OpenSession{"s3": onPane("b6", 0)}, "s3: w working"},
 	} {
 		if got := workersOn(store, step.sessions); got != step.want {
 			t.Fatalf("%s: %q, want %q", step.name, got, step.want)
@@ -716,13 +717,13 @@ func TestBoardKeepsWorkersThroughClearAndResume(t *testing.T) {
 	// The process counts for more than the session ID: the Claude Code that reported the
 	// worker keeps it when the session it had before is open in another pane.
 	put("x", worker.Parent{Session: "s1", Pane: "b1", PID: nobody})
-	if got := workersOn(store, map[string]rex.OpenSession{"s2": onPane("b1", nobody), "s1": onPane("b4", 1)}); got != "s2: x working" {
+	if got := workersOn(store, map[string]sessions.OpenSession{"s2": onPane("b1", nobody), "s1": onPane("b4", 1)}); got != "s2: x working" {
 		t.Errorf("with the old session open elsewhere: %s", got)
 	}
 	// A pane of another Claude Code that got the same process ID is not the parent.
 	me := os.Getpid()
 	put("y", worker.Parent{Session: "gone", Pane: "b3", PID: me, Born: "1.000000"})
-	if got := workersOn(store, map[string]rex.OpenSession{"s7": onPane("b3", me)}); got != "" {
+	if got := workersOn(store, map[string]sessions.OpenSession{"s7": onPane("b3", me)}); got != "" {
 		t.Errorf("with a later process under the parent's ID: %s", got)
 	}
 }
@@ -735,11 +736,11 @@ func TestBoardKeepsTheSessionOfWorkersInAPaneWithoutAName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {
-		sessions map[string]rex.OpenSession
+		sessions map[string]sessions.OpenSession
 		want     string
 	}{
-		{map[string]rex.OpenSession{"b1": {Pane: "b1", PID: nobody}}, "b1: w working"},
-		{map[string]rex.OpenSession{"s1": {Claude: "s1", Pane: "b2", PID: another}}, "s1: w working"},
+		{map[string]sessions.OpenSession{"b1": {Pane: "b1", PID: nobody}}, "b1: w working"},
+		{map[string]sessions.OpenSession{"s1": {Claude: "s1", Pane: "b2", PID: another}}, "s1: w working"},
 	} {
 		if got := workersOn(store, step.sessions); got != step.want {
 			t.Errorf("the board has %q, want %q", got, step.want)
@@ -762,7 +763,7 @@ func TestBoardTellsWhenARecordCannotFollow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
-	got, err := withWorkers(store, map[string]rex.OpenSession{"s2": {Pane: "block:b1", PID: nobody, Claude: "s2"}})
+	got, err := withWorkers(store, map[string]sessions.OpenSession{"s2": {Pane: "block:b1", PID: nobody, Claude: "s2"}})
 	if err == nil || len(got["s2"].Workers) != 1 {
 		t.Errorf("the look gives %+v and says %v", got, err)
 	}
@@ -785,7 +786,7 @@ func TestBoardWaitsBrieflyForTheStore(t *testing.T) {
 	if err := syscall.Flock(int(stuck.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	cleared := map[string]rex.OpenSession{"s2": {Claude: "s2", Pane: "b1", PID: nobody}}
+	cleared := map[string]sessions.OpenSession{"s2": {Claude: "s2", Pane: "b1", PID: nobody}}
 	start := time.Now()
 	if got := workersOn(store, cleared); got != "s2: a working, s2: b working" {
 		t.Errorf("the board has %q", got)
@@ -797,7 +798,7 @@ func TestBoardWaitsBrieflyForTheStore(t *testing.T) {
 	if err := syscall.Flock(int(stuck.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	workersOn(store, map[string]rex.OpenSession{"s2": {Claude: "s2", Pane: "b1", PID: nobody}})
+	workersOn(store, map[string]sessions.OpenSession{"s2": {Claude: "s2", Pane: "b1", PID: nobody}})
 	workers, err := store.List()
 	if err != nil || len(workers) != 2 || workers[0].Parent.Session != "s2" || workers[1].Parent.Session != "s2" {
 		t.Errorf("on record after the next look: %+v, %v", workers, err)

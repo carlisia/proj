@@ -9,7 +9,8 @@ import (
 
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // session is an open session, with everything that the list, the detail and a card show of
@@ -27,25 +28,25 @@ type session struct {
 	state    state // the same, but for what the user has seen and cleared, see seen
 	cleared  bool  // whether the user cleared what it waits for, see clearKey
 
-	kind, message string // go with the state, as in rex.OpenSession, see onlyWorkers
+	kind, message string // go with the state, as in sessions.OpenSession, see onlyWorkers
 	since         time.Time
-	active, front bool // whether its tab is up, as in rex.OpenSession
+	active, front bool // whether its tab is up, as in sessions.OpenSession
 	hidden        bool // whether its pane does not show in that tab, as there
 	onBoard       bool // whether a board has the focus in that tab, as there
 
-	workers          []rex.Worker // what it started and that runs apart from its own turn
-	running, waiting int          // how many of those are at work, and how many wait
+	workers          []sessions.Worker // what it started and that runs apart from its own turn
+	running, waiting int               // how many of those are at work, and how many wait
 
 	did claude.Activity
 
-	open rex.OpenSession // as the look found it
+	open sessions.OpenSession // as the look found it
 
 	// offer is the session as the look found it, with a commit ready, once the user cleared that
 	// commit and its message asks something too: the session itself then asks that. Else it is nil.
 	offer *session
 
 	label            string // of its tab, or empty when nobody gave it one
-	dir              string // where it runs, for one without a label, see rex.OpenSession
+	dir              string // where it runs, for one without a label, see sessions.OpenSession
 	tab, name, title string // what it goes by, see of
 
 	project project.Project // that has it on record, or the zero one
@@ -61,13 +62,13 @@ const onlyWorkers = "background"
 
 // claudeSession returns the Claude Code session ID of an open session that a look has under an
 // ID. One that has no such ID goes by that one.
-func claudeSession(id string, session rex.OpenSession) string { return cmp.Or(session.Claude, id) }
+func claudeSession(id string, session sessions.OpenSession) string { return cmp.Or(session.Claude, id) }
 
 // isNamed reports whether the Claude Code session ID is known. One without goes by its pane.
 func (s session) isNamed() bool { return s.claude != s.pane }
 
 // newSession returns the open session that a look has under an ID.
-func newSession(id string, open rex.OpenSession, did claude.Activity) session {
+func newSession(id string, open sessions.OpenSession, did claude.Activity) session {
 	return session{
 		id: id, claude: claudeSession(id, open), pane: open.Pane,
 		reported: state(open.State), state: state(open.State), kind: open.Kind, message: open.Message,
@@ -96,7 +97,7 @@ func (s session) of(p project.Project) session {
 	}
 	s.title = s.name
 	if !isNoProject(p) {
-		s.name = claude.Shown(p.Name)
+		s.name = text.Shown(p.Name)
 		s.title = s.name
 		if parts := namePattern.FindStringSubmatch(s.name); parts != nil {
 			s.title = parts[2]
@@ -175,7 +176,7 @@ func (s session) preview() string {
 // where an agent is among that. Shell commands alone show only where they are why the session
 // counts as working, its own turn being over.
 func (s session) showsWorkers() bool {
-	return slices.ContainsFunc(s.workers, func(w rex.Worker) bool { return !w.Shell || s.state == stateWorking && !s.busy() })
+	return slices.ContainsFunc(s.workers, func(w sessions.Worker) bool { return !w.Shell || s.state == stateWorking && !s.busy() })
 }
 
 // idle is how many workers of the session neither work nor wait.

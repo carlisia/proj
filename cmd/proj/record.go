@@ -14,6 +14,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 func recordCmd() *cobra.Command {
@@ -97,7 +98,7 @@ func recordCmd() *cobra.Command {
 					}
 				}
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, claude.Shown(cwd), readme)
+			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, text.Shown(cwd), readme)
 			describe(cmd.OutOrStdout(), root, filepath.Dir(readme))
 			return nil
 		},

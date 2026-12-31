@@ -16,7 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 // The list has every open session, of a project or of none, group by group, and those of
@@ -56,7 +56,7 @@ func TestListHasEveryOpenSessionInGroups(t *testing.T) {
 func TestListRows(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	look.sessions["s10"] = rex.OpenSession{Label: "F1 - choir notes", State: "done"}
+	look.sessions["s10"] = sessions.OpenSession{Label: "F1 - choir notes", State: "done"}
 	m = update(update(m, tea.WindowSizeMsg{Width: 130, Height: 40}), look)
 	body := strings.Split(listText(m), "\n")[m.headerHeight():]
 	want := []string{
@@ -102,7 +102,7 @@ func TestAnUnreadRowIsOneLine(t *testing.T) {
 	t.Parallel()
 	m, _ := listBoard(t)
 	look := listLook()
-	look.sessions["s10"] = rex.OpenSession{Label: "F1 - choir notes", State: "done"}
+	look.sessions["s10"] = sessions.OpenSession{Label: "F1 - choir notes", State: "done"}
 	m = press(update(m, look), "G", "k")
 	if m = press(m, clearKey); chosenTab(m) != "A1" || tabs(m) != "B1 C1 D1 A2 AA1 A1 A10 F1 E1" {
 		t.Fatalf("after marking the tax forms: %s selected of %s", chosenTab(m), tabs(m))
@@ -152,29 +152,29 @@ func TestAnUnreadRowIsOneLine(t *testing.T) {
 // where the session is at work for them, see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestListRowCountsWorkers(t *testing.T) {
 	m, _ := listBoard(t)
-	waits, idle := rex.Worker{Name: "w", State: "blocked"}, rex.Worker{Name: "r", State: "idle"}
-	shell, asks := rex.Worker{Name: "s", State: "working", Shell: true}, rex.Worker{Name: "q", State: "blocked", Shell: true}
+	waits, idle := sessions.Worker{Name: "w", State: "blocked"}, sessions.Worker{Name: "r", State: "idle"}
+	shell, asks := sessions.Worker{Name: "s", State: "working", Shell: true}, sessions.Worker{Name: "q", State: "blocked", Shell: true}
 	for name, tt := range map[string]struct {
-		workers     []rex.Worker
+		workers     []sessions.Worker
 		want, short string
 	}{
 		"none":                      {nil, "", ""},
 		"one":                       {atWork("a"), "~  1 worker~", "~  1 worker~"},
 		"five":                      {atWork("a", "b", "c", "d", "e"), "~  5 workers~", "~  5 workers~"},
-		"one that waits":            {[]rex.Worker{waits}, "~  1 worker, ~1 waits", "  1 waits"},
-		"two that wait":             {[]rex.Worker{waits, waits}, "~  2 workers, ~2 wait", "  2 wait"},
+		"one that waits":            {[]sessions.Worker{waits}, "~  1 worker, ~1 waits", "  1 waits"},
+		"two that wait":             {[]sessions.Worker{waits, waits}, "~  2 workers, ~2 wait", "  2 wait"},
 		"some of each":              {append(atWork("a", "b"), waits, idle), "~  4 workers, ~1 waits", "  1 waits"},
-		"one that is idle":          {[]rex.Worker{idle}, "~  1 worker~", "~  1 worker~"},
-		"two that are idle":         {[]rex.Worker{idle, idle}, "~  2 workers~", "~  2 workers~"},
-		"a shell alone":             {[]rex.Worker{shell}, "", ""},
-		"a shell that waits, alone": {[]rex.Worker{asks}, "", ""},
+		"one that is idle":          {[]sessions.Worker{idle}, "~  1 worker~", "~  1 worker~"},
+		"two that are idle":         {[]sessions.Worker{idle, idle}, "~  2 workers~", "~  2 workers~"},
+		"a shell alone":             {[]sessions.Worker{shell}, "", ""},
+		"a shell that waits, alone": {[]sessions.Worker{asks}, "", ""},
 		"a shell beside an agent":   {append(atWork("a"), shell), "~  2 workers~", "~  2 workers~"},
-		"a shell and an idle agent": {[]rex.Worker{shell, idle}, "~  2 workers~", "~  2 workers~"},
+		"a shell and an idle agent": {[]sessions.Worker{shell, idle}, "~  2 workers~", "~  2 workers~"},
 	} {
 		for _, state := range []string{"idle", "working", "blocked", "done", ""} {
 			read := func(short bool) string {
 				var text string
-				for _, s := range m.beside(newSession("s1", rex.OpenSession{State: state, Workers: tt.workers}, claude.Activity{}), short) {
+				for _, s := range m.beside(newSession("s1", sessions.OpenSession{State: state, Workers: tt.workers}, claude.Activity{}), short) {
 					if text += marked([]span{s}); strings.Contains(s.text, "wait") != (s.style.GetForeground() == m.strong(yellow)) {
 						t.Errorf("%s: %q is in %v", name, s.text, s.style.GetForeground())
 					}
@@ -308,7 +308,7 @@ func listRowColumns(t *testing.T) {
 		open.Since = now.Add(-since)
 		look.sessions[session] = open
 	}
-	look.sessions["s3"] = rex.OpenSession{Label: "F1 - a long name of a session that runs on", State: "idle", Since: now.Add(-3 * 24 * time.Hour)}
+	look.sessions["s3"] = sessions.OpenSession{Label: "F1 - a long name of a session that runs on", State: "idle", Since: now.Add(-3 * 24 * time.Hour)}
 	look.did["s5"] = claude.Activity{Goal: "We filed the forms.", Dir: "/home/taxes", Branch: "2026"}
 	look.did["s3"] = claude.Activity{Dir: "/home/taxes", Branch: "2026"}
 	m = update(m, look)
@@ -379,7 +379,7 @@ func listRowColumns(t *testing.T) {
 func TestListTellsOfAWorkerThatWaits(t *testing.T) {
 	m, _ := listBoard(t)
 	look := listLook()
-	for session, workers := range map[string][]rex.Worker{
+	for session, workers := range map[string][]sessions.Worker{
 		"s4": {{Name: "glaze", State: "blocked", Note: "approve Bash: kiln on"}},                               // unread
 		"s5": {{Name: "sort the receipts", State: "blocked"}, {Name: "scan", State: "blocked"}},                // idle
 		"s9": {{Name: "ocr", State: "idle"}},                                                                   // no report
@@ -573,7 +573,7 @@ func TestListSelectionFollowsItsSession(t *testing.T) {
 	if m = update(m, look); chosenTab(m) != "A1" {
 		t.Errorf("after the last session closed: selected %s", chosenTab(m))
 	}
-	if m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{}}); m.selected() != nil ||
+	if m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{}}); m.selected() != nil ||
 		!strings.Contains(ansi.Strip(m.render()), "no session is open; "+viewKey+" shows the projects") {
 		t.Errorf("with no session open the list reads:\n%s", ansi.Strip(m.render()))
 	}
@@ -592,7 +592,7 @@ func TestListOrdersAGroupByTime(t *testing.T) {
 	now := time.Now()
 	look := listLook()
 	for tab, name := range map[string]string{"J1": "plant list", "K1": "bike parts", "L1": "choir notes", "M1": "spare keys", "O1": "soup stock"} {
-		look.sessions["of "+tab] = rex.OpenSession{Label: tab + " - " + name, State: "idle"}
+		look.sessions["of "+tab] = sessions.OpenSession{Label: tab + " - " + name, State: "idle"}
 	}
 	// set has each session in its state for so long, and ten seconds more: an age that is
 	// read later says the same.
@@ -939,23 +939,23 @@ func TestFreshKeyIsACapital(t *testing.T) {
 func TestASessionWithoutALabel(t *testing.T) {
 	titled := claude.Activity{Title: "A1 - Water the garden", Dir: "/work/garden", Branch: "main", Text: "Done."}
 	for what, tt := range map[string]struct {
-		open       rex.OpenSession
+		open       sessions.OpenSession
 		did        claude.Activity
 		own        bool // whether a project has it on record
 		name, call string
 	}{
-		"a label":                {rex.OpenSession{Label: "C1 - tax forms"}, titled, false, "C1 - tax forms", "tax forms"},
-		"a title":                {rex.OpenSession{Dir: "/work/shed"}, titled, false, "A1 - Water the garden", "A1 - Water the garden"},
-		"a folder":               {rex.OpenSession{}, claude.Activity{Dir: "/work/garden", Branch: "main"}, false, "garden", "garden"},
-		"no message yet":         {rex.OpenSession{Dir: "/work/shed\u202e"}, claude.Activity{}, false, "shed", "shed"},
-		"nothing":                {rex.OpenSession{}, claude.Activity{}, false, "Claude session", "Claude session"},
-		"a project":              {rex.OpenSession{}, titled, true, "P-001 Tides", "Tides"},
-		"a project with a label": {rex.OpenSession{Label: "C1 - x"}, titled, true, "P-001 Tides", "Tides"},
+		"a label":                {sessions.OpenSession{Label: "C1 - tax forms"}, titled, false, "C1 - tax forms", "tax forms"},
+		"a title":                {sessions.OpenSession{Dir: "/work/shed"}, titled, false, "A1 - Water the garden", "A1 - Water the garden"},
+		"a folder":               {sessions.OpenSession{}, claude.Activity{Dir: "/work/garden", Branch: "main"}, false, "garden", "garden"},
+		"no message yet":         {sessions.OpenSession{Dir: "/work/shed\u202e"}, claude.Activity{}, false, "shed", "shed"},
+		"nothing":                {sessions.OpenSession{}, claude.Activity{}, false, "Claude session", "Claude session"},
+		"a project":              {sessions.OpenSession{}, titled, true, "P-001 Tides", "Tides"},
+		"a project with a label": {sessions.OpenSession{Label: "C1 - x"}, titled, true, "P-001 Tides", "Tides"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			var notices []Notice
 			m, _ := newBoard(t, map[string]string{"P-001 Tides": "active"}, Options{
-				Sessions: func() (map[string]rex.OpenSession, error) { return nil, nil },
+				Sessions: func() (map[string]sessions.OpenSession, error) { return nil, nil },
 				Notify:   func(n Notice) error { notices = append(notices, n); return nil },
 			})
 			if tt.own {
@@ -964,7 +964,7 @@ func TestASessionWithoutALabel(t *testing.T) {
 			m.show(sessionsView)
 			for _, state := range []string{"working", "blocked"} {
 				tt.open.State = state
-				m.meet(map[string]rex.OpenSession{"s1": tt.open}, map[string]claude.Activity{"s1": tt.did})
+				m.meet(map[string]sessions.OpenSession{"s1": tt.open}, map[string]claude.Activity{"s1": tt.did})
 				m.place(m.all)
 				cmd := m.notify()
 				if cmd == nil {

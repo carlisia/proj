@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
 const (
@@ -178,7 +178,7 @@ func TestAFreshStartIsOfTheProjectThatWasAskedAbout(t *testing.T) {
 		// With the project gone, another one is selected in its place.
 		without := slices.DeleteFunc(slices.Clone(turned), func(p project.Project) bool { return p.Session == "s1" })
 		gone := update(m, projectsMsg{projects: without, edits: m.edits})
-		gone = update(gone, sessionsMsg{sessions: map[string]rex.OpenSession{"s2": {Label: "A1 - P-002 Bread", State: "idle"}}})
+		gone = update(gone, sessionsMsg{sessions: map[string]sessions.OpenSession{"s2": {Label: "A1 - P-002 Bread", State: "idle"}}})
 		if said := strings.Join(footerSays(gone), " "); strings.Contains(said, "Start fresh") {
 			t.Errorf("%s: with its project gone the board asks %q", name, said)
 		}
