@@ -16,7 +16,7 @@ To turn a wip Claude Code session into a project, type this in it, once you have
 | **On the board** | A card in `Unsorted`, `Backlog`, `Active`, `Waiting`, or `Done` | A row of the sessions list. Linked: also shown on its project's card                              |
 | **Shows**        | Status and rank within its column                               | What it does (`working`, `asks`, `commit ready`, `unread`, `failed`, `idle`)                      |
 | **Actions**      | Create, search, move, and reorder                               | Jump to tab, clear what it asks or its commit, link to a project, run an alert when one needs you |
-| **Works in**     | Any terminal                                                    | Rex (also shows the usage limits of Claude, Codex and Amp)                                        |
+| **Works in**     | Any terminal                                                    | Rex (also shows the usage limits of Claude, Codex, Amp, Copilot and Grok)                         |
 
 - **Plain folders, one metadata file:** rex-proj only writes YAML frontmatter to `<project>/README.md` (status, rank, linked session, checkpoint, and when it was done). It moves a project's folder only when you file it under another category or make it inactive. The folders can lie among the files of your notes app, though nothing requires one.
 - **Loose coupling:** Each project remembers one session (`proj open` resumes it or starts the first one). Open sessions in Rex don't need a project; `proj record` can link one later.
@@ -30,7 +30,7 @@ To turn a wip Claude Code session into a project, type this in it, once you have
 Optional:
 
 - **[Rex](https://www.superlogical.com/rex)** for open sessions, tab jumping, alerts, and usage limits
-- **Codex** or **Amp**, signed in (Codex with a ChatGPT plan), so the board shows their [usage limits](#usage-limits) beside those of Claude, in Rex
+- **Codex**, **Amp**, **GitHub Copilot CLI** or **Grok**, signed in (Codex with a ChatGPT plan), so the board shows their [usage limits](#usage-limits) beside those of Claude, in Rex
 - **Git** so the board clears `commit ready` once you commit (projects do not need to be Git repos)
 - **Longer transcript history** so `proj open` can resume older sessions. Claude Code deletes transcripts after 30 days by default. To keep them for a year, add this key to the settings you already have in `~/.claude/settings.json`:
 
@@ -402,13 +402,15 @@ export PROJ_NOTIFY='curl -fsS -H "Title: $PROJ_NOTIFY_NAME" -d "$PROJ_NOTIFY_STA
 
 ### Usage limits
 
-In Rex, a small table in the top-right corner of both views shows how much you have used of what a provider lets you use. Each provider shows up once its command (`claude`, `codex`, `amp`) is on your `PATH` and you are signed in to it. Codex needs a sign-in with a ChatGPT plan: with another one, such as an API key, it reports no limits.
+In Rex, a small table in the top-right corner of both views shows how much you have used of what a provider lets you use. Each provider shows up once its command (`claude`, `codex`, `amp`, `copilot`, `grok`) is on your `PATH` and you are signed in to it. Codex needs a sign-in with a ChatGPT plan: with another one, such as an API key, it reports no limits.
 
-| Provider   | What it reports                                                                                                              |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Claude** | Your 5-hour window, the weekly limit of all models, and any weekly cap of a single model (such as Fable)                     |
-| **Codex**  | Each limit of your plan, named by the length of its window (such as `30d`), and the credits you have left                    |
-| **Amp**    | The individual credit you have left, in words (`$17.46 of credit left`)                                                      |
+| Provider    | What it reports                                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Claude**  | Your 5-hour window, the weekly limit of all models, and any weekly cap of a single model (such as Fable)                     |
+| **Codex**   | Each limit of your plan, named by the length of its window (such as `30d`), and the credits you have left                    |
+| **Amp**     | The individual credit you have left, in words (`$17.46 of credit left`)                                                      |
+| **Copilot** | Each quota of your plan (chat, completions, premium requests), or `unlimited requests` when none of them has a limit         |
+| **Grok**    | The one limit of all models                                                                                                  |
 
 With two or more, `u` goes from one to the next, and the table has the name of the one that is up at its right end, in one column for every provider. Under it is `u next`, or, in the color of the warning, the name of another provider that is close to its limit or will run out (`! Claude`). The board opens on the one that you went to last. A provider takes part once the board has figures from it.
 
@@ -419,10 +421,19 @@ With two or more, `u` goes from one to the next, and the table has the name of t
 <details>
 <summary>Terminal size thresholds, what the board asks each provider, and status line fallback</summary>
 
-- **Forecasting & responsive sizing:** A reset that is more than a week away is a date (`resets Jan 12`), and a limit whose reset is not known has no forecast. No forecast is shown during the first 10% of a window either, and the forecast is muted while on pace to last. Where the table has no room beside the views and their counts, its bars go first, then what is to come of the limits on pace to last, and then every line but one, with the rest counted under it; fewer than 92 columns hide usage completely, and `u` does nothing there; fewer than 24 lines leave one line of the header, without usage, and fewer than 10 leave none, where the footer alone names the active filter.
+- **Forecasting & responsive sizing:** A reset that is more than a week away is a date (`resets Jan 12`), and a limit whose reset or length is not known has no forecast: Copilot and Grok do not say how long theirs last. Without a known reset, as for some of Copilot's, the share stands alone. No forecast is shown during the first 10% of a window either, and the forecast is muted while on pace to last. Where the table has no room beside the views and their counts, its bars go first, then what is to come of the limits on pace to last, and then every line but one, with the rest counted under it; fewer than 92 columns hide usage completely, and `u` does nothing there; fewer than 24 lines leave one line of the header, without usage, and fewer than 10 leave none, where the footer alone names the active filter.
 - **Claude, in the background:** Reads Claude Code's cached limits from `~/.claude.json`. When older than 5 minutes, one of the open boards runs `claude -p /usage` in the background for all of them (consuming no plan quota and leaving no transcript). If that fails (e.g., signed out) and data is over 10 minutes old, the age stands left of the table, on its first line, with the reason before it when there is one and the line has room for both (`signed out, 3h ago`). Where the names leave no room for the two, the table starts on the first row. rex-proj keeps the reason and the time of the failure, and no figures, in `proj/claude.json` under your cache folder, so that the other boards do not ask again before the 5 minutes are over. Limits of another account than the one that is signed in are left out, and new ones are asked for at once.
-- **Codex and Amp, in the background:** While a board is open in Rex, one of the open boards runs `codex app-server` and `amp usage` every 5 minutes for all of them. Neither starts a conversation, and rex-proj reads no token of either: each command uses the sign-in that it has. **Asking Codex makes it update files of its own in `~/.codex`,** such as its databases and its list of models. rex-proj keeps the figures, and no account or email, in `proj/codex.json` and `proj/amp.json` under your cache folder (`~/Library/Caches` on macOS).
-- **When a provider stops answering:** The last figures of Codex and Amp stay for a day, and those of Claude until every limit has been reset, with their age from 10 minutes on and the reason before it (`signed out, 3h ago`). After that, a board that had figures from the provider reads `limits not known` in their place, with the reason when there is one (`limits not known: signed out`), and a board that you open then leaves Codex or Amp out. A provider that is the only one has no name beside its limits.
+- **The other providers, in the background:** While a board is open in Rex, one of the open boards runs the commands below every 5 minutes for all of them, each only if it is installed. None starts a conversation, and rex-proj reads no token and no file of theirs: each command uses the sign-in that it has. rex-proj keeps the figures, and no account or email, in a file for each under your cache folder (`~/Library/Caches` on macOS), such as `proj/codex.json`. **Asking makes some of them change files of their own:**
+
+  | Command                      | What it changes in its own folders                                |
+  | ---------------------------- | ----------------------------------------------------------------- |
+  | `codex app-server`           | Files in `~/.codex`, such as its databases and its list of models |
+  | `amp usage`                  | Nothing that is known                                             |
+  | `copilot --headless --stdio` | Its cache in `~/Library/Caches/copilot`                           |
+  | `grok usage --json`          | Its logs and caches in `~/.grok`                                  |
+
+  Copilot also writes a log at each run. It goes to a temporary folder, which rex-proj removes once Copilot has answered. If another program of yours is called `grok`, it is run with `usage --json` too, and the board shows nothing of it.
+- **When a provider stops answering:** The last figures of every provider but Claude stay for a day, and those of Claude until every limit has been reset, with their age from 10 minutes on and the reason before it (`signed out, 3h ago`). After that, a board that had figures from the provider reads `limits not known` in their place, with the reason when there is one (`limits not known: signed out`), and a board that you open then leaves out any of them but Claude. A provider that is the only one has no name beside its limits.
 - **Status line fallback:** Because `~/.claude.json` is internal to Claude Code, when its values are missing or over 10 minutes old, the board falls back to 5-hour and weekly limits saved by your Claude Code [status line command](https://code.claude.com/docs/en/statusline) at `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/rate-limits.json`.
 
 In a status line script (using `jq`, with stdin read into `$json`), stamp the file with the transcript's mtime so idle sessions don't overwrite newer limits:
