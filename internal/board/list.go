@@ -184,6 +184,13 @@ func (m model) other() view {
 // the key. A key that means the same in both views is left to press.
 func (m *model) listKey(key string) bool {
 	switch key {
+	case moveUpKey, moveDownKey, idleKey:
+		if len(m.rows) > 0 && m.detailWidth() == 0 {
+			m.report(onlyInDetail(key), nil)
+			return true
+		}
+	}
+	switch key {
 	case upKey:
 		m.choose(m.row() - 1)
 	case downKey:
@@ -203,7 +210,7 @@ func (m *model) listKey(key string) bool {
 		m.scrollSaid(1)
 	case idleKey:
 		m.showIdle()
-	case moveLeftKey, moveRightKey:
+	case moveLeftKey, moveRightKey, moveToKey:
 		if s, isUp := m.chosenRow(); isUp && isNoProject(s.project) {
 			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
 			break
@@ -712,4 +719,13 @@ func (m model) groupChips() []chip {
 		chips = append(chips, chip{view: sessionsView, group: g, mark: groups[g].mark, count: each[g], lit: m.view == sessionsView && isLit && g == lit})
 	}
 	return chips
+}
+
+// onlyInDetail says why a key of the detail does nothing on a board that is too narrow for one.
+func onlyInDetail(key string) string {
+	needs := fmt.Sprintf("in the detail, which needs %d columns", minListWidth+minDetailWidth+2*margin)
+	if key == idleKey {
+		return "the workers are " + needs
+	}
+	return "the last message is " + needs + "; " + copyKey + " copies it"
 }

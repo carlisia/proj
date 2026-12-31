@@ -30,7 +30,12 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 		return none, "", err
 	}
 	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Session == n.Session }); i >= 0 {
-		return none, "", fmt.Errorf("%s has this session already", all[i].FullName())
+		has := all[i]
+		if has.Inactive() {
+			return none, "", fmt.Errorf("%s has this session already and is inactive; drag its folder out of %s to have it on the board again",
+				has.FullName(), filepath.Base(filepath.Dir(has.Dir)))
+		}
+		return none, "", fmt.Errorf("%s has this session already", has.FullName())
 	}
 	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Away != nil }); i >= 0 {
 		return none, "", fmt.Errorf("a project can have this session already: %w", all[i].Away)

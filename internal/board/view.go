@@ -185,6 +185,23 @@ func (m model) footerLines() []string {
 	if m.aimed.key != "" {
 		return wrapWhole(m.aimed.missed(), max(1, m.width), m.mostLines())
 	}
+	rows := m.messageRows()
+	d := detailDrawing{lines: make([]string, len(rows)), over: rows, buttons: -1}
+	for i, spans := range rows {
+		d.lines[i] = spans[0].style.Render(unmarked(spans[0].text))
+	}
+	if m.copying != nil && m.copying.foot != nil {
+		m.showSelected(d, 0)
+	}
+	return d.lines
+}
+
+// messageRows are the lines of the message, with the marks for copying it. While the user selects
+// text of a message, they are those of that one.
+func (m model) messageRows() [][]span {
+	if m.copying != nil && m.copying.foot != nil {
+		return m.copying.foot
+	}
 	if m.message == "" {
 		return nil
 	}
@@ -194,20 +211,18 @@ func (m model) footerLines() []string {
 	}
 	// A line of the message before the last one is cut to a line, and goes first where there is
 	// no room for all: the last one can be a command to copy.
-	var lines []string
+	var rows [][]span
 	texts := strings.Split(m.message, "\n")
 	for i, text := range texts {
 		most := m.mostLines()
 		if i < len(texts)-1 {
 			most = 1
 		}
-		lines = append(lines, wrapWhole(text, max(1, m.width), most)...)
+		for _, line := range wrapWholeOn(text, max(1, m.width), most) {
+			rows = append(rows, []span{{line, style}})
+		}
 	}
-	lines = lines[max(0, len(lines)-m.mostLines()):]
-	for i := range lines {
-		lines[i] = style.Render(lines[i])
-	}
-	return lines
+	return rows[max(0, len(rows)-m.mostLines()):]
 }
 
 // mostLines is how many footerLines there can be.

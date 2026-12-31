@@ -826,7 +826,9 @@ func (m model) drawDetail(width, height int) detailDrawing {
 			drawn.lines[i] = strings.Repeat(" ", detailEdge) + row(text, nil, spans, nil)
 		}
 	}
-	m.showSelected(drawn, detailEdge)
+	if m.copying == nil || m.copying.foot == nil {
+		m.showSelected(drawn, detailEdge)
+	}
 	return drawn
 }
 

@@ -271,30 +271,23 @@ func TestResizingAScrolledMessage(t *testing.T) {
 	}
 }
 
-// A message that fits does not scroll, and neither does a session without one or a board without
-// room for the detail: the board stays as it is, to the byte, and says nothing.
+// A message that fits does not scroll, and neither does a session without one: the board stays as it
+// is, to the byte, and says nothing.
 func TestAShortMessageDoesNotScroll(t *testing.T) {
 	exact, _ := scrollBoard(t, numbered(300))
 	_, rows := saidPart(t, exact)
-	for what, tt := range map[string]struct {
-		said  []string
-		width int
-	}{
-		"three lines":   {numbered(3), 160},
-		"as many as go": {numbered(len(rows)), 160},
-		"no message":    {nil, 160},
-		"no detail":     {numbered(300), 80},
+	for what, said := range map[string][]string{
+		"three lines":   numbered(3),
+		"as many as go": numbered(len(rows)),
+		"no message":    nil,
 	} {
-		m, _ := scrollBoard(t, tt.said)
-		m = update(m, tea.WindowSizeMsg{Width: tt.width, Height: 40})
+		m, _ := scrollBoard(t, said)
+		m = update(m, tea.WindowSizeMsg{Width: 160, Height: 40})
 		before := m.render()
 		for _, key := range []string{"K", "J", "shift+up", "shift+down"} {
 			if m = press(m, key); m.render() != before {
 				t.Errorf("%s: %s changes the board:\n%s", what, key, ansi.Strip(m.render()))
 			}
-		}
-		if m.detailWidth() == 0 {
-			continue
 		}
 		for _, button := range []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown} {
 			if m = wheelAt(m, "detail", button); m.render() != before {

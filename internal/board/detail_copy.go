@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -64,7 +65,9 @@ func (a spot) before(b spot) bool {
 // detail shows its session as it was at the press, and the projects show their cards so, whatever a
 // look finds: the text stays under the pointer.
 type selection struct {
-	card     *heldCard // nil in the detail
+	card     *heldCard // nil in the detail and in the footer
+	foot     [][]span  // the message in the footer as it was at the press, or nil elsewhere
+	footAt   int       // the row of the board that foot starts in
 	session  session   // of the detail
 	at       time.Time
 	key      string // of the button or the count that was pressed, see detailKey and cardKey
@@ -168,6 +171,23 @@ func (m *model) grabCard(x, y int) bool {
 	return true
 }
 
+// grabMessage begins a selection where the button is pressed on a message in the footer. A question
+// has none, since its keys answer it.
+func (m *model) grabMessage(x, y int) {
+	at := m.height - m.footerHeight() + 1
+	if m.finding || m.aimed.key != "" || m.naming.key != "" {
+		return
+	}
+	rows := m.messageRows()
+	if y < at || y >= at+len(rows) {
+		return
+	}
+	s, _ := m.chosenRow()
+	m.copying = &selection{session: s, at: time.Now(), foot: rows, footAt: at, x: x, y: y}
+	m.reach(x, y)
+	m.copying.from = m.copying.to
+}
+
 // isNone reports whether nothing is selected: the pointer has not moved, or is back on the cell of a
 // card where the button was pressed.
 func (s *selection) isNone() bool {
@@ -183,6 +203,14 @@ func (m *model) reach(x, y int) {
 		next.moved = next.moved || x != c.pressed.x || y != c.pressed.y
 		next.x, next.y = x, y
 		next.to = spot{row: min(max(0, y-c.y), c.rows-1), x: min(max(0, x-c.x), c.width-1)}
+		m.copying = &next
+		return
+	}
+	if foot := m.copying.foot; foot != nil {
+		next := *m.copying
+		next.moved = next.moved || x != next.x || y != next.y
+		next.x, next.y = x, y
+		next.to = spot{row: min(max(0, y-next.footAt), len(foot)-1), x: max(0, x)}
 		m.copying = &next
 		return
 	}
@@ -234,6 +262,16 @@ func (m model) pull() (model, tea.Cmd) {
 // letGo ends the selection. What was selected is copied. A press that is let go on the same button
 // does what the key of that does, and a click on a card that was selected before opens it.
 func (m model) letGo(x, y int) (model, tea.Cmd) {
+	if m.copying.foot != nil {
+		m.reach(x, y)
+		was := m.copying
+		m.copying = nil
+		text, _ := was.text(detailDrawing{over: was.foot, buttons: -1, room: math.MaxInt})
+		if was.isNone() || text == "" {
+			return m, nil
+		}
+		return m, m.copy(text, "copied "+linesOf(text))
+	}
 	c := m.copying.card
 	if c == nil && m.detailWidth() == 0 {
 		m.copying = nil
@@ -255,6 +293,11 @@ func (m model) letGo(x, y int) (model, tea.Cmd) {
 	switch {
 	case on != "" && on == was.key:
 		if !m.stillOn(was) {
+			what := "session"
+			if was.card != nil {
+				what = "card"
+			}
+			m.report("another "+what+" is selected now, so the click did nothing", nil)
 			return m, nil
 		}
 		return m.press(on)
@@ -292,7 +335,8 @@ func linesOf(text string) string {
 	return "1 line"
 }
 
-// copyMessage copies the last message of the selected session as Claude wrote it.
+// copyMessage copies the last message of the selected session as Claude wrote it, but for control
+// characters, which nobody sees and a terminal obeys. The ends of lines and tabs stay.
 func (m model) copyMessage() (model, tea.Cmd) {
 	s, isUp := m.chosenRow()
 	read := m.opts.Message
@@ -308,6 +352,12 @@ func (m model) copyMessage() (model, tea.Cmd) {
 		if err != nil {
 			return copiedMsg{err: err}
 		}
+		text = strings.Map(func(r rune) rune {
+			if r != '\n' && r != '\t' && unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, text)
 		return m.copy(text, "copied the whole last message, "+linesOf(text))()
 	}
 }
@@ -575,8 +625,8 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 	return strings.Trim(strings.Join(lines, "\n"), "\n"), isCut
 }
 
-// showSelected marks what the user selects in the lines of the detail or of a card, which have so many
-// columns before their text.
+// showSelected marks what the user selects in the lines of the detail, of a card or of a message, which
+// have so many columns before their text.
 func (m model) showSelected(d detailDrawing, edge int) {
 	if m.copying == nil || m.copying.isNone() {
 		return

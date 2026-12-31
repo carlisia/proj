@@ -63,18 +63,15 @@ func TestAClickOnAQuestionLeavesItUp(t *testing.T) {
 	}
 }
 
-// The footer can have a command to copy, which a press on it must not take away.
-func TestAPressOnAMessageLeavesItUp(t *testing.T) {
+// The footer can have a command to copy, which a click on it must not take away.
+func TestAClickOnAMessageLeavesItUp(t *testing.T) {
 	m, _ := listBoard(t)
 	m.report("closed the tab; to resume its session:\nclaude --resume s5", nil)
 	m.settle()
 	says := saysNow(m)
 	x, y := textAt(t, m, "claude")
-	m = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-	m = update(m, tea.MouseMotionMsg{X: x + 9, Y: y, Button: tea.MouseLeft})
-	m = update(m, tea.MouseReleaseMsg{X: x + 9, Y: y, Button: tea.MouseLeft})
-	if got := saysNow(m); got != says {
-		t.Errorf("a drag over %q leaves %q", says, got)
+	if m = clickedAt(m, x, y); saysNow(m) != says {
+		t.Errorf("a click on %q leaves %q", says, saysNow(m))
 	}
 	if m = press(m, downKey); strings.Contains(saysNow(m), "claude --resume") {
 		t.Error("the next key does not take the message down")
@@ -115,4 +112,39 @@ func TestAQuestionGoesWithItsKeys(t *testing.T) {
 		}
 		check(t, reload(m), "another card is selected now, so nothing was moved", "make it inactive")
 	})
+}
+
+// A command that takes several rows is copied as the one line that it is, on a board of any width and
+// in either view.
+func TestADragCopiesTheCommandInAMessage(t *testing.T) {
+	const command = "cd '/Users/someone/code/src/github.com/someone/project' && claude --resume 0b6e9a52-6d0c-4c1e-9d3f-3a1f6f0c8f11"
+	for _, width := range []int{80, 100, 132, 180} {
+		for _, v := range []view{sessionsView, projectsView} {
+			var copied string
+			var fails error
+			m, _ := listBoard(t)
+			m.opts.Copy = func(text string) error { copied = text; return fails }
+			m = update(m, tea.WindowSizeMsg{Width: width, Height: 40})
+			m.show(v)
+			m.report("closed the tab of a; to resume its session:\n"+command, nil)
+			m.settle()
+			x, y := textAt(t, m, "cd ")
+			drag := func() model {
+				on := update(m, tea.MouseClickMsg{X: x - 1, Y: y, Button: tea.MouseLeft})
+				on = update(on, tea.MouseMotionMsg{X: width - 1, Y: m.height - 1, Button: tea.MouseLeft})
+				if !strings.Contains(on.render(), "\x1b[7m") {
+					t.Errorf("at %d columns the drag marks nothing", width)
+				}
+				on, cmd := on.handle(tea.MouseReleaseMsg{X: width - 1, Y: m.height - 1, Button: tea.MouseLeft})
+				return carriedOut(on, cmd)
+			}
+			if on := drag(); copied != command || saysNow(on) != "copied 1 line" {
+				t.Errorf("at %d columns the drag copied %q and says %q", width, copied, saysNow(on))
+			}
+			fails = os.ErrPermission
+			if on := press(drag(), escKey); !strings.Contains(saysNow(on), "claude --resume") {
+				t.Errorf("at %d columns a copy that failed leaves %q", width, saysNow(on))
+			}
+		}
+	}
 }

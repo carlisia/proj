@@ -695,7 +695,11 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.land()
 		return m, m.awaitShow()
 	case copiedMsg:
-		m.report(msg.text, msg.err)
+		if msg.err != nil {
+			m.cover(msg.err) // a message that was to be copied comes back at the next key
+			break
+		}
+		m.report(msg.text, nil)
 	case pullMsg:
 		return m.pull()
 	case openedMsg:
@@ -824,11 +828,12 @@ func (m *model) clickViews(x int) bool {
 // click selects what is under the pointer. A card selected before opens on the release, and so do
 // the buttons of the detail what they do, since a press there can begin a selection of its text.
 //
-// One in the footer selects nothing, and leaves a question or a message there as it is: that can
-// have a command to copy, and a second click on a hint is where the first one put a question up.
+// One in the footer leaves a question or a message there as it is: a drag copies text of the message,
+// and a second click on a hint is where the first one put a question up.
 func (m model) click(x, y int) (model, tea.Cmd) {
 	if y >= m.height-m.footerHeight() {
 		m.held.key = ""
+		m.grabMessage(x, y)
 		return m, nil
 	}
 	if m.grab(x, y) || m.grabCard(x, y) {
