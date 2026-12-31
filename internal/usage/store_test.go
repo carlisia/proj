@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,8 +27,6 @@ func TestUnkeptLimitsGrowOldInASleep(t *testing.T) {
 	if err := os.WriteFile(home, nil, 0o600); err != nil { // so there can be no cache folder in it
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", home)
 	for name, tt := range map[string]struct {
 		moved, age time.Duration
 		known      bool
@@ -39,17 +36,18 @@ func TestUnkeptLimitsGrowOldInASleep(t *testing.T) {
 		"it slept for two days":  {48 * time.Hour, 0, false},
 		"the clock was set back": {-2 * time.Hour, 0, false},
 	} {
-		s := &Store{Name: "made-up"}
-		err := s.Refresh(t.Context(), time.Second, func(context.Context) (Limits, error) {
-			return Limits{Balance: "$5", At: time.Now()}, nil
-		})
+		c, run, _ := madeUp(t, false)
+		t.Setenv("HOME", home)
+		run(says(false, `{"Left":"$5"}`))
+		s := c.kept()
+		err := c.Refresh(t.Context())
 		if err == nil || s.Unkept.Load() == nil {
 			t.Fatalf("%s: the limits were written: %v", name, errors.Unwrap(err))
 		}
 		kept := *s.Unkept.Load()
 		kept.At, kept.Looked = wallMoved(kept.At, tt.moved), wallMoved(kept.Looked, tt.moved)
 		s.Unkept.Store(&kept)
-		got := s.Recent()
+		got := c.Read(time.Hour)
 		if got.Known() != tt.known {
 			t.Errorf("%s: limits are %+v", name, got)
 		}

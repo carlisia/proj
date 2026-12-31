@@ -5,9 +5,7 @@ package usage
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 )
 
@@ -83,16 +81,6 @@ type Head []byte
 func (h *Head) Write(p []byte) (int, error) {
 	*h = append(*h, p[:min(len(p), 1<<20-len(*h))]...)
 	return len(p), nil
-}
-
-// End returns what ends a command that leads a process group, and all that it started. It asks
-// first, so that one that is writing a file of its own can finish.
-func End(cmd *exec.Cmd) func() error {
-	return func() error {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-		time.Sleep(200 * time.Millisecond)
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
 }
 
 // Known reports whether there is anything to show but a reason.

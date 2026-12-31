@@ -3,127 +3,49 @@ package codex
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
-// store has the limits that Codex reported last.
-var store = usage.Store{Name: "codex"}
-
-// ReadLimits returns the limits of the last day that RefreshLimits kept, and the reason when
-// Codex has given none since.
-func ReadLimits(time.Duration) usage.Limits { return store.Recent() }
-
-// askLimit is how long Codex may take to report the limits.
-var askLimit = 30 * time.Second
-
-// RefreshLimits asks Codex for the limits and keeps them, see usage.Store.Refresh. That starts no
+// ReadLimits and RefreshLimits are those of a usage.Command. To ask Codex for the limits starts no
 // conversation, so it uses none of them.
-func RefreshLimits(ctx context.Context) error { return store.Refresh(ctx, askLimit, ask) }
+var ReadLimits, RefreshLimits = command.Read, command.Refresh
 
-// message is a line that the app server of Codex writes: an answer, or something that it says
-// or asks by itself, which has a method.
-type message struct {
-	ID     json.RawMessage `json:"id"`
-	Method string          `json:"method"`
-	Result json.RawMessage `json:"result"`
-	Error  *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+var command = usage.Command{
+	Name: "Codex",
+	Args: []string{"app-server"},
+	Refusals: []usage.Refusal{
+		{Says: "codex account authentication required", Means: "signed out"},
+		{Says: "chatgpt authentication required", Means: "signed in without a ChatGPT plan"},
+	},
+	Talk:  ask,
+	Parse: parse,
 }
 
-// ask gets the limits from Codex. With an error, the result is the reason for the user.
-func ask(ctx context.Context) (usage.Limits, error) {
-	ctx, cancel := context.WithTimeout(ctx, askLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "codex", "app-server")
-	// Outside any project, no settings of one apply.
-	cmd.Dir = os.TempDir()
-	// What it started is in a process group with it, and ends with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = usage.End(cmd)
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return unknown("no answer", err)
+// ask asks the app server of Codex, which has a message on each line.
+func ask(in io.Writer, out io.Reader) ([]byte, error) {
+	next := json.NewDecoder(out).Decode
+	if _, err := io.WriteString(in, `{"id":0,"method":"initialize","params":{"clientInfo":{"name":"proj","version":"0"}}}`+"\n"); err != nil {
+		return nil, err
 	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return unknown("no answer", err)
+	if _, err := usage.Answer(next, "0"); err != nil {
+		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return unknown("not installed", err)
-		}
-		return unknown("no answer", err)
+	// The details of the credits that reset a limit would cost Codex one more request.
+	if _, err := io.WriteString(in, `{"method":"initialized"}`+"\n"+
+		`{"id":1,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}`+"\n"); err != nil {
+		return nil, err
 	}
-	// It ends by itself once its input does, and is given the rest of the time for that.
-	defer func() { _ = cmd.Wait() }()
-	defer func() { _ = in.Close() }()
-	// A process that left the group can hold the output open after the end of Codex.
-	defer context.AfterFunc(ctx, func() { _ = out.Close() })()
-
-	lines := json.NewDecoder(io.LimitReader(out, 1<<20))
-	call := func(id, request string) (message, error) {
-		if _, err := io.WriteString(in, request); err != nil {
-			return message{}, err
-		}
-		for {
-			var m message
-			if err := lines.Decode(&m); err != nil {
-				return message{}, err
-			}
-			if m.Method == "" && string(m.ID) == id {
-				return m, nil
-			}
-		}
-	}
-	answer, err := call("0", `{"id":0,"method":"initialize","params":{"clientInfo":{"name":"proj","version":"0"}}}`+"\n")
-	if err == nil && answer.Error == nil {
-		// The details of the credits that reset a limit would cost Codex one more request.
-		answer, err = call("1", `{"method":"initialized"}`+"\n"+
-			`{"id":1,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}`+"\n")
-	}
-	var syntax *json.SyntaxError
-	var kind *json.UnmarshalTypeError
-	switch {
-	case ctx.Err() != nil:
-		return unknown("no answer", ctx.Err())
-	case errors.As(err, &syntax), errors.As(err, &kind):
-		return unknown("answer not understood", err)
-	case err != nil:
-		return unknown("no answer", err)
-	case answer.Error != nil:
-		return unknown(refusal(answer.Error.Message), errors.New(answer.Error.Message))
-	}
-	return parse(answer.Result)
-}
-
-func unknown(reason string, err error) (usage.Limits, error) {
-	return usage.Limits{Unknown: reason}, fmt.Errorf("codex app-server: %s: %w", reason, err)
-}
-
-// refusal says in a few words what Codex answers in place of the limits.
-func refusal(message string) string {
-	switch {
-	case strings.HasPrefix(message, "codex account authentication required"):
-		return "signed out"
-	case strings.HasPrefix(message, "chatgpt authentication required"):
-		return "signed in without a ChatGPT plan"
-	}
-	return "Codex gave an error"
+	return usage.Answer(next, "1")
 }
 
 // bucket is what one group of models may use: up to two windows, and credits.
@@ -153,12 +75,12 @@ func parse(result []byte) (usage.Limits, error) {
 		All  map[string]bucket `json:"rateLimitsByLimitId"` // the main one too
 	}
 	if err := json.Unmarshal(result, &answer); err != nil {
-		return unknown("answer not understood", err)
+		return usage.Limits{}, err
 	}
 	if answer.Main == nil {
-		return unknown("answer not understood", errors.New("no rateLimits"))
+		return usage.Limits{}, errors.New("no rateLimits")
 	}
-	limits := usage.Limits{At: time.Now(), Balance: answer.Main.balance()}
+	limits := usage.Limits{Balance: answer.Main.balance()}
 	buckets := []bucket{*answer.Main}
 	for _, id := range slices.Sorted(maps.Keys(answer.All)) {
 		if id != cmp.Or(answer.Main.ID, "codex") {
@@ -170,17 +92,14 @@ func parse(result []byte) (usage.Limits, error) {
 			if w == nil || w.Used == nil {
 				continue
 			}
-			l := usage.Limit{Used: int(min(100, max(0, *w.Used))), Window: time.Duration(w.Minutes) * time.Minute}
-			l.Name = nameOf(printable(b.Name), l.Window)
+			l := usage.Limit{Used: usage.Percent(*w.Used), Window: time.Duration(w.Minutes) * time.Minute}
+			l.Name = nameOf(b.Name, l.Window)
 			// One past the year 5000 is no count of seconds, and JSON has no years over 9999.
 			if w.Resets > 0 && w.Resets < 1e11 {
 				l.Resets = time.Unix(w.Resets, 0)
 			}
 			limits.Each = append(limits.Each, l)
 		}
-	}
-	if !limits.Known() {
-		limits.Unknown = "Codex names no limit"
 	}
 	return limits, nil
 }
@@ -209,14 +128,4 @@ func (b bucket) balance() string {
 		return ""
 	}
 	return fmt.Sprintf("credits left: %d", int(left))
-}
-
-// printable drops what would move the cursor of a terminal or color it.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if strconv.IsPrint(r) {
-			return r
-		}
-		return -1
-	}, s)
 }

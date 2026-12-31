@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/lock"
+	"github.com/carlisia/rex-proj/internal/process"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -231,9 +232,8 @@ func look(ctx context.Context) (reason string, err error) {
 	// What it started is in a process group with it, and ends with it. The session of its own has
 	// no terminal: in a group alone, it would be stopped at the first use of the board's. One that
 	// left the group can hold the output open for as long as WaitDelay.
+	process.EndsAsked(cmd)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = usage.End(cmd)
-	cmd.WaitDelay = time.Second
 	var out usage.Head
 	cmd.Stdout, cmd.Stderr = &out, &out
 	// Without these it does not take itself for the session of a pane, or for one inside

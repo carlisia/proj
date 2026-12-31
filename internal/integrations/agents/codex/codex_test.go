@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/usage"
 )
 
@@ -56,16 +55,6 @@ func talk(conversation string) string {
 		"while read -r line; do :; done\n"
 }
 
-// age makes what is kept older, both the limits and the last question.
-func age(t *testing.T, by time.Duration) {
-	t.Helper()
-	limits := store.Last()
-	limits.At, limits.Looked = limits.At.Add(-by), limits.Looked.Add(-by)
-	if err := store.Keep(limits); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestLimitsOfARecordedAnswer(t *testing.T) {
 	run, got := fakeCodex(t)
 	if limits := ReadLimits(time.Hour); !reflect.DeepEqual(limits, usage.Limits{}) {
@@ -96,8 +85,6 @@ func TestLimitsOfARecordedAnswer(t *testing.T) {
 }
 
 func TestReasonWhenThereAreNoLimits(t *testing.T) {
-	was := askLimit
-	t.Cleanup(func() { askLimit = was })
 	handshake := `{"id":0,"result":{}}` + "\n"
 	for _, tt := range []struct{ what, script, want string }{
 		{"signed out", talk(recorded(t, "signed-out.jsonl")), "signed out"},
@@ -108,27 +95,12 @@ func TestReasonWhenThereAreNoLimits(t *testing.T) {
 		{"another form", talk(handshake + `{"id":1,"result":{"rateLimits":[]}}`), "answer not understood"},
 		{"another answer", talk(handshake + `{"id":1,"result":{}}`), "answer not understood"},
 		{"a command that does not know app-server", "echo 'unrecognized subcommand' >&2; exit 2\n", "no answer"},
-		{"a command that hangs", "sleep 30\n", "no answer"},
-		{"one that leaves a process behind", "perl -e 'setpgrp(0, 0); sleep 12' &\nsleep 30\n", "no answer"},
-		{"no command", "", "not installed"},
 	} {
 		t.Run(tt.what, func(t *testing.T) {
 			run, _ := fakeCodex(t)
 			run(tt.script)
-			if tt.script == "" {
-				t.Setenv("PATH", t.TempDir())
-			}
-			askLimit = was
-			if strings.Contains(tt.script, "sleep") {
-				// Time enough for the command to have started what it starts.
-				askLimit = 2 * time.Second
-			}
-			start := time.Now()
 			if err := RefreshLimits(t.Context()); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("the error is %v", err)
-			}
-			if took := time.Since(start); took > 6*time.Second {
-				t.Errorf("it took %s", took)
 			}
 			limits := ReadLimits(time.Hour)
 			if limits.Known() || limits.Unknown != tt.want || time.Since(limits.Looked) > time.Minute {
@@ -138,82 +110,19 @@ func TestReasonWhenThereAreNoLimits(t *testing.T) {
 	}
 }
 
-// A provider that stops answering keeps its last limits, with their age, for a day.
-func TestLastLimitsAreKeptForADay(t *testing.T) {
-	run, _ := fakeCodex(t)
-	run(talk(recorded(t, "limits.jsonl")))
-	if err := RefreshLimits(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	age(t, time.Hour)
-	told := store.Last().At
-	run(talk(recorded(t, "signed-out.jsonl")))
-	if RefreshLimits(t.Context()) == nil {
-		t.Error("a refusal gives no error")
-	}
-	limits := ReadLimits(time.Hour)
-	if !limits.Known() || limits.Unknown != "signed out" || !limits.At.Equal(told) || time.Since(limits.Looked) > time.Minute {
-		t.Errorf("an hour later: %+v", limits)
-	}
-	age(t, 24*time.Hour)
-	if limits = ReadLimits(time.Hour); limits.Known() || limits.Unknown != "signed out" {
-		t.Errorf("a day later: %+v", limits)
-	}
-	run(talk(recorded(t, "limits.jsonl")))
-	if err := RefreshLimits(t.Context()); err != nil || !ReadLimits(time.Hour).Known() || store.Last().Unknown != "" {
-		t.Errorf("once it tells again: %+v, %v", store.Last(), err)
-	}
-	file, err := store.File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte(`{"Each":[{"Used":9}],"At":5}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if limits = ReadLimits(time.Hour); !reflect.DeepEqual(limits, usage.Limits{}) {
-		t.Errorf("from a damaged file: %+v", limits)
-	}
-}
-
-// Boards that find the limits old at the same time ask Codex once.
-func TestOneProcessAsks(t *testing.T) {
-	run, got := fakeCodex(t)
-	run(talk(recorded(t, "limits.jsonl")))
-	turn, err := lock.Try("codex limits")
-	if err != nil || turn == nil {
-		t.Fatal(turn, err)
-	}
-	if err := RefreshLimits(t.Context()); err != nil || got() != "" {
-		t.Errorf("while another asks: %v, asked %q", err, got())
-	}
-	turn.Close()
-	for range 2 {
-		if err := RefreshLimits(t.Context()); err != nil {
-			t.Error(err)
-		}
-	}
-	if n := strings.Count(got(), "app-server"); n != 1 {
-		t.Errorf("asked %d times in a row, want once", n)
-	}
-	age(t, askLimit)
-	if err := RefreshLimits(t.Context()); err != nil || strings.Count(got(), "app-server") != 2 {
-		t.Errorf("not asked again later: %v", err)
-	}
-}
-
 func TestParse(t *testing.T) {
 	at := time.Unix(1799816547, 0)
 	for _, tt := range []struct {
-		what, answer     string
-		want             []usage.Limit
-		balance, unknown string
+		what, answer string
+		want         []usage.Limit
+		balance      string
 	}{
 		{"two windows, and a model with its own", `{
 			"rateLimits":{"limitId":"codex","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1799816547},
 				"secondary":{"usedPercent":101,"windowDurationMins":10080,"resetsAt":1799816547},
 				"credits":{"hasCredits":true,"unlimited":false,"balance":"12.75"}},
 			"rateLimitsByLimitId":{
-				"spark":{"limitId":"spark","limitName":"Spark\u001b","primary":{"usedPercent":-1,"windowDurationMins":90,"resetsAt":null},
+				"spark":{"limitId":"spark","limitName":"Spark","primary":{"usedPercent":-1,"windowDurationMins":90,"resetsAt":null},
 					"secondary":{"usedPercent":7.9,"windowDurationMins":10080}},
 				"codex":{"limitId":"codex","primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1799816547}}}}`,
 			[]usage.Limit{
@@ -221,15 +130,28 @@ func TestParse(t *testing.T) {
 				{Name: "All models", Used: 100, Resets: at, Window: 7 * 24 * time.Hour},
 				{Name: "Spark 90m", Used: 0, Window: 90 * time.Minute},
 				{Name: "Spark", Used: 7, Window: 7 * 24 * time.Hour},
-			}, "credits left: 12", ""},
+			}, "credits left: 12"},
 		{"a window of no known length", `{"rateLimits":{"primary":{"usedPercent":3}}}`,
-			[]usage.Limit{{Name: "All models", Used: 3}}, "", ""},
-		{"credits without end", `{"rateLimits":{"credits":{"hasCredits":true,"unlimited":true}}}`, nil, "unlimited credits", ""},
-		{"nothing", `{"rateLimits":{"primary":null,"credits":null}}`, nil, "", "Codex names no limit"},
+			[]usage.Limit{{Name: "All models", Used: 3}}, ""},
+		{"credits without end", `{"rateLimits":{"credits":{"hasCredits":true,"unlimited":true}}}`, nil, "unlimited credits"},
+		{"nothing", `{"rateLimits":{"primary":null,"credits":null}}`, nil, ""},
 	} {
 		got, err := parse([]byte(tt.answer))
-		if err != nil || !reflect.DeepEqual(got.Each, tt.want) || got.Balance != tt.balance || got.Unknown != tt.unknown || got.At.IsZero() {
-			t.Errorf("%s:\n got %+v, %v\nwant %+v, %q, %q", tt.what, got, err, tt.want, tt.balance, tt.unknown)
+		if err != nil || !reflect.DeepEqual(got.Each, tt.want) || got.Balance != tt.balance {
+			t.Errorf("%s:\n got %+v, %v\nwant %+v, %q", tt.what, got, err, tt.want, tt.balance)
 		}
+	}
+}
+
+// A reset that is no date, such as one in milliseconds, is not known, and the limit still is.
+func TestAResetThatIsNoDate(t *testing.T) {
+	run, _ := fakeCodex(t)
+	run(talk(`{"id":0,"result":{}}` + "\n" + `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":44,"windowDurationMins":10080,"resetsAt":1799816547000}}}}`))
+	if err := RefreshLimits(t.Context()); err != nil {
+		t.Error(err)
+	}
+	limits := ReadLimits(time.Hour)
+	if len(limits.Each) != 1 || limits.Each[0].Used != 44 || !limits.Each[0].Resets.IsZero() {
+		t.Errorf("limits are %+v", limits)
 	}
 }
