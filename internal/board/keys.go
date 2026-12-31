@@ -29,7 +29,7 @@ const (
 	moveUpKey    = "K"
 	moveRightKey = "L"
 
-	idleKey = "w" // shows the idle workers of the sessions in the detail, or takes them away
+	idleKey = "w" // takes the idle workers of the sessions out of the detail, or shows them
 	copyKey = "y" // copies the last message of the selected session, all of it
 
 	stateKey     = "tab"            // the next filter of the projects, or group of the list

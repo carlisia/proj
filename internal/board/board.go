@@ -274,8 +274,8 @@ type model struct {
 	copying *selection
 	pulling bool // whether a pullMsg is on its way
 
-	// idling means that the detail names the workers that are idle too, for every session.
-	idling bool
+	// hidesIdle means that the detail only counts the workers that are idle, for every session.
+	hidesIdle bool
 
 	// was holds the status of each card that was moved out of Unsorted, by its key, for when
 	// it is moved back.

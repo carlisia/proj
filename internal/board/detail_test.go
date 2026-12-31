@@ -45,8 +45,8 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 		"A10": {"Kiln", "+ unread", "P-004   A10", "", " enter" + openButton + "   p Project   c Mark read   R Fresh", "", saidHeading, "", "The kiln is booked for Friday."},
 		"A2":  {"Bread", "* working", "P-002   A2", "", " enter" + openButton + "   p Project   R Fresh", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list", "* working", "no project   AA1   seeds/ @ main", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Show",
-			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev",
+			"seed list", "* working", "no project   AA1   seeds/ @ main", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Hide",
+			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev", "          o  sort the packets",
 		},
 		"A1": {"tax forms", "o idle", "no project   A1", "", " enter" + openButton + "   c Mark unread", "", "Goal      We filed the forms."},
 		"E1": {"old notes", "? no report", "no project   E1", "", " enter" + openButton},
@@ -238,7 +238,6 @@ func TestDetailSaysTheEndOfAMessageOnce(t *testing.T) {
 // what waits and for what, then what works, and last what is idle, which no count of a row has.
 func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	m := detailBoard(t)
-	m.idling = true
 	look := detailLook()
 	show := func(workers ...sessions.Worker) []string {
 		t.Helper()
@@ -252,7 +251,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		sessions.Worker{Name: "bind", State: "working", Note: "page 3 of 9"}, sessions.Worker{Name: "file them", State: "blocked"})
 	// The count is in words beside the label, and the names are under it, where its text starts.
 	if got, want := under(detail, workersLabel), []string{
-		"1 running, 2 wait, 1 idle   w Hide", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "", "o  scan: between two batches",
+		"1 running, 2 wait, 1 idle   w Hide", "!  sort the receipts: approve Bash: mv", "!  file them", "*  bind: page 3 of 9", "o  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has %q, want %q:\n%s", workersLabel, got, want, strings.Join(detail, "\n"))
 	}
@@ -267,7 +266,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 		"3 running, 2 wait":  append(atWork("a", "b", "c"), sessions.Worker{Name: "d", State: "blocked"}, sessions.Worker{Name: "e", State: "blocked"}),
 		"1 running, 1 idle":  {resting, {Name: "a", State: "working"}},
 	} {
-		if got := under(show(workers...), workersLabel); len(slices.DeleteFunc(got, func(row string) bool { return row == "" })) != len(workers)+1 || strings.TrimSuffix(got[0], "   w Hide") != want {
+		if got := under(show(workers...), workersLabel); len(got) != len(workers)+1 || strings.TrimSuffix(got[0], "   w Hide") != want {
 			t.Errorf("the count of %d workers reads %q, want %q", len(workers), got, want)
 		}
 	}
@@ -347,7 +346,6 @@ func TestDetailTimesTheWorkersOfASession(t *testing.T) { atOneMoment(t, workerTi
 
 func workerTimes(t *testing.T) {
 	m := detailBoard(t)
-	m.idling = true
 	look := detailLook()
 	show := func(workers ...sessions.Worker) (model, []string) {
 		t.Helper()
@@ -371,7 +369,6 @@ func workerTimes(t *testing.T) {
 		"!       file them",
 		"*   3h  bind: page 3 of 9",
 		"*   2d  press",
-		"",
 		"o  40s  scan: between two batches",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -386,7 +383,7 @@ func workerTimes(t *testing.T) {
 	_, long := show(sessions.Worker{Name: "paint the shed", State: "blocked", Note: note, Since: ago(12 * time.Minute)}, sessions.Worker{Name: "scan", State: "idle"})
 	_, bare := show(sessions.Worker{Name: "paint the shed", State: "blocked", Note: note}, sessions.Worker{Name: "scan", State: "idle"})
 	if len(long) != 3+maxWorkerRows || !strings.HasPrefix(long[1], "!  12m  paint the shed: approve Bash: paint") ||
-		!strings.HasPrefix(long[2], "        ") || strings.TrimLeft(long[2], " ") != long[2][8:] || !strings.HasSuffix(long[2], "...") || long[4] != "o       scan" {
+		!strings.HasPrefix(long[2], "        ") || strings.TrimLeft(long[2], " ") != long[2][8:] || !strings.HasSuffix(long[2], "...") || long[3] != "" || long[4] != "o       scan" {
 		t.Errorf("a worker with a time and a long note has %q", long)
 	}
 	// Without a time the same rows start at the names, and are as wide at most.
@@ -407,40 +404,55 @@ func workerTimes(t *testing.T) {
 	}
 }
 
-// The empty row before the workers that are idle is the first to go in a detail that gets lower. No
-// word of a worker goes for it, and none is there without a worker above it.
-func TestTheIdleWorkersStandApart(t *testing.T) {
+// Where any worker that the detail names takes a second row, an empty row parts every two workers,
+// whatever their states. Where each takes one row there is none. In a detail that gets lower the
+// empty rows go first, all of them together, and no word of a worker goes for them.
+func TestAnEmptyRowPartsWorkersThatWrap(t *testing.T) {
 	m := detailBoard(t)
-	waits, works := sessions.Worker{Name: "sort", State: "blocked", Note: "approve"}, sessions.Worker{Name: "bind", State: "working", Note: strings.Repeat("page ", 12) + "9"}
+	waits, works := sessions.Worker{Name: "sort", State: "blocked", Note: "approve"}, sessions.Worker{Name: "bind", State: "working"}
 	idle, other := sessions.Worker{Name: "scan", State: "idle"}, sessions.Worker{Name: "file", State: "idle"}
+	long := func(w sessions.Worker) sessions.Worker {
+		w.Note = strings.Repeat("page ", 12) + "9"
+		return w
+	}
+	const first, second = ": page page page page page page page page", "   page page page page 9"
 	for name, tt := range map[string]struct {
 		workers []sessions.Worker
-		apart   int // the row of the first one that is idle, or 0
+		hides   bool
+		want    []string // under the count
 	}{
-		"of each":        {[]sessions.Worker{idle, works, other, waits}, 5},
-		"none that work": {[]sessions.Worker{idle, waits, other}, 3},
-		"idle alone":     {[]sessions.Worker{idle, other}, 0},
-		"none idle":      {[]sessions.Worker{works, waits}, 0},
+		"one row each":          {[]sessions.Worker{idle, works, other, waits}, false, []string{"!  sort: approve", "*  bind", "o  scan", "o  file"}},
+		"one at work wraps":     {[]sessions.Worker{idle, long(works), other, waits}, false, []string{"!  sort: approve", "", "*  bind" + first, second, "", "o  scan", "", "o  file"}},
+		"an idle one wraps":     {[]sessions.Worker{long(idle), works, other}, false, []string{"*  bind", "", "o  scan" + first, second, "", "o  file"}},
+		"all of them wrap":      {[]sessions.Worker{long(works), long(works)}, false, []string{"*  bind" + first, second, "", "*  bind" + first, second}},
+		"alone, and wraps":      {[]sessions.Worker{long(works)}, false, []string{"*  bind" + first, second}},
+		"a hidden one wraps":    {[]sessions.Worker{long(idle), works, waits}, true, []string{"!  sort: approve", "*  bind"}},
+		"wraps, and one hidden": {[]sessions.Worker{idle, long(works), waits}, true, []string{"!  sort: approve", "", "*  bind" + first, second}},
 	} {
 		s := newSession("s1", sessions.OpenSession{State: "idle", Workers: tt.workers}, claude.Activity{})
-		m.idling = true
+		m.hidesIdle = tt.hides
 		text := func(most int) (rows []string) {
 			for _, row := range m.workerDetail(s, 50, most) {
 				var line strings.Builder
 				for _, s := range row {
 					line.WriteString(s.text)
 				}
-				rows = append(rows, strings.TrimRight(line.String(), " "))
+				rows = append(rows, strings.TrimRight(unmark.Replace(line.String()), " "))
 			}
 			return rows
 		}
 		whole := text(detailTall)
-		if at := slices.Index(whole, ""); at != tt.apart-1 && (at >= 0 || tt.apart > 0) {
-			t.Errorf("%s: the empty row is at %d:\n%s", name, at, strings.Join(whole, "\n"))
+		if !slices.Equal(whole[1:], tt.want) {
+			t.Errorf("%s: the workers are\n%s\nwant\n%s", name, strings.Join(whole[1:], "\n"), strings.Join(tt.want, "\n"))
+		}
+		if got := text(len(whole)); !slices.Equal(got, whole) {
+			t.Errorf("%s: in %d rows, want all of them:\n%s", name, len(whole), strings.Join(got, "\n"))
 		}
 		full := slices.DeleteFunc(slices.Clone(whole), func(row string) bool { return row == "" })
-		if got := text(len(full)); !slices.Equal(got, full) {
-			t.Errorf("%s: in %d rows, want all but the empty one:\n%s", name, len(full), strings.Join(got, "\n"))
+		for most := len(full); most < len(whole); most++ {
+			if got := text(most); !slices.Equal(got, full) {
+				t.Errorf("%s: in %d rows, want all but the empty ones:\n%s", name, most, strings.Join(got, "\n"))
+			}
 		}
 		for most := range full {
 			if got := text(most); len(got) > most || slices.Contains(got, "") {
@@ -454,7 +466,6 @@ func TestTheIdleWorkersStandApart(t *testing.T) {
 // when it began where no record has that. That of a worker at work counts from when it began.
 func TestDetailTimesAWorkerInItsState(t *testing.T) {
 	m := detailBoard(t)
-	m.idling = true
 	ago := func(d time.Duration) time.Time { return time.Now().Add(-d - 100*time.Millisecond) }
 	began, came := ago(9*time.Hour), ago(5*time.Minute)
 	for name, tt := range map[string]struct {
@@ -485,7 +496,6 @@ func TestDetailTimesAWorkerInItsState(t *testing.T) {
 // in yellow.
 func TestDetailMarksTheWorkers(t *testing.T) {
 	m := detailBoard(t)
-	m.idling = true
 	look := detailLook()
 	session := look.sessions["s5"]
 	began := time.Now().Add(-9*time.Hour - time.Minute)
@@ -748,7 +758,9 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 		"2 running, 1 waits",
 		atEnd("!   6m  sort: approve Bash: mv mv mv", "sonnet 5.6"),
 		"        mv mv mv mv mv mv mv now",
+		"",
 		atEnd("*  15m  reader fixes", "opus 5.6"),
+		"",
 		"*   3h  npm run dev",
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -778,7 +790,6 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 // see TestLoneShellsShowWhereTheyKeepASessionAtWork.
 func TestDetailTellsTheShellsOfASession(t *testing.T) {
 	m := detailBoard(t)
-	m.idling = true
 	show := func(workers ...sessions.Worker) (model, []string) {
 		t.Helper()
 		look := detailLook()
@@ -798,8 +809,11 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 		"3 running, 1 waits",
 		atEnd("!   1m  pour: approve cup cup cup cup", "shell"),
 		"        cup cup cup cup cup now",
+		"",
 		atEnd("*  12m  brew the tea", "opus 5.6"),
+		"",
 		"*   2h  count the cups",
+		"",
 		atEnd("*   4m  watch the kettle", "shell"),
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -813,7 +827,7 @@ func TestDetailTellsTheShellsOfASession(t *testing.T) {
 		}
 	}
 	// An agent that is idle is one that the session gave work to.
-	if _, got := show(shell, sessions.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   w Hide", atEnd("*  4m  watch the kettle", "shell"), "", "o      taste"}) {
+	if _, got := show(shell, sessions.Worker{Name: "taste", State: "idle"}); !slices.Equal(got, []string{"1 running, 1 idle   w Hide", atEnd("*  4m  watch the kettle", "shell"), "o      taste"}) {
 		t.Errorf("a shell beside an agent that is idle has %q", got)
 	}
 	if _, got := show(bare); !slices.Equal(got[1:], []string{"*  2h  count the cups"}) {

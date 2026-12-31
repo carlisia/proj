@@ -397,7 +397,7 @@ func (m model) detailKey(x, y int) string {
 	return ""
 }
 
-// showIdle has the detail name the workers that are idle too, or no longer. It stays as it is on a
+// showIdle hides the workers that are idle in the detail, or shows them again. It stays as it is on a
 // session that has none, where neither would show.
 func (m *model) showIdle() {
 	s, isUp := m.chosenRow()
@@ -408,7 +408,7 @@ func (m *model) showIdle() {
 		m.report("this session has no idle workers", nil)
 		return
 	}
-	m.idling = !m.idling
+	m.hidesIdle = !m.hidesIdle
 }
 
 // stateSince is when the time beside the state of a session counts from, on its row, on its
@@ -473,7 +473,7 @@ func workerSince(worker sessions.Worker) time.Time {
 }
 
 // workerCount says how many workers of a session are at work, wait and are idle. Those that are
-// idle have the key beside them that shows them, or takes them away again.
+// idle have the key beside them that takes them away, or shows them again.
 func (m model) workerCount(s session) []span {
 	muted := m.muted()
 	var count []span
@@ -500,17 +500,17 @@ func (m model) workerCount(s session) []span {
 	}
 	switch {
 	case s.idle() == 0:
-	case m.idling:
-		count = append(count, span{keyGap + idleKey + " Hide", muted})
-	default:
+	case m.hidesIdle:
 		count = append(count, span{keyGap + idleKey + " Show", muted})
+	default:
+		count = append(count, span{keyGap + idleKey + " Hide", muted})
 	}
 	return count
 }
 
 // workerDetail has what a session started and that runs apart from its own turn, as rows of a
 // width: the count of them, and then each worker by name with its note. Those that wait come first
-// and say why. Those that are idle are only in the count, unless the user has them shown.
+// and say why. Those that are idle come last, or are only counted once the user hides them.
 //
 // Before all else a worker has the mark of its state, in the color of that. Before its name it has
 // the time of workerSince, where its record has it: in a column as
@@ -519,15 +519,16 @@ func (m model) workerCount(s session) []span {
 // first row, where a shell command has shellNote.
 //
 // It takes no more rows than most. Each worker has one before any has a second for its note,
-// and where not every worker has one, the last row says how many are left out. An empty row is
-// before the first that is idle where all the others leave room for it.
+// and where not every worker has one, the last row says how many are left out. Where any worker has
+// a second row, an empty one parts every two workers, if there is room for all of those. One that
+// is idle takes no row from the others: where they just fit, it is in the count alone.
 func (m model) workerDetail(s session, width, most int) [][]span {
 	if most <= 0 {
 		return nil
 	}
 	muted, calls := m.muted(), normal.Foreground(m.strong(yellow))
 	workers := slices.Clone(s.workers)
-	if !m.idling {
+	if m.hidesIdle {
 		workers = slices.DeleteFunc(workers, func(w sessions.Worker) bool { return workerState(w) == stateIdle })
 	}
 	slices.SortStableFunc(workers, byState)
@@ -562,13 +563,15 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		return rows
 	}
-	idle := 0 // the row of the first that is idle, unless that is the first of all
+	starts, wrapped := []int(nil), false // the first row of each worker, and whether any has a second
 	for i, worker := range workers {
 		rest, left := len(workers)-i, most-len(lines)
-		if rest > left && left <= 1 {
-			if left == 1 {
-				lines = append(lines, led(span{" ", normal}, "", "", [][]span{{{fmt.Sprintf("%d more", rest), muted}}})...)
-			}
+		if left == 0 {
+			break
+		}
+		// The last row says how many are left out, unless those are idle and this one is not.
+		if left == 1 && rest > 1 && (workerState(worker) == stateIdle || workerState(workers[i+1]) != stateIdle) {
+			lines = append(lines, led(span{" ", normal}, "", "", [][]span{{{fmt.Sprintf("%d more", rest), muted}}})...)
 			break
 		}
 		badge := workerState(worker).traits()
@@ -578,9 +581,6 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 			ink = calls
 		case stateIdle:
 			name, ink = muted, muted
-			if i > 0 && workerState(workers[i-1]) != stateIdle {
-				idle = len(lines)
-			}
 		}
 		spans := []span{{worker.Name, name}}
 		if worker.Note != "" {
@@ -589,10 +589,14 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		// The workers under this one have a row each before it has a second.
 		rows := min(maxWorkerRows, max(1, left-rest+1))
 		mark := span{badge.mark, normal.Foreground(m.strong(badge.hue))}
-		lines = append(lines, led(mark, times[i], models[i], capped(wrapSpans(spans, text), rows, text))...)
+		of := led(mark, times[i], models[i], capped(wrapSpans(spans, text), rows, text))
+		starts, wrapped = append(starts, len(lines)), wrapped || len(of) > 1
+		lines = append(lines, of...)
 	}
-	if idle > 0 && len(lines) < most {
-		lines = slices.Insert(lines, idle, nil)
+	if wrapped && len(lines)+len(starts)-1 <= most {
+		for _, at := range slices.Backward(starts[1:]) {
+			lines = slices.Insert(lines, at, nil)
+		}
 	}
 	return lines
 }
