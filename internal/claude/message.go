@@ -5,29 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 )
 
 // Message returns the latest message of a session whole and as Claude wrote it, for the message that
 // Activity has line by line. It reads the transcript for it each time.
 func Message(session string) (string, error) {
-	path, err := transcript(session)
-	if err != nil {
-		return "", err
-	}
-	f, err := os.Open(path)
+	f, size, err := openTranscript(session)
 	if err != nil {
 		return "", fmt.Errorf("read the last message: %w", err)
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return "", fmt.Errorf("read the last message: %w", err)
-	}
 	for length := int64(1 << 18); ; length *= 4 {
-		start := max(0, info.Size()-length)
-		tail := make([]byte, info.Size()-start)
+		start := max(0, size-length)
+		tail := make([]byte, size-start)
 		if _, err := f.ReadAt(tail, start); err != nil && !errors.Is(err, io.EOF) {
 			return "", fmt.Errorf("read the last message: %w", err)
 		}

@@ -53,7 +53,14 @@ func openCmd() *cobra.Command {
 					return err
 				}
 			}
-			return open(cmd.OutOrStdout(), rex.OpenSessions, p, fresh)
+			if err := open(cmd.OutOrStdout(), rex.OpenSessions, p, fresh); err != nil {
+				return err
+			}
+			// Outside Rex this is never reached, and the board has no such session.
+			if home, err := project.Containing(p); err == nil && home.Inactive() {
+				fmt.Fprintln(cmd.OutOrStdout(), "It is inactive, so the board shows its session without the project. To have it on the board, drag its folder out of x_inActive.")
+			}
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start a fresh session, which reads the checkpoint first if there is one")

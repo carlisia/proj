@@ -129,19 +129,24 @@ func current(named string) bool { return named != "" || os.Getenv(worker.ParentE
 
 func workerSetCmd() *cobra.Command {
 	var title, state, note string
+	var ttl time.Duration
 	cmd := &cobra.Command{
 		Use:   "set ID",
 		Short: "Change what a worker is reported to do",
 		Long: "Change what a worker is reported to do.\n\n" +
 			"Only what a flag names changes, except that a new state without --note drops\n" +
-			"the note, which went with the state before it.",
+			"the note, which went with the state before it. --ttl counts from now, and is\n" +
+			"not for a worker that ends with its process.",
 		Args: takes(cobra.ExactArgs(1)),
 
 		ValidArgsFunction: completeWorker,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
-			if !changed("state") && !changed("note") && !changed("title") {
-				return errors.New("nothing to change: pass --state, --note or --title")
+			if !changed("state") && !changed("note") && !changed("title") && !changed("ttl") {
+				return errors.New("nothing to change: pass --state, --note, --title or --ttl")
+			}
+			if changed("ttl") && ttl <= 0 {
+				return fmt.Errorf("--ttl takes a time to come, such as 10m, not %s", ttl)
 			}
 			if changed("state") && !worker.IsState(state) {
 				return fmt.Errorf("--state takes %s, not %q", worker.States, state)
@@ -153,7 +158,14 @@ func workerSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			hasProcess := false
 			_, err = store.Change(args[0], func(w *worker.Worker) {
+				if hasProcess = changed("ttl") && w.PID != 0; hasProcess {
+					return
+				}
+				if changed("ttl") {
+					w.Until = time.Now().Add(ttl)
+				}
 				if changed("state") && w.State != state {
 					w.State, w.Note, w.Changed = state, "", time.Now()
 				}
@@ -167,12 +179,16 @@ func workerSetCmd() *cobra.Command {
 			if errors.Is(err, worker.ErrNone) {
 				return fmt.Errorf("no worker %q runs: it is over, or was never reported; \"proj worker start\" reports it, and \"proj worker list\" names the ones that run", args[0])
 			}
+			if err == nil && hasProcess {
+				return fmt.Errorf("worker %q ends with its process, so it takes no --ttl; nothing was changed", args[0])
+			}
 			return err
 		},
 	}
 	cmd.Flags().StringVar(&state, "state", "", stateFlag)
 	cmd.Flags().StringVar(&note, "note", "", noteFlag)
 	cmd.Flags().StringVar(&title, "title", "", titleFlag)
+	cmd.Flags().DurationVar(&ttl, "ttl", 0, "how long the worker lasts from now, such as 10m or 72h")
 	completeState(cmd)
 	return cmd
 }

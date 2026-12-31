@@ -896,7 +896,7 @@ func TestWorkerFlagsOfferNoFiles(t *testing.T) {
 	for command, flags := range map[string]string{
 		"run":     "--parent --id --title --model",
 		"start x": "--parent --title --note --model --pid --ttl",
-		"set x":   "--title --note",
+		"set x":   "--title --note --ttl",
 	} {
 		for flag := range strings.FieldsSeq(flags) {
 			args := append(append([]string{"__complete"}, strings.Fields(command)...), flag, "")
@@ -904,5 +904,48 @@ func TestWorkerFlagsOfferNoFiles(t *testing.T) {
 				t.Errorf("%s %s offers %q, %v; want nothing", command, flag, out, err)
 			}
 		}
+	}
+}
+
+func TestWorkerSetGivesMoreTime(t *testing.T) {
+	store := workersOf(t, "s1")
+	must := func(args ...string) worker.Worker {
+		t.Helper()
+		if out, err := projWorker(args...); err != nil {
+			t.Fatal(args, err, out)
+		}
+		w, err := store.Change(args[1], func(*worker.Worker) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	was := must("start", "far", "--title", "train", "--state", "blocked", "--note", "a key", "--model", "Opus", "--ttl", "1m")
+	now := must("set", "far", "--ttl", "2h")
+	if left := time.Until(now.Until); left < 119*time.Minute || left > 2*time.Hour {
+		t.Errorf("it lasts %v more", left)
+	}
+	// The rest stays, unlike with another start.
+	now.Until = was.Until
+	if now != was {
+		t.Errorf("it was %+v and is %+v", was, now)
+	}
+	if w := must("start", "open"); !w.Until.IsZero() {
+		t.Errorf("without a --ttl it ends at %v", w.Until)
+	} else if w = must("set", "open", "--ttl", "1h"); w.Until.IsZero() {
+		t.Error("one without an end gets none")
+	}
+
+	was = must("start", "near", "--pid", strconv.Itoa(os.Getpid()))
+	for want, args := range map[string][]string{
+		"ends with its process": {"set", "near", "--ttl", "1h", "--note", "x"},
+		"a time to come":        {"set", "far", "--ttl", "-1m"},
+	} {
+		if out, err := projWorker(args...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v\n%s", args, err, out)
+		}
+	}
+	if now := must("set", "near", "--title", was.Title); now != was {
+		t.Errorf("the refused change left %+v, want %+v", now, was)
 	}
 }
