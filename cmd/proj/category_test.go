@@ -195,8 +195,9 @@ func TestAMistypedCategoryIsNamed(t *testing.T) {
 		"a full path":             {openCmd(), []string{"/wrok/27"}, "stat /wrok/27: no such file or directory"},
 		"a category as a word":    {openCmd(), []string{"Work", "27"}, `no project matches "Work 27"; "Work" is a category, so write "Work/27"`},
 		"a category and no more":  {openCmd(), []string{"work"}, `no project matches "work"; "work" is a category, so write "work/"`},
-		"a number that none has":  {openCmd(), []string{"work/99"}, `no project matches "work/99"; "proj open" lists them`},
-		"no category of the name": {openCmd(), []string{"wrok", "27"}, `no project matches "wrok 27"; "proj open" lists them`},
+		"a category after it":     {openCmd(), []string{"27", "work"}, `no project matches "27 work"; "work" is a category, so write "work/27"`},
+		"a number that none has":  {openCmd(), []string{"work/99"}, `no project matches "work/99"; "proj list" lists them`},
+		"no category of the name": {openCmd(), []string{"wrok", "27"}, `no project matches "wrok 27"; "proj list" lists them`},
 	} {
 		if _, _, err := ran(test.cmd, test.args...); err == nil || err.Error() != test.want {
 			t.Errorf("%s: %v, want %q", name, err, test.want)
@@ -285,6 +286,9 @@ func TestAskCategory(t *testing.T) {
 		got, err := askCategory(strings.NewReader(answers), &out, root, categories)
 		if got != want || (err != nil) != (want == "") {
 			t.Errorf("%q: %q, %v; want %q", answers, got, err, want)
+		}
+		if err != nil && err.Error() != "nothing was picked" {
+			t.Errorf("%q: %v", answers, err)
 		}
 		if !strings.HasPrefix(out.String(), "Categories:\n  1) personal\n  2) work\n  3) 2\n  4) 4\n  5) a new category\nWhich one? ") {
 			t.Errorf("%q: asks %q", answers, out.String())

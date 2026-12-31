@@ -1,11 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"slices"
 	"strings"
 
@@ -26,10 +26,11 @@ func listCmd() *cobra.Command {
 			"each one there. Else it is what \"proj open\" finds with the same arguments,\n" +
 			"inactive ones too. Under PROJECT are the ones that \"proj open\" takes or asks\n" +
 			"about. What matches in another category than the board showed last comes after\n" +
-			"them, under IN ANOTHER CATEGORY: \"proj open\" needs its category too, as in work/26.\n\n" +
+			"them, under IN ANOTHER CATEGORY: \"proj open\" needs its category too, as in\n" +
+			"work/26.\n\n" +
 			"STATUS is \"-\" for a project without one, or whose README.md cannot be read.\n\n" +
-			"With --paths there is one line for each project under PROJECT, with the full path\n" +
-			"of its folder and nothing else, for a program to read.",
+			"With --paths there is one line for each project under PROJECT, with the full\n" +
+			"path of its folder and nothing else, for a program to read.",
 		Example: "  proj list\n" +
 			"  proj list work/         # one category\n" +
 			"  proj list 21 nvim       # number plus part of the title\n" +
@@ -50,7 +51,7 @@ func listCmd() *cobra.Command {
 				fmt.Fprintln(notes, "note: projects can be missing here:", claude.Inert(err.Error()))
 			}
 			if len(found) == 0 && (paths || len(elsewhere) == 0) {
-				none := errors.New(claude.Inert(nothing(root, args, elsewhere, "proj list").Error()))
+				none := errors.New(claude.Inert(nothing(root, args, elsewhere).Error()))
 				if len(args) == 0 {
 					fmt.Fprintln(notes, none)
 					return nil
@@ -66,15 +67,16 @@ func listCmd() *cobra.Command {
 						fmt.Fprintf(notes, "note: %s is left out: its path has characters that are not text\n", claude.Inert(p.FullName()))
 						continue
 					}
-					fmt.Fprintln(out, p.Dir)
+					if _, err := fmt.Fprintln(out, p.Dir); err != nil {
+						return err
+					}
 				}
 				if len(elsewhere) > 0 {
 					fmt.Fprintln(notes, claude.Inert(matchToo(elsewhere)))
 				}
 				return nil
 			}
-			table(out, found, elsewhere)
-			return nil
+			return table(out, found, elsewhere)
 		},
 	}
 	cmd.Flags().BoolVar(&inactive, "inactive", false, "list the inactive projects too")
@@ -111,10 +113,6 @@ func matching(root string, args []string, inactive bool) (found, elsewhere []pro
 		found, err = project.Find(root, nil)
 	case len(args) == 1 && isPath(args[0]):
 		p, err := choose(nil, io.Discard, args)
-		// Where there are categories, the error names them.
-		if name, rest, _ := strings.Cut(args[0], "/"); errors.Is(err, fs.ErrNotExist) && name != "" && rest == "" && !strings.ContainsAny(name[:1], ".~") {
-			return nil, nil, noneOf(root, name)
-		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -140,7 +138,8 @@ func matching(root string, args []string, inactive bool) (found, elsewhere []pro
 
 // table prints projects with an empty line between two categories, and the ones elsewhere under
 // a heading of their own.
-func table(out io.Writer, found, elsewhere []project.Project) {
+func table(to io.Writer, found, elsewhere []project.Project) error {
+	out := bufio.NewWriter(to)
 	const heading = "STATUS"
 	width := len(heading)
 	for _, p := range slices.Concat(found, elsewhere) {
@@ -165,6 +164,7 @@ func table(out io.Writer, found, elsewhere []project.Project) {
 			between = "\n"
 		}
 	}
+	return out.Flush()
 }
 
 // standing is a project's status as text to show, which says so when the project is inactive.

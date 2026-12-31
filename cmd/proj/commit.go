@@ -137,6 +137,11 @@ func (k *commits) question(taken offer, c claude.Commit) *question {
 		return q
 	}
 	q := &question{began: time.Now(), answered: make(chan struct{})}
+	// The answer to the last question can have come in since committed looked.
+	if _, q.made = k.made.Load(taken); q.made {
+		close(q.answered)
+		return q
+	}
 	if k.out == nil {
 		k.out = map[offer]*question{}
 	}

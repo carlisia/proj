@@ -395,7 +395,7 @@ func unpack(archive []byte, to io.Writer) error {
 }
 
 // runLimit is how long a proj may take that another one runs.
-const runLimit = time.Minute
+var runLimit = time.Minute
 
 // runProj runs a program that is a proj, and returns what it printed.
 func runProj(ctx context.Context, file string, args ...string) (string, error) {
@@ -405,6 +405,9 @@ func runProj(ctx context.Context, file string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, file, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("no answer in %s", runLimit)
+		}
 		if said := strings.TrimSpace(strings.TrimPrefix(errs.String(), "Error: ")); said != "" {
 			return "", errors.New(said)
 		}

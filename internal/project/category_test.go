@@ -426,7 +426,8 @@ func TestTallies(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "work"), 0o755) })
-	if got, err := Tallies(root); err == nil || got != nil || !strings.Contains(err.Error(), "work") {
+	want[3].Projects = 0
+	if got, err := Tallies(root); err == nil || !slices.Equal(got, want) || !strings.Contains(err.Error(), "work") {
 		t.Errorf("with one that cannot be read: %v, %v", got, err)
 	}
 }

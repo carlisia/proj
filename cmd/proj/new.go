@@ -32,6 +32,14 @@ func newCmd() *cobra.Command {
 				return err
 			}
 			title := strings.Join(args, " ")
+			// Checked before newIn asks for the category, so that no answer is lost.
+			if err := project.CheckTitle(title); err != nil {
+				_, rest, _ := strings.Cut(title, "/")
+				if in, known := categoryOf(root, title); known && project.CheckTitle(rest) == nil {
+					return fmt.Errorf("a title has no '/'; for a project in %s: proj new --category %s %s", in, quoted(in), quoted(rest))
+				}
+				return err
+			}
 			in, err := newIn(cmd.InOrStdin(), cmd.ErrOrStderr(), root, category)
 			if err != nil {
 				return err

@@ -64,7 +64,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 	}
 	kept, err := findKept()
 	if err != nil {
-		return err
+		return fmt.Errorf("nothing was removed: %w", err)
 	}
 	anything := listParts(out, program, skill, kept)
 
@@ -205,6 +205,9 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 	if len(kept.workers) > 0 {
 		fmt.Fprintf(out, "\nThese workers still run. They go on without a record, and a proj command in one fails\nonce the program is gone:\n  %s\n", strings.Join(kept.workers, "\n  "))
 	}
+	if kept.unread != nil {
+		fmt.Fprintf(out, "\nnote: more workers can still run: %v\n", kept.unread)
+	}
 	return len(goes) > 0
 }
 
@@ -271,6 +274,7 @@ type keptFiles struct {
 	files   []string // the ones that some rex-proj made
 	others  []string // whatever else is there
 	workers []string // that still run, by ID and title
+	unread  error    // why workers can be missing there
 }
 
 // ownNames has the names of the files that rex-proj makes in its folder and in the ones inside it,
@@ -290,7 +294,8 @@ func findKept() (keptFiles, error) {
 	k := keptFiles{dir: filepath.Join(cache, "proj")}
 	// Opening the store can move the records of workers, so it comes before the files are read.
 	if store, err := worker.Open(); err == nil {
-		running, _ := store.List()
+		running, err := store.List()
+		k.unread = err
 		for _, w := range running {
 			k.workers = append(k.workers, strings.TrimSpace(w.ID+"  "+w.Title))
 		}
@@ -300,7 +305,7 @@ func findKept() (keptFiles, error) {
 		entries, err := os.ReadDir(in)
 		// A file in the place of a folder is among the others.
 		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-			return keptFiles{}, err
+			return keptFiles{}, fmt.Errorf("cannot tell what rex-proj keeps in its cache folder: %w; make that folder readable, and run proj uninstall again", err)
 		}
 		for _, e := range entries {
 			path := filepath.Join(in, e.Name())

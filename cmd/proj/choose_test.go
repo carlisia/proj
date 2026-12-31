@@ -47,7 +47,7 @@ func TestPick(t *testing.T) {
 
 func TestOpenSaysHowToGoOn(t *testing.T) {
 	w := newWorld(t)
-	if _, err := choose(strings.NewReader(""), io.Discard, []string{"62"}); err == nil || !strings.Contains(err.Error(), `"proj open" lists them`) {
+	if _, err := choose(strings.NewReader(""), io.Discard, []string{"62"}); err == nil || !strings.Contains(err.Error(), `"proj list" lists them`) {
 		t.Errorf("no match: %v", err)
 	}
 	if err := os.RemoveAll(w.p.Dir); err != nil {
@@ -55,6 +55,36 @@ func TestOpenSaysHowToGoOn(t *testing.T) {
 	}
 	if _, err := choose(strings.NewReader(""), io.Discard, nil); err == nil || !strings.Contains(err.Error(), "proj new") {
 		t.Errorf("empty workspace: %v", err)
+	}
+}
+
+// A script passes an empty name for a variable that is not set. It matches every project, so with one
+// in the category that the board showed last a command would act on a project that nobody named.
+func TestAnEmptyNameIsNoProject(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "work/P-027 parser", "personal/P-026 shed")
+	if err := os.RemoveAll(w.p.Dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		cmd  *cobra.Command
+		args []string
+	}{
+		"open":   {openCmd(), []string{""}},
+		"move":   {moveCmd(), []string{"", "personal"}},
+		"spaces": {moveCmd(), []string{" ", "", "personal"}},
+		"record": {recordCmd(), []string{"", "--session", old}},
+		"unlink": {recordCmd(), []string{"", "--session", "none"}},
+	} {
+		if _, _, err := ran(test.cmd, test.args...); err == nil || !strings.Contains(err.Error(), "the name of the project is empty") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "work", "P-027 parser")); err != nil {
+		t.Error(err)
+	}
+	if len(w.tabs()) > 0 {
+		t.Errorf("opened %q", w.tabs())
 	}
 }
 

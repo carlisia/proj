@@ -517,6 +517,26 @@ func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
 	}
 }
 
+// Two computers can have the same workspace, each with the transcripts of its own sessions.
+func TestOpenOnASecondComputer(t *testing.T) {
+	w := newWorld(t)
+	first := os.Getenv("CLAUDE_CONFIG_DIR")
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	var out strings.Builder
+	if err := open(&out, w.p, false); err != nil || !strings.Contains(out.String(), "session "+old+" has no transcript here; it still opens where it has one.") {
+		t.Errorf("on the second: %v, %q", err, out.String())
+	}
+	w.later()
+	t.Setenv("CLAUDE_CONFIG_DIR", first)
+	out.Reset()
+	if err := open(&out, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "has no transcript here.") {
+		t.Errorf("back on the first: %v, %q", err, out.String())
+	}
+	if tabs := w.tabs(); len(tabs) != 2 || !strings.HasSuffix(tabs[1], " "+old) {
+		t.Errorf("tabs = %q", tabs)
+	}
+}
+
 // The Rex app can stay on another tab when only the server changes tabs.
 func TestOpenShowsTheTabInTheApp(t *testing.T) {
 	for name, c := range map[string]struct{ file, text, screen, err string }{

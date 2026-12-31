@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/carlisia/rex-proj/internal/project"
@@ -69,6 +72,25 @@ func TestList(t *testing.T) {
 				t.Errorf("%v, notes = %q, out =\n%s\nwant\n%s", err, notes, out, test.want)
 			}
 		})
+	}
+}
+
+// fullDisk takes nothing that is written to it.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+// A program that reads the list has to know when it is not whole.
+func TestListThatCannotBeWritten(t *testing.T) {
+	shelves(t, "research")
+	for _, args := range [][]string{{}, {"--paths"}} {
+		cmd := listCmd()
+		cmd.SetArgs(args)
+		cmd.SetOut(fullDisk{})
+		cmd.SetErr(io.Discard)
+		if err := cmd.Execute(); !errors.Is(err, syscall.ENOSPC) {
+			t.Errorf("%q: %v", args, err)
+		}
 	}
 }
 
@@ -283,10 +305,10 @@ func TestListCompletesCategoriesAndThenAsOpenDoes(t *testing.T) {
 func TestListOfACategoryWhereThereIsNone(t *testing.T) {
 	newWorld(t)
 	t.Chdir(t.TempDir())
-	if out, notes, err := projList(t, "work/"); err == nil || out != "" || !strings.Contains(notes, `there is no category "work", and no other; a folder in `) {
+	if out, notes, err := projList(t, "work/"); err == nil || out != "" || !strings.Contains(notes, `there is no file or folder "work/", and there are no categories; a folder in `) {
 		t.Errorf("a category: %v, %q, %q", err, out, notes)
 	}
-	for _, path := range []string{"./work/", "work/docs/", "/work/"} {
+	for _, path := range []string{"./work/", "/work/"} {
 		if _, notes, err := projList(t, path); err == nil || !strings.Contains(notes, "no such file or directory") {
 			t.Errorf("the path %s: %v, %q", path, err, notes)
 		}

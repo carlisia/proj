@@ -30,11 +30,12 @@ func openCmd() *cobra.Command {
 		Use:   "open [NUMBER|WORDS|PATH]",
 		Short: "Resume a project's Claude Code session, or start a fresh one",
 		Long: "Resume a project's Claude Code session, or start a fresh one.\n\n" +
-			"To resume goes on with the same conversation, in its tab when it is open. A fresh\n" +
-			"session is another conversation for the same project, which reads the project's\n" +
-			"checkpoint first if there is one: the notes that the /proj skill writes about\n" +
-			"where the work stands. When the transcript of the session is gone, the session\n" +
-			"before it is resumed. A numbered project that has neither starts fresh by itself.",
+			"To resume goes on with the same conversation, in its tab when it is open. A\n" +
+			"fresh session is another conversation for the same project, which reads the\n" +
+			"project's checkpoint first if there is one: the notes that the /proj skill\n" +
+			"writes about where the work stands. When the transcript of the session is gone,\n" +
+			"the session before it is resumed. A numbered project that has neither starts\n" +
+			"fresh by itself.",
 		Example: "  proj open 26\n" +
 			"  proj open 21 nvim       # number plus part of the title\n" +
 			"  proj open work/26       # in a category that the board did not show last\n" +
@@ -65,11 +66,11 @@ func open(out io.Writer, p project.Project, fresh bool) error {
 		if now, ok := p.Renamed(); ok {
 			p = now
 		}
-		if _, err := os.Stat(p.Dir); err != nil {
-			return err
-		}
 		var err error
 		if p, err = project.Load(p.Dir); err != nil {
+			return err
+		}
+		if _, err := os.Stat(p.Dir); err != nil {
 			return err
 		}
 	}
@@ -135,10 +136,11 @@ func resume(out io.Writer, p project.Project) error {
 	err := resumeSession(out, p, p.Session, "")
 	if errors.Is(err, claude.ErrNoTranscript) && p.Previous != "" {
 		err = resumeSession(out, p, p.Previous,
-			fmt.Sprintf("This is the session before %s, which has no transcript.", p.Session))
+			fmt.Sprintf("This is the session before %s, which has no transcript here.", p.Session))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) && p.Numbered() {
-		err = startFresh(out, p, fmt.Sprintf("This is a fresh session, because session %s has no transcript.", p.Session))
+		// Its transcript can be on another computer that has the same workspace.
+		err = startFresh(out, p, fmt.Sprintf("This is a fresh session, because session %s has no transcript here; it still opens where it has one.", p.Session))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
 		return lostError{p, fmt.Errorf("%s: the transcript of session %s is gone", p.FullName(), p.Session), ""}
@@ -246,10 +248,7 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 // command is on a line of its own, for the board to show whole.
 func wayBack(root string, p project.Project) string {
 	p, err := project.Containing(p)
-	if err != nil || p.Session == "" {
-		return ""
-	}
-	if _, err := claude.SessionDir(p.Session); err != nil {
+	if err != nil || p.Session == "" || !resumable(p.Session) {
 		return ""
 	}
 	return fmt.Sprintf("to go back to the session before it:\nproj record %s --session %s", quoted(argument(root, p)), p.Session)

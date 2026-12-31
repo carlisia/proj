@@ -3,6 +3,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -72,6 +73,28 @@ func TestFind(t *testing.T) {
 		found, err := Find(root, strings.Fields(query))
 		if err != nil || len(found) != want {
 			t.Errorf("Find(%q) = %d projects, err %v; want %d", query, len(found), err, want)
+		}
+	}
+}
+
+// A whole name is one project's, also where the name of another one goes on after it.
+func TestFindTakesAWholeName(t *testing.T) {
+	root := filed(t, "work/P-028 Scanner", "work/P-028 Scanner tests", "work/P-030", "work/P-030 Docs", "home/P-028 Scanner")
+	for term, want := range map[string][]string{
+		"work/P-028 Scanner":  {"work/P-028 Scanner"},
+		"WORK/p-028 scanner":  {"work/P-028 Scanner"},
+		"P-028 Scanner":       {"home/P-028 Scanner", "work/P-028 Scanner"},
+		"P-028 Scanner tests": {"work/P-028 Scanner tests"},
+		"P-028 Scan":          {"home/P-028 Scanner", "work/P-028 Scanner", "work/P-028 Scanner tests"},
+		"P-030":               {"work/P-030", "work/P-030 Docs"},
+	} {
+		found, err := Find(root, []string{term})
+		var got []string
+		for _, p := range found {
+			got = append(got, p.FullName())
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("Find(%q) = %q, %v; want %q", term, got, err, want)
 		}
 	}
 }

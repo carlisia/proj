@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/skills"
@@ -232,16 +233,20 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 		breaks func(hub *github, file string)
 		says   []string
 	}{
-		"no network":         {func(*github, string) { releases = "http://127.0.0.1:1" }, []string{"cannot reach", "check your connection"}},
-		"no release":         {func(hub *github, _ string) { hub.latest = "" }, []string{"404", "try again later"}},
-		"a strange tag":      {func(hub *github, _ string) { hub.latest = "nightly" }, []string{"no release of rex-proj"}},
-		"a pre-release":      {func(hub *github, _ string) { hub.latest = "v0.4.0-rc.1" }, []string{"no release of rex-proj"}},
-		"a wrong checksum":   {func(hub *github, _ string) { hub.files[archiveName()] = packed(t, "bad") }, []string{"does not match its checksum", "run the command again"}},
-		"no checksum":        {func(hub *github, _ string) { hub.files[checksums] = nil }, []string{"no checksum for " + archiveName()}},
-		"no archive":         {func(hub *github, _ string) { delete(hub.files, archiveName()) }, []string{"404"}},
-		"a broken download":  {func(hub *github, _ string) { hub.broken = true }, []string{"broke off", "check your connection"}},
-		"no program inside":  {func(hub *github, _ string) { hub.empty(t) }, []string{"the archive has no proj"}},
-		"one that fails":     {func(hub *github, _ string) { hub.release(t, "v0.3.0", "#!/bin/sh\necho no >&2; exit 1\n") }, []string{"does not start on this computer", "no"}},
+		"no network":        {func(*github, string) { releases = "http://127.0.0.1:1" }, []string{"cannot reach", "check your connection"}},
+		"no release":        {func(hub *github, _ string) { hub.latest = "" }, []string{"404", "try again later"}},
+		"a strange tag":     {func(hub *github, _ string) { hub.latest = "nightly" }, []string{"no release of rex-proj"}},
+		"a pre-release":     {func(hub *github, _ string) { hub.latest = "v0.4.0-rc.1" }, []string{"no release of rex-proj"}},
+		"a wrong checksum":  {func(hub *github, _ string) { hub.files[archiveName()] = packed(t, "bad") }, []string{"does not match its checksum", "run the command again"}},
+		"no checksum":       {func(hub *github, _ string) { hub.files[checksums] = nil }, []string{"no checksum for " + archiveName()}},
+		"no archive":        {func(hub *github, _ string) { delete(hub.files, archiveName()) }, []string{"404"}},
+		"a broken download": {func(hub *github, _ string) { hub.broken = true }, []string{"broke off", "check your connection"}},
+		"no program inside": {func(hub *github, _ string) { hub.empty(t) }, []string{"the archive has no proj"}},
+		"one that fails":    {func(hub *github, _ string) { hub.release(t, "v0.3.0", "#!/bin/sh\necho no >&2; exit 1\n") }, []string{"does not start on this computer", "no"}},
+		"one that hangs": {func(hub *github, _ string) {
+			runLimit = 300 * time.Millisecond
+			hub.release(t, "v0.3.0", "#!/bin/sh\nexec sleep 30\n")
+		}, []string{"does not start on this computer: no answer in 300ms"}},
 		"another version":    {func(hub *github, _ string) { hub.release(t, "v0.3.0", projOf(t, "v0.1.0")) }, []string{"says that it is"}},
 		"a full disk":        {func(*github, string) { flush = func(*os.File) error { return syscall.ENOSPC } }, []string{"cannot be written", "no space left"}},
 		"a protected folder": {func(_ *github, file string) { _ = os.Chmod(filepath.Dir(file), 0o555) }, []string{"cannot be written to", howToInstall}},
@@ -254,7 +259,7 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 			_, skillFile := skillPlace(t)
 			put(t, skillFile, skillCopy()+"mine\n")
 			t.Cleanup(func() {
-				flush = project.Flush
+				flush, runLimit = project.Flush, time.Minute
 				_ = os.Chmod(filepath.Dir(file), 0o755)
 			})
 			test.breaks(hub, file)

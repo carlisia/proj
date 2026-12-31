@@ -166,17 +166,14 @@ type Tally struct {
 }
 
 // Tallies counts the projects of each category in root, in the order of Categories. The ones in
-// none are there too when all of them are inactive, which Categories leaves out. It fails when a
-// category cannot be read, since its count would then be too low.
+// none are there too when all of them are inactive, which Categories leaves out. The error names
+// what cannot be read, whose count is too low, and the tallies are returned all the same.
 func Tallies(root string) ([]Tally, error) {
 	names, err := Categories(root)
 	if err != nil {
 		return nil, err
 	}
-	all, err := folders(root)
-	if err != nil {
-		return nil, err
-	}
+	all, unreadable := folders(root)
 	loose := slices.ContainsFunc(all, func(f folder) bool { return f.category == "" })
 	if loose && len(names) > 0 && names[0] != "" {
 		names = slices.Insert(names, 0, "")
@@ -195,16 +192,18 @@ func Tallies(root string) ([]Tally, error) {
 		}
 		tallies = append(tallies, tally)
 	}
-	return tallies, nil
+	return tallies, unreadable
 }
 
 // categories returns the names of the categories in root, and whether root has projects that
-// are in none.
+// are in none. A link that cannot be followed is a category too, since its disk can be away, unless
+// it has the name of a file.
 func categories(root string) (names []string, loose bool, err error) {
 	entries, err := os.ReadDir(root)
 	for _, e := range entries {
 		switch {
 		case !isCategory(e.Name()) && !numberPattern.MatchString(e.Name()), !isDir(root, e):
+		case isCategory(e.Name()) && filepath.Ext(e.Name()) != "" && away(filepath.Join(root, e.Name())) != nil:
 		case isCategory(e.Name()):
 			names = append(names, e.Name())
 		default:
@@ -234,12 +233,23 @@ func NewCategory(root, name string) (string, error) {
 	return name, nil
 }
 
+// CheckTitle returns the error with which Create refuses a title.
+func CheckTitle(title string) error {
+	if strings.TrimSpace(title) == "" || strings.Contains(title, "/") || strings.ContainsFunc(title, unicode.IsControl) {
+		return errors.New("the title must be one non-empty line without '/' or control characters")
+	}
+	return nil
+}
+
 // Create makes the next numbered folder in root, or a category, and returns its path. A lock
 // covers both picking the number and making the folder, so concurrent calls get different ones.
 func Create(root, title string) (string, error) {
 	title = strings.TrimSpace(title)
-	if title == "" || strings.Contains(title, "/") || strings.ContainsFunc(title, unicode.IsControl) {
-		return "", errors.New("the title must be one non-empty line without '/' or control characters")
+	if err := CheckTitle(title); err != nil {
+		return "", err
+	}
+	if err := away(root); err != nil {
+		return "", err
 	}
 	held, err := lock.On(root)
 	if err != nil {
@@ -296,11 +306,17 @@ func (p Project) MoveTo(category string) (Project, error) {
 // caller that has something to say or to ask before a move. It changes nothing.
 func (p Project) CanMoveTo(category string) error {
 	to := filepath.Join(p.root(), category)
+	if err := away(p.Dir); err != nil {
+		return err
+	}
+	gone := away(to)
 	switch {
 	case !p.Numbered():
 		return fmt.Errorf("%s is not a numbered project", p.FullName())
 	case p.Category == "":
 		return fmt.Errorf("%s is in no category yet; drag its folder into one, which keeps its number (in a notes app that updates links, the links to its notes keep working too)", p.FullName())
+	case isCategory(category) && filepath.Dir(to) == p.root() && gone != nil:
+		return gone
 	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
 		return fmt.Errorf("there is no category %q", category)
 	case Same(to, p.sequence()):
@@ -343,6 +359,9 @@ func (p Project) CanDeactivate() error {
 		return fmt.Errorf("%s is not a numbered project", p.FullName())
 	case p.Inactive():
 		return fmt.Errorf("%s is inactive already", p.FullName())
+	}
+	if err := away(filepath.Join(p.sequence(), inactiveDir)); err != nil {
+		return err
 	}
 	// A link with a relative path would lead elsewhere from the inactive folder, one level down.
 	if info, err := os.Lstat(p.Dir); err != nil {
@@ -438,7 +457,9 @@ var afterReading = func(dir string) {}
 // Current returns the projects in root and in its categories, without the inactive ones. The
 // error names what cannot be read, and the projects that can be are returned all the same.
 func Current(root string) ([]Project, error) {
-	all, err := folders(root)
+	// The inactive projects can be on a disk that is seldom connected, and none of them is missed.
+	places := slices.DeleteFunc(homes(root), func(home folder) bool { return home.inactive && away(home.dir) != nil })
+	all, err := foldersIn(root, places)
 	if err != nil && all == nil {
 		return nil, err
 	}
@@ -461,6 +482,8 @@ func Current(root string) ([]Project, error) {
 // the project number, and any other term matches part of the folder name, ignoring case.
 // A term with a category before it, such as "work/26", matches in that category alone, and one
 // that is only that, such as "work/", matches all of it.
+// One term that is the whole name of a project, with its category or without, matches no project
+// whose name only starts with it.
 // A project whose README.md cannot be read is found all the same, as its folder alone, with
 // nothing of what the README.md holds: Load gives the error to whoever goes on to read it.
 func Find(root string, terms []string) ([]Project, error) {
@@ -471,6 +494,16 @@ func Find(root string, terms []string) ([]Project, error) {
 			continue
 		}
 		found = append(found, f.found())
+	}
+	if len(terms) == 1 {
+		// A bare number such as "P-026" can be a whole name too, and still means each
+		// project with that number.
+		whole := func(p Project) bool {
+			return title(p.Name) != "" && (strings.EqualFold(terms[0], p.Name) || strings.EqualFold(terms[0], p.FullName()))
+		}
+		if slices.ContainsFunc(found, whole) {
+			found = slices.DeleteFunc(found, func(p Project) bool { return !whole(p) })
+		}
 	}
 	if len(found) > 0 {
 		return found, nil
@@ -551,7 +584,8 @@ func (p Project) Matches(terms []string) bool { return matches(p.Category, p.Nam
 // Inactive reports whether a project is in the folder for inactive ones.
 func (p Project) Inactive() bool { return filepath.Base(filepath.Dir(p.Dir)) == inactiveDir }
 
-// Load reads the project in dir. A folder without a README.md is a valid project.
+// Load reads the project in dir. A folder without a README.md is a valid project, and one that is
+// a link to nothing, or has such a README.md, is an error: what it holds is not known.
 func Load(dir string) (Project, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -568,6 +602,9 @@ func (f folder) load() (Project, error) {
 	readme := filepath.Join(dir, readmeName)
 	data, err := os.ReadFile(readme)
 	if errors.Is(err, fs.ErrNotExist) {
+		if err := cmp.Or(away(dir), away(readme)); err != nil {
+			return Project{}, err
+		}
 		return p, nil
 	}
 	if err != nil {
@@ -613,7 +650,10 @@ func Record(root, dir, session, cwd string, resumable func(session string) bool)
 		return "", fmt.Errorf("%s is not a directory", dir)
 	}
 
-	home, checkpoint := owner(root, dir)
+	home, checkpoint, err := owner(root, dir)
+	if err != nil {
+		return "", err
+	}
 	if checkpoint != "." {
 		// A fresh session could not read a checkpoint without this file.
 		if _, err := os.Stat(filepath.Join(dir, readmeName)); err != nil {
@@ -653,7 +693,10 @@ func SetCheckpoint(root, dir string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	home, checkpoint := owner(root, dir)
+	home, checkpoint, err := owner(root, dir)
+	if err != nil {
+		return Project{}, err
+	}
 	if number(filepath.Base(home)) == 0 {
 		return Project{}, fmt.Errorf("%s is not in a numbered project", dir)
 	}
@@ -759,20 +802,25 @@ func changed(path string) time.Time {
 
 // owner returns the numbered project folder below root that contains dir, or dir itself
 // when there is none, and where dir lies in it, "." for the folder itself. The project has
-// its name as the disk spells it, also when dir is typed in another letter case.
-func owner(root, dir string) (home, within string) {
+// its name as the disk spells it, also when dir is typed in another letter case. It is an error
+// for a dir in a root that cannot be listed, whose categories are not known.
+func owner(root, dir string) (home, within string, err error) {
+	_, _, unlisted := categories(root)
 	places := homes(root)
 	for d := dir; ; d = filepath.Dir(d) {
+		if unlisted != nil && Same(d, root) {
+			return "", "", unlisted
+		}
 		parent := filepath.Dir(d)
 		if slices.ContainsFunc(places, func(f folder) bool { return Same(parent, f.dir) }) {
 			if name := spelled(parent, d); number(name) > 0 {
 				if within, err := filepath.Rel(d, dir); err == nil {
-					return filepath.Join(parent, name), within
+					return filepath.Join(parent, name), within, nil
 				}
 			}
 		}
 		if parent == d {
-			return dir, "."
+			return dir, ".", nil
 		}
 	}
 }
@@ -805,7 +853,11 @@ func Containing(p Project) (Project, error) {
 	if err != nil {
 		return p, nil // a path needs no workspace
 	}
-	if home, _ := owner(root, p.Dir); home != p.Dir {
+	home, _, err := owner(root, p.Dir)
+	if err != nil {
+		return p, err
+	}
+	if home != p.Dir {
 		return Load(home)
 	}
 	return p, nil
@@ -827,12 +879,31 @@ func isFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// isDir reports whether an entry is a directory or a link to one.
+// isDir reports whether an entry is a directory or a link to one. A link that cannot be followed
+// counts, since it can lead to a directory on a disk that is away.
 func isDir(parent string, e fs.DirEntry) bool {
 	if e.Type()&fs.ModeSymlink == 0 {
 		return e.IsDir()
 	}
-	return isFolder(filepath.Join(parent, e.Name()))
+	path := filepath.Join(parent, e.Name())
+	return isFolder(path) || away(path) != nil
+}
+
+// away returns an error for a link that cannot be followed, such as one to a disk that is not
+// connected or may not be read, and nil for any other path.
+func away(path string) error {
+	to, err := os.Readlink(path)
+	if err != nil {
+		return nil
+	}
+	switch _, err := os.Stat(path); {
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%s is a link to %s, which is not there", path, to)
+	default:
+		return fmt.Errorf("%s is a link to %s, which cannot be read: %w", path, to, err)
+	}
 }
 
 // folder is a folder in the workspace, with what its place there shows.
@@ -868,12 +939,18 @@ func homes(root string) []folder {
 // folders lists the numbered project folders in root and its inactive folder, and in those of
 // each category. The error names one but root that cannot be read, and the folders of the others
 // are returned all the same.
-func folders(root string) ([]folder, error) {
+func folders(root string) ([]folder, error) { return foldersIn(root, homes(root)) }
+
+// foldersIn is folders for some of the homes of root.
+func foldersIn(root string, places []folder) ([]folder, error) {
 	var all []folder
 	var unreadable []error
-	for _, home := range homes(root) {
+	for _, home := range places {
 		entries, err := os.ReadDir(home.dir)
 		if errors.Is(err, fs.ErrNotExist) && home.dir != root {
+			if err := away(home.dir); err != nil {
+				unreadable = append(unreadable, err)
+			}
 			continue
 		}
 		if err != nil && home.dir == root {

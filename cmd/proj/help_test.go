@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,7 +37,7 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		says    []string
 	}{
 		{"", []string{"REXPROJ            Directory that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", short(skill.dir), short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
-		{"open", []string{"the session\nbefore it is resumed", "A numbered project that has neither starts fresh"}},
+		{"open", []string{"is gone,\nthe session before it is resumed", "A numbered project that has neither starts\nfresh"}},
 		{"list", []string{"--inactive ", "--paths ", "needs its category too"}},
 		{"move", []string{"One in no category is not moved"}},
 		{"skill", []string{`"proj update" updates an installed skill too`}},
@@ -56,6 +57,41 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 	for _, command := range []string{"skill status", "worker list", "uninstall --dry-run"} {
 		if out, err := projCmd(t, strings.Fields(command)...).CombinedOutput(); err != nil {
 			t.Errorf("proj %s without REXPROJ: %v\n%s", command, err, out)
+		}
+	}
+}
+
+// A line that is wider than the terminal breaks in the middle of a word, and the columns with it.
+func TestHelpFitsATerminal(t *testing.T) {
+	newWorld(t)
+	seen := 0
+	var walk func(command ...string)
+	walk = func(command ...string) {
+		seen++
+		out, err := projCmd(t, append(command, "--help")...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for line := range strings.Lines(string(out)) {
+			if line = strings.TrimRight(line, "\n"); len(line) > helpWidth {
+				t.Errorf("proj %s --help has a line of %d columns: %s", strings.Join(command, " "), len(line), line)
+			}
+		}
+		_, under, _ := strings.Cut(string(out), "\nAvailable Commands:\n")
+		under, _, _ = strings.Cut(under, "\n\n")
+		for line := range strings.Lines(under) {
+			walk(append(slices.Clone(command), strings.Fields(line)[0])...)
+		}
+	}
+	walk()
+	if seen < 25 {
+		t.Errorf("only %d commands were found", seen)
+	}
+	// The same flags are in the error for one that a command does not have.
+	out, _ := projCmd(t, "worker", "start", "x", "--nope").CombinedOutput()
+	for line := range strings.Lines(string(out)) {
+		if len(strings.TrimRight(line, "\n")) > helpWidth {
+			t.Errorf("the error for an unknown flag has the line %s", line)
 		}
 	}
 }

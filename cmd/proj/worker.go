@@ -146,6 +146,9 @@ func workerSetCmd() *cobra.Command {
 			if changed("state") && !worker.IsState(state) {
 				return fmt.Errorf("--state takes %s, not %q", worker.States, state)
 			}
+			if args[0] == "" {
+				return errors.New("the ID is empty; $" + worker.IDEnv + " has one only in what \"proj worker run\" started")
+			}
 			store, err := worker.Open()
 			if err != nil {
 				return err
@@ -162,7 +165,7 @@ func workerSetCmd() *cobra.Command {
 				}
 			})
 			if errors.Is(err, worker.ErrNone) {
-				return fmt.Errorf("no worker %q runs; \"proj worker list\" names the ones that do", args[0])
+				return fmt.Errorf("no worker %q runs: it is over, or was never reported; \"proj worker start\" reports it, and \"proj worker list\" names the ones that run", args[0])
 			}
 			return err
 		},
@@ -200,8 +203,8 @@ func workerDoneCmd() *cobra.Command {
 func workerParentCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "parent",
-		Short: "Print the session that a worker started here reports to, for --parent",
-		Args:  cobra.NoArgs,
+		Short: "Print the session a worker started here reports to, for --parent",
+		Args:  takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -218,7 +221,7 @@ func workerListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the workers that still run, whatever session they report to",
-		Args:  cobra.NoArgs,
+		Args:  takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {

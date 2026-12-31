@@ -133,7 +133,7 @@ func askCategory(in io.Reader, out io.Writer, root string, categories []string) 
 	lines := bufio.NewReader(in)
 	ask := func(question string) (string, error) {
 		fmt.Fprint(out, question)
-		line, err := lines.ReadString('\n')
+		line, err := answered(lines)
 		return strings.TrimSpace(line), err
 	}
 	for {

@@ -28,8 +28,8 @@ func boardCmd() *cobra.Command {
 	var notify string
 	cmd := &cobra.Command{
 		Use:   "board",
-		Short: "Show the open sessions in a list, and the projects as a kanban board",
-		Args:  cobra.NoArgs,
+		Short: "Show open sessions in a list, and the projects as a kanban board",
+		Args:  takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {

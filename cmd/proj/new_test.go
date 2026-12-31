@@ -127,3 +127,24 @@ func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
 		t.Errorf("out = %q, notes = %q, %v", out.String(), notes.String(), err)
 	}
 }
+
+// A title with a slash is refused before the question for the category. One that starts with a
+// category, as "proj open" takes it, gets the command that files the project there.
+func TestNewTakesNoCategoryInTheTitle(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "side projects", "work")
+	for title, want := range map[string]string{
+		"side projects/It's on": `a title has no '/'; for a project in side projects: proj new --category 'side projects' 'It'"'"'s on'`,
+		"Work/Foo":              "a title has no '/'; for a project in work: proj new --category 'work' 'Foo'",
+		"and/or":                "the title must be one non-empty line without '/' or control characters",
+		"work/":                 "the title must be one non-empty line without '/' or control characters",
+		"work/a/b":              "the title must be one non-empty line without '/' or control characters",
+	} {
+		if out, _, err := ran(newCmd(), title); err == nil || err.Error() != want || out != "" {
+			t.Errorf("%s: out = %q, %v; want %s", title, out, err, want)
+		}
+	}
+	if made, _ := filepath.Glob(filepath.Join(root, "*", "P-*")); len(made) > 0 {
+		t.Errorf("it made %q", made)
+	}
+}

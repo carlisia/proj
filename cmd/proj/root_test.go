@@ -25,7 +25,7 @@ func TestTheCommandsOnAnEmptyWorkspace(t *testing.T) {
 		"record 26":      {recordCmd(), []string{"26", "--session", old}, none},
 		"move 26 work":   {moveCmd(), []string{"26", "work"}, "there are no categories; a folder in " + workspace + " makes one, unless its name starts with a dot or an underscore"},
 		"new -c work x":  {newCmd(), []string{"-c", "work", "x"}, `there is no category "work", and no other; a folder in ` + workspace + " makes one"},
-		"open somewhere": {openCmd(), []string{"nowhere/26"}, "no such file or directory"},
+		"open somewhere": {openCmd(), []string{"nowhere/26"}, `there is no file or folder "nowhere/26", and there are no categories; a folder in ` + workspace + " makes one"},
 	} {
 		if out, _, err := ran(test.cmd, test.args...); err == nil || out != "" || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("proj %s: out = %q, %v; want an error with %q", name, out, err, test.want)

@@ -175,6 +175,9 @@ func writeFieldsUnder(take func(dir string) (*os.File, error), path string, chan
 		// Writing here would put a file in the place of the link, and cut the note off.
 		return fmt.Errorf("%s is a link to a note that is not there", path)
 	}
+	if err := away(filepath.Dir(path)); err != nil {
+		return err
+	}
 	held, err := take(filepath.Dir(path))
 	if err != nil {
 		return err

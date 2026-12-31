@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/carlisia/rex-proj/internal/claude"
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
@@ -24,7 +25,7 @@ func categoriesCmd() *cobra.Command {
 			"underscore is no category.",
 		Example: "  proj categories\n" +
 			"  proj categories | awk -F '  +' 'NR > 1 { print $1 }'    # the names alone",
-		Args: cobra.NoArgs,
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -33,8 +34,11 @@ func categoriesCmd() *cobra.Command {
 				return err
 			}
 			tallies, err := project.Tallies(root)
-			if err != nil {
+			if err != nil && len(tallies) == 0 {
 				return err
+			}
+			if err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "note: projects can be missing here:", claude.Inert(err.Error()))
 			}
 			if len(tallies) == 0 {
 				fmt.Fprintln(cmd.ErrOrStderr(), noCategory(root))

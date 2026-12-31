@@ -10,6 +10,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// helpWidth is how many columns the help takes at most, which is what a terminal has at first.
+const helpWidth = 80
+
 func main() {
 	root := &cobra.Command{
 		Use:          "proj",
@@ -19,13 +22,15 @@ func main() {
 	}
 	root.Version = version()
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsages(), "\n"))
+		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
+	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), ".FlagUsages", fmt.Sprintf(".FlagUsagesWrapped %d", helpWidth)))
 	root.AddCommand(newCmd(), recordCmd(), openCmd(), listCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
 	root.InitDefaultCompletionCmd()
 	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
 		bash.Long = strings.Replace(bash.Long, "source <(proj completion bash)", `eval "$(proj completion bash)"`, 1)
+		bash.Long = strings.Replace(bash.Long, "your OS's package manager", "your OS's\npackage manager", 1)
 	}
 	for _, shell := range []string{"bash", "zsh"} {
 		if cmd, _, err := root.Find([]string{"completion", shell}); err == nil {

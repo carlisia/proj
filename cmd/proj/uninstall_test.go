@@ -306,6 +306,23 @@ func TestUninstallNamesTheWorkersThatRun(t *testing.T) {
 	}
 }
 
+// The list of the workers that run says when it can lack some.
+func TestUninstallSaysThatAWorkerCannotBeRead(t *testing.T) {
+	w := uninstallWorld(t)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(cache, "proj", "workers", strings.Repeat("a", 32)+".json")
+	put(t, record, "{}")
+	if err := os.Chmod(record, 0); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := w.run("", "--dry-run"); err != nil || !strings.Contains(out, "more workers can still run") {
+		t.Errorf("%q, %v", out, err)
+	}
+}
+
 func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 	w := uninstallWorld(t)
 	file := filepath.Join(w.skillDir, "SKILL.md")
@@ -462,6 +479,21 @@ func TestUninstallLeavesASkillThatItCannotRead(t *testing.T) {
 	back()
 	if text(t, filepath.Join(w.skillDir, "SKILL.md")) != skillCopy() {
 		t.Error("the skill was changed")
+	}
+}
+
+// What rex-proj keeps cannot be told from the rest then, so it removes nothing and says what to do.
+func TestUninstallOfACacheThatItCannotRead(t *testing.T) {
+	for _, folder := range []string{".", "workers"} {
+		w := uninstallWorld(t)
+		before := w.left()
+		back := unreadable(t, filepath.Join(w.cache, folder))
+		_, err := w.run("", "--yes")
+		back()
+		if err == nil || !strings.HasPrefix(err.Error(), "nothing was removed: cannot tell what rex-proj keeps in its cache folder: ") || !strings.HasSuffix(err.Error(), "; make that folder readable, and run proj uninstall again") {
+			t.Errorf("%s: %v", folder, err)
+		}
+		w.wantLeft(before...)
 	}
 }
 
