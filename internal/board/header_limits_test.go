@@ -311,8 +311,8 @@ func usageTable(t *testing.T) {
 				if used := usageGap + ansi.StringWidth(want[:strings.Index(want, "used")]); line[used].ink != inkOf(slate.dark) {
 					t.Errorf("%s, view %d: line %d has the word after the share in %q", tt.what, view, i, line[used].ink)
 				}
-				if at := strings.Index(want, "\u2502"); line[usageGap+ansi.StringWidth(want[:at])].ink != inkOf(outline.dark) {
-					t.Errorf("%s, view %d: line %d has a bar that is not in the ink of an outline", tt.what, view, i)
+				if at := strings.Index(want, "\u2502"); line[usageGap+ansi.StringWidth(want[:at])].ink != inkOf(seam.dark) {
+					t.Errorf("%s, view %d: line %d has a bar that is not in its own ink", tt.what, view, i)
 				}
 				last := usageGap + widest - 1
 				for line[last].text == " " {

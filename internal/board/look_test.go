@@ -415,6 +415,36 @@ func TestTheLinesAreGray(t *testing.T) {
 	}
 }
 
+// The bar after the share of a limit is brighter than an outline and quieter than muted text. It and the
+// name of a model are muted text on a terminal that has 16 colors or does not report its background.
+func TestTheBarAndTheModelHaveTheirInks(t *testing.T) {
+	check := func(what string, m model, bar, name lipgloss.Style) {
+		t.Helper()
+		if got := m.seamStyle().Render("x"); got != bar.Render("x") {
+			t.Errorf("%s the bar is %q", what, got)
+		}
+		if got := m.modelStyle().Render("x"); got != name.Render("x") {
+			t.Errorf("%s the name of a model is %q", what, got)
+		}
+	}
+	check("without a background", model{}, dim, dim)
+	for background, want := range map[color.RGBA]struct{ bar, name color.RGBA }{
+		rgb(0x1a1a1d): {rgb(0x7d8598), rgb(0xd0a0bc)}, rgb(0xffffff): {rgb(0x7f8796), rgb(0x8c5676)},
+	} {
+		m := model{background: background}
+		check(fmt.Sprintf("on %v", background), m, normal.Foreground(want.bar), normal.Foreground(want.name))
+		line, bar, text := contrast(m.ink(outline), background), contrast(want.bar, background), contrast(m.strong(slate), background)
+		if bar <= line || bar >= text {
+			t.Errorf("on %v the bar has a contrast of %.2f, want it between %.2f and %.2f", background, bar, line, text)
+		}
+	}
+	was := lipgloss.Writer.Profile
+	t.Cleanup(func() { lipgloss.Writer.Profile = was })
+	lipgloss.Writer.Profile = 3 // that of 16 colors
+	m := model{background: color.Black}
+	check("with 16 colors", m, m.muted(), m.muted())
+}
+
 // What is selected is on screen, in a low terminal as in a high one, and whichever way the selection
 // went. The counts of what is hidden add up, each on a line of its own, and there is none where nothing
 // is hidden. A click goes to what the screen has under the pointer.

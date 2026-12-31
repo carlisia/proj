@@ -625,7 +625,7 @@ func (m model) usageLines(rows []usageRow, side []span, width, gap int, form usa
 			if r.warns == 0 {
 				style = m.muted()
 			}
-			lines[i] = append(lines[i], span{thenMark, m.lineStyle()}, span{r.next, style})
+			lines[i] = append(lines[i], span{thenMark, m.seamStyle()}, span{r.next, style})
 			if form == withBack && r.back != "" {
 				lines[i] = append(lines[i], span{r.back, m.muted()})
 			}
