@@ -27,9 +27,17 @@ _Avoid_: block (the word of Rex's command line, said only when quoting a Rex com
 
 ### Sessions and projects
 
+**Agent**:
+The program that a session runs in, such as Claude Code. A command that uses a model by itself is one too, also where it runs as a worker.
+_Avoid_: agent for what a session started (that is a worker), and for Codex and Amp where the header shows them (each is a provider there)
+
 **Session**:
 One Claude Code conversation. It has an identity that survives being closed, and it can be opened again.
 _Avoid_: pane, tab
+
+**Prompt**:
+The place in a session where the user types. Text that is typed or pasted there is a prompt as well, as in a prompt for a fresh session.
+_Avoid_: prompt for what a session or a worker asks (say approval, question or answer)
 
 **Open session**:
 A session that is on a pane in Rex right now.
@@ -68,7 +76,19 @@ _Avoid_: group (the list has those), tag, area
 An open session that belongs to no project. It has a row and no card.
 _Avoid_: loose session
 
+**Linked**:
+Said of a session and a project that belong together: the project's notes name the session, and opening the project resumes it. `proj record` makes the link, and takes it away with `--session none`.
+_Avoid_: recorded, attached, and "link" by itself for one on the disk where the two can be confused (say symbolic link)
+
+**Inactive**:
+Said of a project that was put away: its folder is in an `x_inActive`. It is not on the board, and a number or a word still finds it. Its status stays what it was, so inactive is not the opposite of the status `active`.
+_Avoid_: archived, hidden, closed
+
 ### The board
+
+**Floating board**:
+A board in a pane that floats over the tab that is in front, which `proj board --float` shows and hides. There is one for all of Rex, and it is still that board while it is hidden.
+_Avoid_: overlay, popup
 
 **View**:
 One of the board's two screens: the sessions and the projects.
@@ -114,7 +134,7 @@ _Avoid_: waiting, by itself
 
 **Worker**:
 Something that a session started and that runs apart from the session's own turn: a subagent, a background shell, or a process reported with `proj worker`. It works, waits or is idle.
-_Avoid_: rests (it is idle), task, background task, background (as a noun)
+_Avoid_: agent, rests (it is idle), task, background task, background (as a noun)
 
 **Shell**:
 A worker that is a shell command, which no model runs: a command that a session runs in the background, or a monitor that runs one. The detail says "shell" where the model of another worker stands.
@@ -141,6 +161,10 @@ _Avoid_: done, finished
 **Cleared**:
 A session of which the user has told the board that they have seen what it needs. It is idle, and does not need them, until it says something new.
 _Avoid_: set aside
+
+**Alert**:
+What the command of `--notify` or `PROJ_NOTIFY` is run for: a session has begun to need the user. The two keep their names, since users have them in their settings. An alert gives the state `needs you` for a session that asks, since users' commands compare that word.
+_Avoid_: notice, notification
 
 ### What is used
 
