@@ -179,8 +179,8 @@ func takeFrom() string {
 	return string(pane)
 }
 
-// providers returns those whose limits the board can show, in the order in which it goes
-// through them: Claude, and each other one whose command is installed.
+// providers returns those whose limits the board can show: Claude, which a board comes up on
+// when the user has gone to no other, and then each other one whose command is installed.
 func providers() []board.Provider {
 	all := []board.Provider{{Name: "Claude", Read: claude.ReadLimits, Refresh: claude.RefreshLimits}}
 	for _, p := range []board.Provider{

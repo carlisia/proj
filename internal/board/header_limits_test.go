@@ -171,7 +171,7 @@ func providersTakeTurns(t *testing.T) {
 	fable, hours := week, ofWindow("5h", 42, 5*time.Hour, 2*time.Hour)
 	fable.Name = "Fable"
 	amp, stopped := usage.Limits{Balance: "$17.46 of credit left"}, usage.Limits{Unknown: "signed out"}
-	names := []string{"Claude", "Codex", "Amp", "Cursor"}
+	names := []string{"Claude", "Codex", "Cursor", "Amp"} // as usageKey goes
 	for _, tt := range []struct {
 		what   string
 		claude usage.Limits
@@ -185,7 +185,7 @@ func providersTakeTurns(t *testing.T) {
 	} {
 		for _, size := range [][2]int{{190, 40}, {150, 36}, {130, 30}, {108, minHeight}} {
 			m := providersBoard(t, strings.Join(names, " "), tt.claude, toldNow(month), amp, amp)
-			m = update(tell(m, tt.claude, toldNow(month), amp, stopped), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = update(tell(m, tt.claude, toldNow(month), stopped, amp), tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			for _, view := range []view{sessionsView, projectsView} {
 				m.show(view)
 				height := map[bool]int{true: 4, false: tt.height}[view == sessionsView]

@@ -75,6 +75,28 @@ func TestUsageKeyGoesThroughTheProviders(t *testing.T) {
 	}
 }
 
+// The key goes by name through the providers, whatever order the board is given them in. That order
+// says which one a board comes up on, and no more.
+func TestUsageKeyGoesByName(t *testing.T) {
+	calm := slices.Repeat([]usage.Limits{weekOf("All models", 1)}, 5)
+	for given, want := range map[string]string{
+		"Claude Codex Amp Copilot Grok": "Claude Codex Copilot Grok Amp Claude",
+		"Claude Grok Copilot Codex Amp": "Claude Codex Copilot Grok Amp Claude",
+		"Grok Claude":                   "Grok Claude Grok",
+	} {
+		names := strings.Fields(given)
+		m := providersBoard(t, given, calm[:len(names)]...)
+		up := []string{m.provider().Name}
+		for range names {
+			m = press(m, usageKey)
+			up = append(up, m.provider().Name)
+		}
+		if got := strings.Join(up, " "); got != want {
+			t.Errorf("given %s, the key goes %s, want %s", given, got, want)
+		}
+	}
+}
+
 // The hint is there while the key does something. The keys before it on the right make room for
 // it, and no other moves.
 func TestUsageKeyIsHintedWhereItWorks(t *testing.T) {

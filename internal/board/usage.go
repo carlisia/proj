@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -87,17 +88,21 @@ func (m *model) learn(limits []usage.Limits) {
 	}
 }
 
-// cycle returns the providers that usageKey goes through, in order, and the place among them
+// cycle returns the providers that usageKey goes through, by name, and the place among them
 // of the one whose limits the header shows: the one that the user went to last, or else the
-// first. It returns none while no provider has given its limits.
+// first of Options.Providers. It returns none while no provider has given its limits.
 func (m model) cycle() (providers []provider, at int) {
 	for _, p := range m.providers {
 		if p.given {
 			providers = append(providers, p)
 		}
 	}
-	at = slices.IndexFunc(providers, func(p provider) bool { return p.Name == m.shown })
-	return providers, max(at, 0)
+	if len(providers) == 0 {
+		return nil, 0
+	}
+	up := providers[max(0, slices.IndexFunc(providers, func(p provider) bool { return p.Name == m.shown }))].Name
+	slices.SortFunc(providers, func(a, b provider) int { return cmp.Compare(a.Name, b.Name) })
+	return providers, slices.IndexFunc(providers, func(p provider) bool { return p.Name == up })
 }
 
 // provider returns the one whose limits the header shows. It is the zero one when there is none.

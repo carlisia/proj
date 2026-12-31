@@ -58,12 +58,13 @@ type Options struct {
 	Activity func(session string) claude.Activity
 
 	// Providers are those whose limits go at the top of the board. There can be none. They are
-	// read along with the sessions, so a board without Sessions shows no limits.
+	// read along with the sessions, so a board without Sessions shows no limits. The user goes
+	// through them by name, whatever their order here.
 	Providers []Provider
 
 	// ProviderFile is where the board keeps the name of the provider that the user went to
 	// last, for later boards to come up on. When it is empty, or that provider is not among
-	// those that have given their limits, the first of them is shown.
+	// those that have given their limits, the first of them in Providers is shown.
 	ProviderFile string
 
 	// Rounded gives the names that are lit in the header round ends, for a terminal that has the
