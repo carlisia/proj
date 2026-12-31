@@ -42,6 +42,28 @@ func IsMainFolder(repo string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
+// MainFolder returns the main folder of a repository: the repository itself, and for a linked
+// worktree the folder whose git folder it shares. It is empty when that cannot be told, as for
+// a worktree of a repository that has no folder of its own.
+func MainFolder(repo string) string {
+	git := folder(repo)
+	if git == "" || !filepath.IsAbs(repo) {
+		return ""
+	}
+	shared, err := os.ReadFile(filepath.Join(git, "commondir"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return repo
+	}
+	common := strings.TrimSpace(string(shared))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(git, common)
+	}
+	if err != nil || filepath.Base(common) != ".git" {
+		return ""
+	}
+	return filepath.Dir(common)
+}
+
 // folder returns the folder where git keeps what is checked out in a repository, and is
 // empty when there is none. In a worktree and in a submodule, .git is a file that names it.
 func folder(repo string) string {

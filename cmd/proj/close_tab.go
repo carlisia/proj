@@ -118,7 +118,10 @@ func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Pro
 	if err != nil {
 		return fmt.Errorf("its checkpoint cannot be read: %w", err)
 	}
-	began := time.Now().Truncate(time.Millisecond) // as exact as the times of a transcript
+	// began is as exact as the times of a transcript, and by the clock, which jumps when the Mac
+	// sleeps. sent measures the time that the session has had since.
+	sent := time.Now()
+	began := sent.Truncate(time.Millisecond)
 	if err := s.send(on, "/proj "+argument(s.root, p)); err != nil {
 		return err
 	}
@@ -155,7 +158,7 @@ func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Pro
 			return errors.New("its turn was interrupted")
 		case since.Sent > 1:
 			return errors.New("it was sent something else meanwhile")
-		case since.Sent == 0 && time.Since(began) > s.begins:
+		case since.Sent == 0 && time.Since(sent) > s.begins:
 			return errors.New("it did not take up /proj")
 		case since.Sent == 0 || !isOver(on):
 			over = time.Time{}

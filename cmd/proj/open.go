@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/git"
 	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
@@ -146,12 +148,10 @@ func resume(out io.Writer, look look, p project.Project) error {
 	}
 	err := resumeSession(out, look, p, p.Session, "")
 	if errors.Is(err, claude.ErrNoTranscript) && p.Previous != "" {
-		err = resumeSession(out, look, p, p.Previous,
-			fmt.Sprintf("This is the session before %s, which has no transcript here.", p.Session))
+		err = resumeSession(out, look, p, p.Previous, "Resuming the session before the last one: "+noConversation(p))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) && p.Numbered() {
-		// Its transcript can be on another computer that has the same workspace.
-		err = startFresh(out, p, fmt.Sprintf("This is a fresh session, because session %s has no transcript here; it still opens where it has one.", p.Session))
+		err = startFresh(out, p, "Starting fresh: "+noConversation(p))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
 		return lostError{p, fmt.Errorf("%s: the transcript of session %s is gone", p.FullName(), p.Session), ""}
@@ -159,11 +159,48 @@ func resume(out io.Writer, look look, p project.Project) error {
 	return err
 }
 
+// noConversation is why a project opens with another session than the one on record. The transcript
+// of that one can be on another computer that has the same workspace, and Claude Code deletes a
+// transcript after as many days as its settings say where the project's sessions run.
+func noConversation(p project.Project) string {
+	dir := cmp.Or(p.Cwd, p.Dir)
+	return "the last session has no conversation on this computer. Either it was never used, it's on another computer, " +
+		"or Claude Code deleted it. " + deletes(claude.RetentionIn(dir, git.MainFolder(git.Repository(dir))))
+}
+
+// deletes says after how many days Claude Code deletes a conversation, and where that is set. It
+// names no file to change where the settings of an organization come first.
+func deletes(kept claude.Retention) string {
+	file := kept.File
+	if home, err := os.UserHomeDir(); err == nil {
+		if rest, under := strings.CutPrefix(file, home+string(filepath.Separator)); under {
+			file = "~/" + rest
+		}
+	}
+	usual := fmt.Sprintf("Claude Code deletes conversations after %d days by default", claude.DefaultRetention)
+	longer := fmt.Sprintf(" To keep them longer, set cleanupPeriodDays in %s.", file)
+	switch {
+	case kept.Org != "":
+		return fmt.Sprintf("%s. Your organization's settings may say otherwise (see %s).", usual, kept.Org)
+	case kept.Days == 1:
+		return fmt.Sprintf("%s; yours is set to 1 day (cleanupPeriodDays in %s).", usual, file)
+	case kept.Days > 0:
+		return fmt.Sprintf("%s; yours is set to %d days (cleanupPeriodDays in %s).", usual, kept.Days, file)
+	case kept.Unset:
+		return usual + ", and you have not changed that." + longer
+	}
+	return usual + "." + longer
+}
+
 // resumeSession switches to a session's tab, or resumes the session when it has none. The note
 // is for launch.
 func resumeSession(out io.Writer, look look, p project.Project, session, note string) error {
 	if rex.Available() {
 		open, err := sessions.Switch(look, session)
+		if !open && err == nil {
+			// A look misses a tab that goes to another Rex session at that moment, and the next has it.
+			open, err = sessions.Switch(look, session)
+		}
 		if open && err == nil {
 			fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
 			if note != "" {

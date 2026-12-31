@@ -449,9 +449,12 @@ func TestTheWayBackNamesTheProject(t *testing.T) {
 
 func TestNewTabSaysWhyItIsAnotherSession(t *testing.T) {
 	const gone = "44444444-4444-4444-4444-444444444444"
+	const why = "the last session has no conversation on this computer. Either it was never used, it's on another computer, " +
+		"or Claude Code deleted it. Claude Code deletes conversations after 30 days by default"
 	for name, c := range map[string]struct{ readme, want string }{
-		"new":      {"---\nclaude_session: " + gone + "\n---\n", "This is a fresh session, because session " + gone},
-		"previous": {"---\nclaude_session: " + gone + "\nclaude_previous: " + old + "\n---\n", "This is the session before " + gone},
+		"new":      {"---\nclaude_session: " + gone + "\n---\n", "Starting fresh: " + why},
+		"previous": {"---\nclaude_session: " + gone + "\nclaude_previous: " + old + "\n---\n", "Resuming the session before the last one: " + why},
+		"neither":  {"---\nclaude_session: " + gone + "\nclaude_previous: " + gone[:35] + "5\n---\n", "Starting fresh: " + why},
 		"folder":   {"---\nclaude_session: " + gone + "\nclaude_cwd: /not/there\n---\n", "/not/there is gone"},
 		"usual":    {"---\nclaude_session: " + old + "\n---\n", ""},
 	} {
@@ -519,8 +522,27 @@ func TestOpenStartsFromTheCheckpointWhenTheSessionIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	note, _ := os.ReadFile(filepath.Join(w.fake, "note"))
-	if p := w.load(w.p.Dir); p.Session == "lost" || len(w.tabs()) != 1 || !strings.Contains(string(note), "session lost has no transcript") {
+	if p := w.load(w.p.Dir); p.Session == "lost" || len(w.tabs()) != 1 || !strings.HasPrefix(string(note), "Starting fresh: the last session has no conversation on this computer.") {
 		t.Errorf("p = %+v, tabs = %q, note = %q", p, w.tabs(), note)
+	}
+}
+
+// The setting is read where the project's sessions run: a file of that folder comes before the user's own.
+func TestTheNoteReadsTheSettingsOfTheFolder(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: lost\nclaude_cwd: "+w.cwd+"\n---\n# X\n")
+	w.write(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "settings.json"), `{"cleanupPeriodDays": 365}`)
+	var out strings.Builder
+	if err := open(&out, sessions.OpenSessions, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "; yours is set to 365 days (cleanupPeriodDays in "+os.Getenv("CLAUDE_CONFIG_DIR")+"/settings.json).\n") {
+		t.Errorf("the user's own: %v, %q", err, out.String())
+	}
+	w.later()
+	local := filepath.Join(w.cwd, ".claude", "settings.local.json")
+	w.write(local, `{"cleanupPeriodDays": 7}`)
+	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: lost\nclaude_cwd: "+w.cwd+"\n---\n# X\n")
+	out.Reset()
+	if err := open(&out, sessions.OpenSessions, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "; yours is set to 7 days (cleanupPeriodDays in "+local+").\n") {
+		t.Errorf("the folder's: %v, %q", err, out.String())
 	}
 }
 
@@ -530,13 +552,13 @@ func TestOpenOnASecondComputer(t *testing.T) {
 	first := os.Getenv("CLAUDE_CONFIG_DIR")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	var out strings.Builder
-	if err := open(&out, sessions.OpenSessions, w.p, false); err != nil || !strings.Contains(out.String(), "session "+old+" has no transcript here; it still opens where it has one.") {
+	if err := open(&out, sessions.OpenSessions, w.p, false); err != nil || !strings.Contains(out.String(), "\nStarting fresh: the last session has no conversation on this computer. Either it was never used, it's on another computer, or Claude Code deleted it. Claude Code deletes conversations after 30 days by default") {
 		t.Errorf("on the second: %v, %q", err, out.String())
 	}
 	w.later()
 	t.Setenv("CLAUDE_CONFIG_DIR", first)
 	out.Reset()
-	if err := open(&out, sessions.OpenSessions, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "has no transcript here.") {
+	if err := open(&out, sessions.OpenSessions, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "\nResuming the session before the last one: the last session has no conversation on this computer.") {
 		t.Errorf("back on the first: %v, %q", err, out.String())
 	}
 	if tabs := w.tabs(); len(tabs) != 2 || !strings.HasSuffix(tabs[1], " "+old) {
@@ -680,6 +702,30 @@ func TestClaimsAreAllOrNone(t *testing.T) {
 		t.Fatalf("a is still claimed: %v", err)
 	}
 	free.close()
+}
+
+// A look can miss a tab that goes to another Rex session at that moment. A second Claude Code on
+// its session would write the same transcript.
+func TestOpenLooksAgainBeforeItResumes(t *testing.T) {
+	w := newWorld(t)
+	w.write(filepath.Join(w.fake, "panes", old), "")
+	looks := 0
+	missesOnce := func() (map[string]sessions.OpenSession, error) {
+		if looks++; looks == 1 {
+			return map[string]sessions.OpenSession{}, nil
+		}
+		return sessions.OpenSessions()
+	}
+	var out strings.Builder
+	if err := open(&out, missesOnce, w.p, false); err != nil || len(w.tabs()) != 0 || !strings.Contains(out.String(), "is already open; switched to its tab") {
+		t.Errorf("a session that one look missed: %v, tabs = %q, out = %q", err, w.tabs(), out.String())
+	}
+	// One that is not open has two looks, and then its tab.
+	w = newWorld(t)
+	looks = 0
+	if err := open(&out, missesOnce, w.p, false); err != nil || len(w.tabs()) != 1 || looks != 2 {
+		t.Errorf("a session that is not open: %v, tabs = %q, %d looks", err, w.tabs(), looks)
+	}
 }
 
 // The board has no inactive project, so its session shows there as one of no project.
