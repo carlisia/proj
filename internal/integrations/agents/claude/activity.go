@@ -80,6 +80,9 @@ type Activity struct {
 	// Sent is when the user sent the session its latest message, however far back. It is zero
 	// when the transcript holds none, as for a session that only a program wrote to.
 	Sent time.Time
+
+	// Started is when the session started, see startedAt. It is zero when the transcript does not say.
+	Started time.Time
 }
 
 // recapped takes into an activity what a recap says. The steps that the activity has by
@@ -235,6 +238,9 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 	}
 	defer f.Close()
 
+	if now.started, now.knowsStart = before.started, before.knowsStart; !now.knowsStart {
+		now.started, now.knowsStart = startedAt(f)
+	}
 	for length := int64(1 << 18); ; length *= 4 {
 		start := max(0, size-length)
 		tail := make([]byte, size-start)
@@ -267,7 +273,7 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 		if now.sent = sentBefore(f, before.to, size); now.sent.IsZero() {
 			now.sent = before.sent
 		}
-		activity.Sent = now.sent
+		activity.Sent, activity.Started = now.sent, now.started
 		if activity.Text == "" {
 			activity.Text, activity.SaidAt, activity.Said, activity.Earlier = before.text, before.saidAt, before.said, before.earlier
 		}

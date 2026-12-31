@@ -339,6 +339,56 @@ func TestAWorkingSessionCountsFromTheLatestMessageOfTheUser(t *testing.T) {
 	}
 }
 
+// After the time of its state, the detail says how long ago the session started, in every state. It
+// does not where that is unknown, says the same, or has no room, and the list and the cards never do.
+func TestDetailSaysWhenTheSessionStarted(t *testing.T) { atOneMoment(t, sessionStarts) }
+
+func sessionStarts(t *testing.T) {
+	const minute, day = time.Minute, 24 * time.Hour
+	m := detailBoard(t)
+	now := time.Now()
+	for _, tt := range []struct {
+		state          string
+		since, started time.Duration // before now, where 0 is unknown
+		width          int
+		want           string
+	}{
+		{"working", 14 * minute, 3 * day, detailWide, "* working  for 14 minutes   started 3d ago"},
+		{"blocked", 14 * minute, 3 * day, detailWide, "! asks  for 14 minutes   started 3d ago"},
+		{"idle", 2 * day, 9 * day, detailWide, "o idle  for 2 days   started 9d ago"},
+		{"done", 5 * time.Second, 5 * minute, detailWide, "+ unread  for 5 seconds   started 5m ago"},
+		{"working", 0, 3 * day, detailWide, "* working   started 3d ago"},
+		{"working", 14 * minute, 0, detailWide, "* working  for 14 minutes"},
+		{"idle", 3 * day, 3*day + 2*time.Hour, detailWide, "o idle  for 3 days"},
+		{"working", 14 * minute, 14*minute + time.Second, detailWide, "* working  for 14 minutes"},
+		{"working", 14*minute + 59*time.Second, 15 * minute, detailWide, "* working  for 14 minutes"},
+		{"idle", 14 * minute, 9 * minute, detailWide, "o idle  for 14 minutes"},
+		{"working", 14 * minute, 3 * day, detailEdge + 42, "* working  for 14 minutes   started 3d ago"},
+		{"working", 14 * minute, 3 * day, detailEdge + 41, "* working  for 14 minutes"},
+	} {
+		look := detailLook()
+		open, did := sessions.OpenSession{State: tt.state, Label: "A2 - P-002 Bread"}, look.did["s2"]
+		did.Sent, did.Started = time.Time{}, time.Time{}
+		if tt.since > 0 {
+			open.Since = now.Add(-tt.since)
+		}
+		look.sessions["s2"], look.did["s2"] = open, did
+		without := detailOn(t, update(m, look), "A2")
+		if tt.started > 0 {
+			did.Started = now.Add(-tt.started)
+		}
+		look.did["s2"] = did
+		on := detailOn(t, update(m, look), "A2")
+		if got := strings.TrimSpace(detailLines(on, tt.width, detailHigh)[1]); got != tt.want {
+			t.Errorf("%s for %v, started %v ago, in %d columns: %q, want %q", tt.state, tt.since, tt.started, tt.width, got, tt.want)
+		}
+		s, _ := on.sessionAt(on.chosen)
+		if listText(on) != listText(without) || on.renderCard(s.target, 60, false) != without.renderCard(s.target, 60, false) {
+			t.Errorf("%s, started %v ago: that changes the list or the card", tt.state, tt.started)
+		}
+	}
+}
+
 // Before its name, a worker of the detail has how long ago it began: in a column as wide as
 // the longest of the times, and in dim for each of them. A worker whose record has
 // no time leaves its place empty, and a list in which none has one gets no column.

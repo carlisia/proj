@@ -69,6 +69,9 @@ type searched struct {
 	saidAt  time.Time
 	said    []string
 	earlier int
+
+	started    time.Time // as startedAt has it, once knowsStart is true
+	knowsStart bool
 }
 
 // searchBlock is how much of a transcript searchBack reads at a time, and lineBlock how much

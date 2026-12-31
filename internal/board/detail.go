@@ -423,6 +423,21 @@ func (s session) stateSince() time.Time {
 	return s.since
 }
 
+// startOf says how long ago a session started, for after the time that its state has lasted. It is
+// empty where that is unknown, and where it would say the same as that time: within a minute of it
+// the two would differ for a moment only, as one of them goes on to the next unit.
+func (m model) startOf(s session) string {
+	start, since := s.did.Started, s.stateSince()
+	if start.IsZero() {
+		return ""
+	}
+	ago := age(m.sinceShown(start))
+	if !since.IsZero() && (since.Sub(start) < time.Minute || age(m.sinceShown(since)) == ago) {
+		return ""
+	}
+	return "   started " + ago + " ago"
+}
+
 // doing is the latest step of a session, in a turn or not: the last thing it did, by what
 // Claude said it is for where it said so. It is empty for a session with no step to show. most
 // is how many rows it takes at most: one for a command as it is.
@@ -690,6 +705,9 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	state := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
 	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})
+	}
+	if start := m.startOf(s); start != "" && spanWidth(state)+len(start) <= text {
+		state = append(state, span{start, muted})
 	}
 	add(state...)
 	add(span{m.whereabouts(s, text), muted})
