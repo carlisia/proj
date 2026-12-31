@@ -1,6 +1,7 @@
 package board
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -9,7 +10,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/text"
 )
 
-// foldersAway takes the folders that are still in iCloud out of an error of Options.Load, and returns the
+// foldersAway takes the folders whose list is off the disk out of an error of Options.Load, and returns the
 // rest of it.
 func foldersAway(err error) (folders []project.InCloud, rest error) {
 	if all, joined := err.(interface{ Unwrap() []error }); joined {
@@ -26,33 +27,38 @@ func foldersAway(err error) (folders []project.InCloud, rest error) {
 	return nil, err
 }
 
-// inCloud says in one line what is still in iCloud, or nothing when all is here.
+// inCloud says in one line what is still on a cloud drive, or nothing when all is here.
 func (m model) inCloud(projects []project.Project, folders []project.InCloud) string {
 	if len(folders) > 0 {
-		return text.Shown(filepath.Base(folders[0].Name)) + " is still in iCloud: open that folder in Finder"
+		return text.Shown(filepath.Base(folders[0].Name)) + " is still on your cloud drive: open that folder in Finder"
 	}
 	var away []project.Project
-	failed := false
+	var all project.InCloud // what holds for one of them, and is said of them all
 	for _, p := range projects {
 		if in, is := errors.AsType[project.InCloud](p.Away); is {
-			away, failed = append(away, p), failed || in.Why != ""
+			away = append(away, p)
+			all.Why, all.Elsewhere = cmp.Or(all.Why, in.Why), all.Elsewhere || in.Elsewhere
 		}
 	}
-	said := " still in iCloud"
-	if failed {
-		said += "; no download yet, is this Mac online?"
-	}
+	who, whose := fmt.Sprintf("%d projects are", len(away)), "each"
 	switch len(away) {
 	case 0:
 		return ""
 	case 1:
-		return m.name(away[0]) + " is" + said
+		who, whose = m.name(away[0])+" is", "its"
 	}
-	return fmt.Sprintf("%d projects are", len(away)) + said
+	said := who + " still " + all.Place()
+	switch {
+	case all.Why == "":
+		return said
+	case all.Elsewhere:
+		return said + ": open " + whose + " README.md in Finder"
+	}
+	return said + "; no download yet, is this Mac online?"
 }
 
-// recalled returns the projects with what the board knows of those whose README.md has gone to
-// iCloud since it was read, so that their cards stay where they are.
+// recalled returns the projects with what the board knows of those whose README.md has gone off
+// the disk since it was read, so that their cards stay where they are.
 func (m model) recalled(projects []project.Project) []project.Project {
 	known := make(map[string]project.Project, len(m.all))
 	for _, p := range m.all {

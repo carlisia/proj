@@ -3,6 +3,7 @@ package board
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,6 +89,54 @@ func TestADownloadThatFailsOnTheBoard(t *testing.T) {
 	}
 }
 
+// A project that iCloud does not have keeps its place in the same way. Its card and the footer do not say
+// that it is in iCloud, and the footer says what to do once a download failed.
+func TestAProjectOnAnotherCloudDrive(t *testing.T) {
+	m, look := cloudBoard(t)
+	quiet, column := lastLines(m), m.column
+	elsewhere := func(why string, away ...string) {
+		t.Helper()
+		m = look(m, why, away...)
+		projects := slices.Clone(m.all)
+		for i, p := range projects {
+			if in, is := errors.AsType[project.InCloud](p.Away); is {
+				in.Elsewhere = p.Name != "P-001 one" // which stays in iCloud
+				projects[i].Away = in
+			}
+		}
+		m = update(m, projectsMsg{projects: projects, edits: m.edits})
+		if screen := ansi.Strip(m.render()); m.failed || strings.Contains(screen, "still in iCloud") {
+			t.Errorf("failed = %v, the board is\n%s", m.failed, screen)
+		}
+	}
+	elsewhere("", "P-003 three")
+	if footer := lastLines(m); !strings.Contains(footer, "P-003 three is still on your cloud drive") || strings.Contains(footer, "Finder") {
+		t.Errorf("the footer is\n%s", footer)
+	}
+	if len(m.cards[waiting]) != 1 || len(m.cards[unsorted]) != 0 {
+		t.Fatalf("waiting has %v, unsorted %v", m.cards[waiting], m.cards[unsorted])
+	}
+	if card := ansi.Strip(m.renderClosed(m.cards[waiting][0], 40, false)); !strings.Contains(card, "cloud drive") {
+		t.Errorf("the card is\n%s", card)
+	}
+	m.column = waiting
+	if note := ansi.Strip(m.withClosedNote("P-003 three", 100)); !strings.Contains(note, "still on your cloud drive") {
+		t.Errorf("the note of the selected card is %q", note)
+	}
+	m.column = column
+	elsewhere("macOS did not download its README.md", "P-003 three")
+	if footer := lastLines(m); !strings.Contains(footer, "P-003 three is still on your cloud drive: open its README.md in Finder") {
+		t.Errorf("the footer is\n%s", footer)
+	}
+	elsewhere("macOS did not download its README.md", "P-001 one", "P-003 three")
+	if footer := lastLines(m); !strings.Contains(footer, "2 projects are still on your cloud drive: open each README.md in Finder") {
+		t.Errorf("the footer is\n%s", footer)
+	}
+	if m = look(m, ""); lastLines(m) != quiet || m.cards[waiting][0].Away != nil {
+		t.Errorf("once all is here, the footer is\n%s", lastLines(m))
+	}
+}
+
 // The line shows on the list of sessions too, whose footer has no such line at other times, and the
 // board fits the terminal.
 func TestTheLineOfICloudBesideTheDetail(t *testing.T) {
@@ -104,12 +153,13 @@ func TestTheLineOfICloudBesideTheDetail(t *testing.T) {
 	}
 }
 
-// A folder that is still in iCloud is in that line too, and any other error stays one.
+// A folder whose list is off the disk is in that line too, whichever drive has it, and any other error
+// stays one.
 func TestAFolderInICloudBesideAnotherError(t *testing.T) {
 	m, _ := cloudBoard(t)
 	folder := project.InCloud{Name: filepath.Join("/w", "work"), Folder: true}
 	m = update(m, projectsMsg{projects: m.all, edits: m.edits, err: errors.Join(nil, errors.Join(folder))})
-	if m.failed || !strings.Contains(lastLines(m), "work is still in iCloud: open that folder in Finder") {
+	if m.failed || !strings.Contains(lastLines(m), "work is still on your cloud drive: open that folder in Finder") {
 		t.Errorf("failed = %v, the footer is\n%s", m.failed, lastLines(m))
 	}
 	broken := errors.New("open /w/P-009: permission denied")

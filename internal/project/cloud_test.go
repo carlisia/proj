@@ -31,15 +31,14 @@ func newDrive(t *testing.T, away ...string) *drive {
 	t.Helper()
 	d := &drive{away: map[string]bool{}}
 	d.take(away...)
-	was, read, limit, again := Cloud, readFile, cloudLimit, cloudAgain
-	t.Cleanup(func() { Cloud, readFile, cloudLimit, cloudAgain = was, read, limit, again })
-	Cloud = CloudDrive{Missing: d.missing, Ask: d.ask}
-	readFile = func(path string) ([]byte, error) {
+	was, limit, again := Cloud, cloudLimit, cloudAgain
+	t.Cleanup(func() { Cloud, cloudLimit, cloudAgain = was, limit, again })
+	Cloud = CloudDrive{Missing: d.missing, Ask: d.ask, Read: func(path string) ([]byte, error) {
 		if d.missing(path) {
 			return nil, &fs.PathError{Op: "read", Path: path, Err: syscall.EDEADLK}
 		}
 		return os.ReadFile(path)
-	}
+	}}
 	return d
 }
 
@@ -275,7 +274,7 @@ func TestNoWriteOverANoteThatGoesToICloudMeanwhile(t *testing.T) {
 			write(t, readme, saved)
 		},
 		"before the comparison": func(t *testing.T, d *drive, readme string) {
-			readFile = func(string) ([]byte, error) { return nil, gone }
+			Cloud.Read = func(string) ([]byte, error) { return nil, gone }
 			write(t, readme, saved)
 		},
 		"before the swap": func(t *testing.T, d *drive, readme string) {
@@ -312,24 +311,121 @@ func TestNoWriteOverANoteThatGoesToICloudMeanwhile(t *testing.T) {
 	}
 }
 
-// A file that iCloud does not have is read as any other, and gives the error of the system.
+// A file that iCloud does not have is read as any other. When macOS does not download it for that, the
+// error says so and what to do, nothing is written over it, and it is read once it is back.
 func TestAFileOfAnotherCloudDrive(t *testing.T) {
+	const (
+		says = "P-003 a is still on your cloud drive: macOS did not download its README.md; open its folder in Finder and open README.md there, which downloads it, then try again"
+		text = "---\nstatus: active\n---\n# Mine\n"
+	)
 	dir := filepath.Join(t.TempDir(), "P-003 a")
 	readme := filepath.Join(dir, "README.md")
-	write(t, readme, "x")
+	write(t, readme, text)
 	d := newDrive(t, readme)
 	d.err, cloudAgain = ErrNotInCloud, 0
+	open := readOpen
+	t.Cleanup(func() { readOpen = open })
+	readOpen = func(from io.Reader) ([]byte, error) {
+		if d.missing(readme) {
+			return nil, &fs.PathError{Op: "read", Path: readme, Err: syscall.EDEADLK}
+		}
+		return open(from)
+	}
+	p := &Project{Dir: dir}
 	for range 3 {
-		_, err := Load(dir)
-		if _, is := errors.AsType[InCloud](err); is || !errors.Is(err, syscall.EDEADLK) {
+		if _, err := Load(dir); err == nil || err.Error() != says {
 			t.Errorf("Load: %v", err)
 		}
+		if err := p.SetStatus(Done); err == nil || err.Error() != says {
+			t.Errorf("SetStatus: %v", err)
+		}
 	}
-	if err := (&Project{Dir: dir}).SetStatus(Done); err != nil {
-		t.Errorf("SetStatus: %v, of a file that could be opened", err)
+	if entries, _ := os.ReadDir(dir); read(t, readme) != text || len(entries) != 1 {
+		t.Errorf("the folder has %v, and the README.md %q", entries, read(t, readme))
 	}
 	if asked := d.all(); len(asked) != 1 {
 		t.Errorf("it asked %d times", len(asked))
+	}
+	d.Lock()
+	delete(d.away, readme)
+	d.Unlock()
+	if p, err := Load(dir); err != nil || p.Status != Active {
+		t.Errorf("once it is back, Load = %+v, %v", p, err)
+	}
+	if err := p.SetStatus(Done); err != nil {
+		t.Errorf("once it is back, SetStatus: %v", err)
+	}
+}
+
+// Any other error of such a file keeps the text of the system.
+func TestAFileOfAnotherCloudDriveWithAnotherError(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "P-003 a")
+	readme := filepath.Join(dir, "README.md")
+	write(t, readme, "x")
+	newDrive(t, readme).err = ErrNotInCloud
+	denied := &fs.PathError{Op: "read", Path: readme, Err: syscall.EACCES}
+	Cloud.Read = func(string) ([]byte, error) { return nil, denied }
+	if _, err := Load(dir); !errors.Is(err, denied) || err.Error() != denied.Error() {
+		t.Errorf("Load: %v", err)
+	}
+}
+
+// The README.md to open is named by its place in the project.
+func TestACheckpointOnAnotherCloudDrive(t *testing.T) {
+	checkpoint := filepath.Join(t.TempDir(), "P-003 a", "notes", "README.md")
+	write(t, checkpoint, "x")
+	newDrive(t, checkpoint).err = ErrNotInCloud
+	if _, err := ReadNote(checkpoint); err == nil || !strings.HasPrefix(err.Error(), "P-003 a is still on your") || !strings.Contains(err.Error(), "open notes/README.md there") {
+		t.Errorf("ReadNote: %v", err)
+	}
+}
+
+// A file is said to be in iCloud only once iCloud took the request for it. Until then, and while the
+// read of another drive goes on, the words hold for every drive.
+func TestOnlyWhatICloudHasIsSaidToBeThere(t *testing.T) {
+	unwaiting(t)
+	for name, answer := range map[string]error{"iCloud": nil, "another drive": ErrNotInCloud} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "P-003 a")
+			readme := filepath.Join(dir, "README.md")
+			write(t, readme, "x")
+			d := newDrive(t, readme)
+			answers, comes := make(chan struct{}), make(chan struct{})
+			Cloud.Ask = func(context.Context, string) error { <-answers; return answer }
+			Cloud.Read = func(string) ([]byte, error) {
+				<-comes
+				d.Lock()
+				defer d.Unlock()
+				delete(d.away, readme)
+				return nil, nil
+			}
+			says := func() string { _, err := Load(dir); return err.Error() }
+			const there, here = "P-003 a is still on your cloud drive; its", "P-003 a is still in iCloud; its"
+			if got := says(); !strings.HasPrefix(got, there) {
+				t.Errorf("before the answer: %s", got)
+			}
+			close(answers)
+			want := there
+			if answer == nil {
+				want = here
+			}
+			for end := time.Now().Add(5 * time.Second); !strings.HasPrefix(says(), want) && time.Now().Before(end); {
+				time.Sleep(time.Millisecond)
+			}
+			for range 20 { // it stays so
+				if got := says(); !strings.HasPrefix(got, want) {
+					t.Fatalf("after the answer: %s", got)
+				}
+				time.Sleep(time.Millisecond)
+			}
+			d.Lock()
+			if answer == nil {
+				delete(d.away, readme)
+			}
+			d.Unlock()
+			close(comes)
+			settled(t, readme)
+		})
 	}
 }
 
@@ -344,7 +440,7 @@ func TestADownloadByReading(t *testing.T) {
 		d.err, cloudLimit, cloudAgain = refused, 300*time.Millisecond, 0
 		var reads atomic.Int32
 		hang := make(chan struct{})
-		readFile = func(path string) ([]byte, error) {
+		Cloud.Read = func(path string) ([]byte, error) {
 			if d.missing(path) {
 				reads.Add(1)
 				<-hang

@@ -31,7 +31,7 @@ const (
 // Options connects the board to the projects and to Rex.
 type Options struct {
 	// Load returns the projects. Those that come with an error are shown too.
-	// It waits for no download: a project that is in iCloud has Away, and a later call has the rest.
+	// It waits for no download: a project that is off the disk has Away, and a later call has the rest.
 	Load func() ([]project.Project, error)
 
 	// Categories returns the categories of the projects, in the order that the board goes
@@ -341,7 +341,7 @@ type model struct {
 	// next one of its kind succeeds.
 	loadError, sessionsError string
 
-	// cloud says what the last reading of the projects found to be in iCloud, or is empty.
+	// cloud says what the last reading of the projects found to be off the disk, or is empty.
 	cloud string
 
 	// hiding means that Options.Hide is under way.

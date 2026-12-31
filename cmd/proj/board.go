@@ -56,7 +56,7 @@ func boardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// The board shows what is in iCloud as such, and looks again.
+			// The board shows what is off the disk as such, and looks again.
 			project.WaitForCloud(false)
 			defer project.WaitForCloud(true)
 

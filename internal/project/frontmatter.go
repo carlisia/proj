@@ -243,7 +243,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if err := replaceFile(tmp, []byte(text), mode, flush); err != nil {
 		return false, err
 	}
-	now, err := readFile(path)
+	now, err := Cloud.Read(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}

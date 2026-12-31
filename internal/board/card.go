@@ -2,6 +2,7 @@ package board
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"image/color"
 	"path/filepath"
@@ -191,9 +192,10 @@ func (m model) renderClosed(p project.Project, width int, picked bool) string {
 	title := titleOf(p)
 	room := inner - rowGap - min(lipgloss.Width(title), len("Tid"+cutMark))
 	note := "-"
+	away, isAway := errors.AsType[project.InCloud](p.Away)
 	switch {
-	case p.Away != nil:
-		note = "in iCloud"
+	case isAway:
+		note = away.Word()
 	case hasOddStatus(p):
 		note = ansi.Truncate(text.Shown(p.Status), max(0, room), cutMark)
 	case p.Session != "":
@@ -224,8 +226,8 @@ func (m model) withClosedNote(name string, room int) string {
 		return name
 	}
 	is, does := noSession+", ", openKey+" starts one"
-	if p.Away != nil {
-		is, does = "", "still in iCloud"
+	if away, isAway := errors.AsType[project.InCloud](p.Away); isAway {
+		is, does = "", "still "+away.Place()
 	} else if p.Session != "" {
 		is, does = "session closed, ", openKey+" resumes it"
 	} else if p.Checkpoint != "" {

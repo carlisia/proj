@@ -99,7 +99,7 @@ type Project struct {
 	// Changed is when the project's README.md was last written. It is zero without one.
 	Changed time.Time
 
-	// Away is an InCloud for a project whose README.md is in iCloud and not on the disk. Nothing
+	// Away is an InCloud for a project whose README.md is on a cloud drive and not here. Nothing
 	// that it holds is known then. It is nil for any other project.
 	Away error
 }
@@ -460,7 +460,7 @@ var afterReading = func(dir string) {}
 
 // Current returns the projects in root and in its categories, without the inactive ones. The
 // error names what cannot be read, and the projects that can be are returned all the same.
-// One whose README.md is in iCloud is among them, and in no error: it has Away.
+// One whose README.md is off the disk is among them, and in no error: it has Away.
 func Current(root string) ([]Project, error) {
 	// The inactive projects can be on a disk that is seldom connected, and none of them is missed.
 	places := slices.DeleteFunc(homes(root), func(home folder) bool {

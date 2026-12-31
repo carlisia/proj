@@ -38,9 +38,12 @@ func ask(ctx context.Context, path string) error {
 	if err == nil {
 		return nil
 	}
-	// "Path is outside of any CloudDocs app library", as on the drive of another service.
-	if strings.Contains(string(said), "BRCloudDocsErrorDomain Code=6 ") {
-		return ErrNotInCloud
+	// "Path is outside of any CloudDocs app library", as on the drive of another service, and "Logged out",
+	// which it says of every file on a Mac without iCloud Drive.
+	for _, code := range []string{"6", "2"} {
+		if strings.Contains(string(said), "BRCloudDocsErrorDomain Code="+code+" ") {
+			return ErrNotInCloud
+		}
 	}
 	// The error comes with a long list of details in braces.
 	why, _, _ := strings.Cut(strings.TrimSpace(string(said)), " UserInfo={")

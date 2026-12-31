@@ -31,9 +31,13 @@ func TestAskSaysWhyNothingIsDownloaded(t *testing.T) {
 			domain + `Code=6 "Path is outside of any CloudDocs app library, will never sync" UserInfo={NSDescription=Path is outside of any CloudDocs app library, will never sync}`,
 			"1", ErrNotInCloud,
 		},
+		"another error": {
+			domain + `Code=1 "It failed" UserInfo={NSDescription=It failed}`,
+			"1", errors.New(domain + `Code=1 "It failed"`),
+		},
 		"signed out": {
 			domain + `Code=2 "Logged out - iCloud Drive is not configured" UserInfo={NSDescription=Logged out - iCloud Drive is not configured}`,
-			"1", errors.New(domain + `Code=2 "Logged out - iCloud Drive is not configured"`),
+			"1", ErrNotInCloud,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

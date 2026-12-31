@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,11 +40,26 @@ func inCloud(t *testing.T, stays bool, paths ...string) (asked func() []string) 
 			paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return p == path })
 			return nil
 		},
+		Read: os.ReadFile,
 	}
 	return func() []string {
 		one.Lock()
 		defer one.Unlock()
 		return slices.Clone(all)
+	}
+}
+
+// onAnotherDrive is inCloud with files that stay and that iCloud does not have. Reading one fails as it
+// does where macOS lets a program download nothing.
+func onAnotherDrive(t *testing.T, paths ...string) {
+	t.Helper()
+	inCloud(t, true, paths...)
+	project.Cloud.Ask = func(context.Context, string) error { return project.ErrNotInCloud }
+	project.Cloud.Read = func(path string) ([]byte, error) {
+		if slices.ContainsFunc(paths, func(p string) bool { return project.Same(p, path) }) {
+			return nil, &fs.PathError{Op: "read", Path: path, Err: syscall.EDEADLK}
+		}
+		return os.ReadFile(path)
 	}
 }
 
@@ -62,13 +79,31 @@ func TestOpenWaitsForTheProjectInICloud(t *testing.T) {
 
 // When the README.md does not arrive, a command stops with the name of the project and what to do,
 // and changes nothing.
-func TestCommandsStopAtAProjectInICloud(t *testing.T) {
+func TestCommandsStopAtAProjectOffTheDisk(t *testing.T) {
+	for name, tt := range map[string]struct {
+		take      func(t *testing.T, readme string)
+		place, do string
+	}{
+		"in iCloud": {
+			func(t *testing.T, readme string) { inCloud(t, true, readme) },
+			"in iCloud", "; check that this Mac is online, and try again",
+		},
+		"on another drive": {
+			func(t *testing.T, readme string) { onAnotherDrive(t, readme) },
+			"on your cloud drive", "; open its folder in Finder and open README.md there, which downloads it, then try again",
+		},
+	} {
+		t.Run(name, func(t *testing.T) { commandsStop(t, tt.take, tt.place, tt.do) })
+	}
+}
+
+func commandsStop(t *testing.T, take func(t *testing.T, readme string), place, do string) {
 	w := newWorld(t)
 	root := w.filed("work", "work/P-002 y", "home/P-001 z")
 	readme := filepath.Join(root, "work", "P-002 y", "README.md")
 	const text = "---\nstatus: waiting\n---\n# Y\n"
 	w.write(readme, text)
-	inCloud(t, true, readme)
+	take(t, readme)
 	for name, run := range map[string]func() error{
 		"open":         func() error { _, _, err := ran(openCmd(), "work/2"); return err },
 		"open --fresh": func() error { _, _, err := ran(openCmd(), "work/2", "--fresh"); return err },
@@ -88,7 +123,7 @@ func TestCommandsStopAtAProjectInICloud(t *testing.T) {
 			w.write(filepath.Join(w.p.Dir, "README.md"), "") // no project is known to have the session
 		}
 		err := run()
-		if err == nil || !strings.Contains(err.Error(), "work/P-002 y is still in iCloud") || !strings.HasSuffix(err.Error(), "; check that this Mac is online, and try again") {
+		if err == nil || !strings.Contains(err.Error(), "work/P-002 y is still "+place) || !strings.HasSuffix(err.Error(), do) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -120,6 +155,30 @@ func TestListSaysWhatIsInICloud(t *testing.T) {
 	inCloud(t, true, away...)
 	if _, notes, err = ran(listCmd()); err != nil || !strings.HasPrefix(notes, "note: 2 projects are still in iCloud: P-002 y, P-003 z; ") {
 		t.Errorf("notes = %q, %v", notes, err)
+	}
+}
+
+// One on another cloud drive has a word that is true of it, and the note says what to do.
+func TestListSaysWhatIsOnAnotherCloudDrive(t *testing.T) {
+	w := newWorld(t)
+	root := filepath.Dir(w.p.Dir)
+	var away []string
+	for _, name := range []string{"P-002 y", "P-003 z"} {
+		away = append(away, filepath.Join(root, name, "README.md"))
+		w.write(away[len(away)-1], "---\nstatus: waiting\n---\n")
+	}
+	onAnotherDrive(t, away[0])
+	out, notes, err := ran(listCmd())
+	if want := "STATUS       PROJECT\nactive       P-001 x\ncloud drive  P-002 y\nwaiting      P-003 z\n"; err != nil || out != want {
+		t.Errorf("list = %q, %v; want %q", out, err, want)
+	}
+	if !strings.HasPrefix(notes, "note: P-002 y is still on your cloud drive: ") {
+		t.Errorf("notes = %q", notes)
+	}
+	onAnotherDrive(t, away...)
+	want := "note: 2 projects are still on your cloud drive: P-002 y, P-003 z; open each README.md in Finder, which downloads it, then try again\n"
+	if _, notes, err = ran(listCmd()); err != nil || notes != want {
+		t.Errorf("notes = %q, %v; want %q", notes, err, want)
 	}
 }
 

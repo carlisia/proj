@@ -171,7 +171,7 @@ func matchToo(elsewhere []project.Project) string {
 
 // choose finds the project the arguments name, and asks when several match. An empty name, which
 // is what a script passes for a variable that is not set, would match every project, and is refused.
-// A project that is still in iCloud comes with the error that says so. One that was found while a
+// A project that is off the disk comes with the error that says so. One that was found while a
 // category that the arguments look in cannot be read is not taken, unless they are its whole name.
 func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
 	if len(args) == 1 && isPath(args[0]) {

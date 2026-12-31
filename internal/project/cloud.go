@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -18,22 +19,52 @@ import (
 // back the rest when a program reads it. A program that a terminal such as Rex started can have no
 // right to that: its read then fails with EDEADLK. So a README.md is asked for by name before it is
 // read, which needs no such right, and gives none to the programs that proj starts.
+//
+// Other cloud drives, such as Dropbox and Google Drive, take files off the disk in the same way, and
+// have no such request. There a file is read, and where that fails too, the user has to download it.
 
-// InCloud is the error for what is in iCloud and not on the disk.
+// InCloud is the error for what is in iCloud, or on another cloud drive, and not on the disk.
 type InCloud struct {
 	Name   string // the full name of the project, or a path outside of any
 	Folder bool   // whether it is a folder, which is not asked for
 	Why    string // why the last download brought nothing, empty while there is no such reason
+
+	// Elsewhere is whether it can be on another cloud drive: iCloud did not say that it has it.
+	Elsewhere bool
+
+	// File is the path of the README.md in the project, such as "notes/README.md".
+	File string
+}
+
+// Place says where it is, for a sentence, in words that are true whichever cloud drive has it.
+func (e InCloud) Place() string {
+	if e.Elsewhere {
+		return "on your cloud drive"
+	}
+	return "in iCloud"
+}
+
+// Word is Place in short, to stand where the status of a project does.
+func (e InCloud) Word() string {
+	if e.Elsewhere {
+		return "cloud drive"
+	}
+	return "in iCloud"
 }
 
 func (e InCloud) Error() string {
 	switch {
 	case e.Folder:
 		return e.Name + " is still in iCloud, or on another cloud drive; open that folder in Finder, which brings back the list of what is in it"
+	case e.Why != "" && e.Elsewhere:
+		// The menus of Finder call a download by another name for each drive, and opening the file is one
+		// on all of them.
+		return fmt.Sprintf("%s is still %s: %s; open its folder in Finder and open %s there, which downloads it, then try again",
+			e.Name, e.Place(), e.Why, e.File)
 	case e.Why != "":
-		return fmt.Sprintf("%s is still in iCloud: %s; check that this Mac is online, and try again", e.Name, e.Why)
+		return fmt.Sprintf("%s is still %s: %s; check that this Mac is online, and try again", e.Name, e.Place(), e.Why)
 	}
-	return e.Name + " is still in iCloud; its README.md is being downloaded, so try again in a moment"
+	return fmt.Sprintf("%s is still %s; its README.md is being downloaded, so try again in a moment", e.Name, e.Place())
 }
 
 // ErrNotInCloud is what CloudDrive.Ask returns for a file that iCloud does not have.
@@ -46,10 +77,13 @@ type CloudDrive struct {
 
 	// Ask has macOS download one file. It can return before the file is there.
 	Ask func(ctx context.Context, path string) error
+
+	// Read reads one file, which downloads it where macOS lets this program do that.
+	Read func(path string) ([]byte, error)
 }
 
 // Cloud is the drive of this Mac, for a test to have another.
-var Cloud = CloudDrive{missing, ask}
+var Cloud = CloudDrive{missing, ask, os.ReadFile}
 
 var (
 	// cloudLimit is how long a download may take. A README.md takes about two seconds.
@@ -68,6 +102,14 @@ type download struct {
 	ended   time.Time     // zero until the last of it is done, which a stuck read can put off
 	why     string        // as in InCloud, at first that of the download before it
 	foreign bool          // whether iCloud does not have the file, which is then read as any other
+
+	elsewhere bool // as in InCloud, at first that of the download before it
+}
+
+// away is the error for the file of a download that did not bring it. It needs the lock of downloads.
+func (d *download) away(path string) InCloud {
+	name, file := projectAt(path)
+	return InCloud{Name: name, File: file, Why: d.why, Elsewhere: d.elsewhere}
 }
 
 var downloads = struct {
@@ -90,21 +132,24 @@ func request(path string) *download {
 	if last != nil && (last.foreign || last.ended.IsZero() || time.Since(last.ended) < cloudAgain) {
 		return last
 	}
-	d := &download{over: make(chan struct{})}
+	d := &download{over: make(chan struct{}), elsewhere: true}
 	if last != nil {
-		d.why = last.why
+		d.why, d.elsewhere = last.why, last.elsewhere
 	}
 	downloads.of[path] = d
-	go d.run(path, Cloud, readFile, cloudLimit)
+	go d.run(path, Cloud, cloudLimit)
 	return d
 }
 
-func (d *download) run(path string, from CloudDrive, read func(string) ([]byte, error), limit time.Duration) {
+func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	askers <- struct{}{}
 	err := from.Ask(ctx, path)
 	<-askers
+	downloads.Lock()
+	d.elsewhere = errors.Is(err, ErrNotInCloud) || err != nil && ctx.Err() != nil
+	downloads.Unlock()
 	for err == nil && from.Missing(path) {
 		select {
 		case <-ctx.Done():
@@ -118,7 +163,7 @@ func (d *download) run(path string, from CloudDrive, read func(string) ([]byte, 
 	if err != nil && ctx.Err() == nil {
 		reading = make(chan bool, 1)
 		go func() {
-			_, err := read(path)
+			_, err := from.Read(path)
 			reading <- err == nil && !from.Missing(path)
 		}()
 		select {
@@ -138,7 +183,10 @@ func (d *download) run(path string, from CloudDrive, read func(string) ([]byte, 
 		d.why = fmt.Sprintf("its README.md did not arrive in %v", limit)
 	default:
 		d.foreign = errors.Is(err, ErrNotInCloud)
-		d.why = "macOS did not download its README.md (" + err.Error() + ")"
+		d.why = "macOS did not download its README.md"
+		if !d.foreign {
+			d.why += " (" + err.Error() + ")"
+		}
 	}
 	close(d.over)
 	downloads.Unlock()
@@ -168,11 +216,11 @@ func onDisk(path string) error {
 	if d.foreign {
 		return nil
 	}
-	return InCloud{Name: projectAt(path), Why: d.why}
+	return d.away(path)
 }
 
-// inCloud gives the error of a file that iCloud took off the disk after onDisk its words. Any other
-// error stays as it is.
+// inCloud gives the error of a file that is off the disk its words, one that iCloud took after onDisk
+// too. Any other error stays as it is.
 func inCloud(path string, err error) error {
 	if !errors.Is(err, syscall.EDEADLK) {
 		return err
@@ -180,22 +228,19 @@ func inCloud(path string, err error) error {
 	d := request(path)
 	downloads.Lock()
 	defer downloads.Unlock()
-	if d.foreign {
-		return err
-	}
-	return InCloud{Name: projectAt(path), Why: d.why}
+	return d.away(path)
 }
 
-// ReadNote reads a README.md, and has it downloaded when it is in iCloud alone, see WaitForCloud.
+// ReadNote reads a README.md, and has it downloaded when it is off the disk, see WaitForCloud.
 func ReadNote(path string) ([]byte, error) {
 	if err := onDisk(path); err != nil {
 		return nil, err
 	}
-	text, err := readFile(path)
+	text, err := Cloud.Read(path)
 	return text, inCloud(path, err)
 }
 
-// readDir lists a folder. One that is in iCloud alone is not downloaded.
+// readDir lists a folder. One whose list is off the disk is not downloaded.
 func readDir(dir string) ([]fs.DirEntry, error) {
 	entries, err := listFolder(dir)
 	if errors.Is(err, syscall.EDEADLK) {
@@ -206,17 +251,17 @@ func readDir(dir string) ([]fs.DirEntry, error) {
 
 // What reads the disk, for a test to have a file that iCloud takes away.
 var (
-	readFile   = os.ReadFile
 	listFolder = os.ReadDir
 	readOpen   = io.ReadAll
 )
 
-// projectAt returns the full name of the project that a file lies in, or its path when it is in none.
-func projectAt(path string) string {
+// projectAt returns the full name of the project that a file lies in, with the path of the file there.
+// For one in no project, that is its whole path and its name.
+func projectAt(path string) (name, file string) {
 	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if name := filepath.Base(dir); number(name) > 0 {
-			return Project{Name: name, Category: categoryOf(dir)}.FullName()
+			return Project{Name: name, Category: categoryOf(dir)}.FullName(), strings.TrimPrefix(path, dir+"/")
 		}
 	}
-	return path
+	return path, filepath.Base(path)
 }
