@@ -1,5 +1,5 @@
 #!/bin/sh
-# notices.sh [OUT PACKAGE TARGET] : writes the licenses of Go and of every module compiled into proj
+# notices.sh [OUT PACKAGE TARGET] : writes the licenses of Go and of every module compiled into rex-proj
 # to THIRD_PARTY_NOTICES.txt. The website gives a file, a package and a target of its own.
 # Fails when one of them has no license file, so that no release goes out without its notice.
 set -eu
@@ -28,7 +28,7 @@ modules=$(
 )
 modules=$(printf '%s\n' "$modules" | sort -u)
 
-echo "proj includes the software below, each part under its own license." >"$out"
+echo "rex-proj includes the software below, each part under its own license." >"$out"
 
 # Homebrew keeps Go's license one folder above GOROOT.
 license=$(go env GOROOT)/LICENSE

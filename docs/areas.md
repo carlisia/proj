@@ -1,6 +1,6 @@
 # Areas
 
-`proj` is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. An area is a part of it that one builder can change through files that no other area edits; the words for what the board shows are those of [GLOSSARY.md](../GLOSSARY.md).
+rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. An area is a part of it that one builder can change through files that no other area edits; the words for what the board shows are those of [GLOSSARY.md](../GLOSSARY.md).
 
 ## Areas
 

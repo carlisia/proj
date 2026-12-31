@@ -149,8 +149,8 @@ func TestSkillSetupAndRemove(t *testing.T) {
 func TestSkillSetupUpdatesAnOutdatedCopy(t *testing.T) {
 	_, file := skillPlace(t)
 	for name, text := range map[string]string{
-		"of another proj": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n",
-		"edited since":    skillCopy() + "mine\n",
+		"of another rex-proj": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n",
+		"edited since":        skillCopy() + "mine\n",
 	} {
 		put(t, file, text)
 		wantState(t, "outdated")
@@ -214,7 +214,7 @@ func TestSkillRemoveKeepsAFolderWithOtherFiles(t *testing.T) {
 	}
 }
 
-// Nothing goes through a link, whatever it leads to: not even to a copy that proj installed.
+// Nothing goes through a link, whatever it leads to: not even to a copy that rex-proj installed.
 func TestSkillNeverGoesThroughALink(t *testing.T) {
 	for name, text := range map[string]string{
 		"a foreign skill":  "---\nname: proj\n---\nmine\n",

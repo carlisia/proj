@@ -552,7 +552,7 @@ func TestWriteWhenTheDiskDoesNotFlush(t *testing.T) {
 	}
 }
 
-// A program that writes the note during every flush does not keep proj from saving.
+// A program that writes the note during every flush does not keep rex-proj from saving.
 func TestWriteOfANoteThatChangesDuringEveryFlush(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "README.md")
 	write(t, path, "---\nstatus: active\n---\n")
@@ -649,8 +649,8 @@ func TestWriteWithoutASwap(t *testing.T) {
 	}
 }
 
-// An editor can empty the note, and write it only after proj has read it or replaced it. One that is
-// slow can leave it empty for longer than proj waits.
+// An editor can empty the note, and write it only after rex-proj has read it or replaced it. One
+// that is slow can leave it empty for longer than rex-proj waits.
 func TestWriteWaitsForAnEmptiedNote(t *testing.T) {
 	const text = "---\nstatus: active\n---\n"
 	for name, swaps := range map[string]func(a, b string) error{

@@ -32,10 +32,10 @@ import (
 	"github.com/carlisia/rex-proj/internal/lock"
 )
 
-// releases is where GitHub has the releases of proj. A test puts a server of its own there.
+// releases is where GitHub has the releases of rex-proj. A test puts a server of its own there.
 var releases = "https://github.com/carlisia/rex-proj/releases"
 
-// howToInstall is the part of the README on both ways to install proj.
+// howToInstall is the part of the README on both ways to install rex-proj.
 const howToInstall = "https://github.com/carlisia/rex-proj#install"
 
 // executable is os.Executable, and version what Go stamped into this program: the tag of a
@@ -54,17 +54,17 @@ func updateCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Update proj to the latest release, and the /proj skill with it",
-		Long: "Update proj to the latest release, and the /proj skill with it.\n\n" +
-			"The release comes from GitHub, which proj contacts for this command alone. It\n" +
-			"takes the place of the program only once it has matched its checksum and has\n" +
+		Short: "Update rex-proj to the latest release, and the /proj skill with it",
+		Long: "Update rex-proj to the latest release, and the /proj skill with it.\n\n" +
+			"The release comes from GitHub, which rex-proj contacts for this command alone.\n" +
+			"It takes the place of the program only once it has matched its checksum and has\n" +
 			"started, so a run that fails or is stopped leaves the program as it was. A board\n" +
 			"that is open goes on as it is until you open it again.\n\n" +
 			"A program that was built from a checkout, that is newer than the latest release\n" +
 			"or that a package manager installed is left alone.\n\n" +
 			"The skill is updated also when the program is not. If it may have changes of\n" +
 			"yours, the text that was there is kept beside it. A skill that is not installed,\n" +
-			"or that proj did not install, is left as it is.",
+			"or that rex-proj did not install, is left as it is.",
 		Args: cobra.NoArgs,
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -200,7 +200,7 @@ func latestRelease(ctx context.Context) (string, error) {
 	}
 	latest := path.Base(path.Dir(to.Path))
 	if !isRelease(latest) || strings.Contains(latest, "-") {
-		return "", fmt.Errorf("%s leads to %s, which is no release of proj; try again later", from, to)
+		return "", fmt.Errorf("%s leads to %s, which is no release of rex-proj; try again later", from, to)
 	}
 	return latest, nil
 }
@@ -239,7 +239,7 @@ func get(ctx context.Context, from string, redirect func(*http.Request, []*http.
 		return nil, nil, fmt.Errorf("%s broke off: %w; check your connection and run the command again", from, err)
 	}
 	if len(data) > fetchMost {
-		return nil, nil, fmt.Errorf("%s is larger than any proj; try again later", from)
+		return nil, nil, fmt.Errorf("%s is larger than any rex-proj; try again later", from)
 	}
 	return answer, data, nil
 }
@@ -267,7 +267,7 @@ func (p program) replace(ctx context.Context, release string) error {
 	// The first step is the one that a folder can refuse, before anything is downloaded.
 	tmp, err := os.CreateTemp(filepath.Dir(p.file), newName+"*")
 	if err != nil {
-		return fmt.Errorf("the folder of the program cannot be written to: %w; make it yours to write to, or install proj in another one: %s", err, howToInstall)
+		return fmt.Errorf("the folder of the program cannot be written to: %w; make it yours to write to, or install rex-proj in another one: %s", err, howToInstall)
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
@@ -291,7 +291,7 @@ func (p program) replace(ctx context.Context, release string) error {
 		return fmt.Errorf("the new program cannot be written: %w", err)
 	}
 	if said, err := runProj(ctx, tmp.Name(), "--version"); err != nil {
-		return fmt.Errorf("proj %s does not start on this computer: %w", release, err)
+		return fmt.Errorf("rex-proj %s does not start on this computer: %w", release, err)
 	} else if !slices.Contains(strings.Fields(said), release) {
 		return fmt.Errorf("the program of release %s says that it is %q; report it at https://github.com/carlisia/rex-proj/issues", release, strings.TrimSpace(said))
 	}
@@ -322,7 +322,7 @@ func matches(sums []byte, name string, data []byte) error {
 			return fmt.Errorf("%s does not match its checksum; run the command again, and if it says so again, report it at https://github.com/carlisia/rex-proj/issues", name)
 		}
 	}
-	return fmt.Errorf("the release has no checksum for %s, so there may be no proj for this computer; see %s", name, releases)
+	return fmt.Errorf("the release has no checksum for %s, so there may be no rex-proj for this computer; see %s", name, releases)
 }
 
 // unpack writes the program in an archive of a release to a file.
@@ -367,8 +367,8 @@ func runProj(ctx context.Context, file string, args ...string) (string, error) {
 }
 
 // updateSkill has a program install the skill that is built into it, in the place of one that
-// some proj installed. What that one holds is kept in a file beside it unless it is the text
-// that this proj installs, since the user can have changed it. With no program, which a dry run
+// some rex-proj installed. What that one holds is kept in a file beside it unless it is the text
+// that this rex-proj installs, since the user can have changed it. With no program, which a dry run
 // has when it is still to come, it says what can be known.
 func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) error {
 	s, err := findSkill()
@@ -380,7 +380,7 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 		fmt.Fprintln(out, "the /proj skill is not installed; to install it: proj skill setup")
 		return nil
 	case skillForeign:
-		fmt.Fprintln(out, "the /proj skill is left alone, since proj did not install it:", s.what)
+		fmt.Fprintln(out, "the /proj skill is left alone, since rex-proj did not install it:", s.what)
 		return nil
 	}
 	failed := func(err error) error {
@@ -390,7 +390,7 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 		return failed(errors.New(s.what))
 	}
 	if file == "" {
-		fmt.Fprintln(out, "would update the /proj skill if the new proj has another:", s.dir)
+		fmt.Fprintln(out, "would update the /proj skill if the new rex-proj has another:", s.dir)
 		return nil
 	}
 	state, err := runProj(ctx, file, "skill", "status")

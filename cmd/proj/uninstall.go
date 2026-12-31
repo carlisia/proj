@@ -23,11 +23,11 @@ func uninstallCmd() *cobra.Command {
 	var dryRun, yes bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove proj, the /proj skill and the files that proj keeps",
-		Long: "Remove proj, the /proj skill and the files that proj keeps.\n\n" +
+		Short: "Remove rex-proj, the /proj skill and the files that rex-proj keeps",
+		Long: "Remove rex-proj, the /proj skill and the files that rex-proj keeps.\n\n" +
 			"It lists what goes and what stays, and asks before it removes anything. What\n" +
-			"goes is the /proj skill if proj installed it, what proj keeps in your cache\n" +
-			"folder, and last the program itself. Your projects, their notes and your\n" +
+			"goes is the /proj skill if rex-proj installed it, what rex-proj keeps in your\n" +
+			"cache folder, and last the program itself. Your projects, their notes and your\n" +
 			"Claude Code sessions stay as they are.\n\n" +
 			"Close every board first, a hidden one too: an open board writes its files again.\n" +
 			"A worker that runs goes on, and is no longer on record.\n\n" +
@@ -139,7 +139,7 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 	case skill.state == skillOutdated:
 		goes = append(goes, skill.dir+", the /proj skill, with any changes that you made to it")
 	case skill.state == skillForeign:
-		stays = append(stays, "a skill that proj did not install: "+skill.what)
+		stays = append(stays, "a skill that rex-proj did not install: "+skill.what)
 	case skill.state == skillUnreadable:
 		stays = append(stays, "a skill that cannot be read: "+skill.what)
 	}
@@ -155,10 +155,10 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 		stays = append(stays, kept.dir+", since it is among your projects")
 	} else {
 		if len(kept.files) > 0 {
-			goes = append(goes, fmt.Sprintf("%s, where proj keeps what its board has to remember: %s", kept.dir, kept.count()))
+			goes = append(goes, fmt.Sprintf("%s, where rex-proj keeps what its board has to remember: %s", kept.dir, kept.count()))
 		}
 		for _, other := range kept.others {
-			stays = append(stays, other+", which proj did not make")
+			stays = append(stays, other+", which rex-proj did not make")
 		}
 	}
 	if why := program.stays(); why != "" {
@@ -238,15 +238,15 @@ func (p program) others() (all []string) {
 	return all
 }
 
-// keptFiles are the files that proj keeps in the cache folder of the user.
+// keptFiles are the files that rex-proj keeps in the cache folder of the user.
 type keptFiles struct {
 	dir     string
-	files   []string // the ones that some proj made
+	files   []string // the ones that some rex-proj made
 	others  []string // whatever else is there
 	workers []string // that still run, by ID and title
 }
 
-// ownNames has the names of the files that proj makes in its folder and in the ones inside it,
+// ownNames has the names of the files that rex-proj makes in its folder and in the ones inside it,
 // also those that a write that was stopped leaves. The names of 64 digits are the locks, and
 // tasks is a folder of workers too.
 var ownNames = map[string]*regexp.Regexp{
@@ -295,7 +295,7 @@ func (k keptFiles) count() string {
 	return fmt.Sprintf("%d files", len(k.files))
 }
 
-// remove removes the files of proj, and each folder that has nothing else in it.
+// remove removes the files of rex-proj, and each folder that has nothing else in it.
 func (k keptFiles) remove(out io.Writer) error {
 	var failed error
 	for _, file := range k.files {

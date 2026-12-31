@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// A note is as old after proj wrote it as before, and keeps what Finder knows of it.
+// A note is as old after rex-proj wrote it as before, and keeps what Finder knows of it.
 func TestWriteKeepsWhenTheNoteWasMade(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "P-001 x")
 	readme := filepath.Join(dir, "README.md")

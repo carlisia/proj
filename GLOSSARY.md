@@ -1,6 +1,6 @@
-# proj
+# rex-proj
 
-`proj` is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
+rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or removed. `proj` is only what somebody types, as in `proj open` and the skill `/proj`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
 
 ## Language
 

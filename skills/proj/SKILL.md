@@ -1,6 +1,6 @@
 ---
 name: proj
-description: "Checkpoint this session into a proj project, so a fresh session can continue the work. Name it by number, title words or path; a category can go before, as in work/26, or alone, as in work/. The word minimal asks for a small checkpoint."
+description: "Checkpoint this session into a rex-proj project, so a fresh session can continue the work. Name it by number, title words or path; a category can go before, as in work/26, or alone, as in work/. The word minimal asks for a small checkpoint."
 disable-model-invocation: true
 argument-hint: "[CATEGORY/][NUMBER|WORDS|PATH] [focus]"
 ---
@@ -85,7 +85,7 @@ Each category has numbers of its own, so `personal/P-026` and `work/P-026` are t
 
 Then look with `ls` at what the folder already holds, including timestamped subfolders:
 
-- **An earlier checkpoint of this work:** update it in place. A `README.md` is one only when it has a section headed **Sessions** that lists session IDs, as step 4 writes it, or when `checkpoint` in the frontmatter of the project's `README.md` names its subfolder. A `.` there names none: `proj` writes that above notes of mine too. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. A section headed **Resume Prompt** is none of mine: it is the old name of **Fresh Session Prompt**. Move what it holds under the new heading, bring it up to date like the rest, and drop the old heading, so that the checkpoint never has both. When there are several checkpoints, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
+- **An earlier checkpoint of this work:** update it in place. A `README.md` is one only when it has a section headed **Sessions** that lists session IDs, as step 4 writes it, or when `checkpoint` in the frontmatter of the project's `README.md` names its subfolder. A `.` there names none: rex-proj writes that above notes of mine too. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. A section headed **Resume Prompt** is none of mine: it is the old name of **Fresh Session Prompt**. Move what it holds under the new heading, bring it up to date like the rest, and drop the old heading, so that the checkpoint never has both. When there are several checkpoints, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
 - **Only other files, also a `README.md` with any other text:** they are mine. Read them, leave them as they are, but for the frontmatter that `proj record` writes, and write to a new subfolder named for the time that `date +%Y-%m-%d-%H%M` prints. Make it with `mkdir "<folder>/<time>"`.
 - **Nothing, or a `README.md` with frontmatter alone:** write in the folder itself.
 
@@ -118,7 +118,7 @@ Each fact goes in one file, and the others link to it. Omit a section that has n
 
 **Minimal** writes `README.md` alone: Why, Done When, the items as checklists grouped by who acts next (each with any command or open question it needs), Standing Instructions, Fresh Session Prompt, Sessions. Otherwise write all four files, plus `artifacts/` for standalone scripts, reproducers, payloads or drafts that exist only in this chat.
 
-Once `README.md` is written, run `proj record "<folder that holds it>"` with the folder's full path. It stores this session in the project's frontmatter, so that `proj open` can resume it later, and prints the directory the session was started in, which the Sessions line needs. The frontmatter belongs to `proj`: when you update a `README.md`, keep its frontmatter exactly as it is. Skip this when the session ID is unknown.
+Once `README.md` is written, run `proj record "<folder that holds it>"` with the folder's full path. It stores this session in the project's frontmatter, so that `proj open` can resume it later, and prints the directory the session was started in, which the Sessions line needs. The frontmatter belongs to rex-proj: when you update a `README.md`, keep its frontmatter exactly as it is. Skip this when the session ID is unknown.
 
 ### `README.md`, the entry point, under ~60 lines
 

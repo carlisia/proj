@@ -2,7 +2,7 @@
 
 ## While you work
 
-A change edits neither [CHANGELOG.md](../CHANGELOG.md) nor [README.md](../README.md). It leaves a note instead: a file of its own beside its patch, outside the repository, so that changes made at the same time never meet in those two documents. For a change that someone who uses `proj` would notice, the note has:
+A change edits neither [CHANGELOG.md](../CHANGELOG.md) nor [README.md](../README.md). It leaves a note instead: a file of its own beside its patch, outside the repository, so that changes made at the same time never meet in those two documents. For a change that someone who uses rex-proj would notice, the note has:
 
 - **The changelog entry:** what they can do now, or what no longer goes wrong, and whether that is added, changed or fixed. A change that goes on with a feature names that feature's entry, and the two share it.
 - **The README's facts:** what the README must now say, and the section it belongs to.
@@ -25,7 +25,7 @@ The two documents are written from the notes once the changes are put together, 
    git push origin v0.2.0
    ```
 
-The `release` workflow runs the checks on the tag, then [GoReleaser](https://goreleaser.com) builds `proj` for macOS (amd64 and arm64) and publishes a GitHub release with the archives, their checksums, and that section of the changelog. If a check fails, or the version has no section, nothing is published.
+The `release` workflow runs the checks on the tag, then [GoReleaser](https://goreleaser.com) builds rex-proj for macOS (amd64 and arm64) and publishes a GitHub release with the archives, their checksums, and that section of the changelog. If a check fails, or the version has no section, nothing is published.
 
 ## Rules
 

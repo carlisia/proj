@@ -137,7 +137,7 @@ func TestWaitEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second, err := On(dir); err == nil || !strings.HasPrefix(err.Error(), filepath.Base(dir)+" is locked by another proj; try again") {
+	if second, err := On(dir); err == nil || !strings.HasPrefix(err.Error(), filepath.Base(dir)+" is locked by another proj process; try again") {
 		t.Errorf("a second lock while the first is held: %v, %v", second, err)
 	}
 	held.Close()

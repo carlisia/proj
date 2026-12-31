@@ -22,9 +22,9 @@ func skillCmd() *cobra.Command {
 		Short: "Set up Claude Code to use the /proj skill",
 		Long: "Set up Claude Code to use the /proj skill, which writes the checkpoint of a\n" +
 			"project: notes about where the work stands, for a fresh session to read.\n\n" +
-			"The skill is built into proj, so the two always fit each other. \"proj update\"\n" +
-			"updates an installed skill too. After an update of proj by other means, run\n" +
-			"\"proj skill setup\" again.\n\n" +
+			"The skill is built into rex-proj, so the two always fit each other.\n" +
+			"\"proj update\" updates an installed skill too. After an update of rex-proj by\n" +
+			"other means, run \"proj skill setup\" again.\n\n" +
 			"All the subcommands are safe to run multiple times.",
 	}
 	cmd.AddCommand(skillStatusCmd(), skillSetupCmd(), skillRemoveCmd(), skillShowCmd())
@@ -35,7 +35,7 @@ func skillShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
 		Short: "Print the /proj skill",
-		Long:  "Print the /proj skill that this proj has built in, without installing it.",
+		Long:  "Print the /proj skill that this rex-proj has built in, without installing it.",
 		Args:  cobra.NoArgs,
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -53,9 +53,9 @@ func skillStatusCmd() *cobra.Command {
 		Long: "Report whether the /proj skill is installed in Claude Code. Nothing is changed.\n\n" +
 			"The skill is reported as one of:\n\n" +
 			"  current      installed and up to date\n" +
-			"  outdated     installed by another proj, or edited since\n" +
+			"  outdated     installed by another rex-proj, or edited since\n" +
 			"  missing      not installed\n" +
-			"  foreign      a file or a link of the same name that proj did not install\n" +
+			"  foreign      a file or a link of the same name that rex-proj did not install\n" +
 			"  unreadable   the file could not be read\n\n" +
 			"The word says it: the exit status is 0 for each of them.",
 		Args: cobra.NoArgs,
@@ -81,11 +81,11 @@ func skillSetupCmd() *cobra.Command {
 			"The skill goes into skills/proj in the directory that CLAUDE_CONFIG_DIR names, or\n" +
 			"in ~/.claude when the variable is not set. If you use more than one config\n" +
 			"directory, run setup once for each, with the variable set to that directory.\n" +
-			"Running setup again is safe, and updates a skill that another proj installed.\n" +
-			"What you changed in an installed skill is lost then.\n\n" +
-			"If a skill named proj is already installed and proj did not install it, it is left\n" +
-			"alone and reported as a conflict. Use --force to replace it. A link is never\n" +
-			"replaced or written through: remove it by hand first.",
+			"Running setup again is safe, and updates a skill that another rex-proj\n" +
+			"installed. What you changed in an installed skill is lost then.\n\n" +
+			"If a skill named proj is already installed and rex-proj did not install it, it\n" +
+			"is left alone and reported as a conflict. Use --force to replace it. A link is\n" +
+			"never replaced or written through: remove it by hand first.",
 		Args: cobra.NoArgs,
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -103,10 +103,10 @@ func skillSetupCmd() *cobra.Command {
 				did, would = "updated", "would update"
 			case skillForeign:
 				if s.fixed {
-					return fmt.Errorf("conflict: %s; proj neither replaces it nor writes through it: remove it by hand first", s.what)
+					return fmt.Errorf("conflict: %s; rex-proj neither replaces it nor writes through it: remove it by hand first", s.what)
 				}
 				if !force {
-					return fmt.Errorf("conflict: proj did not install the skill in %s; to replace it: proj skill setup --force", s.dir)
+					return fmt.Errorf("conflict: rex-proj did not install the skill in %s; to replace it: proj skill setup --force", s.dir)
 				}
 				did, would = "replaced", "would replace"
 			case skillUnreadable:
@@ -124,7 +124,7 @@ func skillSetupCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing anything")
-	cmd.Flags().BoolVar(&force, "force", false, "replace a skill named proj that proj did not install")
+	cmd.Flags().BoolVar(&force, "force", false, "replace a skill named proj that rex-proj did not install")
 	return cmd
 }
 
@@ -134,8 +134,8 @@ func skillRemoveCmd() *cobra.Command {
 		Use:   "remove",
 		Short: "Remove the /proj skill from Claude Code",
 		Long: "Remove the /proj skill from Claude Code.\n\n" +
-			"Only a skill that proj installed is removed, and its folder when nothing else is\n" +
-			"in it. A file or a link that proj did not install is left as it was.",
+			"Only a skill that rex-proj installed is removed, and its folder when nothing\n" +
+			"else is in it. A file or a link that rex-proj did not install is left as it was.",
 		Args: cobra.NoArgs,
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -147,7 +147,7 @@ func skillRemoveCmd() *cobra.Command {
 	return cmd
 }
 
-// removeSkill removes the skill if proj installed it, and says what became of it.
+// removeSkill removes the skill if rex-proj installed it, and says what became of it.
 func removeSkill(out io.Writer, dryRun bool) error {
 	s, err := findSkill()
 	if err != nil {
@@ -161,7 +161,7 @@ func removeSkill(out io.Writer, dryRun bool) error {
 		fmt.Fprintln(out, "not installed:", s.dir)
 		return nil
 	case skillForeign:
-		fmt.Fprintln(out, "left alone, since proj did not install it:", s.what)
+		fmt.Fprintln(out, "left alone, since rex-proj did not install it:", s.what)
 		return nil
 	case skillUnreadable:
 		return errors.New(s.what)
@@ -198,7 +198,7 @@ const (
 )
 
 // skillMark begins the line that an installed copy has under its frontmatter. By this line, in
-// any version of the skill, proj knows a copy as one that it installed.
+// any version of the skill, rex-proj knows a copy as one that it installed.
 const skillMark = `<!-- Installed by "proj skill setup"`
 
 // skillCopy returns the text that setup installs: the skill with the line of skillMark.
@@ -340,7 +340,7 @@ func (s installedSkill) changed() error {
 }
 
 // removeFolder removes the folder of the skill if nothing is in it but what a setup or a remove
-// that was stopped left there. Such a file is empty or a copy that proj installed.
+// that was stopped left there. Such a file is empty or a copy that rex-proj installed.
 func (s installedSkill) removeFolder() error {
 	entries, _ := os.ReadDir(s.dir)
 	for _, e := range entries {

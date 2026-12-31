@@ -530,7 +530,7 @@ func headerFrames() []headerFrame {
 	aged.At, credit.Balance = time.Now().Add(-26*time.Minute), "$5.00 of credit left"
 	agedFull.At = aged.At
 	amp := usage.Limits{Balance: "$17.46 of credit left"}
-	long := usage.Limits{Unknown: "codex app-server gave an answer that this version of proj cannot read"}
+	long := usage.Limits{Unknown: "codex app-server gave an answer that this version of rex-proj cannot read"}
 	return []headerFrame{
 		{"Claude shown, 1 of 3", []usage.Limits{claude, codex, amp}, 0, sessionsView},
 		{"After u: Codex, one 30-day limit", []usage.Limits{claude, codex, amp}, 1, sessionsView},

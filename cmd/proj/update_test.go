@@ -21,7 +21,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// github stands in for the releases of proj on GitHub.
+// github stands in for the releases of rex-proj on GitHub.
 type github struct {
 	latest  string            // the tag of the latest release
 	files   map[string][]byte // of the latest release, by name
@@ -67,7 +67,7 @@ func packed(t *testing.T, program string) []byte {
 	var all bytes.Buffer
 	zipped := gzip.NewWriter(&all)
 	files := tar.NewWriter(zipped)
-	for _, file := range [][2]string{{"LICENSE", "a license"}, {"README.md", "# proj"}, {"proj", program}} {
+	for _, file := range [][2]string{{"LICENSE", "a license"}, {"README.md", "# rex-proj"}, {"proj", program}} {
 		head := &tar.Header{Name: file[0], Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(file[1]))}
 		if err := files.WriteHeader(head); err != nil {
 			t.Fatal(err)
@@ -233,8 +233,8 @@ func TestUpdateThatFailsLeavesTheProgram(t *testing.T) {
 	}{
 		"no network":         {func(*github, string) { releases = "http://127.0.0.1:1" }, []string{"cannot reach", "check your connection"}},
 		"no release":         {func(hub *github, _ string) { hub.latest = "" }, []string{"404", "try again later"}},
-		"a strange tag":      {func(hub *github, _ string) { hub.latest = "nightly" }, []string{"no release of proj"}},
-		"a pre-release":      {func(hub *github, _ string) { hub.latest = "v0.4.0-rc.1" }, []string{"no release of proj"}},
+		"a strange tag":      {func(hub *github, _ string) { hub.latest = "nightly" }, []string{"no release of rex-proj"}},
+		"a pre-release":      {func(hub *github, _ string) { hub.latest = "v0.4.0-rc.1" }, []string{"no release of rex-proj"}},
 		"a wrong checksum":   {func(hub *github, _ string) { hub.files[archiveName()] = packed(t, "bad") }, []string{"does not match its checksum", "run the command again"}},
 		"no checksum":        {func(hub *github, _ string) { hub.files[checksums] = nil }, []string{"no checksum for " + archiveName()}},
 		"no archive":         {func(hub *github, _ string) { delete(hub.files, archiveName()) }, []string{"404"}},
@@ -346,7 +346,7 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 			"current":  {skillCopy(), "current", "the /proj skill is up to date", false},
 			"outdated": {older, "current", "updated the /proj skill", true},
 			"edited":   {skillCopy() + "mine\n", "current", "updated the /proj skill", true},
-			"foreign":  {ownSkill, "foreign", "left alone, since proj did not install it", false},
+			"foreign":  {ownSkill, "foreign", "left alone, since rex-proj did not install it", false},
 		} {
 			t.Run(installed+" "+name, func(t *testing.T) {
 				updateWorld(t, installed)
@@ -373,7 +373,7 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 	}
 }
 
-// A skill that this proj installed and nobody changed has nothing worth keeping.
+// A skill that this rex-proj installed and nobody changed has nothing worth keeping.
 func TestUpdateReplacesItsOwnSkillWithoutACopy(t *testing.T) {
 	hub, _ := updateWorld(t, "v0.2.0")
 	_, file := skillPlace(t)

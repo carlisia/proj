@@ -39,7 +39,7 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		{"open", []string{"the session\nbefore it is resumed", "A numbered project that has neither starts fresh"}},
 		{"list", []string{"--inactive ", "--paths ", "needs its category too"}},
 		{"move", []string{"One in no category is not moved"}},
-		{"skill", []string{`"proj update"` + "\nupdates an installed skill too"}},
+		{"skill", []string{`"proj update" updates an installed skill too`}},
 	} {
 		out, err := projCmd(t, append(strings.Fields(test.command), "--help")...).CombinedOutput()
 		if err != nil {

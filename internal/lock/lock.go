@@ -102,7 +102,7 @@ func wait(f *os.File, what string, limit time.Duration) error {
 			return fmt.Errorf("lock %s: %w", f.Name(), err)
 		case time.Since(start) > limit:
 			f.Close()
-			return fmt.Errorf("%s is locked by another proj; try again, or end that proj", what)
+			return fmt.Errorf("%s is locked by another proj process; try again, or end that process", what)
 		}
 	}
 }

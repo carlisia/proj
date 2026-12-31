@@ -206,8 +206,8 @@ type Worker struct {
 	// Changed is when it came to its state. The zero time is not known.
 	Changed time.Time `json:"changed,omitzero"`
 
-	// unknown has the fields of its record that this version of proj does not know, as a JSON
-	// object, or is empty. A board can be older than the proj that reports, and what it writes
+	// unknown has the fields of its record that this version of rex-proj does not know, as a JSON
+	// object, or is empty. A board can be older than the rex-proj that reports, and what it writes
 	// back has them still. It is a text so that two workers can be compared.
 	unknown string
 }

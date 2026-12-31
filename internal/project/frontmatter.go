@@ -70,7 +70,7 @@ func valueOf(line, key string) (raw string, ok bool) {
 // setField replaces a top-level property where it stands, along with any indented or list
 // lines that belonged to its old value, or appends it. Every other line is kept as it is.
 // So is the comment after the old value. A property that stands on two lines is replaced on
-// both, so that a program that takes the last of them reads what proj reads from the first.
+// both, so that a program that takes the last of them reads what rex-proj reads from the first.
 func setField(lines []string, f field) []string {
 	entry := strings.TrimSpace(f.key + ": " + encodeScalar(f.value))
 	out := make([]string, 0, len(lines)+1)

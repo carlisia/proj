@@ -18,15 +18,15 @@ import (
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
-// installed is a computer with proj on it.
+// installed is a computer with rex-proj on it.
 type installed struct {
 	t                                 *testing.T
 	home, workspace                   string
 	program, skillDir, cache, session string
 }
 
-// uninstallWorld has a proj with its skill, a file of every kind that proj keeps, a workspace
-// and the transcript of a session. No board is open, and nobody is there to ask.
+// uninstallWorld has a rex-proj with its skill, a file of every kind that rex-proj keeps,
+// a workspace and the transcript of a session. No board is open, and nobody is there to ask.
 func uninstallWorld(t *testing.T) *installed {
 	t.Helper()
 	store := workersOf(t, "")
@@ -147,7 +147,7 @@ func TestUninstallRemovesWhatProjPutThereAndNothingElse(t *testing.T) {
 		}
 	}
 	for _, says := range []string{
-		w.skillDir + ", the /proj skill\n", w.cache + ", where proj keeps", w.program + ", the program, v0.3.0\n", "your projects",
+		w.skillDir + ", the /proj skill\n", w.cache + ", where rex-proj keeps", w.program + ", the program, v0.3.0\n", "your projects",
 		"removed: " + w.program, "startup file", "\n    set -eU REXPROJ PROJ_NOTIFY\n", filepath.Dir(w.program) + " in PATH", "fish_user_paths", "completion", "init.lua", "another config directory",
 	} {
 		if !strings.Contains(out, says) {
@@ -337,8 +337,8 @@ func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 		t.Errorf("%s was changed", another)
 	}
 	for _, says := range []string{
-		"a skill that proj did not install: " + w.skillDir, mine[0] + ", which proj did not make", mine[1] + ", which proj did not make",
-		filepath.Dir(mine[2]) + ", which proj did not make", link + ", a link to the program", another + ", another command of that name",
+		"a skill that rex-proj did not install: " + w.skillDir, mine[0] + ", which rex-proj did not make", mine[1] + ", which rex-proj did not make",
+		filepath.Dir(mine[2]) + ", which rex-proj did not make", link + ", a link to the program", another + ", another command of that name",
 	} {
 		if strings.Count(out, says) != 1 {
 			t.Errorf("it does not say %q once:\n%s", says, out)
@@ -349,11 +349,11 @@ func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 	}
 	k, err := findKept()
 	if err != nil || len(k.files) > 0 {
-		t.Errorf("files of proj are left: %v, %v", k.files, err)
+		t.Errorf("files of rex-proj are left: %v, %v", k.files, err)
 	}
 }
 
-// What is among the projects stays, though proj made it or was built there.
+// What is among the projects stays, though rex-proj made it or was built there.
 func TestUninstallRemovesNothingAmongTheProjects(t *testing.T) {
 	w := uninstallWorld(t)
 	built := filepath.Join(w.workspace, "P-001 x", "rex-proj", "proj")

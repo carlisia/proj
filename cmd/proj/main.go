@@ -1,4 +1,5 @@
-// Command proj manages numbered project folders and the Claude Code sessions behind them.
+// Command proj is rex-proj, which manages numbered project folders and the Claude Code sessions
+// behind them.
 package main
 
 import (
@@ -60,9 +61,10 @@ func takes(right cobra.PositionalArgs) cobra.PositionalArgs {
 }
 
 // about opens the help of proj, above the commands, which cobra lists by itself.
-const about = `proj - project folders and Claude Code sessions on a kanban board
+const about = `rex-proj - project folders and Claude Code sessions on a kanban board
 
 Manages numbered project folders and the Claude Code sessions that work on them.
+The command is proj.
 A project is a plain folder for any type of file. Built for the Rex terminal.
 
 Requirements:
@@ -87,7 +89,7 @@ Files:
                                     kind: with numbers and an x_inActive of
                                     its own. A name that starts with "." or
                                     "_" makes none
-  <project>/README.md               The only project file proj writes:
+  <project>/README.md               The only project file rex-proj writes:
                                     status, rank, session, checkpoint, and
                                     when it was done
   ~/Library/Caches/proj/            What the board remembers, the workers and
