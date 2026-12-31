@@ -43,15 +43,20 @@ func Kept(text []byte) Limits {
 	if json.Unmarshal(text, &l) != nil {
 		return Limits{}
 	}
+	for i := range l.Each {
+		l.Each[i].Used = min(100, max(0, l.Each[i].Used))
+	}
+	return l.past()
+}
+
+// past returns the limits without a time still to come.
+func (l Limits) past() Limits {
 	now := time.Now()
 	if l.At.After(now) {
 		l.At = time.Time{}
 	}
 	if l.Looked.After(now) {
 		l.Looked = time.Time{}
-	}
-	for i := range l.Each {
-		l.Each[i].Used = min(100, max(0, l.Each[i].Used))
 	}
 	return l
 }

@@ -254,6 +254,9 @@ func (m model) letGo(x, y int) (model, tea.Cmd) {
 	m.aimed = aim{}
 	switch {
 	case on != "" && on == was.key:
+		if !m.stillOn(was) {
+			return m, nil
+		}
 		return m.press(on)
 	case c != nil && c.opens && !was.moved && c.board.picked == m.current():
 		return m.open(false)
@@ -269,6 +272,16 @@ func (m model) letGo(x, y int) (model, tea.Cmd) {
 		return m, m.copy(text, says)
 	}
 	return m, nil
+}
+
+// stillOn reports whether what a press was on is still selected. A session that ends while the button is
+// down leaves its place to another one, which the user did not point at.
+func (m model) stillOn(was *selection) bool {
+	if was.card != nil {
+		return was.card.board.picked == m.current()
+	}
+	s, isUp := m.chosenRow()
+	return isUp && s.pane == was.session.pane && s.claude == was.session.claude
 }
 
 // linesOf says how many lines a text has.

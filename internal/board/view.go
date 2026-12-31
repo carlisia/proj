@@ -170,13 +170,20 @@ func (m model) selectedIn() string {
 
 // footerLines are what the footer has in place of the selection: what the board asks, or else
 // the latest message. A question goes first, since openKey answers it whatever else is said.
-// There are none while the board has neither.
+// There are none while the board has neither. A question whose session or card is not selected any
+// more gives way to what became of it.
 func (m model) footerLines() []string {
 	if m.naming.key != "" {
 		return m.naming.lines(m)
 	}
-	if asked := m.asking(); asked != nil || m.message == "" {
+	if asked := m.asking(); asked != nil {
 		return asked
+	}
+	if m.aimed.key != "" {
+		return wrapWhole(m.aimed.missed(), max(1, m.width), m.mostLines())
+	}
+	if m.message == "" {
+		return nil
 	}
 	style := normal
 	if m.failed {
@@ -252,6 +259,9 @@ func (m model) hints() []hint {
 			keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool { return k.press == stateKey })
 		}
 	case aimInput:
+		if m.asking() == nil {
+			break // there is no question on the screen that they would answer
+		}
 		keys = aimKeys
 		if tab := m.aimed.tab; tab != nil {
 			keys = slices.DeleteFunc(slices.Clone(closeKeys), func(k shortcut) bool {
@@ -420,13 +430,10 @@ func (m *model) settle() {
 
 // window returns the range of cards to show in a height. It starts at first, or as near to
 // it as it takes to show the picked card, if any, and to leave no room unused below. The
-// leads are how many lines of each card do not show when it is the topmost one, nil for none.
+// leads are how many lines of each card do not show when it is the topmost one.
 func window(cards []string, leads []int, first, picked, height int) (from, to int) {
 	if len(cards) == 0 {
 		return 0, 0
-	}
-	if leads == nil {
-		leads = make([]int, len(cards))
 	}
 	from = min(first, len(cards)-1)
 	if picked >= 0 {

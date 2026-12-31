@@ -563,3 +563,122 @@ func TestCloseAfterACheckpoint(t *testing.T) {
 		}
 	})
 }
+
+// Enter pressed twice on the question does not open the session whose tab is closing.
+func TestCloseIsNotUndoneByASecondEnter(t *testing.T) {
+	for name, start := range map[string]func(model) model{
+		"a row":  func(m model) model { return m },
+		"a card": func(m model) model { return press(m, viewKey) },
+	} {
+		m, r := closeBoard(t)
+		m = pressed(t, start(onTab(t, m, "A1")), closeKey)
+		m, closes := m.press(openKey)
+		m, again := m.press(openKey)
+		if again != nil || m.opens != 0 || overKeys(t, m) != "closing the tab of P-002 Bread..." {
+			t.Errorf("%s: a second enter opens %d, and the board says %q", name, m.opens, overKeys(t, m))
+		}
+		if m = carriedOut(m, closes); !slices.Equal(r.closed, []string{"a1"}) {
+			t.Errorf("%s: closed %q", name, r.closed)
+		}
+		// Once the session saves a checkpoint, there is something to see in its tab.
+		m.show(sessionsView)
+		m = pressed(t, onTab(t, m, "B1"), closeKey)
+		m, _ = m.press(saveKey)
+		if m, _ = m.press(openKey); m.opens != 1 {
+			t.Errorf("%s: enter does not lead to a session that saves its checkpoint: %q", name, m.message)
+		}
+	}
+}
+
+// A floating board that closes after it opened something hides instead while a tab closes, or is to
+// once its session has saved a checkpoint: its end would take along why the tab stays open.
+func TestAFloatingBoardWaitsForACloseToEnd(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer string // to the question about the tab
+		waits  bool
+	}{
+		"a checkpoint first": {saveKey, true},
+		"a close":            {openKey, true},
+		"left open":          {escKey, false},
+	} {
+		m, r := closeBoard(t)
+		hidden := 0
+		m.opts.Once, m.opts.Hide = true, func() error { hidden++; return nil }
+		m = pressed(t, onTab(t, m, "A1"), closeKey)
+		m, closes := m.press(tt.answer)
+		m, opens := onTab(t, m, "C1").press(openKey)
+		m, ends := m.handle(opens())
+		if quit := quits(ends); quit == tt.waits || tt.waits != (hidden == 1) {
+			t.Errorf("%s: the board quits %v, and hides %d times", name, quit, hidden)
+		}
+		if !tt.waits {
+			continue
+		}
+		r.fails = errors.New("another program takes the keys in its tab")
+		if after := carriedOut(m, closes); !strings.Contains(after.message, "another program takes the keys") {
+			t.Errorf("%s: a tab that stays open leaves %q", name, after.message)
+		}
+	}
+}
+
+// Rex can close a tab and give no answer in time. The board then says that it closed, as long as both
+// a look and Rex have its pane no more.
+func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
+	const closed, stays = "closed the tab of P-002 Bread; enter on its card resumes the session", "the tab of P-002 Bread was not closed: no answer in 20s"
+	elsewhere := func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.Pane, s.Tab = "a9", "w-a9" }) }
+	leaves := func(r *rexTabs) {
+		for id, s := range r.open {
+			if s.Pane == "a1" {
+				delete(r.open, id)
+			}
+		}
+	}
+	for name, tt := range map[string]struct {
+		does   func(*rexTabs) // what the call did all the same
+		unsent error          // what Rex says of the pane after that
+		silent bool           // whether a look fails after that
+		says   string
+	}{
+		"it closed":                            {leaves, rex.ErrClosed, false, closed},
+		"it did not":                           {func(*rexTabs) {}, nil, false, stays},
+		"Claude Code left the pane":            {leaves, errors.New("another program takes the keys"), false, stays},
+		"the pane is in another Rex session":   {func(*rexTabs) {}, rex.ErrClosed, false, stays},
+		"it is not known whether it closed":    {leaves, rex.ErrClosed, true, stays},
+		"the session went on in another place": {elsewhere, errors.New("no prompt"), false, stays},
+	} {
+		m, r := closeBoard(t)
+		m = pressed(t, onTab(t, m, "A1"), closeKey)
+		find, over := m.opts.Sessions, false
+		m.opts.Sessions = func() (map[string]rex.OpenSession, error) {
+			if over && tt.silent {
+				return nil, errors.New("no answer")
+			}
+			return find()
+		}
+		m.opts.Unsent = func(rex.OpenSession) (string, error) {
+			if over {
+				return "", tt.unsent
+			}
+			return "", nil
+		}
+		m.opts.CloseTab = func(rex.OpenSession) (string, error) {
+			tt.does(r)
+			over = true
+			return "claude --resume s1", errors.New("no answer in 20s")
+		}
+		m = pressed(t, m, openKey)
+		if m.message != tt.says || m.failed != (tt.says == stays) || slices.Contains(rowNames(m), "A1") != (tt.says == stays) {
+			t.Errorf("%s: the board says %q (an error: %v), with the rows %q", name, m.message, m.failed, rowNames(m))
+		}
+	}
+}
+
+// Why a checkpoint cannot be saved comes from outside, and does nothing to the terminal.
+func TestTheCloseQuestionHasNothingForATerminal(t *testing.T) {
+	m, r := closeBoard(t)
+	r.unread = errors.New("no\nanswer\x1b[2J\a here")
+	m = pressed(t, onTab(t, m, "A1"), closeKey)
+	if drawn := m.render(); strings.Contains(drawn, "\x1b[2J") || strings.Contains(drawn, "\a") || !strings.Contains(overKeys(t, m), "no answer here") {
+		t.Errorf("the question is %q", overKeys(t, m))
+	}
+}

@@ -55,9 +55,6 @@ func (c *calls) wait(late func(text string, err error)) {
 	c.ended = true
 	left := slices.Clone(c.all)
 	c.mu.Unlock()
-	if late == nil {
-		late = func(string, error) {}
-	}
 	limit, stop := context.WithTimeout(context.Background(), callsEnd)
 	defer stop()
 	for _, one := range left {

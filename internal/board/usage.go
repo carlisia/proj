@@ -78,6 +78,10 @@ func providersOf(all []Provider) []provider {
 func (m *model) learn(limits []usage.Limits) {
 	m.providers = slices.Clone(m.providers)
 	for i, l := range limits {
+		// Limits that are not known any more, as after a change of accounts, are asked for at once.
+		if m.providers[i].limits.Known() && !l.Known() {
+			m.providers[i].asked = time.Time{}
+		}
 		m.providers[i].limits = l
 		m.providers[i].given = m.providers[i].given || l.Known()
 	}
@@ -155,6 +159,14 @@ func lastProvider(file string) string {
 	return string(name)
 }
 
+// isDue reports whether refreshAfter has passed since a time. It goes by the clock on the wall, since
+// the other one that Go has stands still while a Mac sleeps. A time to come is from before the clock
+// was set back, and keeps nothing waiting.
+func isDue(since time.Time) bool {
+	ago := time.Since(since.Round(0))
+	return ago < 0 || ago >= refreshAfter
+}
+
 // refreshLimits looks for new limits of each provider whose last look at all of them is too
 // old. One that fails says nothing here: old limits show their age, with the reason that Read
 // gives, and the next try is refreshAfter later.
@@ -163,7 +175,7 @@ func (m *model) refreshLimits() tea.Cmd {
 	var cmds []tea.Cmd
 	for i := range m.providers {
 		p := &m.providers[i]
-		if p.Refresh == nil || p.refreshing || time.Since(p.limits.Looked) < refreshAfter || time.Since(p.asked) < refreshAfter {
+		if p.Refresh == nil || p.refreshing || !isDue(p.limits.Looked) || !isDue(p.asked) {
 			continue
 		}
 		p.refreshing, p.asked = true, time.Now()

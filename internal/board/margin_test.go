@@ -287,6 +287,22 @@ func TestTheSizesOfTheTerminal(t *testing.T) {
 	}
 }
 
+// A pane can be made as narrow as a column, whichever view is up, and with no card or no session in it.
+func TestTheNarrowestTerminals(t *testing.T) {
+	none, _ := newBoard(t, nil, Options{})
+	cards, _ := newBoard(t, map[string]string{"P-001 one": "active"}, Options{})
+	sessions, _ := listBoard(t)
+	for name, m := range map[string]model{"no card": none, "a card": cards, "sessions": sessions, "their cards": onProjects(sessions)} {
+		for width := 1; width <= 10; width++ {
+			for _, height := range []int{1, 10, 24} {
+				if inTerminal(m, width, height).View().Content == "" {
+					t.Errorf("%s: %dx%d is empty", name, width, height)
+				}
+			}
+		}
+	}
+}
+
 // The names of the header are on the second row of the terminal in both views, so going from one to
 // the other moves nothing of it. On the sessions an empty row is under the pills, and the list, the
 // detail and the rule between them start on the row after that one. The one line of a low terminal has

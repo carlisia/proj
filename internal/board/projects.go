@@ -358,7 +358,7 @@ func (m *model) move(by int) {
 	}
 	moved := *p
 	if err := moved.SetStatus(status); err != nil {
-		m.report("", err)
+		m.report("", unmoved(*p, err))
 		return
 	}
 	// Coming back to this column then selects the card after the moved one.
@@ -406,7 +406,7 @@ func (m *model) reorder(by int) {
 		}
 		moved := *p
 		if err := moved.SetRank(rank); err != nil {
-			m.report("", err)
+			m.report("", unmoved(*p, err))
 			return
 		}
 		m.replace(p, moved)
@@ -623,7 +623,7 @@ func (m model) renderLane(l lane) string {
 	width := min(l.width, m.width-l.x)
 	lines := []string{
 		ansi.Truncate(inset+heading, width, ""),
-		m.lineStyle().Render(strings.Repeat(floor, min(l.width-columnGap, width))),
+		m.lineStyle().Render(strings.Repeat(floor, max(0, min(l.width-columnGap, width)))),
 	}
 	if m.overCards(l.column, from) > len(lines) {
 		lines = append(lines, m.aboveCards(l, from))

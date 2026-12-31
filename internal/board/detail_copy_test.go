@@ -423,3 +423,33 @@ func TestADragCopiesACommandToApprove(t *testing.T) {
 		}
 	}
 }
+
+// A button of the detail does nothing to the session that takes the place of its own while it is
+// held down: one that closed, or that /clear replaced in its pane.
+func TestAButtonIsOfTheSessionItWasPressedOn(t *testing.T) {
+	for name, leave := range map[string]func(*rexTabs){
+		"closed": func(r *rexTabs) { delete(r.open, "s2") },
+		"replaced": func(r *rexTabs) {
+			now := r.open["s2"]
+			now.Claude = "s9"
+			delete(r.open, "s2")
+			r.open["s9"] = now
+		},
+		"there": func(*rexTabs) {},
+	} {
+		for _, button := range []string{"enter Open", "c Mark", "R Fresh", "d Close the tab", "p Project"} {
+			m, r := closeBoard(t)
+			m = update(onTab(t, m, "A1"), tea.WindowSizeMsg{Width: 200, Height: 30})
+			x, _, y := cellOf(t, m, button)
+			m = pressAt(m, x, y)
+			leave(r)
+			m = update(m, m.loadSessions()())
+			m.message = ""
+			on := letGoAt(m, x, y)
+			acts := on.opens > 0 || on.aimed.tab != nil || on.message != "" || on.view != m.view
+			if acts != (name == "there") {
+				t.Errorf("%s, %s: it acts %v on %s, and the board says %q", name, button, acts, chosenTab(m), on.message)
+			}
+		}
+	}
+}

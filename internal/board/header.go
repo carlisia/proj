@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -181,7 +182,7 @@ func (m model) header() string {
 	// the names leave no room for both, the table starts over them: there only the pill of a lit one
 	// can be in the way. The reason goes before any of the table does, and the age stays.
 	limits := m.provider().limits
-	if age := m.howOld(limits, time.Now()); age != "" && table != nil {
+	if age := m.howOld(limits, m.now()); age != "" && table != nil {
 		room := func(text string) int {
 			return m.width - usageGap - spanWidth(lines[start]) - lipgloss.Width(text+ageGap)
 		}
@@ -435,7 +436,7 @@ func (m model) usageHeight() int {
 	}
 	most := 0
 	for _, p := range providers {
-		rows, _ := m.usageRows(p.limits, time.Now(), maxMeters-1)
+		rows, _ := m.usageRows(p.limits, m.now(), maxMeters-1)
 		most = max(most, len(rows))
 	}
 	return most
@@ -466,7 +467,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	if m.width < minMetersWidth || len(providers) == 0 {
 		return nil
 	}
-	now := time.Now()
+	now := m.now()
 	rows, more := m.usageRows(providers[at].limits, now, maxMeters)
 	var name, under span
 	warned := false
@@ -632,7 +633,7 @@ func (m model) leastUsage() int {
 	}
 	least := 0
 	for _, p := range providers {
-		rows, more := m.usageRows(p.limits, time.Now(), 1)
+		rows, more := m.usageRows(p.limits, m.now(), 1)
 		width := lipgloss.Width(rows[0].name) + usageGap + len(rows[0].share)
 		if rows[0].words != "" {
 			width = min(leastWords, lipgloss.Width(rows[0].words))
@@ -640,7 +641,7 @@ func (m model) leastUsage() int {
 		if rows[0].warns > 0 {
 			width = max(width, lipgloss.Width(rows[0].next))
 		}
-		if age := m.howOld(p.limits, time.Now()); age != "" {
+		if age := m.howOld(p.limits, m.now()); age != "" {
 			width += lipgloss.Width(age + ageGap)
 		}
 		least = max(least, width+sideWidth(providers, more))
@@ -656,7 +657,7 @@ func (m model) leastUsage() int {
 func (m model) fullUsage() (width, height int) {
 	providers, _ := m.cycle()
 	for _, p := range providers {
-		rows, more := m.usageRows(p.limits, time.Now(), maxMeters)
+		rows, more := m.usageRows(p.limits, m.now(), maxMeters)
 		names, words, next := 0, 0, len("tight until Wed 12 PM")
 		for _, r := range rows {
 			if r.words != "" {
@@ -746,10 +747,33 @@ func outlook(l usage.Limit, now time.Time) string {
 	return "resets " + resets
 }
 
+// zoneFile has the time zone of the computer.
+var zoneFile = "/etc/localtime"
+
+// zoneNow returns the time zone that the computer is in. time.Local is the one that it was in when the
+// board started. TZ goes before the file, as it does for time.Local.
+func zoneNow() *time.Location {
+	if _, isSet := os.LookupEnv("TZ"); isSet {
+		return time.Local
+	}
+	data, err := os.ReadFile(zoneFile)
+	if err != nil {
+		return time.Local
+	}
+	zone, err := time.LoadLocationFromTZData("Local", data)
+	if err != nil {
+		return time.Local
+	}
+	return zone
+}
+
+// now is the time, in the zone that the last look found the computer in.
+func (m model) now() time.Time { return time.Now().In(cmp.Or(m.zone, time.Local)) }
+
 // clock is a time from now on. Beyond today it is a whole hour, with its weekday, and it
-// is a date beyond a week.
+// is a date beyond a week. It is in the time zone of now.
 func clock(t, now time.Time) string {
-	t, now = t.Local(), now.Local()
+	t = t.In(now.Location())
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
 		return t.Format("3:04 PM")
 	}
@@ -809,9 +833,6 @@ func (m model) chipSpans(c chip) []span {
 	style := normal
 	if c.count == 0 {
 		style = m.muted()
-	}
-	if c.mark == "" {
-		return m.tab(c.lit, span{strings.TrimSpace(c.text), style})
 	}
 	mark := style
 	if c.count > 0 {

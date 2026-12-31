@@ -31,6 +31,15 @@ type lastTurn struct {
 	ClearedAt time.Time `json:"cleared_at,omitzero"`
 }
 
+// clearedAt is ClearedAt, or zero for a time to come: that is from a clock which was ahead, and says
+// nothing about what came before it.
+func (t lastTurn) clearedAt() time.Time {
+	if t.ClearedAt.After(time.Now()) {
+		return time.Time{}
+	}
+	return t.ClearedAt
+}
+
 // A session has a record under its ID. One whose ready commit the user cleared has a record of
 // that under its ID after commitRecord. Where the message asks something too and the user cleared
 // that as well while the commit was ready, the record of that is under the ID after questionRecord.
@@ -181,7 +190,7 @@ func (s *seen) read(one session, end time.Time, byHand bool) bool {
 	return !now.last.Before(due) && !was.last.Before(due)
 }
 
-// keepClosed is how long the record of a session outlasts it, counted from the record's Since.
+// keepClosed is how long the record of a session outlasts it, from its Since or its ClearedAt.
 // A look can miss a session that is open, and a board of another Rex server has other ones.
 const keepClosed = 30 * 24 * time.Hour
 
@@ -196,13 +205,10 @@ const keepClosed = 30 * 24 * time.Hour
 // it reports the end of a turn or that it is idle. It is seen like any unread one, by what the
 // user did since they marked it.
 func (s *seen) look(sessions map[string]session) {
-	if s == nil {
-		return
-	}
 	defer func() { s.latest, s.began = use{}, time.Time{} }()
 	// A look can take a while to come in, and the user can clear a wait on another board
 	// meanwhile. What such a look found can be from before that wait, so it settles nothing.
-	late := func(was lastTurn) bool { return !s.began.IsZero() && s.began.Before(was.ClearedAt) }
+	late := func(was lastTurn) bool { return !s.began.IsZero() && s.began.Before(was.clearedAt()) }
 	s.change(func(all map[string]lastTurn) (changed bool) {
 		for id, one := range sessions {
 			if one.state != stateUnknown {
@@ -213,7 +219,7 @@ func (s *seen) look(sessions map[string]session) {
 		for id, was := range all {
 			now, open := sessions[owner(id)]
 			if !open {
-				if time.Since(was.Since) > keepClosed {
+				if time.Since(was.Since) > keepClosed && time.Since(was.clearedAt()) > keepClosed {
 					delete(all, id)
 					changed = true
 				}
@@ -359,9 +365,6 @@ func clearOffer(all map[string]lastTurn, one *session, late func(lastTurn) bool)
 
 // clear notes that the user cleared what a session waits for.
 func (s *seen) clear(what session) {
-	if s == nil {
-		return
-	}
 	at := time.Now()
 	// Seen is for a board that takes a clearing for unread without it.
 	now := lastTurn{Since: what.since, Seen: true, Cleared: waitOf(what), ClearedAt: at}
@@ -376,9 +379,6 @@ func (s *seen) clear(what session) {
 
 // restore takes back a clearing; that of a commit goes with its question.
 func (s *seen) restore(what session) {
-	if s == nil {
-		return
-	}
 	keys := []string{what.id}
 	if what.clearing() != what.id {
 		keys = []string{commitRecord + what.id, questionRecord + what.id}
@@ -396,13 +396,10 @@ func (s *seen) restore(what session) {
 
 // mark notes that the user marked a session as read or as unread.
 func (s *seen) mark(what session, read bool) {
-	if s == nil {
-		return
-	}
 	now := lastTurn{Since: what.since, Seen: read, ClearedAt: time.Now()}
 	s.act(func(all map[string]lastTurn) bool {
 		// One that is on record already has what was seen since.
-		if !all[markRecord+what.id].ClearedAt.Before(now.ClearedAt) {
+		if !all[markRecord+what.id].clearedAt().Before(now.ClearedAt) {
 			return false
 		}
 		all[markRecord+what.id] = now
@@ -412,9 +409,6 @@ func (s *seen) mark(what session, read bool) {
 
 // opened notes that the user went to a session's tab from the board.
 func (s *seen) opened(what session) {
-	if s == nil {
-		return
-	}
 	s.change(func(all map[string]lastTurn) bool {
 		id := what.id
 		if _, marked := all[markRecord+id]; marked {

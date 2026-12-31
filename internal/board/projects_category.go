@@ -1,8 +1,10 @@
 package board
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -297,7 +299,7 @@ func (m *model) aimInactive() {
 		return
 	}
 	if err := p.CanDeactivate(); err != nil {
-		m.report("", err)
+		m.report("", unmoved(*p, err))
 		return
 	}
 	m.aimed.key = key(*p)
@@ -404,15 +406,35 @@ type aim struct {
 	tab *closing // what is asked about the tab of its session, or nil for one of the others
 }
 
+// missed says why nothing comes of the question: what it is about is not what is selected any more.
+func (a aim) missed() string {
+	switch {
+	case a.tab != nil:
+		return "another session is selected now, so nothing was closed"
+	case a.fresh:
+		return "another project is selected now, so nothing was started"
+	}
+	return "another card is selected now, so nothing was moved"
+}
+
 // startAsked starts a project fresh once the user has said yes, as long as it is still the one
 // that is selected.
 func (m model) startAsked(aimed aim) (model, tea.Cmd) {
 	p := m.starts()
 	if p == nil || key(*p) != aimed.key {
-		m.report("another project is selected now, so nothing was started", nil)
+		m.report(aimed.missed(), nil)
 		return m, nil
 	}
 	return m.start(*p, true)
+}
+
+// unmoved returns why a project was not moved: the error, or that its folder is not where the last
+// look found it, as when another board or program has moved it since.
+func unmoved(p project.Project, err error) error {
+	if _, gone := os.Lstat(p.Dir); !errors.Is(gone, fs.ErrNotExist) {
+		return err
+	}
+	return errors.New(p.FullName() + " is not there any more, so nothing was moved")
 }
 
 // moveTo moves the selected project to another category, or makes it inactive. The view stays,
@@ -420,7 +442,7 @@ func (m model) startAsked(aimed aim) (model, tea.Cmd) {
 func (m *model) moveTo(aimed aim) {
 	p := m.card()
 	if p == nil || key(*p) != aimed.key {
-		m.report("another card is selected now, so nothing was moved", nil)
+		m.report(aimed.missed(), nil)
 		return
 	}
 	was := *p
@@ -430,7 +452,7 @@ func (m *model) moveTo(aimed aim) {
 	}
 	now, err := move()
 	if err != nil {
-		m.report("", err)
+		m.report("", unmoved(was, err))
 		return
 	}
 	name := claude.Shown(was.FullName())

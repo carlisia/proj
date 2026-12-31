@@ -40,6 +40,12 @@ func inOwnHome(m *testing.M) int {
 	if err := os.Setenv("HOME", home); err != nil {
 		panic(err)
 	}
+	// The zone of the tests is time.Local, whatever that of the computer is, see zoneNow.
+	if _, isSet := os.LookupEnv("TZ"); !isSet {
+		if err := os.Setenv("TZ", "UTC"); err != nil {
+			panic(err)
+		}
+	}
 	return m.Run()
 }
 

@@ -107,7 +107,7 @@ type Options struct {
 
 	// Late gets what Open, Create or CloseTab returned that the board did not show, as it closed first.
 	// Run calls it before it returns, one call at a time, and waits for what is under way for
-	// callsEnd at most: an error then says that there was no answer. It can be nil.
+	// callsEnd at most: an error then says that there was no answer.
 	Late func(text string, err error)
 
 	// Hide hides the floating pane that the board is in, while the board goes on. It is nil for
@@ -140,7 +140,8 @@ type Options struct {
 	Notify func(Notice) error
 
 	// Once closes the board after Open succeeds. A board with Hide hides instead after a fresh
-	// start that replaced a session, and so still has what Open returned when it shows again.
+	// start that replaced a session, and so still has what Open returned when it shows again. It
+	// does so too while a tab closes, or is to close after a checkpoint, and has what became of that.
 	Once bool
 
 	// Mark has Rex mark the tab of a pane as unread or as read, as clearKey does with the session
@@ -225,6 +226,8 @@ type model struct {
 	calls     *calls     // of Options.Open and Options.Create
 	marks     *marks     // for Options.Mark
 	shown     string     // the name of the one that the user went to last, see cycle
+
+	zone *time.Location // of the computer at the last look, or nil before it, see now
 
 	categories []string          // as in Options.Categories
 	category   string            // the one that the projects view shows, or project.All
@@ -361,6 +364,7 @@ type (
 		began    time.Time                  // when Options.Sessions was called
 		at       time.Time                  // when Options.Sessions returned
 		used     time.Time                  // as in Options.Used, or zero when it was not asked
+		zone     *time.Location             // of the computer
 		err      error
 	}
 	openedMsg struct {
@@ -494,7 +498,7 @@ func (m model) loadSessions() tea.Cmd {
 		for i, p := range providers {
 			limits[i] = p.Read(oldLimits)
 		}
-		return sessionsMsg{found.sessions, found.did, limits, began, found.at, used, found.err}
+		return sessionsMsg{found.sessions, found.did, limits, began, found.at, used, zoneNow(), found.err}
 	}
 }
 
@@ -639,6 +643,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		maps.DeleteFunc(msg.sessions, func(_ string, open rex.OpenSession) bool { return m.gone[open.Tab] || m.gone[open.Pane] })
 		m.outcome(&m.sessionsError, msg.err)
 		m.learn(msg.limits)
+		m.zone = msg.zone
 		if msg.err == nil || msg.sessions != nil {
 			var was session
 			var wasOpen bool
@@ -696,9 +701,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		if s, isOpen := m.sessionAt(msg.key); isOpen && msg.err == nil {
 			m.seen.opened(s)
 		}
-		// The end of the board would cut off what is still being opened.
+		// The end of the board would cut off what is still being opened, and what a closing tab says.
 		closes := msg.err == nil && m.opts.Once && m.opens == 0
-		if closes && (!msg.replaced || m.opts.Hide == nil) {
+		if closes && (!msg.replaced && len(m.closings) == 0 || m.opts.Hide == nil) {
 			return m, tea.Quit // which takes the footer with it, so what it says goes to Late
 		}
 		m.calls.shown(msg.of)
@@ -812,7 +817,14 @@ func (m *model) clickViews(x int) bool {
 
 // click selects what is under the pointer. A card selected before opens on the release, and so do
 // the buttons of the detail what they do, since a press there can begin a selection of its text.
+//
+// One in the footer selects nothing, and leaves a question or a message there as it is: that can
+// have a command to copy, and a second click on a hint is where the first one put a question up.
 func (m model) click(x, y int) (model, tea.Cmd) {
+	if y >= m.height-m.footerHeight() {
+		m.held.key = ""
+		return m, nil
+	}
 	if m.grab(x, y) || m.grabCard(x, y) {
 		return m, nil
 	}
@@ -1071,6 +1083,13 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 	if key(*p) == m.opening {
 		m.report("opening "+m.name(*p)+"...", nil)
 		return m, nil
+	}
+	// Its tab would come to the front only to go, or the session would be resumed in another one.
+	if s, isOpen := m.session(*p); isOpen && !fresh {
+		if tab := m.closings[s.pane]; tab != nil && tab.cancel == nil {
+			m.report("closing the "+tab.what+" of "+tab.name+"...", nil)
+			return m, nil
+		}
 	}
 	if fresh && p.Session != "" && p.Checkpoint == "" {
 		m.aimed = aim{key: key(*p), fresh: true}

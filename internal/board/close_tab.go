@@ -194,7 +194,7 @@ func (m *model) unsaved(msg unsavedMsg) {
 	case msg.err != nil && msg.unsent != "":
 		now.checkpoint = "To save a checkpoint first, send or clear that text and run /proj there yourself."
 	case msg.err != nil:
-		now.checkpoint = byHand(msg.err.Error())
+		now.checkpoint = byHand(claude.OneLine(msg.err.Error()))
 	case !msg.unsaved:
 		now.checkpoint = "Its checkpoint is up to date."
 	case now.was.project.Checkpoint == "":
@@ -344,7 +344,7 @@ func (c closing) gainsText(unsent func(rex.OpenSession) (string, error)) string 
 func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 	asked := aimed.tab
 	if p := m.selected(); p == nil || key(*p) != aimed.key {
-		m.report("another session is selected now, so nothing was closed", nil)
+		m.report(aimed.missed(), nil)
 		return m, nil
 	}
 	was, tab := asked.was, &tabClosing{name: asked.name, what: asked.was.place()}
@@ -417,6 +417,9 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 		return "the " + what + " of " + name + " stays open", false, nil
 	}
 	resume, err := shut(was.open)
+	if err != nil && !errors.Is(err, rex.ErrClosed) && isGone(was, find, unsent) {
+		err = nil // Rex closed it, and did not say so in time
+	}
 	switch {
 	case errors.Is(err, rex.ErrClosed):
 		return "the " + what + " of " + name + " was closed already", true, nil
@@ -433,6 +436,26 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 		return said + openKey + " on its card resumes the session", true, nil
 	}
 	return said + "to resume its session:\n" + resume, true, nil
+}
+
+// isGone reports whether the pane of a session is there no more, once closing it failed. It takes both
+// signs: a look does not have a pane that Claude Code has left, and Rex does not find one that went to
+// another Rex session where it was.
+func isGone(was session, find func() lookedUp, unsent func(rex.OpenSession) (string, error)) bool {
+	if unsent == nil {
+		return false
+	}
+	found := find()
+	if found.err != nil {
+		return false
+	}
+	for _, open := range found.sessions {
+		if open.Pane == was.pane {
+			return false
+		}
+	}
+	_, err := unsent(was.open)
+	return errors.Is(err, rex.ErrClosed)
 }
 
 // closed takes the row of a tab that closed off the board, without waiting for the next look. A

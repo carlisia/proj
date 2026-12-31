@@ -303,3 +303,51 @@ func TestTheMarkButtonsTakeAClick(t *testing.T) {
 		w.is(step.button, m, step.want)
 	}
 }
+
+// What the user marked is kept as long as the record of a session is, from when they marked it: a look
+// can miss a session that said nothing for longer than that.
+func TestAMarkOfAnOldReportOutlastsALook(t *testing.T) {
+	for _, state := range []string{"idle", "done", "blocked"} {
+		m, r := closeBoard(t)
+		r.change("c1", func(s *rex.OpenSession) { s.State, s.Since = state, time.Now().Add(-2*keepClosed) })
+		m = press(onTab(t, update(m, m.loadSessions()()), "C1"), clearKey)
+		s, _ := m.chosenRow()
+		all := r.open
+		r.open = map[string]rex.OpenSession{"s2": all["s2"]}
+		m = update(m, m.loadSessions()())
+		r.open = all
+		m = onTab(t, update(m, m.loadSessions()()), "C1")
+		if now, _ := m.chosenRow(); now.state != s.state || now.cleared != s.cleared {
+			t.Errorf("%s: it was %s, and is %s after a look without it", state, s.state, now.state)
+		}
+	}
+}
+
+// A mark from a clock that was ahead does not keep the user from marking the session again, nor one
+// marked as unread from being read once they go to its tab.
+func TestAMarkFromAClockThatWasAhead(t *testing.T) {
+	m, r := closeBoard(t)
+	r.change("c1", func(s *rex.OpenSession) { s.State, s.Since = "done", time.Now().Add(-time.Hour) })
+	m = press(onTab(t, update(m, m.loadSessions()()), "C1"), clearKey)
+	s, _ := m.chosenRow()
+	was := m.seen.all[markRecord+s.id]
+	was.ClearedAt = was.ClearedAt.Add(time.Hour)
+	m.seen.all[markRecord+s.id] = was
+	for _, want := range []state{stateUnread, stateIdle} {
+		m = press(onTab(t, m, "C1"), clearKey)
+		if s, _ = m.chosenRow(); s.state != want {
+			t.Errorf("the board says %q, and the session is %s", m.message, s.state)
+		}
+	}
+	m = press(m, clearKey)
+	ahead := m.seen.all[markRecord+s.id]
+	ahead.ClearedAt = ahead.ClearedAt.Add(time.Hour)
+	m.seen.all[markRecord+s.id] = ahead
+	for _, up := range []bool{false, true} {
+		r.change("c1", func(s *rex.OpenSession) { s.Active = up })
+		m = update(m, m.loadSessions()())
+	}
+	if s, _ = onTab(t, m, "C1").chosenRow(); s.state != stateIdle {
+		t.Errorf("the user went to its tab, and it is %s", s.state)
+	}
+}
