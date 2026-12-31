@@ -40,3 +40,22 @@ func TestBashLoadsCompletionAsItsHelpSays(t *testing.T) {
 		t.Errorf("after %s: %v\n%s", line, err, out)
 	}
 }
+
+// rex-proj is for macOS, so its help has one file for each shell and no steps for another system.
+func TestCompletionHelpIsForMacOSAlone(t *testing.T) {
+	for shell, file := range map[string]string{
+		"bash": "$(brew --prefix)/etc/bash_completion.d/proj",
+		"zsh":  "$(brew --prefix)/share/zsh/site-functions/_proj",
+		"fish": "~/.config/fish/completions/proj.fish",
+	} {
+		help, err := projCmd(t, "completion", shell, "--help").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, help)
+		}
+		to := "proj completion " + shell + " > "
+		if text := string(help); strings.Contains(text, "Linux") || strings.Count(text, to) != 1 ||
+			!strings.Contains(text, "execute once:\n\n\t"+to+file+"\n\nYou will need to start a new shell") {
+			t.Errorf("%s:\n%s", shell, text)
+		}
+	}
+}

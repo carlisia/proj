@@ -11,10 +11,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
@@ -32,7 +34,7 @@ func uninstallCmd() *cobra.Command {
 			"Close every board first, a hidden one too: an open board writes its files again.\n" +
 			"A worker that runs goes on, and is no longer on record.\n\n" +
 			"A run that was stopped is finished by running the command again.",
-		Args: cobra.NoArgs,
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -95,12 +97,30 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		if open := noBoards(); open != nil {
 			return fmt.Errorf("nothing was removed: %w", open)
 		}
+		if now, err := findSkill(); err != nil || now != skill {
+			return fmt.Errorf("nothing was removed: %s changed while this asked; look at it, and run proj uninstall again", skill.dir)
+		}
+	}
+	// Where no lock can be had, it goes on without one, as an update does.
+	if turn, err := lock.Try("update"); err == nil {
+		if turn == nil {
+			return errors.New("nothing was removed: a proj update or another proj uninstall runs; wait for it to end")
+		}
+		defer turn.Close()
+	}
+	// Another proj command can have kept something since, and the lock is a file there too.
+	if kept, err = findKept(); err != nil {
+		return fmt.Errorf("nothing was removed: %w", err)
 	}
 	fmt.Fprintln(out)
 
 	// The program goes last: it is what finishes the job when any of this fails.
 	var failed error
-	if !inProjects(skill.dir) {
+	switch {
+	case inProjects(skill.dir):
+	case skill.state == skillUnreadable:
+		fmt.Fprintln(out, "left alone, since it cannot be read:", skill.what)
+	default:
 		failed = removeSkill(out, false)
 	}
 	if !inProjects(kept.dir) {
@@ -111,7 +131,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 	}
 	if why := program.stays(); why == "" {
 		for _, file := range append(program.leftovers(), program.file) {
-			if err := os.Remove(file); err != nil {
+			if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("the program is all that is left, and it cannot be removed: %w; remove it by hand", err)
 			}
 			fmt.Fprintln(out, "removed:", file)
@@ -122,7 +142,10 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		"    set -eU REXPROJ PROJ_NOTIFY\n"+
 		"  %s in PATH, if nothing else of yours is there: in that file, or in\n"+
 		"    fish_user_paths\n"+
-		"  the completion of proj: a line in that file, or a file of its own\n"+
+		"  the completion of proj: a line in that file, or a file of its own, which is one of\n"+
+		"    ~/.config/fish/completions/proj.fish\n"+
+		"    $(brew --prefix)/share/zsh/site-functions/_proj\n"+
+		"    $(brew --prefix)/etc/bash_completion.d/proj\n"+
 		"  in Rex's init.lua: what starts the board\n"+
 		"  the /proj skill in another config directory of Claude Code: its folder skills/proj\n", filepath.Dir(program.file))
 	return nil
@@ -205,14 +228,18 @@ func inProjects(path string) bool {
 	if err != nil {
 		return false
 	}
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		root = real
-	}
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
-	within, err := filepath.Rel(root, path)
-	return err == nil && within != ".." && !strings.HasPrefix(within, "../")
+	// The disk decides whether two spellings name one folder.
+	for !project.Same(root, path) {
+		over := filepath.Dir(path)
+		if over == path {
+			return false
+		}
+		path = over
+	}
+	return true
 }
 
 // stays returns why uninstall leaves the program, or "" when it goes.
@@ -271,7 +298,8 @@ func findKept() (keptFiles, error) {
 	for folder, own := range ownNames {
 		in := filepath.Join(k.dir, folder)
 		entries, err := os.ReadDir(in)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// A file in the place of a folder is among the others.
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			return keptFiles{}, err
 		}
 		for _, e := range entries {
@@ -315,6 +343,9 @@ func (k keptFiles) remove(out io.Writer) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrExist) {
 			failed = errors.Join(failed, err)
 		}
+	}
+	if now, err := findKept(); failed == nil && err == nil && len(now.files) > 0 {
+		failed = fmt.Errorf("another proj command wrote %s to %s meanwhile", now.count(), k.dir)
 	}
 	if failed == nil && len(k.files) > 0 {
 		fmt.Fprintf(out, "removed: %s in %s\n", k.count(), k.dir)

@@ -446,3 +446,58 @@ func TestUninstallKeepsALinkInThePlaceOfItsFolder(t *testing.T) {
 		t.Errorf("behind the link is %v, %v", entries, err)
 	}
 }
+
+// The list says that such a skill stays, and the user says yes to that.
+func TestUninstallLeavesASkillThatItCannotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	w := uninstallWorld(t)
+	back := unreadable(t, filepath.Join(w.skillDir, "SKILL.md"))
+	out, err := w.run("", "--yes")
+	if err != nil || !strings.Contains(out, "a skill that cannot be read: ") || !strings.Contains(out, "left alone, since it cannot be read: ") {
+		t.Errorf("%q, %v", out, err)
+	}
+	w.wantLeft("skill")
+	back()
+	if text(t, filepath.Join(w.skillDir, "SKILL.md")) != skillCopy() {
+		t.Error("the skill was changed")
+	}
+}
+
+func TestUninstallLeavesAFileInThePlaceOfAFolder(t *testing.T) {
+	w := uninstallWorld(t)
+	file := filepath.Join(w.cache, "workers")
+	if err := os.RemoveAll(file); err != nil {
+		t.Fatal(err)
+	}
+	put(t, file, "mine")
+	out, err := w.run("", "--yes")
+	if err != nil || strings.Count(out, file+", which rex-proj did not make") != 1 {
+		t.Errorf("%q, %v", out, err)
+	}
+	w.wantLeft("cache")
+	if text(t, file) != "mine" {
+		t.Error("the file was changed")
+	}
+}
+
+// Once the program is gone, its help no longer says where the completion went.
+func TestUninstallNamesTheFilesOfTheCompletion(t *testing.T) {
+	w := uninstallWorld(t)
+	out, err := w.run("", "--yes")
+	if err != nil {
+		t.Fatalf("%q, %v", out, err)
+	}
+	for _, shell := range []string{"fish", "zsh", "bash"} {
+		help, err := projCmd(t, "completion", shell, "--help").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, help)
+		}
+		_, rest, _ := strings.Cut(string(help), "proj completion "+shell+" > ")
+		file, _, _ := strings.Cut(rest, "\n")
+		if file == "" || !strings.Contains(out, "\n    "+file+"\n") {
+			t.Errorf("%s: the help writes to %q, and it does not say so:\n%s", shell, file, out)
+		}
+	}
+}

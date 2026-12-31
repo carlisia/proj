@@ -27,6 +27,14 @@ func main() {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
 		bash.Long = strings.Replace(bash.Long, "source <(proj completion bash)", `eval "$(proj completion bash)"`, 1)
 	}
+	for _, shell := range []string{"bash", "zsh"} {
+		if cmd, _, err := root.Find([]string{"completion", shell}); err == nil {
+			// Cobra gives a file for Linux first, and rex-proj is for macOS.
+			before, rest, _ := strings.Cut(cmd.Long, "#### Linux:\n\n")
+			_, after, _ := strings.Cut(rest, "#### macOS:\n\n")
+			cmd.Long = before + after
+		}
+	}
 	for _, cmd := range root.Commands() {
 		if cmd.HasSubCommands() {
 			cmd.Args, cmd.RunE, cmd.DisableFlagsInUseLine = cobra.ArbitraryArgs, group, true

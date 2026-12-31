@@ -256,9 +256,15 @@ func TestListOnlyReads(t *testing.T) {
 	}
 }
 
-func TestListCompletesAsOpenDoes(t *testing.T) {
+// The categories come first where one can be typed: the list alone takes one by itself.
+func TestListCompletesCategoriesAndThenAsOpenDoes(t *testing.T) {
 	shelves(t, "research")
-	for _, typed := range [][]string{{""}, {"side projects/"}, {"21", ""}, {"./"}} {
+	const categories = "empty/\npersonal/\nresearch/\nside projects/\n"
+	for _, test := range []struct {
+		typed []string
+		first string
+	}{{[]string{""}, categories}, {[]string{"re"}, categories}, {[]string{"side projects/"}, ""}, {[]string{"21", ""}, ""}, {[]string{"./"}, ""}} {
+		typed := test.typed
 		var offers [2]string
 		for i, command := range []string{"open", "list"} {
 			out, err := projCmd(t, append([]string{"__complete", command}, typed...)...).Output()
@@ -267,8 +273,22 @@ func TestListCompletesAsOpenDoes(t *testing.T) {
 			}
 			offers[i] = string(out)
 		}
-		if offers[0] != offers[1] {
+		if test.first+offers[0] != offers[1] {
 			t.Errorf("%q: open offers\n%s\nlist offers\n%s", typed, offers[0], offers[1])
+		}
+	}
+}
+
+// On the first day there is no category yet, and the system's words do not say what one is.
+func TestListOfACategoryWhereThereIsNone(t *testing.T) {
+	newWorld(t)
+	t.Chdir(t.TempDir())
+	if out, notes, err := projList(t, "work/"); err == nil || out != "" || !strings.Contains(notes, `there is no category "work", and no other; a folder in `) {
+		t.Errorf("a category: %v, %q, %q", err, out, notes)
+	}
+	for _, path := range []string{"./work/", "work/docs/", "/work/"} {
+		if _, notes, err := projList(t, path); err == nil || !strings.Contains(notes, "no such file or directory") {
+			t.Errorf("the path %s: %v, %q", path, err, notes)
 		}
 	}
 }

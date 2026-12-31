@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/skills"
 )
 
 // github stands in for the releases of rex-proj on GitHub.
@@ -175,7 +176,7 @@ func TestUpdatePutsTheLatestReleaseInPlace(t *testing.T) {
 		t.Errorf("--dry-run: %q, %v", out, err)
 	}
 	out, err = updated()
-	if err != nil || !strings.Contains(out, "updated: "+file+" from v0.2.0 to v0.3.0\n") ||
+	if err != nil || !strings.HasPrefix(out, "updating to v0.3.0, which has to be downloaded first\nupdated: "+file+" from v0.2.0 to v0.3.0\n") ||
 		!strings.Contains(out, "the /proj skill is not installed; to install it: proj skill setup") {
 		t.Errorf("update: %q, %v", out, err)
 	}
@@ -338,6 +339,11 @@ func TestUpdateLeavesTheProgramOfAPackageManager(t *testing.T) {
 // that is there at the end.
 func TestUpdateRefreshesTheSkill(t *testing.T) {
 	const older = "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n"
+	was := skills.Proj
+	t.Cleanup(func() { skills.Proj = was })
+	skills.Proj += "older\n"
+	ofAnother := skillCopy()
+	skills.Proj = was
 	for _, installed := range []string{"v0.2.0", "v0.3.0", "(devel)"} {
 		for name, test := range map[string]struct {
 			before, state, says string
@@ -346,7 +352,9 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 			"current":  {skillCopy(), "current", "the /proj skill is up to date", false},
 			"outdated": {older, "current", "updated the /proj skill", true},
 			"edited":   {skillCopy() + "mine\n", "current", "updated the /proj skill", true},
-			"foreign":  {ownSkill, "foreign", "left alone, since rex-proj did not install it", false},
+			// As go install or an update that failed at the skill leaves it.
+			"of another version": {ofAnother, "current", "updated the /proj skill", false},
+			"foreign":            {ownSkill, "foreign", "left alone, since rex-proj did not install it", false},
 		} {
 			t.Run(installed+" "+name, func(t *testing.T) {
 				updateWorld(t, installed)

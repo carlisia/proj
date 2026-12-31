@@ -113,7 +113,7 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	case name != "":
 		category, known := spelled(categories, strings.TrimSuffix(name, "/"))
 		if !known && list == "" {
-			return "", fmt.Errorf("there is no category %q, and no other; %s", name, makesCategory(root))
+			return "", noneOf(root, name)
 		}
 		if !known {
 			return "", fmt.Errorf("there is no category %q; there is %s", name, list)
@@ -171,6 +171,11 @@ func askCategory(in io.Reader, out io.Writer, root string, categories []string) 
 // noCategory is the advice for a workspace without categories.
 func noCategory(root string) error {
 	return fmt.Errorf("there are no categories; %s", makesCategory(root))
+}
+
+// noneOf is the error for a category that is named in such a workspace.
+func noneOf(root, name string) error {
+	return fmt.Errorf("there is no category %q, and no other; %s", name, makesCategory(root))
 }
 
 func makesCategory(root string) string {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -36,7 +37,7 @@ func skillShowCmd() *cobra.Command {
 		Use:   "show",
 		Short: "Print the /proj skill",
 		Long:  "Print the /proj skill that this rex-proj has built in, without installing it.",
-		Args:  cobra.NoArgs,
+		Args:  takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -58,7 +59,7 @@ func skillStatusCmd() *cobra.Command {
 			"  foreign      a file or a link of the same name that rex-proj did not install\n" +
 			"  unreadable   the file could not be read\n\n" +
 			"The word says it: the exit status is 0 for each of them.",
-		Args: cobra.NoArgs,
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -86,7 +87,7 @@ func skillSetupCmd() *cobra.Command {
 			"If a skill named proj is already installed and rex-proj did not install it, it\n" +
 			"is left alone and reported as a conflict. Use --force to replace it. A link is\n" +
 			"never replaced or written through: remove it by hand first.",
-		Args: cobra.NoArgs,
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -136,7 +137,7 @@ func skillRemoveCmd() *cobra.Command {
 		Long: "Remove the /proj skill from Claude Code.\n\n" +
 			"Only a skill that rex-proj installed is removed, and its folder when nothing\n" +
 			"else is in it. A file or a link that rex-proj did not install is left as it was.",
-		Args: cobra.NoArgs,
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -201,10 +202,25 @@ const (
 // any version of the skill, rex-proj knows a copy as one that it installed.
 const skillMark = `<!-- Installed by "proj skill setup"`
 
-// skillCopy returns the text that setup installs: the skill with the line of skillMark.
+// skillCopy returns the text that setup installs: the skill with the line of skillMark, which
+// ends with the checksum of all the rest.
 func skillCopy() string {
 	front, guide, _ := strings.Cut(skills.Proj, "\n---\n")
-	return front + "\n---\n" + skillMark + `, which overwrites changes. Remove it with "proj skill remove". -->` + "\n" + guide
+	top := front + "\n---\n" + skillMark + `, which overwrites changes. Remove it with "proj skill remove". Checksum:`
+	return top + " " + skillSum(top, guide) + markEnd + guide
+}
+
+const markEnd = " -->\n"
+
+func skillSum(top, guide string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(top+guide)))[:16]
+}
+
+// untouched reports whether a skill is as some rex-proj installed it, of any version.
+func untouched(text string) bool {
+	top, guide, _ := strings.Cut(text, markEnd)
+	at := strings.LastIndex(top, " ")
+	return at >= 0 && top[at+1:] == skillSum(top[:at], guide)
 }
 
 // installedSkill is what Claude Code has in the place of the /proj skill.

@@ -53,7 +53,10 @@ var (
 func updateCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "update",
+		Use: "update",
+
+		SuggestFor: []string{"upgrade"},
+
 		Short: "Update rex-proj to the latest release, and the /proj skill with it",
 		Long: "Update rex-proj to the latest release, and the /proj skill with it.\n\n" +
 			"The release comes from GitHub, which rex-proj contacts for this command alone.\n" +
@@ -65,7 +68,7 @@ func updateCmd() *cobra.Command {
 			"The skill is updated also when the program is not. If it may have changes of\n" +
 			"yours, the text that was there is kept beside it. A skill that is not installed,\n" +
 			"or that rex-proj did not install, is left as it is.",
-		Args: cobra.NoArgs,
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -101,7 +104,7 @@ func update(ctx context.Context, out io.Writer, dryRun bool) error {
 
 	latest, err := latestRelease(ctx)
 	if err != nil {
-		return asBefore(ctx, program.file, now, err)
+		return asBefore(ctx, program, now, err)
 	}
 	if !newer(latest, now) {
 		if latest == now {
@@ -115,26 +118,38 @@ func update(ctx context.Context, out io.Writer, dryRun bool) error {
 		fmt.Fprintf(out, "would update: %s from %s to %s\n", program.file, now, latest)
 		return updateSkill(ctx, out, "", dryRun)
 	}
+	fmt.Fprintf(out, "updating to %s, which has to be downloaded first\n", latest)
 	if err := program.replace(ctx, latest); err != nil {
-		return asBefore(ctx, program.file, now, err)
+		return asBefore(ctx, program, now, err)
 	}
 	fmt.Fprintf(out, "updated: %s from %s to %s\n", program.file, now, latest)
 	return updateSkill(ctx, out, program.file, dryRun)
 }
 
 // asBefore is the error of an update that left the program as it was.
-func asBefore(ctx context.Context, file, now string, err error) error {
+func asBefore(ctx context.Context, p program, now string, err error) error {
 	if ctx.Err() != nil {
 		err = errors.New("stopped")
 	}
-	return fmt.Errorf("%w\nnothing was changed: %s is still %s", err, file, now)
+	if p.changed() {
+		return fmt.Errorf("%w\nthis update changed nothing: %s was replaced or removed meanwhile", err, p.file)
+	}
+	return fmt.Errorf("%w\nnothing was changed: %s is still %s", err, p.file, now)
 }
 
 // program is the file that this proj was started from.
 type program struct {
-	file    string // no link, and in no folder that is one
-	link    string // the link that proj was started through, or ""
-	manager string // the package manager that the file belongs to, or ""
+	file    string      // no link, and in no folder that is one
+	link    string      // the link that proj was started through, or ""
+	manager string      // the package manager that the file belongs to, or ""
+	was     fs.FileInfo // of the file when it was found
+}
+
+// changed reports whether the file is no longer the one that was found, since another program
+// has written, replaced or removed it.
+func (p program) changed() bool {
+	is, err := os.Stat(p.file)
+	return err != nil || !os.SameFile(is, p.was) || !is.ModTime().Equal(p.was.ModTime())
 }
 
 func findProgram() (program, error) {
@@ -146,7 +161,11 @@ func findProgram() (program, error) {
 	if err != nil {
 		return program{}, err
 	}
-	p := program{file: file}
+	was, err := os.Stat(file)
+	if err != nil {
+		return program{}, err
+	}
+	p := program{file: file, was: was}
 	if info, err := os.Lstat(started); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		p.link = started
 	}
@@ -187,10 +206,17 @@ func newer(release, than string) bool {
 const checksums = "checksums.txt"
 
 // latestRelease returns the tag of the latest release, which is never a pre-release. The fixed
-// URL of a file leads to the same file under that tag.
+// URL of a file leads to the same file under that tag. After the repository gets another name, it
+// leads to the fixed URL there first.
 func latestRelease(ctx context.Context) (string, error) {
-	from := releases + "/latest/download/" + checksums
-	answer, _, err := get(ctx, from, func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse })
+	fixed := "/latest/download/" + checksums
+	from := releases + fixed
+	answer, _, err := get(ctx, from, func(next *http.Request, asked []*http.Request) error {
+		if strings.HasSuffix(next.URL.Path, fixed) && len(asked) < 10 {
+			return nil
+		}
+		return http.ErrUseLastResponse
+	})
 	if err != nil {
 		return "", err
 	}
@@ -217,8 +243,29 @@ const (
 	fetchMost  = 200 << 20
 )
 
+// silenceLimit is how long a server may send nothing. A test makes it shorter.
+var silenceLimit = 30 * time.Second
+
+// heard is a reader that calls a function each time that something was read.
+type heard struct {
+	io.Reader
+	on func()
+}
+
+func (h heard) Read(p []byte) (int, error) {
+	n, err := h.Reader.Read(p)
+	if n > 0 {
+		h.on()
+	}
+	return n, err
+}
+
 // get asks for a URL, and returns the answer and what it holds. redirect is as in http.Client.
 func get(ctx context.Context, from string, redirect func(*http.Request, []*http.Request) error) (*http.Response, []byte, error) {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	silence := time.AfterFunc(silenceLimit, func() { stop(fmt.Errorf("the server sent nothing for %v", silenceLimit)) })
+	defer silence.Stop()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 	if err != nil {
 		return nil, nil, err
@@ -234,7 +281,8 @@ func get(ctx context.Context, from string, redirect func(*http.Request, []*http.
 	if answer.StatusCode >= http.StatusBadRequest {
 		return nil, nil, fmt.Errorf("%s answers %s; try again later", from, answer.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(answer.Body, fetchMost+1))
+	silence.Reset(silenceLimit)
+	data, err := io.ReadAll(io.LimitReader(heard{answer.Body, func() { silence.Reset(silenceLimit) }}, fetchMost+1))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s broke off: %w; check your connection and run the command again", from, err)
 	}
@@ -253,16 +301,12 @@ func (p program) replace(ctx context.Context, release string) error {
 	// Where no lock can be had, the update goes on without one, and clears nothing away.
 	if turn, err := lock.Try("update"); err == nil {
 		if turn == nil {
-			return errors.New("another proj update runs; wait for it to end")
+			return errors.New("another proj update or a proj uninstall runs; wait for it to end")
 		}
 		defer turn.Close()
 		for _, old := range p.leftovers() {
 			os.Remove(old)
 		}
-	}
-	was, err := os.Stat(p.file)
-	if err != nil {
-		return err
 	}
 	// The first step is the one that a folder can refuse, before anything is downloaded.
 	tmp, err := os.CreateTemp(filepath.Dir(p.file), newName+"*")
@@ -287,7 +331,7 @@ func (p program) replace(ctx context.Context, release string) error {
 	if err := unpack(archive, tmp); err != nil {
 		return fmt.Errorf("the new program cannot be written: %w", err)
 	}
-	if err := errors.Join(tmp.Chmod(was.Mode().Perm()), flush(tmp), tmp.Close()); err != nil {
+	if err := errors.Join(tmp.Chmod(p.was.Mode().Perm()), flush(tmp), tmp.Close()); err != nil {
 		return fmt.Errorf("the new program cannot be written: %w", err)
 	}
 	if said, err := runProj(ctx, tmp.Name(), "--version"); err != nil {
@@ -297,6 +341,9 @@ func (p program) replace(ctx context.Context, release string) error {
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if p.changed() {
+		return errors.New("the program is no longer the one that this update started from")
 	}
 	return os.Rename(tmp.Name(), p.file)
 }
@@ -367,9 +414,9 @@ func runProj(ctx context.Context, file string, args ...string) (string, error) {
 }
 
 // updateSkill has a program install the skill that is built into it, in the place of one that
-// some rex-proj installed. What that one holds is kept in a file beside it unless it is the text
-// that this rex-proj installs, since the user can have changed it. With no program, which a dry run
-// has when it is still to come, it says what can be known.
+// some rex-proj installed. What that one holds is kept in a file beside it when the user can have
+// changed it. With no program, which a dry run has when it is still to come, it says what can be
+// known.
 func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) error {
 	s, err := findSkill()
 	if err != nil {
@@ -405,7 +452,7 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 		fmt.Fprintln(out, "would update the /proj skill:", s.dir)
 		return nil
 	}
-	if s.text != skillCopy() {
+	if !untouched(s.text) {
 		kept, err := s.keep()
 		if err != nil {
 			return failed(err)
@@ -419,9 +466,21 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 	return nil
 }
 
-// keep writes what the skill holds to a file of its own beside it, and returns that path.
+// keptName begins the name of a file with a text that the skill had.
+const keptName = "SKILL.kept-"
+
+// keep writes what the skill holds to a file of its own beside it, and returns that path. A file
+// that has the same text already, as an update that failed later leaves it, is the one.
 func (s installedSkill) keep() (string, error) {
-	kept := filepath.Join(s.dir, "SKILL.kept-"+time.Now().Format("20060102-150405.000")+".md")
+	entries, _ := os.ReadDir(s.dir)
+	for _, e := range entries {
+		if had := filepath.Join(s.dir, e.Name()); strings.HasPrefix(e.Name(), keptName) && e.Type().IsRegular() {
+			if text, err := os.ReadFile(had); err == nil && string(text) == s.text {
+				return had, nil
+			}
+		}
+	}
+	kept := filepath.Join(s.dir, keptName+time.Now().Format("20060102-150405.000")+".md")
 	f, err := os.OpenFile(kept, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return "", err

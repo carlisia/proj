@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/skills"
 )
 
 // skill runs "proj skill" with these arguments and returns what it printed.
@@ -428,6 +429,31 @@ func TestSkillIsOnTheDiskBeforeItTakesItsPlace(t *testing.T) {
 		beforeSkillMove = func() {}
 		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 			t.Errorf("%s: the folder has %v, %v; want SKILL.md alone", name, entries, err)
+		}
+	}
+}
+
+// By its checksum, each rex-proj knows a skill that another version installed from one that the
+// user changed.
+func TestUntouchedKnowsAChangedSkill(t *testing.T) {
+	was := skills.Proj
+	t.Cleanup(func() { skills.Proj = was })
+	skills.Proj += "of another version\n"
+	other := skillCopy()
+	skills.Proj = was
+	if !untouched(skillCopy()) || !untouched(other) {
+		t.Error("a skill as it was installed counts as changed")
+	}
+	for name, text := range map[string]string{
+		"a line more":        other + "mine\n",
+		"in the frontmatter": strings.Replace(other, "name: proj", "name: proj2", 1),
+		"in the mark":        strings.Replace(other, "overwrites", "keeps", 1),
+		"without a checksum": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nguide\n",
+		"without its mark":   was,
+		"empty":              "",
+	} {
+		if untouched(text) {
+			t.Errorf("%s: it counts as untouched", name)
 		}
 	}
 }

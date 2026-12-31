@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -34,7 +35,7 @@ func listCmd() *cobra.Command {
 			"  proj list 21 nvim       # number plus part of the title\n" +
 			"  proj list --inactive    # the inactive ones too\n" +
 			"  proj list --paths | while IFS= read -r folder; do du -sh \"$folder\"; done",
-		ValidArgsFunction: completeProject,
+		ValidArgsFunction: completeList,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out, notes := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			root, err := project.Root()
@@ -81,6 +82,23 @@ func listCmd() *cobra.Command {
 	return cmd
 }
 
+// completeList offers the categories, as "work/", and then what completeProject offers.
+func completeList(cmd *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+	offers, how := completeProject(cmd, args, typed)
+	root, err := project.Root()
+	if err != nil || len(args) > 0 || strings.Contains(typed, "/") {
+		return offers, how
+	}
+	var names []string
+	categories, _ := project.Categories(root)
+	for _, name := range categories {
+		if name != "" {
+			names = append(names, name+"/")
+		}
+	}
+	return append(names, offers...), how
+}
+
 // aCategory reports whether the arguments are a category and nothing more, such as "work/".
 func aCategory(args []string) bool { return len(args) == 1 && strings.HasSuffix(args[0], "/") }
 
@@ -93,6 +111,10 @@ func matching(root string, args []string, inactive bool) (found, elsewhere []pro
 		found, err = project.Find(root, nil)
 	case len(args) == 1 && isPath(args[0]):
 		p, err := choose(nil, io.Discard, args)
+		// Where there are categories, the error names them.
+		if name, rest, _ := strings.Cut(args[0], "/"); errors.Is(err, fs.ErrNotExist) && name != "" && rest == "" && !strings.ContainsAny(name[:1], ".~") {
+			return nil, nil, noneOf(root, name)
+		}
 		if err != nil {
 			return nil, nil, err
 		}

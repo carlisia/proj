@@ -24,5 +24,12 @@ jobs:
       # The site has the real board, driven through names that internal/board does not export.
       - if: hashFiles('site/play/build.sh') != ''
         run: sh site/play/build.sh
+      # What the release job would publish, for the test that "proj update" can install it.
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean
       # The tests of a real Rex server are skipped, since the runner has no rex; -v names them.
       - run: go test -race -v ./...
+        env:
+          PROJ_RELEASE: ${{ github.workspace }}/dist

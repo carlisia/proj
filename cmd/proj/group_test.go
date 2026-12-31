@@ -24,3 +24,17 @@ func TestAMistypedCommandFails(t *testing.T) {
 		}
 	}
 }
+
+// A word too many is no command. The error shows what there is to type.
+func TestAWordTooManyIsNoCommand(t *testing.T) {
+	workersOf(t, "s1")
+	for _, command := range []string{"update", "uninstall", "skill setup", "skill status", "skill remove", "skill show"} {
+		out, err := projCmd(t, append(strings.Fields(command), "x")...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "wrong number of arguments: 1; the command is: proj "+command) {
+			t.Errorf("proj %s x: %v\n%s", command, err, out)
+		}
+	}
+	if out, err := projCmd(t, "upgrade").CombinedOutput(); err == nil || !strings.Contains(string(out), "Did you mean this?\n\tupdate\n") {
+		t.Errorf("proj upgrade: %v\n%s", err, out)
+	}
+}
