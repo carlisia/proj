@@ -573,6 +573,10 @@ func (m model) sideWidth(providers []provider, more int) int {
 // usedWord goes after the share of a limit, which could else be read as what is left.
 const usedWord = " used"
 
+// thenMark goes between that word and what is to come of the limit, whatever the gap between the
+// columns.
+const thenMark = ", "
+
 // leastWords is the fewest columns that the words in the place of a limit are cut to.
 const leastWords = len(limitsNotKnown)
 
@@ -621,7 +625,7 @@ func (m model) usageLines(rows []usageRow, side []span, width, gap int, form usa
 			if r.warns == 0 {
 				style = m.muted()
 			}
-			lines[i] = append(lines[i], between, span{r.next, style})
+			lines[i] = append(lines[i], span{thenMark, m.muted()}, span{r.next, style})
 			if form == withBack && r.back != "" {
 				lines[i] = append(lines[i], span{r.back, m.muted()})
 			}
@@ -690,7 +694,7 @@ func (m model) fullUsage() (width, height int) {
 			}
 			names, next = max(names, lipgloss.Width(r.name)), max(next, len(r.next))
 		}
-		full := usageGap + meterWidth + 1 + len("100%"+usedWord) + usageGap + next
+		full := usageGap + meterWidth + 1 + len("100%"+usedWord+thenMark) + next
 		if names == 0 {
 			full = min(full, words) // which can be cut
 		}
