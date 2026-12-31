@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 )
 
 // committedBy reports whether a repository that Claude worked in has had a commit of the

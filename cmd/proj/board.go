@@ -11,12 +11,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/carlisia/rex-proj/internal/amp"
 	"github.com/carlisia/rex-proj/internal/board"
-	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/codex"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/amp"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/codex"
+	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
 	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/worker"
 )

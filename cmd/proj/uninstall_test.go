@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/amp"
-	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/codex"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/amp"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/codex"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/worker"
 )

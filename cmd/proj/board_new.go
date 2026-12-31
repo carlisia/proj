@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/carlisia/rex-proj/internal/board"
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 	"github.com/carlisia/rex-proj/internal/lock"
 	"github.com/carlisia/rex-proj/internal/project"
 )

@@ -13,19 +13,19 @@ trap '! command -v trash >/dev/null || trash "$tmp"' EXIT
 sed 's/syscall\.Flock(/flock(/; s/syscall\.LOCK_/lock/g' internal/lock/lock.go >"$tmp/lock.go"
 printf 'package lock\n\nconst lockEX, lockNB = 1, 2\n\nfunc flock(int, int) error { return nil }\n' >"$tmp/flock.go"
 for file in amp/amp codex/codex claude/limits; do
-	sed -E 's/SysProcAttr\{Set[a-z]+: true\}/SysProcAttr{}/' "internal/$file.go" >"$tmp/$(basename "$file").go"
+	sed -E 's/SysProcAttr\{Set[a-z]+: true\}/SysProcAttr{}/' "internal/integrations/agents/$file.go" >"$tmp/$(basename "$file").go"
 done
-sed 's/path := last\.path$/path := cmp.Or(last.path, "none")/' internal/claude/activity.go >"$tmp/activity.go"
+sed 's/path := last\.path$/path := cmp.Or(last.path, "none")/' internal/integrations/agents/claude/activity.go >"$tmp/activity.go"
 grep -q 'cmp.Or(last.path, "none")' "$tmp/activity.go"
 sed -E 's/syscall\.SIG(HUP|WINCH)/syscall.SIGTERM/' internal/board/board.go >"$tmp/board.go"
 cat >"$tmp/overlay.json" <<JSON
 {"Replace": {
   "$PWD/internal/lock/lock.go": "$tmp/lock.go",
   "$PWD/internal/lock/flock_js.go": "$tmp/flock.go",
-  "$PWD/internal/amp/amp.go": "$tmp/amp.go",
-  "$PWD/internal/codex/codex.go": "$tmp/codex.go",
-  "$PWD/internal/claude/limits.go": "$tmp/limits.go",
-  "$PWD/internal/claude/activity.go": "$tmp/activity.go",
+  "$PWD/internal/integrations/agents/amp/amp.go": "$tmp/amp.go",
+  "$PWD/internal/integrations/agents/codex/codex.go": "$tmp/codex.go",
+  "$PWD/internal/integrations/agents/claude/limits.go": "$tmp/limits.go",
+  "$PWD/internal/integrations/agents/claude/activity.go": "$tmp/activity.go",
   "$PWD/internal/board/board.go": "$tmp/board.go",
   "$PWD/internal/board/play_js.go": "$PWD/site/play/board.go.txt"
 }}

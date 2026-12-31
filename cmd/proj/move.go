@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/internal/rex"
 	"github.com/carlisia/rex-proj/internal/sessions"
 )
 

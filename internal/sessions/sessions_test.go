@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/rextest"
 )
 

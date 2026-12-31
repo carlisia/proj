@@ -49,7 +49,7 @@ func fakeRex(args []string, out io.Writer) int {
 		fmt.Fprintln(os.Stderr, "Error: timed out")
 		return 1
 	}
-	// A script that calls one method after another, see talk in internal/rex.
+	// A script that calls one method after another, see talk in internal/integrations/terminal/rex.
 	if strings.HasPrefix(line, "do -s ") {
 		for asks := json.NewDecoder(os.Stdin); ; {
 			var ask struct {

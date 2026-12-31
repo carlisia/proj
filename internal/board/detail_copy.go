@@ -12,7 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 )
 
 // These are in the text of a row, take no column and are not drawn. They say what of the row is text

@@ -9,11 +9,11 @@ The server has an active tab, and the app has a tab on its screen. They can diff
 - `rex focus` and `rex window new` change the server's active tab. The app can stay where it was.
 - `rex do session.select session_id=... window_id=...` moves the app. It exits 3 when no app is connected, and when several are, the default client is ambiguous.
 
-So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/rex` do. In `cmd/proj/main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
+So whatever brings a tab forward does both, as `Focus` and `Show` in `internal/integrations/terminal/rex` do. In `cmd/proj/main_test.go` the fake Rex keeps the two apart, and `world.open` fails a test that leaves them different.
 
 ## Several calls through one command
 
-Each `rex` command takes over 20 ms to start, and the server answers in under 1 ms. A talk, in `internal/rex/talk.go`, makes several calls of methods through one command.
+Each `rex` command takes over 20 ms to start, and the server answers in under 1 ms. A talk, in `internal/integrations/terminal/rex/talk.go`, makes several calls of methods through one command.
 
 - `session.focus_block` is `rex focus`, and `client.perform` with the action `session.select` is `rex do session.select`.
 - `client.list` with `{"kinds": ["app"]}` names the connected apps. With exactly one, `proj` asks that one. In any other case it leaves the choice to `rex do session.select`.
@@ -21,7 +21,7 @@ Each `rex` command takes over 20 ms to start, and the server answers in under 1 
 
 ## Who is looking
 
-Rex reports neither which app is in front on the Mac nor when a key or the mouse was used: no method and no event has it. `LastUse` in `internal/rex` asks macOS.
+Rex reports neither which app is in front on the Mac nor when a key or the mouse was used: no method and no event has it. `LastUse` in `internal/integrations/terminal/rex` asks macOS.
 
 - The app attaches to every Rex session that it has open, a quick terminal too. The active tab of each of them counts as in front, though the screen may show one alone.
 - The layers of a tab in `session.view` go from the back to the front. A floating layer that is hidden has the state `minimized`, and one that shows has no state.
@@ -35,7 +35,7 @@ A pane has a label of its own beside that of its tab, and the board reads the pa
 
 ## Marking a tab as read
 
-`rex do client.tab.unread block_id=PANE unread=false` marks the tab of a pane as read, and the count on the Dock icon goes down. With `unread=true` it goes up again. `MarkTab` in `internal/rex` rests on these, found with version 1.0.2 of the app and a tab in the background whose program had reported `done`.
+`rex do client.tab.unread block_id=PANE unread=false` marks the tab of a pane as read, and the count on the Dock icon goes down. With `unread=true` it goes up again. `MarkTab` in `internal/integrations/terminal/rex` rests on these, found with version 1.0.2 of the app and a tab in the background whose program had reported `done`.
 
 - Without `unread` the action toggles the mark, and without `block_id` it takes the tab in front. So a call has both.
 - It moves no focus, and exits 0.
@@ -55,7 +55,7 @@ A pane has a label of its own beside that of its tab, and the board reads the pa
 
 ## Typing in a pane
 
-`CloseTab`, `Prompt` and `Type` in `internal/rex/tab.go` rest on these.
+`CloseTab`, `Prompt` and `Type` in `internal/integrations/terminal/rex/tab.go` rest on these.
 
 - The method `write` of a terminal types text as it is, and `"\r"` is the enter key. Rex does not say what became of it, so `Type` reads the screen before it presses enter.
 - `format` with `vt` gives the text of a terminal with its colors, from the start of what was scrolled away. What `max_bytes` cuts off is there under an ID for `blob_read`, which takes an offset, so the end of a long one is cheap to read.

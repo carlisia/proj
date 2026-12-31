@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/board"
-	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 )
 
 const theOne = "fix: The one"

@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/carlisia/rex-proj/internal/claude"
-	"github.com/carlisia/rex-proj/internal/rex"
+	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 )
 
 // claudeCode is what Rex has of Claude Code.
