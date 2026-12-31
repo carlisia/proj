@@ -150,7 +150,7 @@ func (m model) deepGround() color.Color {
 	return lipgloss.Blue
 }
 
-// span is a piece of text in one style.
+// span is a piece of text in one style, which has colors and weights alone, see paint.
 type span struct {
 	text  string
 	style lipgloss.Style
@@ -171,15 +171,53 @@ func row(width int, ground color.Color, left, right []span) string {
 	draw := func(spans []span) string {
 		var b strings.Builder
 		for _, s := range spans {
-			b.WriteString(on(s.style).Render(unmarked(s.text)))
+			b.WriteString(paint(on(s.style), unmarked(s.text)))
 		}
 		return b.String()
 	}
-	end := ansi.Truncate(draw(right), width, "")
-	room := width - lipgloss.Width(end)
-	start := ansi.Truncate(draw(left), room, "...")
-	gap := on(normal).Render(strings.Repeat(" ", max(0, room-lipgloss.Width(start))))
+	end, taken := cutTo(draw(right), width, "")
+	room := width - taken
+	start, taken := cutTo(draw(left), room, "...")
+	gap := paint(on(normal), strings.Repeat(" ", max(0, room-taken)))
 	return start + gap + end
+}
+
+// cutTo cuts a line off after a width, where it ends with the tail then, and returns how wide
+// it is.
+func cutTo(line string, width int, tail string) (string, int) {
+	wide := ansi.StringWidth(line)
+	if wide > width {
+		line = ansi.Truncate(line, width, tail)
+		wide = ansi.StringWidth(line)
+	}
+	return line, wide
+}
+
+// paint is Render for a piece of one line in a style that has colors and weights alone, as that
+// of a span. Render looks at every border and margin that a style can have, which takes longer
+// than the rest of the drawing of a board. It still gets what it draws in parts: text that is
+// underlined or struck through, and text with a tab or a line break.
+func paint(s lipgloss.Style, text string) string {
+	if s.GetUnderline() || s.GetStrikethrough() || strings.ContainsAny(text, "\t\r\n") {
+		return s.Render(text)
+	}
+	var as ansi.Style
+	if s.GetBold() {
+		as = as.Bold()
+	}
+	if s.GetItalic() {
+		as = as.Italic(true)
+	}
+	if s.GetFaint() {
+		as = as.Faint()
+	}
+	if ink := s.GetForeground(); ink != (lipgloss.NoColor{}) {
+		as = as.ForegroundColor(ink)
+	}
+	if ground := s.GetBackground(); ground != (lipgloss.NoColor{}) {
+		as = as.BackgroundColor(ground)
+	}
+	return as.Styled(text)
 }
 
 // over puts styles that have no background on a ground.

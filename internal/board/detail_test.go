@@ -586,6 +586,7 @@ func spareLook(workers, lines, earlier int) sessionsMsg {
 // Neither is cut short for more than the empty last row, and the buttons are where they are whatever the two
 // take. A detail too low for any of the message has the workers in its rows.
 func TestDetailSpareRows(t *testing.T) {
+	t.Parallel()
 	m := detailBoard(t)
 	for _, workers := range []int{0, 1, 3, 7, 12} {
 		for _, lines := range []int{0, 1, 3, 40} {

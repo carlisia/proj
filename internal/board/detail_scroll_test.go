@@ -399,6 +399,7 @@ func TestWhatElseTakesTheKeysOfTheMessage(t *testing.T) {
 
 // In the narrowest detail the heading has both counts of a long message, without the age.
 func TestTheHeadingOfAScrolledMessageInANarrowDetail(t *testing.T) {
+	t.Parallel()
 	m, _ := scrollBoard(t, numbered(10000))
 	for width := 160; m.detailWidth() > minDetailWidth; width-- {
 		m = update(m, tea.WindowSizeMsg{Width: width, Height: 40})
@@ -440,6 +441,7 @@ func TestTheLinesOfAMessageAreKept(t *testing.T) {
 // to and at every size that has room for it, with the rule beside it and no scroll bar. The pointer has
 // no line of the message there: a selection that goes to it scrolls on, or ends with the message.
 func TestTheRowUnderTheMessage(t *testing.T) {
+	t.Parallel()
 	for _, dark := range []color.Color{color.Black, color.White} {
 		for _, size := range [][2]int{{120, 30}, {160, 40}, {160, 24}, {300, 60}} {
 			m, _ := scrollBoard(t, numbered(200))

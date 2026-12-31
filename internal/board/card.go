@@ -79,8 +79,8 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 		topEnd, bottomEnd = "\u2510", "\u2518" // square, as no heavy corner is round
 	}
 	across := strings.Repeat("\u2500", max(0, width-2))
-	lines = []string{side.Render(top) + edge.Render(across+topEnd)}
-	from, to := side.Render(stripe), edge.Render("\u2502") // the sides of every line of text
+	lines = []string{paint(side, top) + paint(edge, across+topEnd)}
+	from, to := paint(side, stripe), paint(edge, "\u2502") // the sides of every line of text
 	inner := max(1, width-2*cardEdge)
 	line := func(right []span, text ...span) {
 		texts = append(texts, asideOf(inner, text, right))
@@ -123,7 +123,7 @@ func (m model) drawCard(p project.Project, s session, width int, picked bool) (l
 	if m.copying != nil && m.copying.card != nil && picked {
 		m.showSelected(detailDrawing{lines: lines[1:], over: texts}, cardEdge)
 	}
-	return append(lines, side.Render(bottom)+edge.Render(across+bottomEnd)), texts
+	return append(lines, paint(side, bottom)+paint(edge, across+bottomEnd)), texts
 }
 
 // cardActions are the actions of the selected card, in a line of a width: the button of a session that

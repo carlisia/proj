@@ -149,6 +149,7 @@ func TestNoProjectFromThere(t *testing.T) {
 // While the question is up nothing but a key and a paste reaches the board, and it stays through a
 // look. A second openKey makes no second project.
 func TestTheTitleStays(t *testing.T) {
+	t.Parallel()
 	m, made := newProjects(t, nil)
 	m = strike(onTab(t, m, "A1"), newKey, emptyKey, "K")
 	m = update(m, tea.PasteMsg{Content: "iln\r\nand\tpots\x1b[31m\u202e"})
@@ -267,6 +268,7 @@ func TestTheCategoryOfANewProject(t *testing.T) {
 // The end of the title and the cursor show in every width, and no line is wider than the terminal.
 // The question works without room for the detail.
 func TestALongTitleInANarrowTerminal(t *testing.T) {
+	t.Parallel()
 	for _, title := range []string{strings.Repeat("long title ", 40) + "END", strings.Repeat("\u7a6f", 60) + "END", "END"} {
 		for _, width := range []int{20, 24, 33, 60, 80, 150} {
 			for _, height := range []int{9, 12, 40} {

@@ -40,6 +40,7 @@ func placeLook() sessionsMsg {
 // and what it asks, cleared or not, also while the footer says so. That is so with and without categories
 // in each size that leaves the detail two lines under such a footer.
 func TestTheButtonsStayOnOneLine(t *testing.T) {
+	t.Parallel()
 	for _, categories := range [][]string{nil, {"garden", strings.Repeat("kitchen-", 12)}} {
 		m := detailBoard(t)
 		m.categories = categories

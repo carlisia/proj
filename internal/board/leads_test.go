@@ -243,6 +243,7 @@ func tallColumn(t *testing.T, n int) model {
 // Down and up a long column the selected card is on the screen whole, with its last line, and each
 // step scrolls by no more than it has to.
 func TestTheSelectedCardStaysWhole(t *testing.T) {
+	t.Parallel()
 	for _, height := range []int{16, 19, 24, 31, 40} {
 		m := update(tallColumn(t, 25), tea.WindowSizeMsg{Width: 150, Height: height})
 		m = press(m, firstKey)
@@ -265,6 +266,7 @@ func TestTheSelectedCardStaysWhole(t *testing.T) {
 
 // Every turn of the wheel scrolls the column that way, until its end.
 func TestTheWheelMovesAColumnOfOpenSessions(t *testing.T) {
+	t.Parallel()
 	for _, height := range []int{19, 24, 31, 40} {
 		m := press(update(tallColumn(t, 25), tea.WindowSizeMsg{Width: 150, Height: height}), firstKey)
 		x := laneOf(t, m, active).x + 5

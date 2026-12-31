@@ -99,6 +99,7 @@ func TestListRows(t *testing.T) {
 // or not, in every size and on either ground. The next one is on the line under it, and a click on a
 // line selects the session that is there.
 func TestAnUnreadRowIsOneLine(t *testing.T) {
+	t.Parallel()
 	m, _ := listBoard(t)
 	look := listLook()
 	look.sessions["s10"] = rex.OpenSession{Label: "F1 - choir notes", State: "done"}
