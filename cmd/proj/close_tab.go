@@ -90,6 +90,7 @@ func isOver(on sessions.OpenSession) bool {
 //
 // It returns as soon as the context ends, also while Rex does not answer, and the session can be sent
 // another /proj then. It waits for Rex only while it types, which nothing else may do meanwhile.
+// Once it is sent, Rex may leave lostAfter looks in a row without an answer before the save ends.
 func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Project) error {
 	held, err := lock.Try("checkpoint " + was.Pane)
 	if err != nil {
@@ -122,6 +123,7 @@ func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Pro
 		return err
 	}
 	over := time.Time{} // since when the turn is over by Rex, and not by the transcript
+	unanswered := 0     // the looks in a row that Rex did not answer
 	for {
 		select {
 		case <-ctx.Done():
@@ -133,8 +135,13 @@ func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Pro
 			return err
 		}
 		if err != nil {
-			continue // Rex can fail to answer once, and the user can call this off
+			// Rex can fail to answer for a moment. When it does for good, the save says so.
+			if unanswered++; unanswered >= lostAfter {
+				return fmt.Errorf("no answer from Rex to %d looks in a row: %w", unanswered, err)
+			}
+			continue
 		}
+		unanswered = 0
 		since, err := claude.WhatCameAfter(was.Claude, began)
 		if err != nil && !errors.Is(err, claude.ErrNoTranscript) {
 			continue
@@ -243,6 +250,9 @@ func writtenIn(p project.Project) (written, error) {
 	}
 	return is, nil
 }
+
+// lostAfter is how many looks in a row Rex may leave without an answer before a save ends.
+const lostAfter = 10
 
 // errLeft is the error for a session that is no longer in its pane.
 var errLeft = errors.New("the session is not in it any more")

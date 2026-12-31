@@ -322,3 +322,51 @@ func TestTypeOnAServer(t *testing.T) {
 		t.Errorf("the other program got %q", got)
 	}
 }
+
+// A pane is reached by its own Rex session, also from a process whose pane is gone, as one in tmux
+// can be. One that went to another Rex session is not taken for one that closed.
+func TestTabFromAPaneThatIsGone(t *testing.T) {
+	rextest.StartServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	for _, name := range []string{"one", "two"} {
+		if out, err := run("new", name, "--shell=none", "--", "/bin/cat"); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	var two view
+	if err := query(&two, "api", "call", "-s", "two", "session.view"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REX_BLOCK", "block:11111111-1111-7111-8111-111111111111")
+	sent := filepath.Join(t.TempDir(), "sent")
+	p := lookFor(t, newTab(t, "one", rextest.StandIn(t, "nothing", sent)...), func(p Pane) bool { return p.PID > 0 })
+	var err error
+	for range 100 { // until it has drawn its prompt
+		if _, err = typedIn(p); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		t.Errorf("reading its prompt: %v", err)
+	}
+	if err := Type(p, "/proj 26", readPrompt); err != nil {
+		t.Errorf("typing: %v", err)
+	}
+
+	if out, err := run("api", "call", "-s", "one", "session.transfer_window", fmt.Sprintf(`{"window_id":%q,"to_session_id":%q}`, p.Tab, two.Session)); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	_, reads := typedIn(p)
+	for what, err := range map[string]error{"reading its prompt": reads, "typing": Type(p, "/proj 27", readPrompt), "focusing": Focus(p), "closing": CloseTab(p)} {
+		if !errors.Is(err, ErrMoved) {
+			t.Errorf("%s once it moved: %v, want %v", what, err, ErrMoved)
+		}
+	}
+	if err := CloseTab(lookFor(t, p.ID, func(p Pane) bool { return p.RexSession == two.Session })); err != nil {
+		t.Errorf("closing: %v", err)
+	}
+	if got, _ := os.ReadFile(sent); strings.TrimSpace(string(got)) != "/proj 26" {
+		t.Errorf("it was sent %q", got)
+	}
+}

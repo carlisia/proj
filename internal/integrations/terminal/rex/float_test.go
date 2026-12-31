@@ -3,6 +3,7 @@ package rex
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -212,6 +213,24 @@ func TestFloatAndHideNeedAView(t *testing.T) {
 	}
 	if err := Hide("Projects"); err == nil {
 		t.Error("Hide has no error")
+	}
+}
+
+// A pane that has closed has no tab to show a board over. The error says that, and where to run
+// the command, and not only that something was not found.
+func TestFloatAndHideSayThatTheirPaneHasClosed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\necho '{\"failed\":\"no such block (code=not_found)\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	const want = "the pane that this runs in has closed, so Rex has no tab to show the board over; run it in a pane of Rex (rex api: not found)"
+	if err := Float("Projects", []string{"proj"}, nil, nil); err == nil || err.Error() != want || !errors.Is(err, errNotFound) {
+		t.Errorf("Float: %v", err)
+	}
+	if err := Hide("Projects"); err == nil || err.Error() != want {
+		t.Errorf("Hide: %v", err)
 	}
 }
 

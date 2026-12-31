@@ -346,6 +346,47 @@ func TestCloseTabSaysHowToResume(t *testing.T) {
 	}
 }
 
+// A save ends with what Rex said once Rex did not answer ten looks in a row. Fewer are waited
+// out, and a look that works starts the count anew.
+func TestSaveEndsWhenRexStopsAnswering(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fails func(look int) bool
+		want  string
+	}{
+		"for good":          {func(look int) bool { return look > 1 }, "no answer from Rex to 10 looks in a row: the socket is gone"},
+		"nine looks, twice": {func(look int) bool { return look > 1 && look != 11 && look < 21 }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTalks(t)
+			s.answer = func(s *talks) {
+				s.hears(s.sent[0])
+				s.on.State = "working"
+				s.later[21] = func(s *talks) { s.writes(); s.ends() }
+			}
+			save := s.saver()
+			find, looks := save.find, 0
+			save.find = func() (map[string]sessions.OpenSession, error) {
+				found, err := find()
+				if len(s.sent) > 0 {
+					if looks++; tt.fails(looks) {
+						return nil, errors.New("the socket is gone")
+					}
+				}
+				return found, err
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			err := save.save(ctx, s.on, s.w.p)
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || err.Error() != tt.want) {
+				t.Errorf("the save says %v after %d looks, want %q", err, looks, tt.want)
+			}
+			if tt.want != "" && looks != 11 {
+				t.Errorf("the save ended after %d looks, want 11: one that worked and ten that did not", looks)
+			}
+		})
+	}
+}
+
 // While Rex does not answer, a save that is called off ends at once and leaves nothing behind it: the
 // session can be sent /proj again, and what Rex says later sends it nothing.
 func TestSaveIsCalledOffWhileRexHangs(t *testing.T) {

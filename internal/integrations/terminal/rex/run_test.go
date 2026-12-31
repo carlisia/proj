@@ -39,3 +39,19 @@ func TestRunThatLeavesAProcess(t *testing.T) {
 		t.Errorf("%q, %v", out, err)
 	}
 }
+
+// A new tab prints its note as text, line by line, whatever a folder or a file that the note
+// names is called.
+func TestOpenTabPrintsItsNoteAsText(t *testing.T) {
+	printed := filepath.Join(t.TempDir(), "printed")
+	// The made-up rex runs the command of the tab, as Rex does in the tab, and keeps what it prints.
+	rexThat(t, `while [ "$1" != -- ]; do shift; done; shift; "$@" >"`+printed+`" 2>&1; echo '{"block_ids":["p1"]}'`)
+	note := "Starting fresh.\nwork\x1b]0;title\a\x1b[31m/P-001\u009b2J \u202ex\r is gone."
+	if pane, err := OpenTab("a tab", t.TempDir(), note, []string{"/usr/bin/true"}); err != nil || pane != "p1" {
+		t.Fatalf("pane %q, %v", pane, err)
+	}
+	got, err := os.ReadFile(printed)
+	if want := "Starting fresh.\nwork]0;title[31m/P-0012J x is gone.\n\n"; err != nil || string(got) != want {
+		t.Errorf("the tab prints %q, %v; want %q", got, err, want)
+	}
+}

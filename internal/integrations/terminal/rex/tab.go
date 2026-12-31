@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	// ErrMoved is the error of CloseTab for a pane that is in another tab by now, of this Rex
-	// session or of another one.
+	// ErrMoved is the error of Focus, CloseTab, Prompt and Type for a pane that is in another Rex
+	// session by now, and of CloseTab for one that is in another tab of the same one.
 	ErrMoved = errors.New("it is in another tab now")
 
 	// ErrJoined is the error of CloseTab for a tab that has got another pane since the look.
@@ -27,14 +27,12 @@ var (
 // Nor does it when another program has the keys in the pane, as an editor does while the program is
 // stopped.
 func CloseTab(p Pane) error {
-	return talking(func(t *talk) error {
+	return leftTab(p, talkingTo(p.RexSession, func(t *talk) error {
 		// Rex answers for another session only once the talk is attached to it.
 		var attached struct {
 			View view `json:"view"`
 		}
-		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), &attached); errors.Is(err, errNotFound) {
-			return leftTab(p)
-		} else if err != nil {
+		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), &attached); err != nil {
 			return err
 		}
 		tab, panes := "", []string(nil)
@@ -55,7 +53,7 @@ func CloseTab(p Pane) error {
 		}
 		switch {
 		case tab == "":
-			return leftTab(p)
+			return errNotFound
 		case tab != p.Tab:
 			return ErrMoved
 		case len(p.Beside) == 0 && len(panes) > 0:
@@ -70,17 +68,17 @@ func CloseTab(p Pane) error {
 		if len(p.Beside) > 0 {
 			method, what = "block.close", map[string]any{"block_id": p.ID}
 		}
-		err := t.call(method, in(p.RexSession, what), nil)
-		if errors.Is(err, errNotFound) {
-			return ErrClosed
-		}
-		return err
-	})
+		return t.call(method, in(p.RexSession, what), nil)
+	}))
 }
 
-// leftTab returns why a pane is not in the tab that a look found it in.
-func leftTab(p Pane) error {
-	_, err := processOn(p.ID)
+// leftTab returns an error of a talk with the Rex session of a pane, or, where that did not find the
+// session or the pane, whether the pane has closed or is in another Rex session.
+func leftTab(p Pane, err error) error {
+	if !errors.Is(err, errNotFound) {
+		return err
+	}
+	_, err = processOn(p.ID)
 	switch {
 	case err == nil:
 		return ErrMoved
@@ -118,7 +116,7 @@ var errNoPrompt = errors.New("its prompt cannot be read")
 // Prompt has read find the prompt of a program on the end of its screen, which has its escape
 // sequences. It fails when read reports false, as for a screen without a prompt.
 func Prompt(p Pane, read func(screen string) (found bool)) error {
-	err := talking(func(t *talk) error {
+	return leftTab(p, talkingTo(p.RexSession, func(t *talk) error {
 		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
 			return err
 		}
@@ -127,11 +125,7 @@ func Prompt(p Pane, read func(screen string) (found bool)) error {
 			err = errNoPrompt
 		}
 		return err
-	})
-	if errors.Is(err, errNotFound) {
-		err = ErrClosed
-	}
-	return err
+	}))
 }
 
 // inFront reports whether a program, by its process ID, has the keys in a pane. It can run under a
@@ -207,7 +201,7 @@ func Type(p Pane, message string, read func(screen string) (typed string, takes 
 		return errors.New("what is to be typed there has a character that is a key")
 	}
 	mayBeLeft := false
-	err := talking(func(t *talk) error {
+	err := leftTab(p, talkingTo(p.RexSession, func(t *talk) error {
 		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
 			return err
 		}
@@ -261,11 +255,8 @@ func Type(p Pane, message string, read func(screen string) (typed string, takes 
 			return errors.New("something else was typed in its prompt")
 		}
 		return errors.New("its prompt does not show what was typed there")
-	})
-	if errors.Is(err, errNotFound) {
-		return ErrClosed
-	}
-	if err != nil && mayBeLeft {
+	}))
+	if err != nil && mayBeLeft && !errors.Is(err, ErrClosed) {
 		return fmt.Errorf("%w; look whether some of \"%s\" is left in its prompt", err, message)
 	}
 	return err

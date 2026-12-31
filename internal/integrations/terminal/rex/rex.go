@@ -350,10 +350,8 @@ func focused(p Pane, shown bool, err error) error {
 	switch {
 	case shown:
 		return unseen(p, err)
-	case errors.Is(err, errNotFound):
-		return ErrClosed
 	case err != nil:
-		return err
+		return leftTab(p, err)
 	}
 	return show(p)
 }
@@ -439,11 +437,14 @@ const tabShell = "/bin/sh"
 
 // OpenTab runs a command in a new tab and returns its pane's ID. The tab closes when it ends
 // well, and drops to a shell if not.
-// A note, if there is one, stands above what the command prints.
+// A note, if there is one, stands above what the command prints, as tabNote has it.
 func OpenTab(label, cwd, note string, command []string) (string, error) {
+	// Rex leaves what a program reported to the shell, which has the process ID that Rex knows it
+	// by, so the reports are cleared first.
 	args := []string{
 		"window", "new", tabLabel(label), "-c", cwd, "--json", "--",
-		tabShell, "-c", `[ -z "$1" ] || printf '%s\n\n' "$1"; shift; "$@" || exec "${SHELL:-/bin/sh}" -l`, "sh", note,
+		tabShell, "-c", `[ -z "$1" ] || printf '%s\n\n' "$1"; shift
+"$@" || { printf '\033]7501;state=clear\033\\'; exec "${SHELL:-/bin/sh}" -l; }`, "sh", tabNote(note),
 	}
 	var tab struct {
 		Panes []string `json:"block_ids"`
@@ -455,6 +456,16 @@ func OpenTab(label, cwd, note string, command []string) (string, error) {
 		return "", errors.New("rex window: the answer does not name the new tab's pane")
 	}
 	return tab.Panes[0], nil
+}
+
+// tabNote is a note as a tab prints it: its lines as text to show. A note can name a folder or a
+// file, and the tab's terminal would obey what such a name has.
+func tabNote(note string) string {
+	lines := strings.Split(note, "\n")
+	for i, line := range lines {
+		lines[i] = text.Shown(line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // maxLabel is how many characters Rex allows in a label.
@@ -579,7 +590,7 @@ func Float(label string, command []string, env map[string]string, shows func()) 
 func (t *talk) float(label string, command []string, env map[string]string, shows func()) error {
 	view, err := t.view()
 	if err != nil {
-		return err
+		return noPane(err)
 	}
 	var here *layer // the pane over the current tab, the one in front if a slow Rex made two
 	var ended bool  // whether its command has
@@ -724,7 +735,7 @@ func Hide(label string) error {
 	return talking(func(t *talk) error {
 		view, err := t.view()
 		if err != nil {
-			return err
+			return noPane(err)
 		}
 		for _, w := range view.Windows {
 			for _, l := range w.Layers {
@@ -737,8 +748,28 @@ func Hide(label string) error {
 	})
 }
 
+// noPane is the error of a view that Rex has none of, in words for the user: the pane that the
+// command runs for has closed, as that of a tmux which outlived it and is attached elsewhere.
+func noPane(err error) error {
+	if errors.Is(err, errNotFound) {
+		return fmt.Errorf("the pane that this runs in has closed, so Rex has no tab to show the board over; run it in a pane of Rex (%w)", err)
+	}
+	return err
+}
+
 // floatTurn waits for the turn to show or hide the floating pane with a label.
-func floatTurn(label string) (*os.File, error) { return lock.Named("float " + label) }
+//
+// Where the system refuses the file of the lock, as in a cache folder that cannot be written
+// to, there is no turn to wait for and the result is nil, which can be closed: the key is worth
+// more than the turn. Two presses at once can then make two panes, and the next one closes the
+// second.
+func floatTurn(label string) (*os.File, error) {
+	turn, err := lock.Named("float " + label)
+	if _, refused := errors.AsType[syscall.Errno](err); refused {
+		return nil, nil
+	}
+	return turn, err
+}
 
 // view is what a Rex session shows.
 type view struct {

@@ -276,6 +276,10 @@ if [ "$2" = session.select ]; then
 	echo select "$3" "$4" >>starts
 	exit 0
 fi
+if [ "$1" = block ]; then
+	echo process of "$4" >>starts
+	exit 3
+fi
 echo talk "$3" >>starts
 while read -r line; do
 	case $line in
@@ -322,6 +326,9 @@ done
 				want := strings.NewReplacer("talk", "talk "+call.in, "select", "select session_id=s1 window_id=w1").Replace(tt.starts)
 				if way == "Switch" && tt.closed != "" {
 					want += " talk s1" // it makes sure with a talk of the pane's own Rex session
+				}
+				if tt.closed != "" {
+					want += " process of p1" // which tells a pane that moved from one that closed
 				}
 				if got := strings.Join(strings.Fields(string(starts)), " "); got != want {
 					t.Errorf("%s started %q, want %q", way, got, want)
@@ -374,7 +381,7 @@ func TestFocusOnAServer(t *testing.T) {
 		}
 		for _, front := range at {
 			// The talk of a pane that is gone is no way to that of another session.
-			for _, here := range []string{front.ID, "block:01a2cafa-acf2-7c7b-a283-4fd046f1c969"} {
+			for _, here := range []string{front.ID, "block:11111111-1111-7111-8111-111111111111"} {
 				newTab(t, name, "/bin/cat")
 				was := os.Getenv("REX_BLOCK")
 				_ = os.Setenv("REX_BLOCK", here)
@@ -482,5 +489,34 @@ func TestMarkTabOnAServer(t *testing.T) {
 	}
 	if err := MarkTab(newTab(t, "one", "/bin/cat"), false); err != nil {
 		t.Error(err)
+	}
+}
+
+// A shell that takes the place of a program in its tab has the program's process ID there, and what
+// the program reported is not left to it.
+func TestOpenTabAfterAProgramThatFailed(t *testing.T) {
+	rextest.StartServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	if out, err := run("new", "one", "--shell=none", "--", "/bin/cat"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	fails := filepath.Join(t.TempDir(), "fails")
+	pane, err := OpenTab("a tab", t.TempDir(), "", []string{"/bin/sh", "-c", `printf '\033]7501;state=done:app=claude-code\033\\'; until [ -e "$0" ]; do sleep 0.1; done; exit 1`, fails})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookFor(t, pane, func(Pane) bool { return true })
+	if err := os.WriteFile(fails, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var found []Pane
+	for range 100 {
+		if found, err = Panes(claudeCode); err == nil && len(found) == 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, there := processOn(pane); err != nil || len(found) != 0 || there != nil {
+		t.Errorf("the look finds %+v, %v; want no pane with the program, and the tab still there: %v", found, err, there)
 	}
 }

@@ -339,7 +339,7 @@ func (c closing) gainsText(unsent func(sessions.OpenSession) (string, error)) st
 		return ""
 	}
 	switch text, err := unsent(c.was.open); {
-	case errors.Is(err, rex.ErrClosed):
+	case errors.Is(err, rex.ErrClosed), errors.Is(err, rex.ErrMoved): // which closing it says too
 		return ""
 	case err != nil && c.isRead:
 		return "does not show its prompt any more"
@@ -364,6 +364,11 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 		m.report(asked.name+" saves a checkpoint, and then its "+tab.what+" closes; "+closeKey+" calls that off", nil)
 	} else {
 		m.report("closing the "+tab.what+" of "+asked.name+"...", nil)
+		// Another session can have taken the project while the question was up, and its card resumes
+		// that one.
+		if i := slices.IndexFunc(m.sessions, func(s session) bool { return s.pane == was.pane }); i >= 0 {
+			was.project = m.sessions[i].project
+		}
 	}
 	m.closings = maps.Clone(m.closings)
 	if m.closings == nil {
@@ -456,8 +461,8 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 }
 
 // isGone reports whether the pane of a session is there no more, once closing it failed. It takes both
-// signs: a look does not have a pane that Claude Code has left, and Rex does not find one that went to
-// another Rex session where it was. known is false when neither can tell.
+// signs: a look does not have a pane that Claude Code has left, and one that a look missed is still
+// there for Rex. known is false when neither can tell.
 func isGone(was session, find func() lookedUp, unsent func(sessions.OpenSession) (string, error)) (gone, known bool) {
 	found := find()
 	for _, open := range found.sessions {
@@ -470,7 +475,7 @@ func isGone(was session, find func() lookedUp, unsent func(sessions.OpenSession)
 	}
 	_, err := unsent(was.open)
 	gone = errors.Is(err, rex.ErrClosed)
-	return gone, gone || err == nil || errors.Is(err, rex.ErrAway)
+	return gone, gone || err == nil || errors.Is(err, rex.ErrAway) || errors.Is(err, rex.ErrMoved)
 }
 
 // closed takes the row of a tab that closed off the board, without waiting for the next look. A

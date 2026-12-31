@@ -358,6 +358,7 @@ func TestCloseKeepsUnsentText(t *testing.T) {
 		"readable only now":       {blind: away, now: "and", stays: "has unsent text in its prompt now"},
 		"not readable any more":   {after: away, stays: "does not show its prompt any more"},
 		"closed since":            {after: rex.ErrClosed},
+		"moved since":             {after: rex.ErrMoved}, // CloseTab says so
 	} {
 		for tab, title := range map[string]string{"A1": "P-002 Bread", "C1": "seed list"} {
 			board, r := closeBoard(t)
@@ -644,7 +645,8 @@ func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
 		"it closed":                            {leaves, rex.ErrClosed, false, closed},
 		"it did not":                           {func(*rexTabs) {}, nil, false, stays},
 		"Claude Code left the pane":            {leaves, rex.ErrAway, false, stays},
-		"the pane is in another Rex session":   {func(*rexTabs) {}, rex.ErrClosed, false, stays},
+		"the pane is in another Rex session":   {func(*rexTabs) {}, rex.ErrMoved, false, stays},
+		"it is there, and Claude Code left it": {leaves, rex.ErrMoved, false, stays},
 		"a look fails too":                     {leaves, rex.ErrClosed, true, nobodyKnows},
 		"Rex does not answer for the pane":     {leaves, errors.New("no answer"), false, nobodyKnows},
 		"the session went on in another place": {elsewhere, rex.ErrAway, false, stays},
@@ -722,5 +724,27 @@ func TestNoQuestionForASessionThatIsStopped(t *testing.T) {
 		if pid != 0 && (overKeys(t, m) != refuses || !m.failed) {
 			t.Errorf("%s: the board says %q", name, overKeys(t, m))
 		}
+	}
+}
+
+// Another session takes the project of a tab while its question is up. The card resumes that one from
+// then on, so what the board says after closing the tab has the command for the session that was in it.
+func TestCloseAfterAnotherSessionTookTheProject(t *testing.T) {
+	m, r := closeBoard(t)
+	r.fresh, r.resume = true, "claude --resume s2"
+	m = press(onTab(t, m, "A1"), closeKey)
+	linked := slices.Clone(m.all)
+	for i := range linked {
+		if linked[i].Name == "P-002 Bread" {
+			linked[i].Session = "s3"
+		}
+	}
+	next, cmd := update(m, projectsMsg{projects: linked, edits: m.edits}).press(openKey)
+	if cmd == nil {
+		t.Fatalf("the tab does not close, and the board says %q", next.message)
+	}
+	next = update(next, cmd())
+	if !slices.Equal(r.closed, []string{"a1"}) || !strings.HasSuffix(next.message, "to resume its session:\n"+r.resume) {
+		t.Errorf("closed %v, and the board says %q", r.closed, next.message)
 	}
 }

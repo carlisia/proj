@@ -97,6 +97,10 @@ func fakeRex(args []string, out io.Writer) int {
 			return 3
 		}
 		answer = map[string]any{"child": map[string]string{"argv0": string(shell)}}
+	case strings.HasPrefix(line, "block call "):
+		if _, err := os.Stat(filepath.Join(dir, "closed")); err == nil {
+			return 3
+		}
 	case strings.Contains(line, "session.focus_block"):
 		if _, err := os.Stat(filepath.Join(dir, "closed")); err == nil {
 			return 3
