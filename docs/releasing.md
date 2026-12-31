@@ -34,4 +34,7 @@ The `release` workflow runs the checks on the tag, then [GoReleaser](https://gor
 - **Never move a published tag:** the Go module proxy keeps the first commit it saw for a version. Fix a bad release with a new one.
 - **Licenses:** each archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt`, which `scripts/notices.sh` writes from the modules in the build. A module without a license file stops the release.
 
+- **GoReleaser:** the `check` and `release` workflows name the same exact version, so a release is built by what the checks ran. Raise it in both at once, after `goreleaser check` and a build of the archives with that version.
+- **Dependencies with a known hole:** the `vulnerabilities` workflow looks for one every Monday with `govulncheck`, and fails when rex-proj calls code that has one. It changes nothing: raise the dependency, or the Go version in `go.mod`, by hand.
+
 To build the archives in `dist/` without publishing: `goreleaser release --snapshot --clean`.

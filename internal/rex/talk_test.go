@@ -93,7 +93,7 @@ func TestTalkOnAServer(t *testing.T) {
 			t.Fatalf("the floating panes are %q, want one that is %q", got, want)
 		}
 	}
-	gone := layer{ID: "layer:01a2b851-5a46-7f1b-a608-903953edc018"}
+	gone := layer{ID: "layer:11111111-1111-7111-8111-111111111111"}
 	if err := talking(func(t *talk) error { return t.hide(gone) }); !errors.Is(err, errNotFound) {
 		t.Errorf("a layer that is gone: %v", err)
 	}
