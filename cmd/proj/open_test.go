@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 func TestOpenFailsWhenItCannotLook(t *testing.T) {
@@ -90,7 +91,7 @@ exec "`+filepath.Join(os.Getenv("PATH"), "rex")+`" "$@"
 	})
 	start := func() chan error {
 		ended := make(chan error, 1)
-		runs.Go(func() { ended <- open(io.Discard, w.p, fresh) })
+		runs.Go(func() { ended <- open(io.Discard, rex.OpenSessions, w.p, fresh) })
 		return ended
 	}
 	until := func(what string, done func() bool) {
@@ -348,7 +349,7 @@ func TestFreshSaysHowToGoBack(t *testing.T) {
 			cmd.SetOut(out)
 			return cmd.Execute()
 		},
-		"the board": func(w *world, out io.Writer) error { return open(out, w.p, true) },
+		"the board": func(w *world, out io.Writer) error { return open(out, rex.OpenSessions, w.p, true) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -389,7 +390,7 @@ func TestFreshNamesNoWayBackWithoutOne(t *testing.T) {
 		w := newWorld(t)
 		w.write(filepath.Join(w.p.Dir, "README.md"), readme)
 		var out strings.Builder
-		if err := open(&out, w.load(w.p.Dir), true); err != nil || strings.Contains(out.String()+w.read("note"), "go back") {
+		if err := open(&out, rex.OpenSessions, w.load(w.p.Dir), true); err != nil || strings.Contains(out.String()+w.read("note"), "go back") {
 			t.Errorf("%s: %v, out = %q, note = %q", name, err, out.String(), w.read("note"))
 		}
 	}
@@ -400,7 +401,7 @@ func TestFreshNamesNoWayBackWithoutOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	if err := open(&out, w.load(w.p.Dir), true); err != nil || len(w.tabs()) != 1 || strings.Contains(out.String(), "go back") {
+	if err := open(&out, rex.OpenSessions, w.load(w.p.Dir), true); err != nil || len(w.tabs()) != 1 || strings.Contains(out.String(), "go back") {
 		t.Errorf("again: %v, out = %q, tabs = %q", err, out.String(), w.tabs())
 	}
 }
@@ -427,7 +428,7 @@ func TestTheWayBackNamesTheProject(t *testing.T) {
 			}
 			w.write(filepath.Join(folder, "README.md"), readme)
 			var out strings.Builder
-			if err := open(&out, w.load(from), true); err != nil {
+			if err := open(&out, rex.OpenSessions, w.load(from), true); err != nil {
 				t.Fatalf("%s: %v", from, err)
 			}
 			args := namedBack(t, out.String())
@@ -458,7 +459,7 @@ func TestNewTabSaysWhyItIsAnotherSession(t *testing.T) {
 			w := newWorld(t)
 			w.write(filepath.Join(w.p.Dir, "README.md"), c.readme)
 			var out strings.Builder
-			if err := open(&out, w.p, false); err != nil {
+			if err := open(&out, rex.OpenSessions, w.p, false); err != nil {
 				t.Fatal(err)
 			}
 			note, err := os.ReadFile(filepath.Join(w.fake, "note"))
@@ -529,13 +530,13 @@ func TestOpenOnASecondComputer(t *testing.T) {
 	first := os.Getenv("CLAUDE_CONFIG_DIR")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	var out strings.Builder
-	if err := open(&out, w.p, false); err != nil || !strings.Contains(out.String(), "session "+old+" has no transcript here; it still opens where it has one.") {
+	if err := open(&out, rex.OpenSessions, w.p, false); err != nil || !strings.Contains(out.String(), "session "+old+" has no transcript here; it still opens where it has one.") {
 		t.Errorf("on the second: %v, %q", err, out.String())
 	}
 	w.later()
 	t.Setenv("CLAUDE_CONFIG_DIR", first)
 	out.Reset()
-	if err := open(&out, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "has no transcript here.") {
+	if err := open(&out, rex.OpenSessions, w.load(w.p.Dir), false); err != nil || !strings.Contains(out.String(), "has no transcript here.") {
 		t.Errorf("back on the first: %v, %q", err, out.String())
 	}
 	if tabs := w.tabs(); len(tabs) != 2 || !strings.HasSuffix(tabs[1], " "+old) {

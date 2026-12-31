@@ -115,7 +115,7 @@ func boardCmd() *cobra.Command {
 				}
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
-					err := open(&out, p, fresh)
+					err := open(&out, watcher.OpenSessions, p, fresh)
 					if err != nil {
 						return "", onBoard(err)
 					}
@@ -130,7 +130,7 @@ func boardCmd() *cobra.Command {
 				return late
 			}
 			watcher.Close()
-			return open(cmd.OutOrStdout(), choice.Project, choice.Fresh)
+			return open(cmd.OutOrStdout(), rex.OpenSessions, choice.Project, choice.Fresh)
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a session or a project")

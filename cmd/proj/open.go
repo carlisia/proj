@@ -53,14 +53,17 @@ func openCmd() *cobra.Command {
 					return err
 				}
 			}
-			return open(cmd.OutOrStdout(), p, fresh)
+			return open(cmd.OutOrStdout(), rex.OpenSessions, p, fresh)
 		},
 	}
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "start a fresh session, which reads the checkpoint first if there is one")
 	return cmd
 }
 
-func open(out io.Writer, p project.Project, fresh bool) error {
+// look returns the sessions that are open in Rex, as rex.OpenSessions does.
+type look func() (map[string]rex.OpenSession, error)
+
+func open(out io.Writer, look look, p project.Project, fresh bool) error {
 	if p.Dir != "" {
 		// The board can hold a project as it was some seconds ago.
 		if now, ok := p.Renamed(); ok {
@@ -82,7 +85,7 @@ func open(out io.Writer, p project.Project, fresh bool) error {
 	if fresh {
 		return startFresh(out, p, "")
 	}
-	return resume(out, p)
+	return resume(out, look, p)
 }
 
 // switchToStarting switches to the tab that a project was opened in a moment ago, if Claude
@@ -121,7 +124,7 @@ func switchToStarting(out io.Writer, p project.Project, fresh bool) (bool, error
 // freshNote marks the pane of a fresh session in the note of a claim.
 const freshNote = "fresh "
 
-func resume(out io.Writer, p project.Project) error {
+func resume(out io.Writer, look look, p project.Project) error {
 	if p.Session == "" {
 		// Any other folder, such as a repository, gets no session and no frontmatter unasked.
 		if !p.Numbered() {
@@ -133,9 +136,9 @@ func resume(out io.Writer, p project.Project) error {
 		fmt.Fprintln(out, "(its first recorded session)")
 		return nil
 	}
-	err := resumeSession(out, p, p.Session, "")
+	err := resumeSession(out, look, p, p.Session, "")
 	if errors.Is(err, claude.ErrNoTranscript) && p.Previous != "" {
-		err = resumeSession(out, p, p.Previous,
+		err = resumeSession(out, look, p, p.Previous,
 			fmt.Sprintf("This is the session before %s, which has no transcript here.", p.Session))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) && p.Numbered() {
@@ -150,25 +153,19 @@ func resume(out io.Writer, p project.Project) error {
 
 // resumeSession switches to a session's tab, or resumes the session when it has none. The note
 // is for launch.
-func resumeSession(out io.Writer, p project.Project, session, note string) error {
+func resumeSession(out io.Writer, look look, p project.Project, session, note string) error {
 	if rex.Available() {
-		sessions, err := rex.OpenSessions()
-		if err != nil {
-			return fmt.Errorf("cannot tell whether the session is open: %w", err)
+		open, err := rex.Switch(look, session)
+		if open && err == nil {
+			fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
+			if note != "" {
+				fmt.Fprintln(out, note)
+			}
+			return nil
 		}
-		if on, open := sessions[session]; open {
-			err := rex.Focus(on)
-			if err == nil {
-				fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
-				if note != "" {
-					fmt.Fprintln(out, note)
-				}
-				return nil
-			}
-			// A tab that closed since Rex listed it leaves the session as one that is not open.
-			if !errors.Is(err, rex.ErrClosed) {
-				return err
-			}
+		// A tab that closed since Rex listed it leaves the session as one that is not open.
+		if err != nil && !errors.Is(err, rex.ErrClosed) {
+			return err
 		}
 	}
 	cwd, err := claude.SessionDir(session)

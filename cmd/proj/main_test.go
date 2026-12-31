@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/rex"
 )
 
 const old = "11111111-1111-1111-1111-111111111111"
@@ -90,21 +91,40 @@ func fakeRex(args []string, out io.Writer) int {
 		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {
 			answer = map[string]any{"sessions": 0}
 		}
-	case strings.HasPrefix(line, "block call -s tab"):
+	case strings.HasPrefix(line, "block call -s tab"), strings.HasPrefix(line, "api call -s tab") && strings.Contains(line, "block.method"):
 		shell, err := os.ReadFile(filepath.Join(dir, "tab"))
 		if err != nil {
 			return 3
 		}
 		answer = map[string]any{"child": map[string]string{"argv0": string(shell)}}
-	case strings.HasPrefix(line, "block inspect"):
-		answer = map[string]any{"session_id": "s1", "block": map[string]string{"window_id": "w-" + args[2]}}
-	case strings.HasPrefix(line, "whoami"):
-		answer = map[string]any{"session_id": "s1"}
-	case strings.HasPrefix(line, "focus -s s1 "):
+	case strings.Contains(line, "session.focus_block"):
 		if _, err := os.Stat(filepath.Join(dir, "closed")); err == nil {
 			return 3
 		}
-		set("active", "w-"+args[3])
+		var on struct {
+			Pane string `json:"block_id"`
+		}
+		if json.Unmarshal([]byte(args[len(args)-1]), &on) != nil {
+			return 1
+		}
+		set("active", "w-"+on.Pane)
+	case strings.Contains(line, "client.list"):
+		if _, err := os.Stat(filepath.Join(dir, "no app")); err != nil {
+			answer = map[string]any{"clients": []any{map[string]string{"client_id": "app", "connection_state": "connected"}}}
+		}
+	case strings.Contains(line, "client.perform"):
+		var ask struct {
+			Action string
+			Args   struct {
+				Session string `json:"session_id"`
+				Window  string `json:"window_id"`
+			}
+		}
+		if json.Unmarshal([]byte(args[len(args)-1]), &ask) != nil || ask.Action != "session.select" || ask.Args.Session != "s1" {
+			return 1
+		}
+		set("active", ask.Args.Window)
+		set("screen", ask.Args.Window)
 	case strings.HasPrefix(line, "do session.select"):
 		if _, err := os.Stat(filepath.Join(dir, "no app")); err == nil {
 			return 3
@@ -125,12 +145,16 @@ func fakeRex(args []string, out io.Writer) int {
 		fmt.Fprintln(f, args[4], args[at+2])
 		set("note", args[at-1])
 	case strings.Contains(line, "session.view"):
-		layers := []any{}
+		layers := []any{map[string]any{"kind": "tiled", "blocks": []any{map[string]string{"block_id": os.Getenv("REX_BLOCK")}}}}
 		for _, id := range names("layers") {
 			state, _ := os.ReadFile(filepath.Join(dir, "layers", id))
 			layers = append(layers, map[string]any{"layer_id": id, "kind": "floating", "state": string(state), "blocks": []any{map[string]string{"block_id": "pane-" + id, "label": "Projects"}}})
 		}
-		answer = map[string]any{"session_id": "s1", "active_window_id": "w", "windows": []any{map[string]any{"window_id": "w", "layers": layers}}}
+		windows := []any{map[string]any{"window_id": "w", "layers": layers}}
+		if id := args[3]; strings.HasPrefix(id, "tab") {
+			windows = append(windows, map[string]any{"window_id": "w-" + id, "layers": []any{map[string]any{"blocks": []any{map[string]string{"block_id": id}}}}})
+		}
+		answer = map[string]any{"session_id": "s1", "active_window_id": "w", "windows": windows}
 	case strings.Contains(line, "session.new_layer"):
 		set(filepath.Join("layers", fmt.Sprint(os.Getpid())), "")
 		set("floated", args[len(args)-1])
@@ -208,7 +232,7 @@ func (w *world) load(dir string) project.Project {
 // open opens a project. When that succeeds, the app has to show the tab with the focus.
 func (w *world) open(p project.Project, fresh bool) error {
 	w.t.Helper()
-	err := open(io.Discard, p, fresh)
+	err := open(io.Discard, rex.OpenSessions, p, fresh)
 	_, noApp := os.Stat(filepath.Join(w.fake, "no app"))
 	if active := w.read("active"); err == nil && noApp != nil && (active == "" || w.read("screen") != active) {
 		w.t.Errorf("the app shows %q while %q has the focus", w.read("screen"), active)

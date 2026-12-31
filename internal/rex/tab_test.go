@@ -151,7 +151,7 @@ func TestCloseTabOnAServer(t *testing.T) {
 	t.Setenv("REX_BLOCK", board)
 	any := func(OpenSession) bool { return true }
 	isThere := func(pane string) bool {
-		_, err := find(pane)
+		_, err := processOn(pane)
 		return !errors.Is(err, errNotFound)
 	}
 	closed := func(what string, p OpenSession) {
@@ -253,9 +253,6 @@ func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
 		if out, err := run("api", "call", "-s", "one", method, input); err != nil {
 			t.Fatalf("%s: %v: %s", method, err, out)
 		}
-	}
-	if at, err := find(two.Windows[0].Layers[0].Blocks[0].ID); err != nil || at.RexSession != two.Session || at.Here {
-		t.Errorf("a pane of another Rex session: %+v, %v", at, err)
 	}
 	any := func(OpenSession) bool { return true }
 	for _, tt := range []struct {

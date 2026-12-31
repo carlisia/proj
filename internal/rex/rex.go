@@ -375,21 +375,116 @@ func given(label, pane string) string {
 // Focus brings a session's pane to the front of its Rex session, and shows its tab in the Rex
 // app, even when that Rex session is not the one on screen.
 func Focus(p OpenSession) error {
-	if _, err := run("focus", "-s", p.RexSession, p.Pane); errors.Is(err, errNotFound) {
+	shown := false
+	err := talkingTo(p.RexSession, func(t *talk) (err error) {
+		shown, err = t.focus(p)
+		return err
+	})
+	return focused(p, shown, err)
+}
+
+// Switch is Focus on the pane of a Claude Code session that a look finds. It reports false when the
+// look does not find that session. look is OpenSessions, or that of a Watcher. The talk starts beside
+// it, because each of them takes most of its time to start a rex command.
+func Switch(look func() (map[string]OpenSession, error), session string) (open bool, err error) {
+	var all map[string]OpenSession
+	var failed error
+	looked := make(chan struct{})
+	go func() {
+		defer close(looked)
+		all, failed = look()
+	}()
+	shown := false
+	err = talking(func(t *talk) (err error) {
+		<-looked
+		p, open := all[session]
+		if !open {
+			return nil
+		}
+		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
+			return err
+		}
+		shown, err = t.focus(p)
+		return err
+	})
+	<-looked // a talk that never started did not wait for it
+	p, open := all[session]
+	switch {
+	case failed != nil:
+		return false, fmt.Errorf("cannot tell whether the session is open: %w", failed)
+	case !open:
+		return false, nil
+	case shown:
+		return true, unseen(p, err)
+	case errors.Is(err, errNotFound):
+		return true, Focus(p) // the talk needs the pane that proj runs in too, and Focus does not
+	case err != nil:
+		return true, err
+	}
+	return true, show(p)
+}
+
+// focus is Focus for a talk that is attached to the pane's Rex session. shown is as in shows.
+func (t *talk) focus(p OpenSession) (shown bool, err error) {
+	if err := t.call("session.focus_block", in(p.RexSession, map[string]any{"block_id": p.Pane}), nil); err != nil {
+		return false, err
+	}
+	return t.shows(p)
+}
+
+// focused does what is left of Focus after the focus of a talk.
+func focused(p OpenSession, shown bool, err error) error {
+	switch {
+	case shown:
+		return unseen(p, err)
+	case errors.Is(err, errNotFound):
 		return ErrClosed
-	} else if err != nil {
+	case err != nil:
 		return err
 	}
 	return show(p)
 }
 
+// shows is show without a rex command of its own, where nothing is left to choose or to explain: a
+// single app, which does it. It reports whether the app is done with, and leaves any other case to
+// show. An app that is slow to answer may still do it later, so it is not asked again.
+func (t *talk) shows(p OpenSession) (done bool, err error) {
+	var apps struct {
+		Clients []struct {
+			ID    string `json:"client_id"`
+			State string `json:"connection_state"`
+		} `json:"clients"`
+	}
+	if os.Getenv("REX_CLIENT") != "" || t.call("client.list", map[string]any{"kinds": []string{"app"}}, &apps) != nil ||
+		len(apps.Clients) != 1 || apps.Clients[0].State == "lost" {
+		return false, nil
+	}
+	err = t.call("client.perform", map[string]any{
+		"client_id": apps.Clients[0].ID, "action": "session.select", "origin": "cli",
+		"args": map[string]any{"session_id": p.RexSession, "window_id": p.Tab},
+	}, nil)
+	if err == nil || strings.Contains(err.Error(), "code=timeout") || errors.Is(err, errSilent) {
+		return true, err
+	}
+	return false, nil
+}
+
 // Show shows the tab of a pane that OpenTab made in the Rex app.
 func Show(id string) error {
-	p, err := find(id)
-	if errors.Is(err, errNotFound) {
+	var p OpenSession
+	shown := false
+	err := talkingTo(id, func(t *talk) (err error) {
+		if p, err = t.find(id); err == nil {
+			shown, err = t.shows(p)
+		}
+		return err
+	})
+	switch {
+	case shown:
+		return unseen(p, err)
+	case errors.Is(err, errNotFound):
 		return errors.New("the tab has closed again")
-	}
-	if err != nil {
+	case err != nil:
 		return err
 	}
 	return show(p)
@@ -398,6 +493,11 @@ func Show(id string) error {
 func show(p OpenSession) error {
 	// The app can stay on another tab when only the server changes tabs.
 	_, err := run("do", "session.select", "session_id="+p.RexSession, "window_id="+p.Tab)
+	return unseen(p, err)
+}
+
+// unseen is the error of show for that of the question to the app.
+func unseen(p OpenSession, err error) error {
 	switch {
 	case err == nil:
 		return nil
@@ -458,22 +558,32 @@ func tabLabel(name string) string {
 // FocusRunning brings a pane that OpenTab made to the front, if its command still runs. It
 // reports false when the command or the pane is gone.
 func FocusRunning(id string) (bool, error) {
-	on, err := processOn(id)
+	var at OpenSession
+	runs, shown := false, false
+	err := talkingTo(id, func(t *talk) error {
+		on, err := t.process("", id)
+		switch {
+		case err != nil:
+			return err
+		case on.Child == nil && on.Exit == nil:
+			return errors.New("rex api: the answer does not say what runs in the tab")
+		case on.Child == nil || on.Child.Name != tabShell:
+			return nil
+		}
+		if at, err = t.find(id); err != nil {
+			return err
+		}
+		runs = true
+		shown, err = t.focus(at)
+		return err
+	})
 	switch {
+	case runs:
+		return true, focused(at, shown, err)
 	case errors.Is(err, errNotFound):
 		return false, nil
-	case err != nil:
-		return false, err
-	case on.Child == nil && on.Exit == nil:
-		return false, errors.New("rex block: the answer does not say what runs in the tab")
-	case on.Child == nil || on.Child.Name != tabShell:
-		return false, nil
 	}
-	at, err := find(id)
-	if err != nil {
-		return false, err
-	}
-	return true, Focus(at)
+	return false, err
 }
 
 // process is what Rex says about the command of a pane: the one that runs, or how it ended where
@@ -499,24 +609,27 @@ func processOn(id string) (on process, err error) {
 	return on, err
 }
 
-// find returns where a pane is, in any Rex session, and nothing of the session on it.
-func find(id string) (OpenSession, error) {
-	var pane struct {
-		Session string `json:"session_id"`
-		Block   struct {
-			Window string `json:"window_id"`
-		} `json:"block"`
-	}
-	var here struct {
-		Session string `json:"session_id"`
-	}
-	asked := make(chan error, 1)
-	go func() { asked <- query(&here, "whoami", "--json") }()
-	err := query(&pane, "block", "inspect", id, "-s", id, "--json")
-	if err := cmp.Or(err, <-asked); err != nil {
+// find returns where a pane is, for a talk with its Rex session, and nothing of the session on it.
+func (t *talk) find(id string) (OpenSession, error) {
+	var v view
+	if err := t.call("session.view", map[string]any{}, &v); err != nil {
 		return OpenSession{}, err
 	}
-	return OpenSession{Pane: id, RexSession: pane.Session, Tab: pane.Block.Window, Here: pane.Session == here.Session}, nil
+	at := OpenSession{Pane: id, RexSession: v.Session}
+	for _, w := range v.Windows {
+		for _, l := range w.Layers {
+			for _, b := range l.Blocks {
+				if b.ID == id {
+					at.Tab = w.ID
+				}
+				at.Here = at.Here || b.ID == os.Getenv("REX_BLOCK")
+			}
+		}
+	}
+	if at.Tab == "" {
+		return OpenSession{}, fmt.Errorf("rex api: %w", errNotFound)
+	}
+	return at, nil
 }
 
 // sigwinch is SIGWINCH on macOS. The package is built for a browser too, where syscall

@@ -13,19 +13,21 @@ import (
 	"time"
 )
 
-// talk is one rex command that calls methods of Rex's API, one after another, on the current Rex
-// session or on the one that the input of a call names, because starting the rex command takes longer than all of their answers.
+// talk is one rex command that calls methods of Rex's API, one after another, on the Rex session
+// that it was started for or on the one that the input of a call names, because starting the rex
+// command takes longer than all of their answers.
 type talk struct {
 	ask     *json.Encoder
 	answers *json.Decoder
 }
 
 // calling is the script of a talk: each line that it is sent names a method, and it answers with
-// what the method returned, or how it failed.
+// what the method returned, or how it failed. The methods for clients take no Rex session, or go by
+// one to leave clients out.
 const calling = `
 for line in io.lines() do
   local ask = rex.json.decode(line)
-  ask.input.session_id = ask.input.session_id or rex.session_id
+  if not ask.method:find("^client%.") then ask.input.session_id = ask.input.session_id or rex.session_id end
   local found, err = rex.call(ask.method, ask.input)
   io.write(rex.json.encode(err and {failed = err} or {found = found}), "\n")
   io.stdout:flush()
@@ -64,11 +66,15 @@ func (t *talk) call(method string, input map[string]any, into any) error {
 	return nil
 }
 
-// talking starts a talk for a function, and ends it at callLimit or once the function returns.
-func talking(does func(*talk) error) error {
+// talking starts a talk with the current Rex session for a function, and ends it at callLimit or
+// once the function returns.
+func talking(does func(*talk) error) error { return talkingTo(os.Getenv("REX_BLOCK"), does) }
+
+// talkingTo is talking with another Rex session, by its ID or that of a pane in it.
+func talkingTo(session string, does func(*talk) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "rex", "do", "-s", os.Getenv("REX_BLOCK"), "-e", calling)
+	cmd := exec.CommandContext(ctx, "rex", "do", "-s", session, "-e", calling)
 	cmd.WaitDelay = time.Second
 	var said bytes.Buffer
 	cmd.Stderr = &said

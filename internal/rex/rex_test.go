@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -470,32 +471,176 @@ func TestOpenTabWithAnyName(t *testing.T) {
 	}
 }
 
-// Two commands say where a new tab is, and neither needs the other's answer: each waits here until
-// the other one runs.
-func TestFindAsksSideBySide(t *testing.T) {
-	dir := t.TempDir()
-	script := `#!/bin/sh
+// One rex command brings a pane to the front and has the app show its tab. Another one picks among
+// several apps, and gives the reason of an app that does not do it. An app that may still do it is
+// not asked again.
+func TestFocusStartsOneCommand(t *testing.T) {
+	p1 := OpenSession{Pane: "p1", RexSession: "s1", Tab: "w1", Here: true}
+	const app = `{"client_id":"a1","connection_state":"connected"}`
+	const failed = `{"failed":"stream response \"control-4\" failed: %s"}`
+	for name, tt := range map[string]struct {
+		apps, answer, client, closed string
+		starts, err                  string
+	}{
+		"an app":                {apps: app, starts: "talk"},
+		"no app":                {starts: "talk select"},
+		"two apps":              {apps: app + "," + app, starts: "talk select"},
+		"an app that is lost":   {apps: `{"client_id":"a1","connection_state":"lost"}`, starts: "talk select"},
+		"an app of the user's":  {apps: app, client: "a2", starts: "talk select"},
+		"an app that refuses":   {apps: app, answer: fmt.Sprintf(failed, "off (status=403 code=refused)"), starts: "talk select"},
+		"an app that is slow":   {apps: app, answer: fmt.Sprintf(failed, "slow (status=504 code=timeout)"), starts: "talk", err: "the tab is focused, but the Rex app may still show another tab: rex api: Error:"},
+		"a pane that is closed": {apps: app, closed: `{"failed":"gone (status=404 code=not_found)"}`, starts: "talk", err: "closed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			script := `#!/bin/sh
 cd "` + dir + `" || exit
-case $1 in block) mine=block other=whoami ;; *) mine=whoami other=block ;; esac
-echo >"$mine"
-tries=0
-until [ -e "$other" ]; do
-	tries=$((tries + 1))
-	[ $tries -lt 200 ] || { echo "Error: $mine ran alone" >&2; exit 1; }
-	sleep 0.01
+if [ "$2" = session.select ]; then
+	echo select "$3" "$4" >>starts
+	exit 0
+fi
+echo talk "$3" >>starts
+while read -r line; do
+	case $line in
+	*'"process"'*) echo '{"found":{"child":{"argv0":"` + tabShell + `"}}}' ;;
+	*session.attach*) echo '{"found":{}}' ;;
+	*session.view*) echo '{"found":{"session_id":"s1","windows":[{"window_id":"w1","layers":[{"blocks":[{"block_id":"p1"},{"block_id":"here"}]}]}]}}' ;;
+	*'"p1"'*session.focus_block*) echo '` + cmp.Or(tt.closed, `{"found":{}}`) + `' ;;
+	*'["app"]'*client.list*) echo '{"found":{"clients":[` + tt.apps + `]}}' ;;
+	*'"session_id":"s1","window_id":"w1"'*'"a1"'*client.perform*) printf '%s\n' '` + cmp.Or(tt.answer, `{"found":{}}`) + `' ;;
+	*) echo "{\"failed\":\"not expected\"}" ;;
+	esac
 done
-case $1 in
-block) echo '{"session_id":"s1","block":{"window_id":"w1"}}' ;;
-*) echo '{"session_id":"s1"}' ;;
-esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+			if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("REX_BLOCK", "here")
+			t.Setenv("REX_CLIENT", tt.client)
+			for way, call := range map[string]struct {
+				do func() error
+				in string
+			}{
+				"Focus": {func() error { return Focus(p1) }, "s1"},
+				"Switch": {func() error {
+					open, err := Switch(func() (map[string]OpenSession, error) { return map[string]OpenSession{"id1": p1}, nil }, "id1")
+					if !open {
+						t.Error("Switch did not find the session")
+					}
+					return err
+				}, "here"},
+				"Show":         {func() error { return Show("p1") }, "p1"},
+				"FocusRunning": {func() error { _, err := FocusRunning("p1"); return err }, "p1"},
+			} {
+				if way == "Show" && tt.closed != "" {
+					continue // it gives the focus to nothing
+				}
+				_ = os.Remove(filepath.Join(dir, "starts"))
+				err := call.do()
+				if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
+					t.Errorf("%s: got %v, want %q", way, err, tt.err)
+				}
+				starts, _ := os.ReadFile(filepath.Join(dir, "starts"))
+				want := strings.NewReplacer("talk", "talk "+call.in, "select", "select session_id=s1 window_id=w1").Replace(tt.starts)
+				if way == "Switch" && tt.closed != "" {
+					want += " talk s1" // it makes sure with a talk of the pane's own Rex session
+				}
+				if got := strings.Join(strings.Fields(string(starts)), " "); got != want {
+					t.Errorf("%s started %q, want %q", way, got, want)
+				}
+			}
+		})
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	got, err := find("p1")
-	if want := (OpenSession{Pane: "p1", RexSession: "s1", Tab: "w1", Here: true}); err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v, %v; want %+v", got, err, want)
+}
+
+// Switch says why it cannot look, and leaves a session that is not open alone.
+func TestSwitchWithoutTheSession(t *testing.T) {
+	startServer(t)
+	why := errors.New("no server")
+	if open, err := Switch(func() (map[string]OpenSession, error) { return nil, why }, "id"); open || !errors.Is(err, why) || !strings.Contains(err.Error(), "cannot tell whether the session is open") {
+		t.Errorf("a look that fails: %v, %v", open, err)
+	}
+	if open, err := Switch(func() (map[string]OpenSession, error) { return nil, nil }, "id"); open || err != nil {
+		t.Errorf("a session that is not open: %v, %v", open, err)
+	}
+}
+
+// The calls themselves, against a real server without an app, for tabs in this Rex session and in
+// another one.
+func TestFocusOnAServer(t *testing.T) {
+	startServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	active := func(session string) string {
+		t.Helper()
+		var v view
+		if err := query(&v, "api", "call", "-s", session, "session.view"); err != nil {
+			t.Fatal(err)
+		}
+		return v.Active
+	}
+	at := map[string]OpenSession{}
+	for _, name := range []string{"one", "two"} {
+		if out, err := run("new", name, "--shell=none", "--", "/bin/cat"); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		first := newTab(t, name, tabShell, "-c", "exec sleep 600", tabShell)
+		if name == "one" {
+			t.Setenv("REX_BLOCK", first)
+		}
+		if err := talkingTo(first, func(tk *talk) (err error) { at[name], err = tk.find(first); return err }); err != nil {
+			t.Fatal(err)
+		}
+		if at[name].Here != (name == "one") || at[name].Tab != active(name) {
+			t.Errorf("%s: got %+v, with tab %s in front", name, at[name], active(name))
+		}
+		newTab(t, name, "/bin/cat")
+	}
+	for name, p := range at {
+		if p.Tab == active(name) {
+			t.Fatalf("%s: the newest tab is not in front", name)
+		}
+		// Without an app, a tab in another Rex session cannot be shown.
+		shown := func(err error) bool {
+			return p.Here && err == nil || !p.Here && err != nil && strings.Contains(err.Error(), "another Rex session, which could not be shown")
+		}
+		if err := Focus(p); !shown(err) || active(name) != p.Tab {
+			t.Errorf("Focus in %s: %v, with tab %s in front", name, err, active(name))
+		}
+		for _, front := range at {
+			// The talk of a pane that is gone is no way to that of another session.
+			for _, here := range []string{front.Pane, "block:01a2cafa-acf2-7c7b-a283-4fd046f1c969"} {
+				newTab(t, name, "/bin/cat")
+				was := os.Getenv("REX_BLOCK")
+				_ = os.Setenv("REX_BLOCK", here)
+				open, err := Switch(func() (map[string]OpenSession, error) { return map[string]OpenSession{"id": p}, nil }, "id")
+				_ = os.Setenv("REX_BLOCK", was)
+				if !open || !shown(err) || active(name) != p.Tab {
+					t.Errorf("Switch in %s from %s: %v, %v, with tab %s in front", name, here, open, err, active(name))
+				}
+			}
+		}
+		if err := Show(p.Pane); !shown(err) {
+			t.Errorf("Show in %s: %v", name, err)
+		}
+		if out, err := run("block", "close", p.Pane, "-s", name); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		for range 100 {
+			if _, err := processOn(p.Pane); err != nil {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if err := Focus(p); !errors.Is(err, ErrClosed) {
+			t.Errorf("Focus in %s on a pane that is gone: %v", name, err)
+		}
+		if err := Show(p.Pane); err == nil || err.Error() != "the tab has closed again" {
+			t.Errorf("Show in %s of a pane that is gone: %v", name, err)
+		}
+		if on, err := FocusRunning(p.Pane); on || err != nil {
+			t.Errorf("FocusRunning in %s on a pane that is gone: %v, %v", name, on, err)
+		}
 	}
 }
 
@@ -517,10 +662,10 @@ func TestCallsEndWhenRexHangs(t *testing.T) {
 	calls := map[string]func() error{
 		"do":     func() error { _, err := OpenSessions(); return err },
 		"do ":    func() error { return MarkTab("p", true) },
-		"focus":  func() error { return Focus(session) },
-		"block":  func() error { return Show("p") },
 		"window": func() error { _, err := OpenTab("x", t.TempDir(), "", []string{"true"}); return err },
-		"api":    func() error { return Float("x", []string{"true"}, nil, nil) },
+		"api":    func() error { return Focus(session) },
+		"api ":   func() error { return Show("p") },
+		"api  ":  func() error { return Float("x", []string{"true"}, nil, nil) },
 	}
 	for name, call := range calls {
 		ended := make(chan error, 1)
