@@ -135,6 +135,14 @@ func TestParse(t *testing.T) {
 			[]usage.Limit{{Name: "All models", Used: 3}}, ""},
 		{"credits without end", `{"rateLimits":{"credits":{"hasCredits":true,"unlimited":true}}}`, nil, "unlimited credits"},
 		{"nothing", `{"rateLimits":{"primary":null,"credits":null}}`, nil, ""},
+		{"a spend cap that is reached, beside a window that looks free", `{"rateLimits":{"primary":{"usedPercent":3},
+			"individualLimit":{"limit":"50","used":"50","remainingPercent":0},"spendControlReached":true,
+			"rateLimitReachedType":"workspace_member_usage_limit_reached"}}`,
+			[]usage.Limit{{Name: "All models", Used: 3}, {Name: "Spend cap", Used: 100}}, ""},
+		{"a workspace that is out of credits", `{"rateLimits":{"primary":{"usedPercent":3},
+			"credits":{"hasCredits":false,"unlimited":false,"balance":null},"spendControlReached":false,
+			"rateLimitReachedType":"workspace_member_credits_depleted"}}`,
+			[]usage.Limit{{Name: "All models", Used: 3}}, "credits left: 0"},
 	} {
 		got, err := parse([]byte(tt.answer))
 		if err != nil || !reflect.DeepEqual(got.Each, tt.want) || got.Balance != tt.balance {

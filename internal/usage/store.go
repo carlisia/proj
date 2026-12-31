@@ -1,6 +1,8 @@
 package usage
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -24,18 +26,25 @@ func (s *Store) File() (string, error) {
 
 // Last returns what was kept last, or the zero Limits when nothing can be read.
 func (s *Store) Last() Limits {
+	limits, _ := s.last()
+	return limits
+}
+
+// last is Last, with an error when there is a file that cannot be read now, as for a process that
+// can open no more files. What it holds is then not known, which is not the same as nothing.
+func (s *Store) last() (Limits, error) {
 	if limits := s.Unkept.Load(); limits != nil {
-		return limits.past()
+		return limits.past(), nil
 	}
 	file, err := s.File()
 	if err != nil {
-		return Limits{}
+		return Limits{}, nil
 	}
 	text, err := os.ReadFile(file)
-	if err != nil {
-		return Limits{}
+	if errors.Is(err, fs.ErrNotExist) {
+		return Limits{}, nil
 	}
-	return Kept(text)
+	return Kept(text), err
 }
 
 // Keep writes limits to the file, or else has them in Unkept.

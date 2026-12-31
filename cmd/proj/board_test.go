@@ -141,10 +141,18 @@ func TestProvidersThatAreInstalled(t *testing.T) {
 		}
 		var names []string
 		for _, p := range providers() {
-			names = append(names, p.Name)
 			if !strings.Contains(tt.installed, strings.ToLower(p.Name)) {
+				if p.Name == "Claude" {
+					names = append(names, p.Name)
+					continue
+				}
+				// One whose command is missing asks for nothing and gives nothing, so the board leaves it out.
+				if limits := p.Read(time.Hour); p.Refresh(t.Context()) != nil || limits.Known() || limits.Unknown != "" {
+					t.Errorf("%s is not installed, and gives %+v", p.Name, limits)
+				}
 				continue
 			}
+			names = append(names, p.Name)
 			if err := p.Refresh(t.Context()); err == nil {
 				t.Errorf("%s: a command that fails gives no error", p.Name)
 			}
@@ -159,6 +167,36 @@ func TestProvidersThatAreInstalled(t *testing.T) {
 		if got := strings.Join(names, " "); got != tt.want {
 			t.Errorf("with %q installed the board has %q, want %q", tt.installed, got, tt.want)
 		}
+	}
+}
+
+// A provider whose command is installed while the board runs is on it from the next time that
+// the board asks for new limits.
+func TestAProviderThatIsInstalledLater(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	all := providers() // as the board gets them when it comes up
+	for _, name := range []string{"codex", "amp", "copilot", "grok"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var there []string
+	for _, p := range all {
+		if p.Name != "Claude" && p.Read(time.Hour).Unknown != "" {
+			t.Errorf("%s gives a reason before the board asked it anything", p.Name)
+		}
+		_ = p.Refresh(t.Context())
+		// The command fails, so what shows that the provider is asked is the reason it gives.
+		if p.Read(time.Hour).Unknown != "" {
+			there = append(there, p.Name)
+		}
+	}
+	if got, want := strings.Join(there, " "), "Claude Codex Amp Copilot Grok"; got != want {
+		t.Errorf("after all are installed the board can ask %q, want %q", got, want)
 	}
 }
 

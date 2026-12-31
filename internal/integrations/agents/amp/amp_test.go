@@ -65,6 +65,8 @@ func TestBalanceOfARecordedAnswer(t *testing.T) {
 func TestReasonWhenThereIsNoBalance(t *testing.T) {
 	for _, tt := range []struct{ what, script, want string }{
 		{"signed out", recorded(t, "signed-out.txt") + "exit 1\n", "signed out"},
+		{"no sign-in", "echo 'Error: You must be logged in to view usage. Run `amp login` first.' >&2; exit 1\n", "signed out"},
+		{"a sign-in that has ended", "echo \"Error: Access token expired. Run 'amp login' to refresh.\" >&2; exit 1\n", "signed out"},
 		{"offline", recorded(t, "offline.txt") + "exit 1\n", "Amp cannot be reached"},
 		{"another error", "echo oops >&2; exit 3\n", "Amp gave an error"},
 		{"a line that is not known", "echo 'Workspace credits: $9.10/$10 remaining'\n", "answer not understood"},
@@ -86,9 +88,11 @@ func TestReasonWhenThereIsNoBalance(t *testing.T) {
 
 func TestParse(t *testing.T) {
 	for text, want := range map[string]string{
-		"Individual credits: $1,234.50 remaining":                       "$1,234.50 of credit left",
-		"Individual credits: -$0.32 remaining (add credits)":            "-$0.32 of credit left",
-		"Signed in as a (b)\nIndividual credits: $0 remaining":          "$0 of credit left",
+		"Individual credits: $1,234.50 remaining":              "$1,234.50 of credit left",
+		"Individual credits: -$0.32 remaining (add credits)":   "-$0.32 of credit left",
+		"Signed in as a (b)\nIndividual credits: $0 remaining": "$0 of credit left",
+		// As with FORCE_COLOR set.
+		"\x1b[1mIndividual credits:\x1b[22m\x1b[2m \x1b[22m\x1b[1m\x1b[32m$17.46\x1b[39m\x1b[22m\x1b[2m remaining\x1b[22m": "$17.46 of credit left",
 		"Amp Free: $8.50/$10 remaining":                                 "",
 		"Individual credits: 12 remaining":                              "",
 		"Signed in as Individual credits: $5 remaining@example.com (x)": "",

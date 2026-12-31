@@ -16,9 +16,11 @@ func EndsWhole(cmd *exec.Cmd) {
 }
 
 // EndsAsked is EndsWhole for a command that writes files of its own. Its group is asked to end
-// before it is killed, so that a file is not left in part.
+// before it is killed, so that a file is not left in part. It has no terminal: it could write over
+// the board there, and would be stopped where it asks something, such as for a password.
 func EndsAsked(cmd *exec.Cmd) {
 	EndsWhole(cmd)
+	cmd.SysProcAttr = ownSession()
 	kill := cmd.Cancel
 	cmd.Cancel = func() error {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)

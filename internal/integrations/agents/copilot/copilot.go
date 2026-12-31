@@ -70,10 +70,14 @@ func messages(out io.Reader) func(message any) error {
 
 // parse reads the answer to account.getQuota: a quota for each kind of request, in the order of their
 // names there. Copilot does not say how long the window of one is.
+//
+// hasQuota is false for a quota that is used up and for one that the plan does not have, and only the
+// second entitles to nothing. The types that Copilot publishes leave the field out.
 func parse(result []byte) (usage.Limits, error) {
 	var answer struct {
 		Quotas map[string]struct {
 			Has       bool     `json:"hasQuota"`
+			Entitled  float64  `json:"entitlementRequests"`
 			Unlimited bool     `json:"isUnlimitedEntitlement"`
 			Left      *float64 `json:"remainingPercentage"`
 			Resets    string   `json:"resetDate"` // empty when it is not given
@@ -91,7 +95,7 @@ func parse(result []byte) (usage.Limits, error) {
 		switch q := answer.Quotas[kind]; {
 		case q.Unlimited:
 			unlimited = true
-		case q.Has && q.Left != nil:
+		case (q.Has || q.Entitled > 0) && q.Left != nil:
 			resets, _ := time.Parse(time.RFC3339, q.Resets)
 			limits.Each = append(limits.Each, usage.Limit{Name: nameOf(kind), Used: usage.Percent(100 - *q.Left), Resets: resets})
 		}

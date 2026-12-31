@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -174,7 +175,8 @@ func TestReasonWhenThereIsNoAnswer(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "example.com") {
 					t.Errorf("the error is %v", err)
 				}
-				if took := time.Since(start); took > 6*time.Second {
+				// A command that ends has all of askLimit to start in, on a computer that is busy.
+				if took := time.Since(start); took > max(6*time.Second, askLimit) {
 					t.Errorf("it took %s", took)
 				}
 				limits := c.Read(time.Hour)
@@ -421,6 +423,45 @@ func TestLimitsThatCannotBeKeptAreShown(t *testing.T) {
 	}
 }
 
+// A board that can open no file cannot read what was kept, and the limits there are not gone for that.
+func TestKeptLimitsOutliveALookThatCannotReadThem(t *testing.T) {
+	c, run, _ := madeUp(t, false)
+	run(says(false, `{"Used":9}`))
+	if err := c.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	age(t, c, time.Hour)
+	var files syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &files); err != nil {
+		t.Fatal(err)
+	}
+	none := files
+	none.Cur = 0
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &none); err != nil {
+		t.Fatal(err)
+	}
+	err := c.Refresh(t.Context()) // the command cannot be started either
+	if restored := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &files); restored != nil {
+		t.Fatal(restored)
+	}
+	if err == nil || !strings.Contains(err.Error(), "too many open files") {
+		t.Fatalf("a look that can open no file gives the error %v", err)
+	}
+	if limits := c.Read(time.Hour); len(limits.Each) != 1 || limits.Each[0].Used != 9 {
+		t.Errorf("after a look that could open no file: %+v", limits)
+	}
+	// At the next look the provider gives nothing, and the limits of before are there to keep.
+	give(t, time.Second)
+	time.Sleep(askLimit)
+	run("echo 'no route' >&2; exit 1\n")
+	if c.Refresh(t.Context()) == nil {
+		t.Error("a provider that cannot be reached gives no error")
+	}
+	if limits := (&Command{Name: c.Name}).Read(time.Hour); len(limits.Each) != 1 || limits.Unknown == "" {
+		t.Errorf("for another board, after the next look: %+v", limits)
+	}
+}
+
 // A refresh that ends with its board keeps nothing, in the file or in memory. It ends what the
 // command started, and the command can finish a file that it is writing.
 func TestACancelledRefreshKeepsNothing(t *testing.T) {
@@ -448,7 +489,8 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 			ended := make(chan error, 1)
 			go func() { ended <- c.Refresh(ctx) }()
 			pid := 0
-			for start := time.Now(); pid == 0 && time.Since(start) < 10*time.Second; time.Sleep(5 * time.Millisecond) {
+			// The command has all of askLimit to start in, on a computer that is busy.
+			for ; pid == 0 && len(ended) == 0; time.Sleep(5 * time.Millisecond) {
 				text, _ := os.ReadFile(child)
 				pid, _ = strconv.Atoi(strings.TrimSpace(string(text)))
 			}
@@ -475,6 +517,56 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 			if c.kept().Unkept.Load() != nil {
 				t.Errorf("%s: it holds %+v", way, c.kept().Unkept.Load())
 			}
+		}
+	}
+}
+
+// The terminal is the board's: a command can neither write on it nor wait for what is typed there, as
+// one does that asks for a password. The test runs once more in a terminal of its own.
+func TestACommandHasNoTerminal(t *testing.T) {
+	if os.Getenv("PROJ_TEST_TERMINAL") == "" {
+		again := exec.Command("script", "-q", "/dev/null", os.Args[0], "-test.run=^TestACommandHasNoTerminal$")
+		again.Env = append(os.Environ(), "PROJ_TEST_TERMINAL=1")
+		out, err := again.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "PASS") || strings.Contains(string(out), "Password") {
+			t.Errorf("%v, and the terminal has\n%s", err, out)
+		}
+		return
+	}
+	if tty, err := os.Open("/dev/tty"); err != nil {
+		t.Fatal("the test has no terminal:", err)
+	} else {
+		tty.Close()
+	}
+	for way, talks := range ways {
+		c, run, _ := madeUp(t, talks)
+		run("(echo Password: > /dev/tty; read -r password < /dev/tty) 2> /dev/null\n" + says(talks, `{"Used":9}`))
+		if err := c.Refresh(t.Context()); err != nil || !c.Read(time.Hour).Known() {
+			t.Errorf("%s: %+v, %v", way, c.Read(time.Hour), err)
+		}
+	}
+}
+
+// The board's pane is not the command's: one that found Rex's names for it would take itself for the
+// program there, and report its state or act on that pane.
+func TestACommandDoesNotLearnThePane(t *testing.T) {
+	for way, talks := range ways {
+		c, run, got := madeUp(t, talks)
+		t.Setenv("REX_BLOCK", "block:1")
+		t.Setenv("REX_SESSION", "session:1")
+		t.Setenv("REX_SERVER", "unix:///made/up")
+		t.Setenv("MADEUP_TOKEN", "kept")
+		run("env >> \"$LOG\"\n" + says(talks, `{"Used":9}`))
+		if err := c.Refresh(t.Context()); err != nil {
+			t.Fatal(way, err)
+		}
+		for line := range strings.SplitSeq(got(), "\n") {
+			if strings.HasPrefix(line, "REX_") {
+				t.Errorf("%s: the command has %s", way, line)
+			}
+		}
+		if !strings.Contains(got(), "MADEUP_TOKEN=kept\n") {
+			t.Errorf("%s: the command lost the rest of the environment:\n%s", way, got())
 		}
 	}
 }

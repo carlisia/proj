@@ -59,7 +59,18 @@ type bucket struct {
 		Unlimited bool   `json:"unlimited"`
 		Balance   string `json:"balance"`
 	} `json:"credits"`
+
+	// Capped is whether what a workspace lets its member spend is used up. Codex then does no
+	// work, whatever the windows say.
+	Capped bool `json:"spendControlReached"`
+
+	// Reached is why Codex does no work, once it does none. It ends in "_credits_depleted" for a
+	// workspace that is out of credits.
+	Reached string `json:"rateLimitReachedType"`
 }
+
+// spendCap is the Name of the limit that a workspace sets on what its member spends.
+const spendCap = "Spend cap"
 
 type window struct {
 	Used    *float64 `json:"usedPercent"`
@@ -101,6 +112,9 @@ func parse(result []byte) (usage.Limits, error) {
 			limits.Each = append(limits.Each, l)
 		}
 	}
+	if answer.Main.Capped {
+		limits.Each = append(limits.Each, usage.Limit{Name: spendCap, Used: 100})
+	}
 	return limits, nil
 }
 
@@ -122,6 +136,9 @@ func nameOf(models string, window time.Duration) string {
 func (b bucket) balance() string {
 	if b.Credits.Unlimited {
 		return "unlimited credits"
+	}
+	if strings.HasSuffix(b.Reached, "_credits_depleted") {
+		return "credits left: 0"
 	}
 	left, err := strconv.ParseFloat(b.Credits.Balance, 64)
 	if !b.Credits.Has || err != nil {

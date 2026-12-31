@@ -23,7 +23,8 @@ import (
 // differs from one provider to the next.
 //
 // The command is looked for on the PATH, and runs outside any project, so that no settings of one
-// apply. It has askLimit to answer, 1 MiB for the answer, and ends with all that it started.
+// apply. It has askLimit to answer, 1 MiB for the answer, and ends with all that it started. It has
+// the board's environment, less what Rex sets there for the pane of the board.
 type Command struct {
 	// Name is the provider's, such as "Codex". Its command has that name in lower case, and so has
 	// the file with what it reported last.
@@ -99,7 +100,7 @@ func (c *Command) Read(time.Duration) Limits {
 }
 
 // Refresh asks the provider for its limits and keeps them. When it gives none, those of before stay,
-// with the reason.
+// with the reason, or as they are when they cannot be read.
 //
 // One process asks at a time. While another does, and where one has just done so, it returns
 // at once: what that one learns is for all of them. One whose context ends keeps nothing, so
@@ -122,7 +123,10 @@ func (c *Command) Refresh(ctx context.Context) error {
 	}
 	if !limits.Known() {
 		reason := limits.Unknown
-		limits = store.Last()
+		var unread error
+		if limits, unread = store.last(); unread != nil {
+			return errors.Join(err, unread) // those of before stay, though not seen at this look
+		}
 		limits.Unknown = reason
 	}
 	limits.Looked = time.Now()
@@ -144,6 +148,8 @@ func (c *Command) ask(ctx context.Context) (Limits, error) {
 	if err == nil {
 		cmd := exec.CommandContext(ctx, c.command(), args...)
 		cmd.Dir = os.TempDir()
+		// Without Rex's names for the board's pane it does not take itself for the program there.
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "REX_") })
 		process.EndsAsked(cmd)
 		if c.Talk != nil {
 			answer, err = c.talk(ctx, cmd)

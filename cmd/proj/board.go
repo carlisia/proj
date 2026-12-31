@@ -2,12 +2,15 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -20,6 +23,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/sessions"
+	"github.com/carlisia/rex-proj/internal/usage"
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
@@ -180,7 +184,7 @@ func takeFrom() string {
 }
 
 // providers returns those whose limits the board can show: Claude, which a board comes up on
-// when the user has gone to no other, and then each other one whose command is installed.
+// when the user has gone to no other, and then each other one, from when its command is installed.
 func providers() []board.Provider {
 	all := []board.Provider{{Name: "Claude", Read: claude.ReadLimits, Refresh: claude.RefreshLimits}}
 	for _, p := range []board.Provider{
@@ -189,11 +193,37 @@ func providers() []board.Provider {
 		{Name: "Copilot", Read: copilot.ReadLimits, Refresh: copilot.RefreshLimits},
 		{Name: "Grok", Read: grok.ReadLimits, Refresh: grok.RefreshLimits},
 	} {
-		if _, err := exec.LookPath(strings.ToLower(p.Name)); err == nil {
-			all = append(all, p)
-		}
+		all = append(all, onceInstalled(p))
 	}
 	return all
+}
+
+// onceInstalled returns a provider that gives no limits while its command is not on the PATH,
+// so that the board leaves it out. It looks for the command now, and then whenever the board
+// asks it for new limits, so one that is installed later is on the board from then on.
+func onceInstalled(p board.Provider) board.Provider {
+	var found atomic.Bool
+	installed := func() bool {
+		if _, err := exec.LookPath(strings.ToLower(p.Name)); err == nil {
+			found.Store(true)
+		}
+		return found.Load()
+	}
+	installed()
+	read, refresh := p.Read, p.Refresh
+	p.Read = func(old time.Duration) usage.Limits {
+		if !found.Load() {
+			return usage.Limits{}
+		}
+		return read(old)
+	}
+	p.Refresh = func(ctx context.Context) error {
+		if !found.Load() && !installed() {
+			return nil
+		}
+		return refresh(ctx)
+	}
+	return p
 }
 
 // onBoard returns an error of open for the board, where the command that it advises is a key.

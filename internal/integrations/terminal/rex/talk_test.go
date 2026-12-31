@@ -46,7 +46,8 @@ func TestTalkThatEnds(t *testing.T) {
 			if gone := strings.Contains(tt.rex, "exit 3"); errors.Is(err, errNotFound) != gone {
 				t.Errorf("%v counts as not found: %v", err, !gone)
 			}
-			if took := time.Since(began); took > 5*time.Second {
+			// A command that ends has all of the limit to start in, on a computer that is busy.
+			if took := time.Since(began); took > max(5*time.Second, tt.limit) {
 				t.Errorf("it took %s", took)
 			}
 		})

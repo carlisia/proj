@@ -122,7 +122,8 @@ func TestRefreshLimitsEndsWhatAHungClaudeStarted(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- RefreshLimits(ctx) }()
 	child := 0
-	for start := time.Now(); child == 0 && time.Since(start) < 10*time.Second; time.Sleep(5 * time.Millisecond) {
+	// The command has all of its limit to start in, on a computer that is busy.
+	for ; child == 0 && len(ended) == 0; time.Sleep(5 * time.Millisecond) {
 		text, _ := os.ReadFile(filepath.Join(os.Getenv("BIN"), "child"))
 		child, _ = strconv.Atoi(strings.TrimSpace(string(text)))
 	}

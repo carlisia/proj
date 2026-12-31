@@ -53,6 +53,12 @@ func TestReasonWhenThereIsNoLimit(t *testing.T) {
 		{"signed out", "echo 'Error: Not signed in. Sign in first.' >&2; exit 1", "signed out"},
 		{"another error", "echo oops >&2; exit 2", "Grok gave an error"},
 		{"another status", `echo '{"status":"unavailable","usedPercent":3}'`, "Grok gave an error"},
+		{"a login without a plan", `echo '{"status":"apiKey"}'`, "Grok names no limit"},
+		{"a team that has the limits", `echo '{"status":"managedByTeam"}'`, "Grok names no limit"},
+		{"a model endpoint of the user's own", `echo '{"status":"modelEndpoint"}'`, "Grok names no limit"},
+		{"a deployment that counts by itself", `echo '{"status":"selfMetered"}'`, "Grok names no limit"},
+		{"no billing data", `echo '{"status":"noBillingData"}'`, "Grok names no limit"},
+		{"a share that Grok could not read", `echo '{"status":"ok","usedPercent":null,"partialFailure":"usage"}'`, "Grok gave an error"},
 		{"no share", `echo '{"status":"ok","plan":"Free"}'`, "Grok names no limit"},
 		{"a share that is null", `echo '{"status":"ok","usedPercent":null,"resetsAt":null}'`, "Grok names no limit"},
 		{"an answer in part", `printf '{"status":"ok","usedPer'`, "answer not understood"},
@@ -77,6 +83,8 @@ func TestParse(t *testing.T) {
 	at := time.Date(2027, 1, 28, 7, 3, 45, 0, time.UTC)
 	for answer, want := range map[string]usage.Limit{
 		`"usedPercent":41.9,"resetsAt":"2027-01-28T07:03:45Z"`:                         {Used: 41, Resets: at},
+		`"usedPercent":41.9,"resetsAt":"2027-01-28T07:03:45Z","period":"weekly"`:       {Used: 41, Resets: at, Window: 7 * 24 * time.Hour},
+		`"usedPercent":41.9,"resetsAt":"2027-01-28T07:03:45Z","period":"monthly"`:      {Used: 41, Resets: at, Window: 31 * 24 * time.Hour},
 		`"usedPercent":140,"resetsAt":null`:                                            {Used: 100},
 		`"usedPercent":7,"resetsAt":"soon"`:                                            {Used: 7},
 		`"usedPercent":7,"period":{"type":"month"},"partialFailure":{"reason":"some"}`: {Used: 7},
