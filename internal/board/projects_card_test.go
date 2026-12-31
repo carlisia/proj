@@ -57,8 +57,13 @@ func screenCells(drawing string) [][]cell {
 }
 
 // inkOf and groundOf are the codes of a color, as a cell has them.
-func inkOf(c color.RGBA) string    { return fmt.Sprintf("38;2;%d;%d;%d", c.R, c.G, c.B) }
-func groundOf(c color.RGBA) string { return fmt.Sprintf("48;2;%d;%d;%d", c.R, c.G, c.B) }
+func inkOf(c color.Color) string    { return "38;" + inColors(c) }
+func groundOf(c color.Color) string { return "48;" + inColors(c) }
+
+func inColors(c color.Color) string {
+	r, g, b, _ := c.RGBA()
+	return fmt.Sprintf("2;%d;%d;%d", r>>8, g>>8, b>>8)
+}
 
 // everyState returns a board that has the projects up, with a card for each thing that a card
 // can show, and the names of what was opened from it since.
@@ -348,7 +353,7 @@ func yellowOnTheProjects(t *testing.T) {
 						word += c.text
 					}
 				}
-				for ink, want := range map[color.RGBA][]string{
+				for ink, want := range map[color.Color][]string{
 					amber: {"!", "!", "! asks", "! asks", "$ commit ready"},
 					soft:  {"65%", "tight until " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)},
 				} {
@@ -589,11 +594,12 @@ func TestRoundEndsTakeThePlaceOfTheSpaces(t *testing.T) {
 }
 
 // contrast is how much two colors differ in brightness, from 1 to 21, as WCAG 2 has it.
-func contrast(a, b color.RGBA) float64 {
-	bright := func(c color.RGBA) float64 {
+func contrast(a, b color.Color) float64 {
+	bright := func(c color.Color) float64 {
 		sum := 0.0
-		for i, part := range []uint8{c.R, c.G, c.B} {
-			x := float64(part) / 255
+		r, g, b, _ := c.RGBA()
+		for i, part := range []uint32{r, g, b} {
+			x := float64(part) / 0xffff
 			if x <= 0.03928 {
 				x /= 12.92
 			} else {
@@ -614,7 +620,7 @@ func TestTheColorsReadOnTheirGrounds(t *testing.T) {
 	}{{"dark", rgb(0x1a1a1d)}, {"navy", rgb(0x12161f)}, {"light", rgb(0xffffff)}, {"cream", rgb(0xfbf7ee)}} {
 		m := model{background: tt.background}
 		grounds := map[string]color.RGBA{"the background": tt.background, "the selected card": m.ink(deep)}
-		inks := map[string]color.RGBA{
+		inks := map[string]color.Color{
 			"needs you": m.strong(yellow), "unread": m.strong(green), "working": m.strong(cyan), "failed": m.strong(stateFailed.wordHue()),
 			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper), "a model": m.ink(pink), "a tight limit": m.strong(straw),
 			"a title, in the ink of a usual terminal": m.ink(hue{rgb(0xe4e4e7), rgb(0x1c1c20)}),

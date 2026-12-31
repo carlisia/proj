@@ -409,7 +409,7 @@ func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []u
 			r.back = ", back " + clock(l.Resets, now)
 		}
 		if h := verdict(l, now); h != green {
-			r.warns, r.style = 1, m.limitStyle(h)
+			r.warns, r.style = 1, normal.Foreground(m.strong(h))
 			if h == red {
 				r.warns = 2
 			}
@@ -477,7 +477,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	if len(providers) > 1 {
 		name, under = span{providers[at].Name, normal}, span{usageKey + " next", m.muted()}
 		if other, h := warningBeside(providers, at, now); h != green {
-			warned, under = true, span{warnMark + other, m.limitStyle(h)}
+			warned, under = true, span{warnMark + other, normal.Foreground(m.strong(h))}
 		}
 		side = []span{name, under}
 	}

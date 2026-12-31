@@ -450,18 +450,15 @@ func TestTheBarAndTheModelHaveTheirInks(t *testing.T) {
 func TestATightLimitHasASofterYellow(t *testing.T) {
 	for background, want := range map[color.Color]color.RGBA{nil: rgb(0xe3c878), color.Black: rgb(0xe3c878), color.White: rgb(0x7d6426)} {
 		m := model{background: background}
-		if got := m.limitStyle(straw).GetForeground(); got != want || got == m.strong(yellow) {
+		if got := m.strong(straw); got != want || got == m.strong(yellow) {
 			t.Errorf("on %v a tight limit is in %v, want %v", background, got, want)
-		}
-		if got := m.limitStyle(red).GetForeground(); got != m.strong(red) {
-			t.Errorf("on %v a limit that runs out is in %v", background, got)
 		}
 	}
 	was := lipgloss.Writer.Profile
 	t.Cleanup(func() { lipgloss.Writer.Profile = was })
 	lipgloss.Writer.Profile = 3 // that of 16 colors
 	m := model{background: color.Black}
-	if got := m.limitStyle(straw).GetForeground(); got != m.strong(yellow) {
+	if got := m.strong(straw); got != m.strong(yellow) {
 		t.Errorf("with 16 colors a tight limit is in %v", got)
 	}
 }

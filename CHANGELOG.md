@@ -89,6 +89,7 @@ What changes for someone who uses rex-proj. The section of a version is the text
 
 ### Fixed
 
+- **Yellow is yellow in a terminal with 16 colors:** what needs you, a worker that waits and a limit that is close were in the red of a failure there.
 - **The help** says which commands need `REXPROJ`, names `CLAUDE_CONFIG_DIR` and the files that rex-proj keeps outside the workspace, says that `proj open` resumes the session before one whose transcript is gone, and says that `proj move` does not move a project in no category. That of `proj completion` has the steps for macOS alone, and no line of any is wider than 80 columns.
 - **A turn of the wheel up** always scrolls a column of the projects. It stayed where it was when the card at its lower end was one that needs you.
 - **A press under a long message in the footer** takes the row under the pointer. While the message took more than one row and the list was scrolled, it took another one.

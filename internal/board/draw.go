@@ -97,9 +97,17 @@ func (m model) ink(h hue) color.RGBA {
 }
 
 // strong returns a hue for text on the grounds of the two views. A light terminal gets it
-// darker than ink has it, since those grounds are darker than its own.
-func (m model) strong(h hue) color.RGBA {
+// darker than ink has it, since those grounds are darker than its own. One with 16 colors gets the
+// yellow of its own for the two yellows, of which the nearest is a red: the bright one where the
+// background is known to be dark, since that one does not read on a light one.
+func (m model) strong(h hue) color.Color {
 	c := m.ink(h)
+	if (h == yellow || h == straw) && fewColors() {
+		if m.background != nil && c == h.dark {
+			return lipgloss.BrightYellow
+		}
+		return lipgloss.Yellow
+	}
 	if c == h.light {
 		for _, part := range []*uint8{&c.R, &c.G, &c.B} {
 			*part = uint8(int(*part) * 4 / 5)
@@ -125,15 +133,6 @@ func (m model) modelStyle() lipgloss.Style {
 		return m.muted()
 	}
 	return normal.Foreground(m.ink(pink))
-}
-
-// limitStyle is the style of a limit in the color of its verdict. A terminal that has 16 colors gets
-// straw as yellow.
-func (m model) limitStyle(verdict hue) lipgloss.Style {
-	if verdict == straw && fewColors() {
-		verdict = yellow
-	}
-	return normal.Foreground(m.strong(verdict))
 }
 
 // lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not report
