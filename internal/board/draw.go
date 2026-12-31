@@ -59,6 +59,10 @@ var (
 	// where faint text does not.
 	slate = hue{rgb(0xa8adbd), rgb(0x5f6775)}
 
+	// rose is for the name of a model in the detail: a red quieter than the one of a state or a limit.
+	// On a dark ground it is dimmer than slate, since a red as bright as that is a pink.
+	rose = hue{rgb(0xc27176), rgb(0x9c4c50)}
+
 	// outline is for the outline of a card and for the lines under the headings of the columns and
 	// between the views and the filters.
 	outline = hue{rgb(0x454c5e), rgb(0xc4c9d3)}
@@ -103,6 +107,16 @@ func (m model) muted() lipgloss.Style {
 		return dim
 	}
 	return normal.Foreground(m.strong(slate))
+}
+
+// modelStyle is the style of the name of a model in the detail. A terminal that has 16 colors, or does
+// not report its background, gets it as muted text: none of 16 is a red that reads and differs from that
+// of a limit on any theme.
+func (m model) modelStyle() lipgloss.Style {
+	if m.background == nil || fewColors() {
+		return m.muted()
+	}
+	return normal.Foreground(m.strong(rose))
 }
 
 // lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not report

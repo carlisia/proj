@@ -614,13 +614,13 @@ func TestTheColorsReadOnTheirGrounds(t *testing.T) {
 		grounds := map[string]color.RGBA{"the background": tt.background, "the selected card": m.ink(deep)}
 		inks := map[string]color.RGBA{
 			"needs you": m.strong(yellow), "unread": m.strong(green), "working": m.strong(cyan), "failed": m.strong(stateFailed.wordHue()),
-			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper),
+			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper), "a model": m.strong(rose),
 			"a title, in the ink of a usual terminal": m.ink(hue{rgb(0xe4e4e7), rgb(0x1c1c20)}),
 		}
 		for on, ground := range grounds {
 			for name, ink := range inks {
 				const least = 4.5
-				if name == "lit" && on != "the selected card" {
+				if name == "lit" && on != "the selected card" || name == "a model" && on == "the selected card" {
 					continue
 				}
 				got := contrast(ink, ground)

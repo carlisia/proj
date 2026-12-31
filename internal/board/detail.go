@@ -283,16 +283,15 @@ func (on actions) line() []span {
 }
 
 // headLines are the lines of the detail over its buttons: the name of the session, an empty one, its
-// state, where it works, and an empty one.
-const headLines = 5
+// state, and an empty one.
+const headLines = 4
 
 // roomyDetail is the height from which the detail has the empty line under the name. There is room
 // then for the buttons, all that a session can ask, a row for each of the five labels, saidRows of its
 // message and the empty last line, with what is asked and each label under an empty line.
 const roomyDetail = headLines + 1 + (1 + maxAskLines) + 5*2 + saidHeadRows + saidRows + 1
 
-// buttonsAt is the line of the detail that has its buttons, in a height, or the one under them for a
-// session without a line of where it works, where there is room for that line. It goes by the size of the
+// buttonsAt is the line of the detail that has its buttons, in a height. It goes by the size of the
 // terminal alone, so it is the same for every session, and while the footer says something: the empty
 // line under the name goes first, below roomyDetail, and then the last of the lines over it go where
 // what a session asks, with as many rows as that can have, would else have no room below. The name stays
@@ -336,13 +335,6 @@ func (m model) nameLine(s session, width int) (name, after string) {
 		return name, ""
 	}
 	return ansi.Truncate(name, room, "..."), after
-}
-
-// worksIn is where a session works and its model, in one line of a width, which cuts the model first. It is
-// empty for a session with neither.
-func (s session) worksIn(width int) string {
-	parts := []string{s.location(""), modelText(s.did.Model)}
-	return ansi.Truncate(strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), keyGap), width, "...")
 }
 
 // detailButtons are the keys that act on the session of the detail, in a line of a width under its
@@ -592,7 +584,11 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 			}
 			row = append([]span{mark, {"  ", normal}}, row...)
 			if model != "" {
-				row = append(row, span{strings.Repeat(" ", max(0, width-spanWidth(row)-lipgloss.Width(model))) + asideMark, normal}, span{model, muted})
+				ink := m.modelStyle()
+				if model == shellNote {
+					ink = muted
+				}
+				row = append(row, atRight(row, model, width), span{model, ink})
 			}
 			rows[i] = row
 			mark, at, model = span{" ", normal}, "", ""
@@ -707,8 +703,8 @@ type detailDrawing struct {
 }
 
 // drawDetail draws the detail of the selected session in a width, as lines of a height, and
-// says which of them has its buttons. From the top it has the session's name, its state, where it
-// works, the keys that act on it, and what it asks. Under those comes what there is to say about it,
+// says which of them has its buttons. From the top it has the session's name, its state with its
+// model, the keys that act on it, and what it asks. Under those comes what there is to say about it,
 // each part under a label, and its latest message, in the rows that the rest leaves: the end of
 // it, or the part that the user scrolled to.
 //
@@ -738,15 +734,19 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})
 	}
-	if start := m.startOf(s); start != "" && spanWidth(state)+len(start) <= text {
+	// The model is at the right end, as those of the workers are. The start goes before it does.
+	start, model, room := m.startOf(s), modelText(s.did.Model), text-spanWidth(state)
+	if model != "" {
+		room -= apart(lipgloss.Width(model))
+	}
+	if lipgloss.Width(start) <= room {
 		state = append(state, span{start, muted})
 	}
-	add(state...)
-	if place := s.worksIn(text); place != "" {
-		add(span{place, muted})
+	if model != "" && room >= 0 {
+		state = append(state, atRight(state, model, text), span{model, m.modelStyle()})
 	}
+	add(state...)
 	add()
-	drawn.buttons = min(drawn.buttons, len(lines))
 	lines = lines[:drawn.buttons]
 	add(m.detailButtons(s, text).line()...)
 
@@ -888,6 +888,11 @@ func apart(width int) int {
 		return 0
 	}
 	return 2 + width
+}
+
+// atRight is what comes before a text for it to end a row of a width, in which these spans are.
+func atRight(row []span, end string, width int) span {
+	return span{strings.Repeat(" ", max(0, width-spanWidth(row)-lipgloss.Width(end))) + asideMark, normal}
 }
 
 // parted is how many rows a part of the detail takes with the empty line that parts it from

@@ -16,7 +16,7 @@ import (
 // The detail's tests draw it in a width of detailWide, and in a height of detailHigh, or of
 // detailTall where the message of the first session is to be whole. A test of another size
 // names it.
-const detailWide, detailHigh, detailTall = 61, 23, 31
+const detailWide, detailHigh, detailTall = 61, 22, 30
 
 // detailLook is what Rex and Claude Code say about the sessions of the detail's world: three
 // of projects, and five of none. Three need the user, one is unread, two work, one is idle,
@@ -39,14 +39,14 @@ func detailLook() sessionsMsg {
 			"s9": {Label: "E1 - old notes"},
 		},
 		did: map[string]claude.Activity{
-			"s1": {Model: "Opus 5.6", Text: "Paint it green?", Goal: "We're building the shed from the kit.", Said: []string{
+			"s1": {Text: "Paint it green?", Goal: "We're building the shed from the kit.", Said: []string{
 				"## The shed", "", "The kit has two paints:", "", "| paint | coats |", "| green | 2 |", "",
 				"```", "paint --color green --coats 2 --surface the-whole-shed-inside-and-out-and-then-the-door", "```", "",
 				"Paint it green?",
 			}},
-			"s2": {Model: "Opus 5.6", Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
-			"s4": {Model: "Opus 5.6", Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
-			"s5": {Model: "Opus 5.6", Goal: "We filed the forms."},
+			"s2": {Text: "Kneading now.", Said: []string{"Kneading now."}, Steps: []claude.Step{{Text: "Read recipe.md"}}},
+			"s4": {Text: "The kiln is booked for Friday.", Said: []string{"The kiln is booked for Friday."}},
+			"s5": {Goal: "We filed the forms."},
 			"s6": {Dir: "/code/seeds", Branch: "main"},
 		},
 	}
@@ -149,9 +149,9 @@ const buttonsText = "  " + " enter" + answerButton + "   p Project   c Clear   R
 // buttonsRow is where the buttons are in a detail of 7 rows or more.
 func buttonsRow(height int) int {
 	if height >= roomyDetail {
-		return 5
+		return 4
 	}
-	return min(4, height-6)
+	return min(3, height-6)
 }
 
 // buttonsOf returns the line of the detail that has its buttons.

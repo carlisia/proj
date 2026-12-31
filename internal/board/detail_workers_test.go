@@ -21,7 +21,7 @@ func idleWorkers(n int) []sessions.Worker {
 	return workers
 }
 
-// crewBoard returns the detail's world in 163 columns and 41 rows, which a terminal of 165 by 42
+// crewBoard returns the detail's world in 163 columns and 40 rows, which a terminal of 165 by 41
 // leaves the board, with the session in tab A10 selected. That runs these workers, and its last
 // message has so many lines.
 func crewBoard(t *testing.T, workers []sessions.Worker, lines int) model {
@@ -31,11 +31,10 @@ func crewBoard(t *testing.T, workers []sessions.Worker, lines int) model {
 	session.Workers = workers
 	look.sessions["s4"] = session
 	look.did["s4"] = claude.Activity{
-		Model: "Opus 5.6",
-		Text:  "It is done.", Goal: "We build the kiln from the plan.", Next: "Light the kiln.", Said: numbered(lines),
+		Text: "It is done.", Goal: "We build the kiln from the plan.", Next: "Light the kiln.", Said: numbered(lines),
 		Steps: []claude.Step{{Text: "Read plan.md"}},
 	}
-	m := update(detailBoard(t), tea.WindowSizeMsg{Width: 163, Height: 41})
+	m := update(detailBoard(t), tea.WindowSizeMsg{Width: 163, Height: 40})
 	return detailOn(t, update(m, look), "A10")
 }
 
@@ -149,7 +148,7 @@ func TestAClickOnTheCountOfTheWorkers(t *testing.T) {
 func TestTheMessageKeepsItsRows(t *testing.T) {
 	m := crewBoard(t, idleWorkers(17), 60)
 	width := m.detailWidth() - ruleWidth
-	const over = 12 // the lines above the count of the workers
+	const over = 11 // the lines above the count of the workers
 	for height := 9; height <= 60; height++ {
 		detail := detailLines(m, width, height)
 		said, _ := saidText(t, detail)
@@ -172,9 +171,9 @@ func TestAnIdleWorkerTakesNoRowOfTheOthers(t *testing.T) {
 	bind := sessions.Worker{Name: "bind", State: "working", Note: "page 3 of 9, with the thread that came on Friday, and then the cover and its lining"}
 	press, sort := sessions.Worker{Name: "press", State: "working"}, sessions.Worker{Name: "sort", State: "blocked", Note: "approve Bash: mv"}
 
-	low := update(crewBoard(t, append(idleWorkers(1), bind, press), 60), tea.WindowSizeMsg{Width: 163, Height: 33})
+	low := update(crewBoard(t, append(idleWorkers(1), bind, press), 60), tea.WindowSizeMsg{Width: 163, Height: 32})
 	if got := under(panel(low), workersLabel); len(got) != 3 || got[0] != "2 running, 1 idle   w Hide" || !strings.HasPrefix(got[1], "*  bind: ") || got[2] != "*  press" {
-		t.Errorf("in 33 rows two that work and an idle one have %q", got)
+		t.Errorf("in 32 rows two that work and an idle one have %q", got)
 	}
 
 	for name, workers := range map[string][]sessions.Worker{

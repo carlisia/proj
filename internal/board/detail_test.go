@@ -26,7 +26,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// From the top: the name, the state, where it is, what the user can do, and what it asks. What
 	// there is to read comes after that.
 	if want := []string{
-		"  Garden shed - P-001  B1", "  ! asks", "  opus 5.6", "", buttonsText, "", "  Paint it green?", "",
+		"  Garden shed - P-001  B1", "  ! asks", "", buttonsText, "", "  Paint it green?", "",
 		"  Goal      We're building the shed from the kit.", "", "  " + saidHeading, "", "  The shed", "", "  The kit has two paints:", "",
 		"  | paint | coats |", "  | green | 2 |", "", "  " + codeIndent + "paint --color green --coats 2 --surface the-whole-shed...", "",
 	}; !slices.Equal(detail[:len(want)], want) {
@@ -42,13 +42,13 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	for tab, want := range map[string][]string{
 		"C1":  {"fence quote - no project  C1", "x failed", "", " enter" + openButton, "", "API Error: 529"},
 		"D1":  {"recipe book - no project  D1", "$ commit ready", "", " enter" + commitButton + "   c Clear", "", "feat: Add the index"},
-		"A10": {"Kiln - P-004  A10", "+ unread", "opus 5.6", "", " enter" + openButton + "   p Project   c Mark read   R Fresh", "", saidHeading, "", "The kiln is booked for Friday."},
-		"A2":  {"Bread - P-002  A2", "* working", "opus 5.6", "", " enter" + openButton + "   p Project   R Fresh", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
+		"A10": {"Kiln - P-004  A10", "+ unread", "", " enter" + openButton + "   p Project   c Mark read   R Fresh", "", saidHeading, "", "The kiln is booked for Friday."},
+		"A2":  {"Bread - P-002  A2", "* working", "", " enter" + openButton + "   p Project   R Fresh", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list - no project  AA1", "* working", "seeds/ @ main", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Hide",
+			"seed list - no project  AA1", "* working", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Hide",
 			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev", "          o  sort the packets",
 		},
-		"A1": {"tax forms - no project  A1", "o idle", "opus 5.6", "", " enter" + openButton + "   c Mark unread", "", "Goal      We filed the forms."},
+		"A1": {"tax forms - no project  A1", "o idle", "", " enter" + openButton + "   c Mark unread", "", "Goal      We filed the forms."},
 		"E1": {"old notes - no project  E1", "? no report", "", " enter" + openButton},
 	} {
 		detail := detailLines(detailOn(t, m, tab), detailWide, detailTall)
@@ -65,7 +65,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if want := []string{
-		"  o idle", "  opus 5.6", "", "  " + " enter" + openButton + "   p Project   c Needs you again   R Fresh", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
+		"  o idle", "", "  " + " enter" + openButton + "   p Project   c Needs you again   R Fresh", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
 	}; !slices.Equal(cleared[1:1+len(want)], want) {
 		t.Errorf("the detail of a cleared session reads:\n%s", strings.Join(cleared, "\n"))
 	}
@@ -116,6 +116,7 @@ func TestDetailHasOneColor(t *testing.T) {
 				on = update(on, tea.BackgroundColorMsg{Color: ground})
 			}
 			state, muted := inkOf(on.strong(tt.hue)), screenCells(on.muted().Render("a"))[0][0].ink
+			model := screenCells(on.modelStyle().Render("a"))[0][0].ink
 			detail := on.drawDetail(detailWide, detailTall)
 			drawn, buttons := detail.lines, detail.buttons
 			for y, cells := range screenCells(strings.Join(drawn, "\n")) {
@@ -135,6 +136,12 @@ func TestDetailHasOneColor(t *testing.T) {
 						continue
 					}
 					if x == detailEdge+labelColumn && strings.HasPrefix(text, "*  ") && c.ink == inkOf(on.strong(cyan)) {
+						continue
+					}
+					if at := strings.LastIndex(text, "opus 5.6"); at >= 0 && x >= detailEdge+at {
+						if c.ink != model {
+							t.Fatalf("%s on %v: %+v in %q, want the model in %s", tab, ground, c, text, model)
+						}
 						continue
 					}
 					if c.ink != "" && c.ink != muted {
@@ -285,7 +292,7 @@ func TestDetailNamesTheWorkersOfASession(t *testing.T) {
 	for i := range detailHigh {
 		many = append(many, sessions.Worker{Name: "worker " + string(rune('a'+i)), State: "working"})
 	}
-	if got := under(show(many...), workersLabel); len(got) != 14 || got[1] != "*  worker a" || got[12] != "*  worker l" || got[13] != "   11 more" {
+	if got := under(show(many...), workersLabel); len(got) != 14 || got[1] != "*  worker a" || got[12] != "*  worker l" || got[13] != "   10 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
 	}
 }
@@ -450,7 +457,7 @@ func workerTimes(t *testing.T) {
 	for i := range detailHigh {
 		many = append(many, sessions.Worker{Name: "worker " + string(rune('a'+i)), State: "working", Since: ago(time.Duration(i+1) * time.Second)})
 	}
-	if _, got := show(many...); len(got) != 14 || got[1] != "*   1s  worker a" || got[12] != "*  12s  worker l" || got[13] != "        11 more" {
+	if _, got := show(many...); len(got) != 14 || got[1] != "*   1s  worker a" || got[12] != "*  12s  worker l" || got[13] != "        10 more" {
 		t.Errorf("under %s the detail of many workers has %q", workersLabel, got)
 	}
 }
@@ -550,7 +557,7 @@ func TestDetailMarksTheWorkers(t *testing.T) {
 			mark("*", cyan) + "  " + muted.Render("9h  ") + "bind: page 3 of 9",
 			mark("o", slate) + "  " + muted.Render("9h  ") + muted.Render("scan") + muted.Render(": between two batches"),
 			mark("!", yellow) + "  " + muted.Render("9h  ") + "sort" + calls.Render(": approve Bash: mv"),
-			muted.Render("opus 5.6"),
+			on.modelStyle().Render("opus 5.6"),
 		} {
 			if !strings.Contains(drawn, want) {
 				t.Errorf("on %v the detail lacks %q:\n%q", ground, want, drawn)
@@ -577,7 +584,7 @@ func TestDetailTakesTheRoomThereIs(t *testing.T) {
 
 	for height, want := range map[int]struct {
 		said, asks bool
-	}{23: {true, true}, 15: {true, true}, 14: {false, true}, 9: {false, true}, 7: {false, true}, 5: {false, true}, 4: {false, true}, 3: {false, true}, 2: {false, false}, 1: {false, false}} {
+	}{22: {true, true}, 14: {true, true}, 13: {false, true}, 9: {false, true}, 7: {false, true}, 5: {false, true}, 4: {false, true}, 3: {false, true}, 2: {false, false}, 1: {false, false}} {
 		detail := detailLines(m, detailWide, height)
 		text := strings.Join(detail, "\n")
 		if got := buttonsOf(m, detailWide, height); len(detail) != height || got != buttonsText {
@@ -703,7 +710,7 @@ func TestDetailSpareRows(t *testing.T) {
 
 	// Seven workers show with room for them, over the rows that a long message has first.
 	seven := update(m, spareLook(7, 40, 0))
-	detail := detailLines(seven, detailWide, 30)
+	detail := detailLines(seven, detailWide, 29)
 	if got := under(detail, workersLabel); len(got) != 8 || got[7] != "*  crewmate: lane 7" {
 		t.Errorf("under %s the detail has %q", workersLabel, got)
 	}
@@ -713,7 +720,7 @@ func TestDetailSpareRows(t *testing.T) {
 	// In fewer rows the message keeps its own and the workers lose their names. One that would have
 	// less than minDetailSaid leaves its rows to them.
 	for height, want := range map[int]struct{ named, quoted int }{
-		14: {1, 0}, 16: {3, 0}, 17: {0, 3}, 18: {0, 3}, 19: {0, 4}, 23: {0, 8}, 24: {0, 8}, 25: {1, 8}, 29: {5, 8}, 30: {7, 8}, 31: {7, 9},
+		13: {1, 0}, 15: {3, 0}, 16: {0, 3}, 17: {0, 3}, 18: {0, 4}, 22: {0, 8}, 23: {0, 8}, 24: {1, 8}, 28: {5, 8}, 29: {7, 8}, 30: {7, 9},
 	} {
 		detail := detailLines(seven, detailWide, height)
 		said, _ := saidText(t, detail)
@@ -729,12 +736,12 @@ func TestDetailSpareRows(t *testing.T) {
 	for i := range noted7.sessions["s1"].Workers {
 		noted7.sessions["s1"].Workers[i].Note = strings.Repeat("mixing the paint ", 5)
 	}
-	detail = detailLines(update(m, noted7), detailWide, 30)
+	detail = detailLines(update(m, noted7), detailWide, 29)
 	if said, _ := saidText(t, detail); strings.Count(strings.Join(detail, "\n"), "crewmate: lane ") != 7 || len(said) != saidRows {
 		t.Errorf("seven workers with notes over a message:\n%s", strings.Join(detail, "\n"))
 	}
 	// Rows past the workers are the message's, down to the last one.
-	if got, before := saidText(t, detailLines(seven, detailWide, 34)); len(got) != 11 || before != 29 || got[10] != "Line 40 of it." {
+	if got, before := saidText(t, detailLines(seven, detailWide, 33)); len(got) != 11 || before != 29 || got[10] != "Line 40 of it." {
 		t.Errorf("with four rows more the message is %q", got)
 	}
 
@@ -746,7 +753,7 @@ func TestDetailSpareRows(t *testing.T) {
 	}
 	look.sessions["s1"] = session
 	noted := update(m, look)
-	for height, want := range map[int]int{15: 4, 16: 5, 17: 6, 18: 7, 19: 8, 20: 9, 21: 9} {
+	for height, want := range map[int]int{14: 4, 15: 5, 16: 6, 17: 7, 18: 8, 19: 9, 20: 9} {
 		got := under(detailLines(noted, detailWide, height), workersLabel)
 		names := 0
 		for _, row := range got {
@@ -754,7 +761,7 @@ func TestDetailSpareRows(t *testing.T) {
 				names++
 			}
 		}
-		if len(got) != want || height > 15 && names != 4 || height == 15 && got[3] != "   2 more" {
+		if len(got) != want || height > 14 && names != 4 || height == 14 && got[3] != "   2 more" {
 			t.Errorf("in %d rows the workers with notes have %q, want %d rows", height, got, want)
 		}
 	}
@@ -764,12 +771,12 @@ func TestDetailSpareRows(t *testing.T) {
 	did := look.did["s1"]
 	did.Goal = strings.Repeat("We're building the shed from the kit. ", 20)
 	look.did["s1"] = did
-	if detail := detailLines(update(m, look), detailWide, 14); inOrder(detail, answerButton, "  Goal", "  "+workersLabel+"   3 running") != "" {
+	if detail := detailLines(update(m, look), detailWide, 13); inOrder(detail, answerButton, "  Goal", "  "+workersLabel+"   3 running") != "" {
 		t.Errorf("under a long goal the detail has:\n%s", strings.Join(detail, "\n"))
 	}
 }
 
-// A worker has the model that it runs on at the right end of its first row, muted as its time is.
+// A worker has the model that it runs on at the right end of its first row, in the ink of that of the session.
 // The names start at one column, whatever the models are, and none has a row under a model.
 func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	m := detailBoard(t)
@@ -796,12 +803,12 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Errorf("under %s the detail has\n%s\nwant\n%s", workersLabel, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// No model has a color, that of the session included, on a known background too.
+	// Every model has one ink, that of the session included, which is muted where the background is unknown.
 	for name, on := range map[string]model{"unknown": on, "black": update(on, tea.BackgroundColorMsg{Color: color.Black})} {
 		drawn := detailDrawn(on, detailWide, detailHigh)
-		for _, model := range []string{"fable 5.2", " - no project  A1", "opus 5.6", "sonnet 5.6"} {
-			if !strings.Contains(drawn, on.muted().Render(model)) {
-				t.Errorf("on a background that is %s the detail lacks a muted %q:\n%q", name, model, drawn)
+		for _, model := range []string{"fable 5.2", "opus 5.6", "sonnet 5.6"} {
+			if !strings.Contains(drawn, on.modelStyle().Render(model)) {
+				t.Errorf("on a background that is %s the detail lacks %q in the ink of a model:\n%q", name, model, drawn)
 			}
 		}
 	}
@@ -1257,13 +1264,13 @@ func TestDetailButtonsAreApart(t *testing.T) {
 			for height := 1; height <= 70; height++ {
 				detail := detailLines(on, detailWide, height)
 				at := on.drawDetail(detailWide, height).buttons
-				want, isLow := map[int]int{1: 0, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 2, 9: 3}[height]
+				want, isLow := map[int]int{1: 0, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 2}[height]
 				if !isLow {
-					want = 4
+					want = 3
 				}
-				over := []string{"  Garden shed - P-001  B1", "  ! asks", "  opus 5.6", ""}[:want]
+				over := []string{"  Garden shed - P-001  B1", "  ! asks", ""}[:want]
 				if height >= roomyDetail {
-					over, want = slices.Insert(over, 1, ""), 5
+					over, want = slices.Insert(over, 1, ""), 4
 				}
 				asks := []string{"", "  Paint it green?", ""}
 				if height == 3 {
@@ -1275,6 +1282,56 @@ func TestDetailButtonsAreApart(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The state of a session has its model at its right, where those of its workers end too, with two spaces
+// before it at least. Where they have no room the start goes first, and then the model.
+func TestTheModelIsAtTheRightOfTheState(t *testing.T) { atOneMoment(t, modelsAtTheRight) }
+
+func modelsAtTheRight(t *testing.T) {
+	now := time.Now()
+	const state, start = "* working  for 14 minutes", "   started 3d ago" // 25 and 17 columns
+	of := func(name string) model {
+		look := detailLook()
+		look.sessions["s2"] = sessions.OpenSession{State: "working", Label: "A2 - P-002 Bread", Since: now.Add(-14 * time.Minute),
+			Workers: []sessions.Worker{{Name: "bind", State: "working", Model: "Sonnet 5.6"}, {Name: "make watch", State: "working", Shell: true}}}
+		look.did["s2"] = claude.Activity{Dir: "/code/bread", Branch: "main", Model: name, Started: now.Add(-3 * 24 * time.Hour)}
+		return detailOn(t, update(detailBoard(t), look), "A2")
+	}
+	for _, tt := range []struct {
+		model string
+		width int
+		want  string
+	}{
+		{"Opus 5.6", 60, state + start + strings.Repeat(" ", 10) + "opus 5.6"},
+		{"Opus 5.6", 52, state + start + "  opus 5.6"},
+		{"Opus 5.6", 51, state + strings.Repeat(" ", 18) + "opus 5.6"},
+		{"Opus 5.6", 35, state + "  opus 5.6"},
+		{"Opus 5.6", 34, state},
+		{"", 60, state + start},
+		{"", 42, state + start},
+		{"", 41, state},
+	} {
+		lines := detailLines(of(tt.model), detailEdge+tt.width, detailHigh)
+		if got := strings.TrimPrefix(lines[1], strings.Repeat(" ", detailEdge)); got != tt.want || ansi.StringWidth(got) > tt.width {
+			t.Errorf("%q in %d columns: the line of the state is %q, want %q", tt.model, tt.width, got, tt.want)
+		}
+		if text := strings.Join(lines, "\n"); strings.Contains(text, "bread/") || strings.Contains(text, "@ main") {
+			t.Errorf("the detail has the folder or the branch:\n%s", text)
+		}
+	}
+
+	// One column ends all models, and a shell command is muted.
+	m := update(of("Opus 5.6"), tea.BackgroundColorMsg{Color: color.Black})
+	ends := map[int]bool{}
+	for _, line := range detailLines(m, detailWide, detailHigh) {
+		if strings.HasSuffix(line, "opus 5.6") || strings.HasSuffix(line, "sonnet 5.6") || strings.HasSuffix(line, shellNote) {
+			ends[ansi.StringWidth(line)] = true
+		}
+	}
+	if drawn := detailDrawn(m, detailWide, detailHigh); len(ends) != 1 || !strings.Contains(drawn, m.muted().Render(shellNote)) {
+		t.Errorf("the models end in the columns %v, or %q is not muted:\n%q", ends, shellNote, drawn)
 	}
 }
 
@@ -1291,7 +1348,7 @@ func TestTheEmptyRowUnderTheName(t *testing.T) {
 	}
 
 	// A click finds the buttons with the row and without it.
-	for height, want := range map[int]int{40: 4, 41: 5} { // of the terminal, but for a row of its margin
+	for height, want := range map[int]int{39: 3, 40: 4} { // of the terminal, but for a row of its margin
 		on := detailOn(t, update(detailBoard(t), tea.WindowSizeMsg{Width: 163, Height: height - 1}), "A10")
 		at := slices.IndexFunc(panel(on), func(line string) bool { return strings.Contains(line, openButton) })
 		x := on.listWidth() + ruleWidth + detailEdge + 1

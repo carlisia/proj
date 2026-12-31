@@ -26,21 +26,20 @@ func placeLook() sessionsMsg {
 	}
 	long := strings.Repeat("Shall I paint the door of the shed green ", 20) + "now?"
 	add("s1", sessions.OpenSession{Label: "B1 - shed", State: "blocked", Kind: "question", Message: long, Since: time.Now().Add(-time.Hour)},
-		claude.Activity{Text: long, Goal: "We build it.", Said: numbered(40), Dir: "/code/" + strings.Repeat("shed-", 30), Branch: "main", Model: "Opus 5.6"})
+		claude.Activity{Text: long, Goal: "We build it.", Said: numbered(40), Model: "Opus 5.6"})
 	add("two lines", sessions.OpenSession{Label: "F1 - two", State: "blocked", Kind: "question", Message: long[:80]}, claude.Activity{Said: numbered(3)})
 	add("sign-in", sessions.OpenSession{Label: "F2 - sign", State: "blocked", Kind: "auth", Message: "Sign in again"}, claude.Activity{})
 	add("approval", sessions.OpenSession{Label: "F3 - approve", State: "blocked", Kind: "permission", Message: "approve Bash: " + strings.Repeat("ls -la ", 60)}, claude.Activity{Model: "Opus 5.6"})
 	add("no tab", sessions.OpenSession{State: "idle", Label: "bare"}, claude.Activity{})
 	add("no name", sessions.OpenSession{State: "done"}, claude.Activity{Title: longName, Text: "It is up."})
-	add("long", sessions.OpenSession{Label: "F4 - " + longName, State: "working", Workers: atWork("a", "b")}, claude.Activity{Dir: "/code/shed", Branch: strings.Repeat("branch-", 30)})
+	add("long", sessions.OpenSession{Label: "F4 - " + longName, State: "working", Workers: atWork("a", "b")}, claude.Activity{Model: strings.Repeat("a long model ", 9)})
 	add("wide", sessions.OpenSession{Label: "F5 - " + strings.Repeat("\u7a91\u5143", 80), State: "error", Message: "API Error: 529"}, claude.Activity{})
 	return look
 }
 
-// The buttons are on one line of the terminal for every session, whatever its state, its name, its place
+// The buttons are on one line of the terminal for every session, whatever its state, its name, its model
 // and what it asks, cleared or not, also while the footer says so. That is so with and without categories
-// in each size that leaves the detail two lines under such a footer. They are a line higher for a session
-// that has no line of a place, where the terminal has room for that line.
+// in each size that leaves the detail two lines under such a footer.
 func TestTheButtonsStayOnOneLine(t *testing.T) {
 	t.Parallel()
 	for _, categories := range [][]string{nil, {"garden", strings.Repeat("kitchen-", 12)}} {
@@ -80,12 +79,6 @@ func TestTheButtonsStayOnOneLine(t *testing.T) {
 						t.Fatalf("%s: in %d by %d there are no buttons", s.id, width, height)
 					}
 					y += row
-					if head := on.buttonsAt(on.bodyHeight()); head >= headLines-1 && s.worksIn(wide) == "" {
-						if row != head-1 {
-							t.Errorf("%s: in %d by %d the buttons of a session without a place are at %d, want %d", s.id, width, height, row, head-1)
-						}
-						continue
-					}
 					at[y] = append(at[y], fmt.Sprintf("%s (cleared %v)", s.id, s.cleared))
 					if width == 150 && (height == 10 || height == 40) {
 						if screen := strings.Split(ansi.Strip(on.render()), "\n"); !strings.Contains(screen[y], textOf(line)) {
@@ -140,33 +133,17 @@ func TestWhatIsAfterTheNameInTheDetail(t *testing.T) {
 			t.Errorf("in %d columns the line is %q, want %q", tt.width, name+after, tt.want)
 		}
 	}
-
-	// Under the state is where the session works, with its model, which goes first. A session with
-	// neither has no line for them, and its buttons are a line higher.
-	look := detailLook()
-	look.did["s1"] = claude.Activity{Dir: "/code/refunds", Branch: "retries", Model: "Opus 5.6"}
-	placed := update(m, look)
-	whole := "refunds/ @ retries   opus 5.6"
-	for width, want := range map[int]string{len(whole): whole, len(whole) - 1: whole[:len(whole)-4] + "...", 12: "refunds/ ..."} {
-		if got := strings.TrimSpace(detailLines(placed, detailEdge+width, detailHigh)[2]); got != want {
-			t.Errorf("in %d columns the session works in %q, want %q", width, got, want)
-		}
-	}
 	m = update(m, placeLook())
 	for _, on := range m.rows {
 		m.chosen = key(on.target)
-		detail, at := detailLines(m, detailWide, detailHigh), 4
-		if on.worksIn(detailWide) == "" {
-			at = 3
-		}
-		if detail[at-2] == "" || detail[at-1] != "" || !strings.Contains(detail[at], " enter ") || ansi.StringWidth(detail[0]) > detailWide {
-			t.Errorf("%s: the detail starts with:\n%s", on.id, strings.Join(detail[:6], "\n"))
+		if detail := detailLines(m, detailWide, detailHigh); ansi.StringWidth(detail[0]) > detailWide || detail[1] == "" || detail[2] != "" || !strings.Contains(detail[3], " enter ") {
+			t.Errorf("%s: the detail starts with:\n%s", on.id, strings.Join(detail[:5], "\n"))
 		}
 	}
 }
 
 // What a session asks is under the buttons. A detail too low for maxAskLines of it gives up the empty
-// line over the buttons, the place and the state for it, one by one. Then it leaves the question out,
+// line over the buttons and the state for it, one by one. Then it leaves the question out,
 // and the buttons stay.
 func TestAQuestionInALowDetail(t *testing.T) {
 	m := update(detailBoard(t), placeLook()) // on the session in B1
@@ -192,7 +169,7 @@ func TestADragLeavesTheButtonsOut(t *testing.T) {
 	look := detailLook()
 	asks := look.sessions["s7"]
 	asks.Label, asks.State, asks.Kind, asks.Message = "C1 - "+longName, "blocked", "question", "Paint the fence?"
-	look.sessions["s7"] = asks
+	look.sessions["s7"], look.did["s7"] = asks, claude.Activity{Model: "Opus 5.6"}
 	clipboard := ""
 	m.opts.Copy = func(text string) error { clipboard = text; return nil }
 	m = detailOn(t, update(m, look), "C1")
@@ -205,12 +182,13 @@ func TestADragLeavesTheButtonsOut(t *testing.T) {
 		copies       string
 		shows        int
 	}{
-		"up to the name":           {last, end, left, top, longName + " - no project C1\n\n! asks\n\nPaint the fence?", 3},
-		"down from the name":       {left, top, last, end, longName + " - no project C1\n\n! asks\n\nPaint the fence?", 3},
+		"up to the name":           {last, end, left, top, longName + " - no project C1\n\n! asks opus 5.6\n\nPaint the fence?", 3},
+		"down from the name":       {left, top, last, end, longName + " - no project C1\n\n! asks opus 5.6\n\nPaint the fence?", 3},
 		"up to the buttons":        {last, end, left, buttons, "Paint the fence?", 1},
 		"down from the buttons":    {left, buttons, last, end, "enter Answer c Clear\n\nPaint the fence?", 2},
 		"the name to its end":      {left, top, m.width - 1, top, longName + " - no project C1", 1},
 		"what is after the name":   {left + detailRoom(m.detailWidth()-ruleWidth) - len("project  C1"), top, m.width - 1, top, "project C1", 1},
+		"the state but no model":   {left, top + 2, left + len("! asks"), top + 2, "! asks", 1},
 		"a name but for its dots":  {left, top, left + 7, top, "The shed", 1},
 		"the first word of a name": {left, top, left + 2, top, "The", 1},
 	} {
