@@ -496,6 +496,16 @@ func Current(root string) ([]Project, error) {
 // A project whose README.md cannot be read is found all the same, as its folder alone, with
 // nothing of what the README.md holds: Load gives the error to whoever goes on to read it.
 func Find(root string, terms []string) ([]Project, error) {
+	found, err := Search(root, terms)
+	if len(found) > 0 {
+		return found, nil
+	}
+	return nil, err
+}
+
+// Search is Find for a caller that has to know what it could not look through: the error names what
+// cannot be read, a category as an Unread, and the projects that match are returned all the same.
+func Search(root string, terms []string) ([]Project, error) {
 	all, err := folders(root)
 	all = slices.DeleteFunc(all, func(f folder) bool { return !matches(f.category, f.name(), terms) })
 	// Those that iCloud has are asked for side by side, so that one limit is enough for them all.
@@ -509,19 +519,18 @@ func Find(root string, terms []string) ([]Project, error) {
 		found = append(found, f.found())
 	}
 	if len(terms) == 1 {
-		// A bare number such as "P-026" can be a whole name too, and still means each
-		// project with that number.
-		whole := func(p Project) bool {
-			return title(p.Name) != "" && (strings.EqualFold(terms[0], p.Name) || strings.EqualFold(terms[0], p.FullName()))
-		}
+		whole := func(p Project) bool { return p.Named(terms[0]) }
 		if slices.ContainsFunc(found, whole) {
 			found = slices.DeleteFunc(found, func(p Project) bool { return !whole(p) })
 		}
 	}
-	if len(found) > 0 {
-		return found, nil
-	}
-	return nil, err
+	return found, err
+}
+
+// Named reports whether a term is the whole name of the project, with its category or without. A
+// bare number such as "P-026" can be a whole name too, and still means each project with that number.
+func (p Project) Named(term string) bool {
+	return title(p.Name) != "" && (strings.EqualFold(term, p.Name) || strings.EqualFold(term, p.FullName()))
 }
 
 // FullName returns the project's name with its category before it, as in "work/P-026 Gaps
@@ -958,6 +967,15 @@ func homes(root string) []folder {
 	return all
 }
 
+// Unread is the error for a category that cannot be read, so what lies in it is not known. An
+// inactive folder is none: it can be on a disk that is seldom connected.
+type Unread struct {
+	Category string
+	error
+}
+
+func (u Unread) Unwrap() error { return u.error }
+
 // folders lists the numbered project folders in root and its inactive folder, and in those of
 // each category. The error names one but root that cannot be read, and the folders of the others
 // are returned all the same.
@@ -969,14 +987,14 @@ func foldersIn(root string, places []folder) ([]folder, error) {
 	var unreadable []error
 	for _, home := range places {
 		entries, err := readDir(home.dir)
-		if errors.Is(err, fs.ErrNotExist) && home.dir != root {
-			if err := away(home.dir); err != nil {
-				unreadable = append(unreadable, err)
-			}
-			continue
-		}
 		if err != nil && home.dir == root {
 			return nil, err
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			err = away(home.dir)
+		}
+		if err != nil && !home.inactive {
+			err = Unread{home.category, err}
 		}
 		if err != nil {
 			unreadable = append(unreadable, err)

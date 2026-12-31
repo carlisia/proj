@@ -135,7 +135,7 @@ func matching(root string, args []string, inactive bool) (found, elsewhere []pro
 		}
 		return []project.Project{p}, nil, nil
 	default:
-		found, elsewhere, err = find(root, args)
+		found, elsewhere, _, err = find(root, args)
 	}
 	if err != nil || inactive || len(args) > 0 && !aCategory(args) {
 		return found, elsewhere, err

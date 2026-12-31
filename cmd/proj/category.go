@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -64,25 +65,47 @@ func spelled(categories []string, name string) (string, bool) {
 // find returns the projects that match every term, as project.Find does. Terms that name no
 // category look in the one that the board showed last, and among the projects in none: what
 // matches in the other categories is elsewhere. When the board showed all of them, nothing is.
-func find(root string, terms []string) (found, elsewhere []project.Project, err error) {
-	all, err := project.Find(root, terms)
-	if err != nil {
-		return nil, nil, err
+//
+// unread is a category that the terms look in and that cannot be read, or nil. With one, another
+// project than those found can be the one that is meant.
+func find(root string, terms []string) (found, elsewhere []project.Project, unread *project.Unread, err error) {
+	all, missed := project.Search(root, terms)
+	if len(all) == 0 && missed != nil {
+		return nil, nil, nil, missed
 	}
 	categories, err := project.Categories(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	named := slices.ContainsFunc(terms, func(term string) bool { return strings.Index(term, "/") > 0 })
+	var named []string
+	for _, term := range terms {
+		if name, _, filed := strings.Cut(term, "/"); filed && name != "" {
+			named = append(named, name)
+		}
+	}
 	last := lastCategory(categories)
+	looksIn := func(category string) bool {
+		if len(named) > 0 {
+			return !slices.ContainsFunc(named, func(name string) bool { return !strings.EqualFold(name, category) })
+		}
+		return last == project.All || category == "" || category == last
+	}
 	for _, p := range all {
-		if named || last == project.All || p.Category == "" || p.Category == last {
+		if looksIn(p.Category) {
 			found = append(found, p)
 		} else {
 			elsewhere = append(elsewhere, p)
 		}
 	}
-	return found, elsewhere, nil
+	if each, ok := missed.(interface{ Unwrap() []error }); ok {
+		for _, err := range each.Unwrap() {
+			if one, is := errors.AsType[project.Unread](err); is && looksIn(one.Category) {
+				unread = &one
+				break
+			}
+		}
+	}
+	return found, elsewhere, unread, nil
 }
 
 // someNames returns the full names of projects for a message, and counts those past the first

@@ -53,7 +53,7 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	var offers []string
 	if len(args) == 0 {
 		found, _ := project.Current(root)
-		_, elsewhere, _ := find(root, nil)
+		_, elsewhere, _, _ := find(root, nil)
 		offer := func(p project.Project) string {
 			if strings.Contains(typed, "/") || slices.ContainsFunc(elsewhere, func(e project.Project) bool { return e.Dir == p.Dir }) {
 				return p.FullName()
@@ -75,7 +75,7 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 		}
 	} else {
 		// Words from the title help only while they tell projects apart.
-		if found, _, _ := find(root, args); len(found) > 1 {
+		if found, _, _, _ := find(root, args); len(found) > 1 {
 			for _, p := range found {
 				offers = append(offers, strings.Fields(p.Name)[1:]...)
 			}
@@ -171,7 +171,8 @@ func matchToo(elsewhere []project.Project) string {
 
 // choose finds the project the arguments name, and asks when several match. An empty name, which
 // is what a script passes for a variable that is not set, would match every project, and is refused.
-// A project that is still in iCloud comes with the error that says so.
+// A project that is still in iCloud comes with the error that says so. One that was found while a
+// category that the arguments look in cannot be read is not taken, unless they are its whole name.
 func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
 	if len(args) == 1 && isPath(args[0]) {
 		if err := there(args[0]); err != nil {
@@ -183,7 +184,7 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 	if err != nil {
 		return project.Project{}, err
 	}
-	found, elsewhere, err := find(root, args)
+	found, elsewhere, unread, err := find(root, args)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -200,6 +201,10 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 		return project.Project{}, nothing(root, args, elsewhere)
 	}
 	if len(found) == 1 && len(args) > 0 {
+		if unread != nil && (len(args) > 1 || !found[0].Named(args[0])) {
+			return project.Project{}, fmt.Errorf("%q can mean a project in %q, and that category cannot be read: %w; if you mean %s, write %s",
+				strings.Join(args, " "), unread.Category, *unread, found[0].FullName(), quoted(argument(root, found[0])))
+		}
 		// The board that ran last decides which one is here, so the user can mean another.
 		if len(elsewhere) > 0 {
 			fmt.Fprintln(out, matchToo(elsewhere))
