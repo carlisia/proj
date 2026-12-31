@@ -367,6 +367,7 @@ func sessionStarts(t *testing.T) {
 		{"done", 5 * time.Second, 5 * minute, detailWide, "+ unread  for 5 seconds   started 5m ago"},
 		{"working", 0, 3 * day, detailWide, "* working   started 3d ago"},
 		{"working", 14 * minute, 0, detailWide, "* working  for 14 minutes"},
+		{"working", 0, -time.Hour, detailWide, "* working"}, // by a clock that is behind
 		{"idle", 3 * day, 3*day + 2*time.Hour, detailWide, "o idle  for 3 days"},
 		{"working", 14 * minute, 14*minute + time.Second, detailWide, "* working  for 14 minutes"},
 		{"working", 14*minute + 59*time.Second, 15 * minute, detailWide, "* working  for 14 minutes"},
@@ -382,7 +383,7 @@ func sessionStarts(t *testing.T) {
 		}
 		look.sessions["s2"], look.did["s2"] = open, did
 		without := detailOn(t, update(m, look), "A2")
-		if tt.started > 0 {
+		if tt.started != 0 {
 			did.Started = now.Add(-tt.started)
 		}
 		look.did["s2"] = did

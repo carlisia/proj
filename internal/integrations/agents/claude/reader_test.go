@@ -107,18 +107,29 @@ func TestActivityKeepsTheLastMessage(t *testing.T) {
 func BenchmarkReadAgain(b *testing.B) {
 	path := filepath.Join(b.TempDir(), "s.jsonl")
 	result := `{"type":"user","message":{"content":[{"type":"tool_result","content":"` + strings.Repeat("a line of a file ", 500) + `"}]}}`
-	if err := os.WriteFile(path, []byte(hello+"\n"+strings.Repeat(bash+"\n"+result+"\n", 4000)), 0o644); err != nil {
+	// Claude Code writes a time in each line. Without one in the first, every read would look
+	// through the whole transcript for when the session started.
+	first := strings.Replace(hello, `{`, `{"timestamp":"2026-12-24T10:00:00Z",`, 1)
+	if err := os.WriteFile(path, []byte(first+"\n"+strings.Repeat(bash+"\n"+result+"\n", 4000)), 0o644); err != nil {
 		b.Fatal(err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
 		b.Fatal(err)
 	}
-	_, before, _ := readActivity(path, info.Size(), searched{})
+	read := func(before searched) (Activity, searched, bool) {
+		f, err := os.Open(path)
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer f.Close()
+		return readActivity(f, info.Size(), before)
+	}
+	_, before, _ := read(searched{})
 	b.ReportAllocs()
 	for b.Loop() {
-		if got, _, read := readActivity(path, info.Size(), before); !read || got.Text == "" {
-			b.Fatal("the message is not read")
+		if got, _, ok := read(before); !ok || got.Text == "" || got.Started.IsZero() {
+			b.Fatal("the message or the start is not read")
 		}
 	}
 }

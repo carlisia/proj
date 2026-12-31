@@ -202,19 +202,18 @@ func (r *Reader) Activity(session string) Activity {
 	if err != nil {
 		return last.activity
 	}
-	if last.path != "" && info.Size() == last.size && info.ModTime().Equal(last.modified) {
+	if last.path != "" && !last.found.failed && info.Size() == last.size && info.ModTime().Equal(last.modified) {
 		return last.activity
 	}
-	title, before := last.activity.Title, last.found
-	if info.Size() < last.size {
-		// A transcript only grows. A shorter one is another, with lines of its own.
-		title, before = "", searched{}
+	f, err := os.Open(path)
+	if err != nil {
+		return last.activity
 	}
-	activity, found, read := readActivity(path, info.Size(), before)
+	defer f.Close()
+	activity, found, read := readActivity(f, info.Size(), last.found)
 	if !read {
 		return last.activity
 	}
-	activity.Title = cmp.Or(activity.Title, title)
 	last.path, last.size, last.modified = path, info.Size(), info.ModTime()
 	last.activity, last.found = activity, found
 	return last.activity
@@ -231,16 +230,16 @@ func (r *Reader) Activity(session string) Activity {
 // way, and so is what Claude said last, which can be as far back while a session works. What
 // this read found goes with what Claude did, and read is false when the transcript cannot be
 // read.
-func readActivity(path string, size int64, before searched) (activity Activity, now searched, read bool) {
-	f, err := os.Open(path)
-	if err != nil {
+func readActivity(f io.ReaderAt, size int64, before searched) (activity Activity, now searched, read bool) {
+	if holds, err := before.holds(f); err != nil {
 		return Activity{}, before, false
+	} else if !holds {
+		before = searched{}
 	}
-	defer f.Close()
-
 	if now.started, now.knowsStart = before.started, before.knowsStart; !now.knowsStart {
-		now.started, now.knowsStart = startedAt(f)
+		now.started, now.knowsStart = startedAt(io.NewSectionReader(f, 0, size))
 	}
+	far := &faultyReader{ReaderAt: f}
 	for length := int64(1 << 18); ; length *= 4 {
 		start := max(0, size-length)
 		tail := make([]byte, size-start)
@@ -248,12 +247,12 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 			return Activity{}, before, false
 		}
 		// A last line that does not end may be half of one: it is searched again.
-		now.to = start + int64(bytes.LastIndexByte(tail, '\n')+1)
+		whole := bytes.LastIndexByte(tail, '\n') + 1
+		now.to, now.end = start+int64(whole), bytes.Clone(tail[max(0, whole-keptEnd):whole])
 		if start > 0 {
 			// The first line is most likely cut.
-			whole := len(tail)
 			_, tail, _ = bytes.Cut(tail, []byte("\n"))
-			start += int64(whole - len(tail))
+			start = size - int64(len(tail))
 		}
 		reached := false
 		activity, now.newest, reached = parse(tail)
@@ -265,20 +264,24 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 		}
 		if now.newest == (recap{}) {
 			// What it says is next may be done by now, as for one from before the steps.
-			if now.newest = recapBefore(f, before.to, start); now.newest == (recap{}) {
+			if now.newest = recapBefore(far, before.to, start); now.newest == (recap{}) {
 				now.newest = before.newest
 			}
 			activity.recapped(now.newest)
 		}
-		if now.sent = sentBefore(f, before.to, size); now.sent.IsZero() {
+		if now.sent = sentBefore(far, before.to, size); now.sent.IsZero() {
 			now.sent = before.sent
+		}
+		if now.failed = far.err != nil; now.failed {
+			now.to, now.end = before.to, before.end // the next look searches the same again
 		}
 		activity.Sent, activity.Started = now.sent, now.started
 		if activity.Text == "" {
 			activity.Text, activity.SaidAt, activity.Said, activity.Earlier = before.text, before.saidAt, before.said, before.earlier
 		}
 		now.text, now.saidAt, now.said, now.earlier = activity.Text, activity.SaidAt, activity.Said, activity.Earlier
-		activity.Title = lastTitle(tail)
+		activity.Title = cmp.Or(lastTitle(tail), before.title)
+		now.title = activity.Title
 		return activity, now, true
 	}
 }

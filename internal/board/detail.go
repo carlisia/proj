@@ -439,10 +439,11 @@ func (s session) stateSince() time.Time {
 
 // startOf says how long ago a session started, for after the time that its state has lasted. It is
 // empty where that is unknown, and where it would say the same as that time: within a minute of it
-// the two would differ for a moment only, as one of them goes on to the next unit.
+// the two would differ for a moment only, as one of them goes on to the next unit. A start that is
+// still to come, by a clock that is behind, is unknown too.
 func (m model) startOf(s session) string {
 	start, since := s.did.Started, s.stateSince()
-	if start.IsZero() {
+	if start.IsZero() || m.sinceShown(start) < 0 {
 		return ""
 	}
 	ago := age(m.sinceShown(start))

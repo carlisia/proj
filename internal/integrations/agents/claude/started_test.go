@@ -60,8 +60,9 @@ func TestActivityStarted(t *testing.T) {
 	}
 	started("with half a line", "", time.Time{})
 	whole := text(mode, stamp(at, typed))
-	started("with that line whole", whole+text(hello), at)
-	started("grown, with another head", text(mode, stamp(later, typed), hello, hello), at)
+	since := strings.Repeat(text(hello), 1+keptEnd/len(hello)) // more than tells it from another one
+	started("with that line whole", whole+since, at)
+	started("grown, with another head", text(mode, stamp(later, typed))+since+text(hello), at)
 	started("with a shorter one in its place", text(stamp(later, typed)), later)
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)

@@ -62,8 +62,10 @@ type recap struct{ goal, next string }
 // message of Claude too, as Activity does. The zero value is a transcript not searched at all.
 type searched struct {
 	to     int64
+	end    []byte // what the transcript has right before to, at most keptEnd of it
 	newest recap
 	sent   time.Time
+	title  string
 
 	text    string
 	saidAt  time.Time
@@ -72,6 +74,26 @@ type searched struct {
 
 	started    time.Time // as startedAt has it, once knowsStart is true
 	knowsStart bool
+
+	failed bool // whether a part of the transcript could not be read for the search
+}
+
+// keptEnd is how much a searched keeps of a transcript. Lines can end alike, but hardly for so long
+// and at the same place.
+const keptEnd = 1 << 10
+
+// holds reports whether a transcript still has what was searched. Claude Code adds lines to a
+// transcript, and can also take out a message that it wrote, so one can have grown since and be
+// another all the same.
+func (s searched) holds(f io.ReaderAt) (bool, error) {
+	if len(s.end) == 0 {
+		return false, nil
+	}
+	end := make([]byte, len(s.end))
+	if _, err := f.ReadAt(end, s.to-int64(len(end))); err != nil && err != io.EOF {
+		return false, err
+	}
+	return bytes.Equal(end, s.end), nil
 }
 
 // searchBlock is how much of a transcript searchBack reads at a time, and lineBlock how much
@@ -80,6 +102,21 @@ const (
 	searchBlock = 1 << 20
 	lineBlock   = 1 << 16
 )
+
+// faultyReader keeps the error of a read that failed. searchBack ends at one as it does when it finds
+// nothing, and what cannot be read can have what it was to find.
+type faultyReader struct {
+	io.ReaderAt
+	err error
+}
+
+func (r *faultyReader) ReadAt(to []byte, at int64) (int, error) {
+	n, err := r.ReaderAt.ReadAt(to, at)
+	if err != nil && err != io.EOF {
+		r.err = err
+	}
+	return n, err
+}
 
 // recapBefore reads the newest recap of a transcript whose mark is in the bytes from start
 // to end, where end is the start of a line. It reads back from end and stops at the first
