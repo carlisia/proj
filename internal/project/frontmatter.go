@@ -235,7 +235,11 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	// Rename makes the replacement atomic, so no program reads a half-written note. The
 	// name is fixed, so that the next write replaces what an interrupted one left behind.
 	tmp := filepath.Join(filepath.Dir(path), ".proj-tmp")
-	defer os.Remove(tmp)
+	defer func() {
+		if left, ok := errors.AsType[unsaved](err); !ok || left.at != tmp {
+			os.Remove(tmp)
+		}
+	}()
 	if err := replaceFile(tmp, []byte(text), mode, flush); err != nil {
 		return false, err
 	}
@@ -293,11 +297,38 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if swapped == nil {
 		return false, swapBack(tmp, path, ours)
 	}
-	if err := replaceFile(tmp, late, mode, flush); err != nil {
-		return false, err
+	if err = replaceFile(tmp, late, mode, flush); err == nil {
+		keepSigns(path, tmp)
+		if err = os.Rename(tmp, path); err == nil {
+			return false, nil
+		}
+	} else if replaceFile(tmp, late, mode, false) != nil {
+		return false, fmt.Errorf("%w; what another program saved in %s at that moment could not be kept", err, path)
 	}
-	keepSigns(path, tmp)
-	return false, os.Rename(tmp, path)
+	return false, keepBeside(tmp, path, err)
+}
+
+// unsaved is the error of a write that met the save of another program and could not put it back
+// at the path of the note. The text of that save is in the file at.
+type unsaved struct {
+	error
+	at string
+}
+
+func (u unsaved) Unwrap() error { return u.error }
+
+// keepBeside gives such a save, which is at tmp, a name beside the note that no write clears away.
+// In a folder that refuses this too it stays at tmp. err is why the note could not take it.
+func keepBeside(tmp, path string, err error) error {
+	kept := strings.TrimSuffix(path, ".md") + ".kept-" + time.Now().Format("20060102-150405.000") + ".md"
+	until := ""
+	if os.Rename(tmp, kept) != nil {
+		kept, until = tmp, ", until rex-proj next writes the note"
+	}
+	if _, gone := os.Lstat(kept); gone != nil {
+		return err
+	}
+	return unsaved{fmt.Errorf("%w; what another program saved in the note at that moment is in %s%s", err, kept, until), kept}
 }
 
 // fillTime is how long an empty note gets to fill.
@@ -338,6 +369,7 @@ func putNew(tmp, path string) (done bool, err error) {
 // to tmp. When a program has saved again since, the swap back takes that later save away, and so
 // on: it is over once what comes back to tmp is the file that the last swap put at the path. A path
 // that has no file by then, or a swap that fails, leaves the save to a rename, so it is not lost.
+// When that fails too, keepBeside has the save.
 func swapBack(tmp, path string, ours fs.FileInfo) error {
 	for put := ours; ; {
 		save, err := os.Stat(tmp)
@@ -345,7 +377,10 @@ func swapBack(tmp, path string, ours fs.FileInfo) error {
 			return err
 		}
 		if swap(tmp, path) != nil {
-			return os.Rename(tmp, path)
+			if err := os.Rename(tmp, path); err != nil {
+				return keepBeside(tmp, path, err)
+			}
+			return nil
 		}
 		if back, err := os.Stat(tmp); err != nil || os.SameFile(back, put) {
 			return err

@@ -635,6 +635,73 @@ func TestSwapBackWithoutANote(t *testing.T) {
 	}
 }
 
+// A save of another program that cannot go back to the note is kept in a file, which the error names.
+func TestWriteKeepsASaveThatTheNoteCannotTake(t *testing.T) {
+	const old, saved = "---\nstatus: active\n---\nold\n", "---\nstatus: active\n---\nsaved\n"
+	lock := func(t *testing.T, path string, flags int) {
+		if err := syscall.Chflags(path, flags); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const immutable = 0x2 // UF_IMMUTABLE: nothing can replace the file
+	for name, tt := range map[string]struct {
+		fail func(t *testing.T, dir, path string)
+		kept string // the file, as a pattern
+	}{
+		"it goes back over a locked note": {func(t *testing.T, _, path string) {
+			beforeRename = func() { saveAs(t, path, saved) }
+			swap = func(a, b string) error {
+				defer lock(t, path, immutable)
+				return swapFiles(a, b)
+			}
+		}, "README.kept-*.md"},
+		"in a locked folder": {func(t *testing.T, dir, path string) {
+			beforeRename = func() { saveAs(t, path, saved) }
+			swap = func(a, b string) error {
+				defer lock(t, dir, immutable)
+				return swapFiles(a, b)
+			}
+		}, ".proj-tmp"},
+		"without a swap, over a locked note": {func(t *testing.T, _, path string) {
+			swap = func(string, string) error { return syscall.ENOTSUP }
+			beforeRename = func() { write(t, path, saved) }
+			awaitLate = func() { lock(t, path, immutable) }
+		}, "README.kept-*.md"},
+		"without a swap, on a disk that fails": {func(t *testing.T, _, path string) {
+			swap = func(string, string) error { return syscall.ENOTSUP }
+			beforeRename = func() { write(t, path, saved) }
+			syncs := 0
+			syncFile = func(*os.File) error {
+				if syncs++; syncs > 1 {
+					return syscall.ENOSPC
+				}
+				return nil
+			}
+		}, "README.kept-*.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "README.md")
+			write(t, path, old)
+			wait := awaitLate
+			t.Cleanup(func() {
+				beforeRename, swap, awaitLate, syncFile = func() {}, swapFiles, wait, (*os.File).Sync
+				lock(t, dir, 0)
+				lock(t, path, 0)
+			})
+			tt.fail(t, dir, path)
+			err = writeFields(path, only(field{keyStatus, Done}))
+			kept, _ := filepath.Glob(filepath.Join(dir, tt.kept))
+			if err == nil || len(kept) != 1 || read(t, kept[0]) != saved || !strings.Contains(err.Error(), " is in "+kept[0]) {
+				t.Errorf("%v, and the save is in %q", err, kept)
+			}
+		})
+	}
+}
+
 // A disk that offers no swap still takes a save, with the text that came in place at the end.
 func TestWriteWithoutASwap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "README.md")

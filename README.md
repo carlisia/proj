@@ -455,6 +455,7 @@ rex-proj stores project state in `<project>/README.md` YAML frontmatter, modifyi
 
 - A value can be plain or in quotes of either kind. A comment after it stays when rex-proj changes the value (`status: active # by hand` becomes `status: done # by hand`), and so does a byte order mark at the start of the file. rex-proj reads the first line of a property that is there twice, and writes both.
 - A `README.md` that starts with `---` and has no closing `---` counts as text: rex-proj puts its properties in a block of their own above it.
+- When another program saves the note at the very moment that rex-proj writes to it, and the note then cannot take that save, as when it is locked or the disk is full, the text is kept beside it as `README.kept-<time>.md`. The message names that file.
 - If `claude_session` is absent, rex-proj falls back to the last dated entry under `## Sessions` in `README.md`.
 - Claude Code deletes old transcripts automatically (after 30 days, unless you [keep them longer](#requirements)). If a session's transcript is gone, it cannot be resumed; `proj open` starts a fresh session (which reads the checkpoint first if there is one) and notes this above the session. The ID of the session before it stays in `claude_previous` until the next fresh session, so `proj open` still resumes that session on another computer that shares the workspace and has its transcript. A transcript behind a link to a disk that is not connected is not gone: `proj open` stops with an error that names the link.
 
