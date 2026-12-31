@@ -91,7 +91,7 @@ func boardCmd() *cobra.Command {
 				}
 				opts.CloseTab, opts.Unsent = closeTab, unsent
 				opts.Mark = rex.MarkTab
-				saver := newSaver(root, watcher.OpenSessions)
+				saver := newSaver(root, opts.Sessions)
 				opts.Unsaved, opts.Save = saver.unsaved, saver.save
 				opts.Rounded = true
 				if floating {
@@ -122,7 +122,7 @@ func boardCmd() *cobra.Command {
 					return out.String(), nil
 				}
 			}
-			choice, err := board.Run(opts)
+			choice, err := runBoard(opts)
 			if err != nil {
 				return err
 			}
@@ -202,6 +202,9 @@ type boardError struct {
 
 func (e boardError) Error() string { return e.said }
 func (e boardError) Unwrap() error { return e.err }
+
+// runBoard is board.Run, for a test to see what the board is given.
+var runBoard = board.Run
 
 // withWorkers adds to each session the work that it handed to processes that Claude Code
 // does not run, as the worker store has it, after what Claude Code itself reports. A worker goes

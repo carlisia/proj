@@ -32,7 +32,8 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeRex has one pane per file in $FAKE_REX/panes, named after its Claude Code session. A
+// fakeRex has one pane per file in $FAKE_REX/panes, named after its Claude Code session. The text
+// of that file is the state that the session reports, or empty for none. A
 // call that contains the text in $FAKE_REX/fail fails. New tabs are listed in
 // $FAKE_REX/tabs, and floating panes are files in $FAKE_REX/layers. With $FAKE_REX/closed,
 // the panes are listed and cannot be focused, as ones that closed a moment ago.
@@ -81,7 +82,9 @@ func fakeRex(args []string, out io.Writer) int {
 	case strings.HasPrefix(line, "do --json"):
 		panes := []map[string]any{}
 		for _, pane := range names("panes") {
-			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "window_id": "w-" + pane, "here": true})
+			state, _ := os.ReadFile(filepath.Join(dir, "panes", pane))
+			records := []map[string]string{{"effective_app": "claude-code", "state": string(state)}}
+			panes = append(panes, map[string]any{"claude": pane, "block_id": pane, "session_id": "s1", "window_id": "w-" + pane, "here": true, "records": records})
 		}
 		answer = map[string]any{"sessions": 1, "panes": panes}
 		if _, err := os.Stat(filepath.Join(dir, "empty")); err == nil {

@@ -499,7 +499,7 @@ func processOn(id string) (on process, err error) {
 	return on, err
 }
 
-// find returns where a pane is, and nothing of the session on it.
+// find returns where a pane is, in any Rex session, and nothing of the session on it.
 func find(id string) (OpenSession, error) {
 	var pane struct {
 		Session string `json:"session_id"`
@@ -512,7 +512,7 @@ func find(id string) (OpenSession, error) {
 	}
 	asked := make(chan error, 1)
 	go func() { asked <- query(&here, "whoami", "--json") }()
-	err := query(&pane, "block", "inspect", id, "--json")
+	err := query(&pane, "block", "inspect", id, "-s", id, "--json")
 	if err := cmp.Or(err, <-asked); err != nil {
 		return OpenSession{}, err
 	}

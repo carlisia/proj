@@ -68,6 +68,9 @@ func standIn(odd string) {
 				typed += string(r)
 			}
 		}
+		if odd == "is typed in after" && strings.HasSuffix(typed, "26") {
+			typed += " and me"
+		}
 		if odd == "is typed in" && !strings.HasPrefix(typed, "me: ") {
 			typed = "me: " + typed
 		}
@@ -229,6 +232,64 @@ func TestCloseTabOnAServer(t *testing.T) {
 	closed("a tab under a board that came up since the look", before)
 }
 
+// A pane that has left its tab, and one where another program has the keys, stay as they are: the
+// user was asked about neither.
+func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
+	startServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	for _, name := range []string{"one", "two"} {
+		if out, err := run("new", name, "--shell=none", "--", "/bin/cat"); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	var one, two view
+	if err := errors.Join(query(&one, "api", "call", "-s", "one", "session.view"), query(&two, "api", "call", "-s", "two", "session.view")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REX_BLOCK", one.Windows[0].Layers[0].Blocks[0].ID)
+	call := func(method, input string) {
+		t.Helper()
+		if out, err := run("api", "call", "-s", "one", method, input); err != nil {
+			t.Fatalf("%s: %v: %s", method, err, out)
+		}
+	}
+	if at, err := find(two.Windows[0].Layers[0].Blocks[0].ID); err != nil || at.RexSession != two.Session || at.Here {
+		t.Errorf("a pane of another Rex session: %+v, %v", at, err)
+	}
+	any := func(OpenSession) bool { return true }
+	for _, tt := range []struct {
+		name, program string
+		happens       func(OpenSession)
+		want          error
+	}{
+		{"its tab went to another Rex session", reportsClaude, func(p OpenSession) {
+			call("session.transfer_window", fmt.Sprintf(`{"window_id":%q,"to_session_id":%q}`, p.Tab, two.Session))
+		}, ErrMoved},
+		{"its pane was taken out of the tab", reportsClaude, func(p OpenSession) {
+			call("session.detach_block", fmt.Sprintf(`{"block_id":%q}`, p.Pane))
+		}, ErrMoved},
+		// The report takes a moment to reach Rex, which gives it to the program that is in front then.
+		{"it is stopped, with another program in front", `/bin/sh -c "${1%exec*} sleep 0.3; kill -STOP \$\$"; exec /bin/cat`, func(p OpenSession) {
+			for range 200 {
+				if on, err := processOn(p.Pane); err == nil && on.runs("cat") {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Error("the other program never starts")
+		}, errAway},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := lookFor(t, newTab(t, "one", "/bin/sh", "-i", "-c", tt.program, "sh", reportsClaude), any)
+			tt.happens(p)
+			err := CloseTab(p)
+			if _, gone := processOn(p.Pane); !errors.Is(err, tt.want) || gone != nil {
+				t.Errorf("closing says %v, want %v; asking for its pane says %v", err, tt.want, gone)
+			}
+		})
+	}
+}
+
 // A message is sent through the prompt as the user does it, and only where that is safe: nothing is
 // sent, and nothing of the user's is lost, where the prompt has text, does not show, or shows
 // something else than what was typed.
@@ -264,6 +325,7 @@ func TestTypeOnAServer(t *testing.T) {
 		{odd: "chooses", says: "its prompt cannot be read"},
 		{odd: "deaf", says: "does not show what was typed"},
 		{odd: "is typed in", says: "something else was typed", prompt: "me:"},
+		{odd: "is typed in after", says: "look whether some of", prompt: "/projwork/26andme"},
 	} {
 		t.Run(tt.odd+tt.shell, func(t *testing.T) {
 			sent := filepath.Join(t.TempDir(), "sent")

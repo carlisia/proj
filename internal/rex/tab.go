@@ -12,7 +12,8 @@ import (
 )
 
 var (
-	// ErrMoved is the error of CloseTab for a session that is in another tab by now.
+	// ErrMoved is the error of CloseTab for a session that is in another tab by now, of this Rex
+	// session or of another one.
 	ErrMoved = errors.New("it is in another tab now")
 
 	// ErrJoined is the error of CloseTab for a tab that has got another pane since the look.
@@ -23,6 +24,8 @@ var (
 // panes in Beside, which then stay. It returns once the programs that it closed have ended: Rex
 // hangs up on each, and ends one that goes on. It closes nothing when that is no longer the tab
 // that the look found: with the session in it, and, for a tab that closes whole, with no other pane.
+// Nor does it when another program has the keys in the pane, as an editor does while Claude Code is
+// stopped.
 func CloseTab(p OpenSession) error {
 	return talking(func(t *talk) error {
 		// Rex answers for another session only once the talk is attached to it.
@@ -30,7 +33,7 @@ func CloseTab(p OpenSession) error {
 			View view `json:"view"`
 		}
 		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), &attached); errors.Is(err, errNotFound) {
-			return ErrClosed
+			return leftTab(p)
 		} else if err != nil {
 			return err
 		}
@@ -52,11 +55,16 @@ func CloseTab(p OpenSession) error {
 		}
 		switch {
 		case tab == "":
-			return ErrClosed
+			return leftTab(p)
 		case tab != p.Tab:
 			return ErrMoved
 		case len(p.Beside) == 0 && len(panes) > 0:
 			return ErrJoined
+		}
+		if on, err := t.process(p.RexSession, p.Pane); err != nil && !errors.Is(err, errNotFound) {
+			return err
+		} else if p.PID > 0 && on.Front != nil && !on.inFront(p.PID) {
+			return errAway
 		}
 		method, what := "session.close_window", map[string]any{"window_id": tab}
 		if len(p.Beside) > 0 {
@@ -68,6 +76,18 @@ func CloseTab(p OpenSession) error {
 		}
 		return err
 	})
+}
+
+// leftTab returns why a session is not in the tab that a look found it in.
+func leftTab(p OpenSession) error {
+	_, err := processOn(p.Pane)
+	switch {
+	case err == nil:
+		return ErrMoved
+	case errors.Is(err, errNotFound):
+		return ErrClosed
+	}
+	return err
 }
 
 // isBoard reports whether a board runs in a pane.
@@ -109,6 +129,17 @@ func Prompt(p OpenSession) (prompt claude.Prompt, err error) {
 	return prompt, err
 }
 
+// inFront reports whether Claude Code, by its process ID, has the keys in a pane. It can run under a
+// shell that waits for it: the two are in one process group, which has the shell's ID. A shell that
+// has the user's Claude Code in the background is in another.
+func (on process) inFront(pid int) bool {
+	if on.Front == nil {
+		return false
+	}
+	group, err := groupOf(pid)
+	return err == nil && (on.Front.PID == group || on.Front.PID == pid)
+}
+
 // screenEnd is how much of the end of a screen has its prompt, in bytes with the escape sequences.
 const screenEnd = 1 << 16
 
@@ -118,10 +149,7 @@ func (t *talk) prompt(p OpenSession) (claude.Prompt, error) {
 	if err != nil {
 		return claude.Prompt{}, err
 	}
-	// Claude Code can run under a shell that waits for it: the two are in one process group, which
-	// has the shell's ID. A shell that has the user's Claude Code in the background is in another.
-	group, err := groupOf(p.PID)
-	if p.PID <= 0 || err != nil || on.Front == nil || on.Front.PID != group && on.Front.PID != p.PID {
+	if p.PID <= 0 || !on.inFront(p.PID) {
 		return claude.Prompt{}, errAway
 	}
 	terminal := func(method string, args map[string]any, into any) error {
@@ -194,7 +222,8 @@ func Type(p OpenSession, message string) error {
 				break
 			}
 		}
-		if err == nil && strings.Contains(prompt.Typed, want) {
+		// The delete key takes what is at the end, which is the user's when they typed after it.
+		if err == nil && strings.HasSuffix(prompt.Typed, want) {
 			if err := write(strings.Repeat("\x7f", utf8.RuneCountInString(message))); err != nil {
 				return err
 			}

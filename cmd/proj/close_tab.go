@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -15,9 +17,9 @@ import (
 )
 
 // closeTab closes the tab of a session, and returns the command that resumes the session, or "" for
-// one without a transcript.
+// one without a transcript. For a transcript that cannot be read, the command names no folder.
 func closeTab(on rex.OpenSession) (resume string, err error) {
-	if dir, err := claude.SessionDir(on.Claude); err == nil {
+	if dir, err := claude.SessionDir(on.Claude); on.Claude != "" && !errors.Is(err, claude.ErrNoTranscript) {
 		resume = "claude --resume " + on.Claude
 		if dir != "" {
 			resume = "cd " + quoted(dir) + " && " + resume
@@ -53,9 +55,10 @@ func newSaver(root string, find func() (map[string]rex.OpenSession, error)) save
 // unsaved reports whether a session said more since it last saved a checkpoint of a project. The
 // error is why the session cannot be sent /proj now.
 func (s saver) unsaved(on rex.OpenSession, p project.Project) (bool, error) {
-	if at, readme, err := claude.LastRecord(on.Claude); err == nil && p.Checkpoint != "" && project.Same(filepath.Dir(readme), p.Dir) {
+	if at, readme, err := claude.LastRecord(on.Claude); err == nil && readme != "" && p.Checkpoint != "" && project.Same(filepath.Dir(readme), p.Dir) {
 		since, err := claude.WhatCameAfter(on.Claude, at)
-		if err == nil && since.Ended && since.Sent == 0 && !since.More && !since.Interrupted {
+		_, gone := os.Stat(p.Checkpoint)
+		if err == nil && gone == nil && since.Ended && since.Sent == 0 && !since.More && !since.Interrupted {
 			return false, nil
 		}
 	}
@@ -72,6 +75,12 @@ func (s saver) takes(on rex.OpenSession, p project.Project) error {
 		return err
 	}
 	return prompt.Takes()
+}
+
+// isOver reports whether the turn of a session is over, with nothing that it started at work or
+// waiting. The board offers a save by the same rule, see takesNothing there.
+func isOver(on rex.OpenSession) bool {
+	return (on.State == "idle" || on.State == "done") && on.Count("working")+on.Count("blocked") == 0
 }
 
 // save sends a session /proj, and returns nil once the checkpoint of the project is saved and the
@@ -91,7 +100,7 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 	if err != nil {
 		return err
 	}
-	if on.State != "idle" && on.State != "done" || on.Count("working") > 0 {
+	if !isOver(on) {
 		return errors.New("it is at work or waits for you")
 	}
 	if err := s.takes(on, p); err != nil {
@@ -99,6 +108,10 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	before, err := writtenIn(p)
+	if err != nil {
+		return fmt.Errorf("its checkpoint cannot be read: %w", err)
 	}
 	began := time.Now().Truncate(time.Millisecond) // as exact as the times of a transcript
 	if err := s.send(on, "/proj "+argument(s.root, p)); err != nil {
@@ -133,7 +146,7 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 			return errors.New("it was sent something else meanwhile")
 		case since.Sent == 0 && time.Since(began) > s.begins:
 			return errors.New("it did not take up /proj")
-		case since.Sent == 0 || on.State != "idle" && on.State != "done" || on.Count("working") > 0:
+		case since.Sent == 0 || !isOver(on):
 			over = time.Time{}
 			continue
 		case !since.Ended:
@@ -145,13 +158,13 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 			}
 			continue
 		}
-		return s.saved(on, p, since, began)
+		return s.saved(on, p, since, before, began)
 	}
 }
 
 // saved returns nil when a session whose turn is over saved the checkpoint of a project since a
-// time, and nothing more came after that.
-func (s saver) saved(on rex.OpenSession, p project.Project, since claude.After, began time.Time) error {
+// time, and nothing more came after that. before is what writtenIn returned at that time.
+func (s saver) saved(on rex.OpenSession, p project.Project, since claude.After, before written, began time.Time) error {
 	if now, ok := p.Renamed(); ok {
 		p = now
 	}
@@ -166,7 +179,11 @@ func (s saver) saved(on rex.OpenSession, p project.Project, since claude.After, 
 	if err != nil {
 		return fmt.Errorf("its checkpoint cannot be read: %w", err)
 	}
-	if info.ModTime().Before(began) {
+	now, err := writtenIn(p)
+	if err != nil {
+		return fmt.Errorf("its checkpoint cannot be read: %w", err)
+	}
+	if info.ModTime().Before(began) || now == before {
 		return errors.New("its turn ended, and the checkpoint is still the old one")
 	}
 	if since.More {
@@ -182,13 +199,55 @@ func (s saver) saved(on rex.OpenSession, p project.Project, since claude.After, 
 	return nil
 }
 
+// written is what the checkpoint of a project has: its path in the project, the text of its
+// README.md, and when the newest of the other notes beside that was written.
+type written struct {
+	path, text string
+	others     time.Time
+}
+
+// writtenIn reads the checkpoint of a project as it is now. Its text goes without the frontmatter,
+// which "proj record" and the board write too, whether or not there is a new checkpoint. One that
+// is not there is the zero value, and one that cannot be read an error.
+func writtenIn(p project.Project) (written, error) {
+	now, err := project.Load(p.Dir)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && now.Checkpoint == "" {
+		return written{}, nil
+	}
+	if err != nil {
+		return written{}, err
+	}
+	is := written{path: strings.TrimPrefix(now.Checkpoint, now.Dir)}
+	text, err := os.ReadFile(now.Checkpoint)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return written{}, err
+	}
+	is.text = strings.TrimPrefix(string(text), "\ufeff") // a byte order mark, as some editors write
+	if rest, has := strings.CutPrefix(is.text, "---"); has {
+		if _, body, ends := strings.Cut(rest, "\n---"); ends {
+			is.text = body
+		}
+	}
+	notes, err := os.ReadDir(filepath.Dir(now.Checkpoint))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return written{}, err
+	}
+	for _, note := range notes {
+		if info, err := note.Info(); err == nil && filepath.Ext(note.Name()) == ".md" && note.Name() != filepath.Base(now.Checkpoint) && info.ModTime().After(is.others) {
+			is.others = info.ModTime()
+		}
+	}
+	return is, nil
+}
+
 // errLeft is the error for a session that is no longer in its pane.
 var errLeft = errors.New("the session is not in it any more")
 
-// look returns a session as it is now.
+// look returns a session as it is now. An error that comes with the sessions is about the records
+// of workers, and stops no save.
 func (s saver) look(was rex.OpenSession) (rex.OpenSession, error) {
 	found, err := s.find()
-	if err != nil {
+	if err != nil && found == nil {
 		return rex.OpenSession{}, err
 	}
 	for _, on := range found {
