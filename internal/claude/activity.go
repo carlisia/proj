@@ -191,7 +191,7 @@ func (r *Reader) Activity(session string) Activity {
 			info, err = os.Stat(path)
 		}
 	}
-	if errors.Is(err, ErrNoTranscript) || errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, ErrNoTranscript) {
 		last.path, last.size, last.modified = "", 0, time.Time{}
 		last.activity, last.found = Activity{}, searched{}
 		return Activity{}
@@ -277,6 +277,9 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 // It is the scan alone, from the last line back and from the last part of an entry back.
 // What a line says about a fact is taken by the function of that fact.
 func parse(lines []byte) (activity Activity, newest recap, reached bool) {
+	// Whether something that is no step came after the message: an answer of the user, or what
+	// Claude did in a form that is not known. The message is not the last step then.
+	later := false
 	for len(lines) > 0 && (!reached || activity.Text == "") {
 		var line []byte
 		if i := bytes.LastIndexByte(lines, '\n'); i >= 0 {
@@ -291,13 +294,16 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 		}
 		e, ok := readEntry(line)
 		if !ok {
+			later = later || len(activity.Steps) == 0 && bytes.Contains(line, sentMark) && !readSent(line).IsZero()
 			continue
 		}
+		later = later || len(e.Message.Content) == 0
 		activity.model(e)
 		activity.place(e)
 		for _, c := range slices.Backward(e.Message.Content) {
 			step := c.step()
 			if step.Text == "" {
+				later = later || !c.quiet()
 				continue
 			}
 			activity.step(step)
@@ -305,7 +311,7 @@ func parse(lines []byte) (activity Activity, newest recap, reached bool) {
 				continue
 			}
 			activity.message(c.Text, step.Text, e.Timestamp)
-			if len(activity.Steps) == 1 {
+			if len(activity.Steps) == 1 && !later {
 				activity.asked(c.Text)
 				activity.offered(c.Text, e)
 			}

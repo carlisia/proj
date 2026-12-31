@@ -105,6 +105,26 @@ func TestWriteKeepsTheByteOrderMark(t *testing.T) {
 	}
 }
 
+// Spaces after the line that opens the frontmatter, or after the one that ends it, change nothing
+// of what is read, and a write gives the note no second block.
+func TestSpacesAfterTheLinesOfTheFrontmatter(t *testing.T) {
+	dir := t.TempDir()
+	readme := filepath.Join(dir, readmeName)
+	for _, before := range []string{"--- \nstatus: active\n---\nbody\n", "---\t\nstatus: active\n--- \nbody\n"} {
+		write(t, readme, before)
+		p, err := Load(dir)
+		if err != nil || p.Status != Active {
+			t.Errorf("%q has the status %q, %v", before, p.Status, err)
+		}
+		if err := p.SetStatus(Waiting); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := read(t, readme), "---\nstatus: waiting\n---\nbody\n"; got != want {
+			t.Errorf("%q became %q, want %q", before, got, want)
+		}
+	}
+}
+
 // A property that is there twice changes on both lines, so that a reader of the file gets the
 // same value whichever of the two it takes.
 func TestWriteChangesEveryLineOfAProperty(t *testing.T) {

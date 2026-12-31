@@ -84,7 +84,7 @@ func TestRecordOffersTheWayBack(t *testing.T) {
 	}
 }
 
-func TestRecordForgetsASessionThatIsGone(t *testing.T) {
+func TestRecordOffersNoWayBackToASessionThatIsGone(t *testing.T) {
 	w := newWorld(t)
 	w.session(other)
 	w.write(filepath.Join(w.p.Dir, "README.md"), "---\nclaude_session: 44444444-4444-4444-4444-444444444444\nclaude_previous: 55555555-5555-5555-5555-555555555555\n---\n")

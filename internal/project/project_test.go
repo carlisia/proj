@@ -87,7 +87,7 @@ func TestRecordKeepsEverythingElse(t *testing.T) {
 		}
 	}
 	want := "---\ntags:\n  - a\nstatus: waiting # on Sam\nup: \"[[Home]]\"\nclaude_session: " + idB +
-		"\nclaude_cwd: \"/work: odd #1\"\ncheckpoint: .\n---\n# X\n\n---\nbody\n"
+		"\nclaude_cwd: \"/work: odd #1\"\ncheckpoint: .\nclaude_previous: " + idA + "\n---\n# X\n\n---\nbody\n"
 	if got := read(t, readme); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}

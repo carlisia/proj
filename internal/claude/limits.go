@@ -43,7 +43,10 @@ func ReadLimits(old time.Duration) Limits {
 
 // lastLimits returns those of Claude Code or of the status line command, or none.
 func lastLimits(old time.Duration) Limits {
-	kept := keptLimits()
+	kept, others := keptLimits()
+	if others {
+		return kept // the saved ones can be of that account too
+	}
 	if len(kept.Each) > 0 && time.Since(kept.At) < old {
 		return kept
 	}
@@ -56,21 +59,29 @@ func lastLimits(old time.Duration) Limits {
 
 // keptLimits reads the usage that Claude Code keeps in its own state file. The format is
 // Claude Code's own and undocumented, so whatever is not as expected is left out.
-func keptLimits() Limits {
+//
+// others is whether the usage is that of another account than the one signed in, as after a
+// change of accounts. There are no limits then.
+func keptLimits() (limits Limits, others bool) {
 	path, err := stateFile()
 	if err != nil {
-		return Limits{}
+		return Limits{}, false
 	}
 	text, err := os.ReadFile(path)
 	if err != nil {
-		return Limits{}
+		return Limits{}, false
 	}
 	type window struct {
 		Used   any `json:"utilization"`
 		Resets any `json:"resets_at"`
 	}
+	type account struct {
+		ID string `json:"accountUuid"`
+	}
 	var state struct {
-		Usage struct {
+		SignedIn account `json:"oauthAccount"`
+		Usage    struct {
+			account
 			Fetched int64 `json:"fetchedAtMs"`
 			Usage   struct {
 				FiveHour window `json:"five_hour"`
@@ -90,16 +101,19 @@ func keptLimits() Limits {
 	}
 	// A field of another type is passed over, and the error reports it once the rest is read.
 	if err := json.Unmarshal(text, &state); err != nil && !errors.As(err, new(*json.UnmarshalTypeError)) {
-		return Limits{}
+		return Limits{}, false
+	}
+	if of, now := state.Usage.ID, state.SignedIn.ID; of != "" && now != "" && of != now {
+		return Limits{}, true
 	}
 	told := state.Usage.Usage
 	looked := time.UnixMilli(state.Usage.Fetched)
 	// Limits of no known age would pass for new ones. A time still to come is from before the
 	// clock was set back.
 	if state.Usage.Fetched <= 0 || looked.After(time.Now()) {
-		return Limits{}
+		return Limits{}, false
 	}
-	limits := Limits{At: looked, Looked: looked}
+	limits = Limits{At: looked, Looked: looked}
 	add := func(name string, used, resets any, length time.Duration) {
 		if share, ok := used.(float64); ok {
 			text, _ := resets.(string)
@@ -114,7 +128,7 @@ func keptLimits() Limits {
 			add(name, l.Used, l.Resets, week)
 		}
 	}
-	return limits
+	return limits, false
 }
 
 // savedLimits reads state/rate-limits.json of Claude Code's folder. It holds the rate_limits
@@ -207,7 +221,7 @@ var signedOut = regexp.MustCompile(`Not logged in|OAuth session expired|login re
 // look has Claude Code look at the limits. When it keeps no new ones, the result is the reason
 // for the user.
 func look(ctx context.Context) (reason string, err error) {
-	before := keptLimits().Looked
+	before, _ := keptLimits()
 	ctx, cancel := context.WithTimeout(ctx, refreshLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "claude", "-p", "/usage",
@@ -232,13 +246,14 @@ func look(ctx context.Context) (reason string, err error) {
 	if err = cmd.Run(); errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // it ended well, and left a process
 	}
+	after, _ := keptLimits()
 	switch {
+	case after.Looked.After(before.Looked): // however it ended after that
+		return "", nil
 	case errors.Is(err, exec.ErrNotFound):
 		reason = "not installed"
 	case ctx.Err() != nil:
 		reason, err = "no answer", ctx.Err()
-	case err == nil && keptLimits().Looked.After(before):
-		return "", nil
 	case signedOut.Match(out):
 		reason = "signed out"
 	case err == nil:

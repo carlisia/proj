@@ -64,6 +64,9 @@ func transcript(session string) (string, error) {
 	projects := filepath.Join(config, "projects")
 	folders, err := os.ReadDir(projects)
 	if errors.Is(err, fs.ErrNotExist) {
+		if err := away(projects); err != nil {
+			return "", err
+		}
 		// Claude Code makes the folder for its first transcript. Without the one around it,
 		// the setting may be wrong, which says nothing about the session.
 		if _, err := os.Stat(config); err == nil {
@@ -83,9 +86,24 @@ func transcript(session string) (string, error) {
 		}
 		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) { // projects can hold a file
 			missing = fmt.Errorf("look for the transcript: %w", err)
+		} else if folder.Type()&fs.ModeSymlink != 0 {
+			missing = cmp.Or(away(filepath.Dir(path)), missing)
 		}
 	}
 	return "", missing
+}
+
+// away returns an error for a link to something that is not there, such as a disk that is not
+// connected, and nil for any other path.
+func away(path string) error {
+	to, err := os.Readlink(path)
+	if err != nil {
+		return nil
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return fmt.Errorf("look for the transcript: %s is a link to %s, which is not there", path, to)
 }
 
 // startDir reads a transcript's entries for the directory it is filed under. An entry's

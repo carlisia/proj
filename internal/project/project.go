@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -365,12 +366,18 @@ func (p Project) moved(dir, category string) (Project, error) {
 		return p, err
 	}
 	// This never goes over a folder that is there.
-	if err := os.Rename(p.Dir, dir); err != nil {
+	if err := rename(p.Dir, dir); errors.Is(err, syscall.EXDEV) {
+		return p, fmt.Errorf("%s is on another disk than %s; move its folder there by hand, as %q",
+			p.FullName(), filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
+	} else if err != nil {
 		return p, err
 	}
 	// The move is done, so a README.md that cannot be read is no failure of it.
 	return folder{dir: dir, category: category}.found(), nil
 }
+
+// rename is os.Rename, for a test to have a folder on another disk.
+var rename = os.Rename
 
 // sequence returns the folder whose numbers the project's is one of: that of its category, or
 // the workspace.
@@ -592,8 +599,9 @@ func (f folder) load() (Project, error) {
 // Record notes in a project's README.md which session wrote the checkpoint in dir, and the
 // directory that session was started in. When dir lies inside a numbered project below
 // root, that project's own README.md gets the entry and points at dir. A project without a
-// status becomes active. The session that it replaces stays known as the previous one, if it
-// is resumable. Record returns the path of the file it wrote.
+// status becomes active. The session that it replaces stays known as the previous one, but for
+// one without a transcript here that would take the place of one that is resumable. Record
+// returns the path of the file it wrote.
 func Record(root, dir, session, cwd string, resumable func(session string) bool) (string, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -620,13 +628,19 @@ func Record(root, dir, session, cwd string, resumable func(session string) bool)
 
 // noted returns what a README.md gets for a session that is recorded in it, all but the
 // checkpoint: a status when it has none, the session that this one replaces as the previous
-// one when that is resumable, and the session with the directory it was started in.
+// one, and the session with the directory it was started in.
+//
+// A session that is not resumable here can be so elsewhere: on another computer that has the
+// same workspace, or under another CLAUDE_CONFIG_DIR. Its ID is the only way back to it, so it is
+// dropped only to keep a previous one that is resumable.
 func noted(lines []string, body, session, cwd string, resumable func(session string) bool) []field {
 	var fields []field
 	if getField(lines, keyStatus) == "" {
 		fields = append(fields, field{keyStatus, Active})
 	}
-	if old := recorded(lines, body); old != "" && old != session && resumable(old) {
+	previous := getField(lines, keyPrevious)
+	spare := previous == "" || previous == session || !resumable(previous)
+	if old := recorded(lines, body); old != "" && old != session && (spare || resumable(old)) {
 		fields = append(fields, field{keyPrevious, old})
 	}
 	return append(fields, field{keySession, session}, field{keyCwd, cwd})

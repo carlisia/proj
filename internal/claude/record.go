@@ -57,7 +57,8 @@ func (l logged) record(session string) string {
 		for _, text := range textsOf(part.Content) {
 			for line := range strings.Lines(text) {
 				rest, is := strings.CutPrefix(line, recordMark+session+" (")
-				if at := strings.LastIndex(rest, ") in "); is && at >= 0 {
+				// The name of a folder can have ") in " too, but no slash.
+				if at := strings.LastIndex(rest, ") in /"); is && at >= 0 {
 					return strings.TrimRight(rest[at+len(") in "):], "\r\n")
 				}
 			}

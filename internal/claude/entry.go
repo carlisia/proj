@@ -86,7 +86,7 @@ func (c content) step() Step {
 	case c.Type == "text":
 		text, _ := gist(c.Text)
 		return Step{Said: true, Text: text}
-	case c.Type != "tool_use":
+	case !strings.HasSuffix(c.Type, "tool_use"): // a tool that the model's server runs has a type of its own
 		return Step{}
 	case c.Input.Command != "":
 		note, _, _ := strings.Cut(strings.TrimSpace(c.Input.Description), "\n")
@@ -95,6 +95,12 @@ func (c content) step() Step {
 		return Step{Text: printable(c.Name + " " + filepath.Base(c.Input.FilePath))}
 	}
 	return Step{Text: printable(c.Name + " " + c.Input.Description)}
+}
+
+// quiet reports whether a part of an entry that makes no step leaves the one before it as the last:
+// Claude thinking, or a text without words.
+func (c content) quiet() bool {
+	return c.Type == "text" || c.Type == "thinking" || c.Type == "redacted_thinking"
 }
 
 // branchName is the name of a branch as Claude Code records it, or nothing for "HEAD", which

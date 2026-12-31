@@ -179,11 +179,30 @@ const (
 	lookWell = `printf '{"cachedUsageUtilization":{"fetchedAtMs":%s000,"utilization":{"seven_day":{"utilization":44}}}}' $(date +%s) > "$CLAUDE_CONFIG_DIR/.claude.json"` + "\n"
 )
 
+// refreshHung returns a RefreshLimits that gives Claude Code little time, for one that hangs. On a
+// busy computer that can end before Claude Code has come as far as it does, which hung reports.
+// It is asked again then, with more time.
+func refreshHung(t *testing.T, hung func() bool) func(context.Context) error {
+	return func(ctx context.Context) error {
+		t.Helper()
+		was := refreshLimit
+		defer func() { refreshLimit = was }()
+		refreshLimit = 2 * time.Second
+		err := RefreshLimits(ctx)
+		for !hung() && refreshLimit < time.Minute {
+			if err := os.Remove(failure(t)); err != nil {
+				t.Fatal(err)
+			}
+			refreshLimit *= 2
+			err = RefreshLimits(ctx)
+		}
+		return err
+	}
+}
+
 // A look that fails leaves the limits of before with their age, and gives the reason beside them.
 // The next process does not ask again at once.
 func TestAFailedLookKeepsItsReason(t *testing.T) {
-	was := refreshLimit
-	t.Cleanup(func() { refreshLimit = was })
 	for _, tt := range []struct {
 		what, script, want string
 		fails              bool
@@ -194,7 +213,7 @@ func TestAFailedLookKeepsItsReason(t *testing.T) {
 		{"a sign-in that lasted its time", "echo 'Failed to authenticate: this login reached its time limit' >&2; exit 1\n", "signed out", true},
 		{"another error", "echo 'API Error: 503' >&2; exit 3\n", "Claude Code gave an error", true},
 		{"no new limits", "echo 'Total cost: $0.00'\n", "Claude Code gave no new limits", false},
-		{"a command that hangs", "sleep 30\n", "no answer", true},
+		{"a command that hangs", "sleep 90\n", "no answer", true},
 		{"no command", "", "not installed", true},
 	} {
 		t.Run(tt.what, func(t *testing.T) {
@@ -204,27 +223,16 @@ func TestAFailedLookKeepsItsReason(t *testing.T) {
 				t.Setenv("PATH", t.TempDir())
 				calls = 0
 			}
-			refreshLimit = was
-			hangs := strings.Contains(tt.script, "sleep")
-			if hangs {
-				refreshLimit = 2 * time.Second
-			}
 			hourAgo := time.UnixMilli(time.Now().Add(-time.Hour).UnixMilli())
 			keep(hourAgo, week22)
-			err := RefreshLimits(t.Context())
-			// On a busy computer the command can be ended before it has started, which is no
-			// hang. It is asked again then, with more time.
-			for hangs && called() == 0 && refreshLimit < time.Minute {
-				if err := os.Remove(failure(t)); err != nil {
-					t.Fatal(err)
-				}
-				refreshLimit *= 2
-				err = RefreshLimits(t.Context())
+			refresh := RefreshLimits
+			if strings.Contains(tt.script, "sleep") {
+				refresh = refreshHung(t, func() bool { return called() > 0 })
 			}
+			err := refresh(t.Context())
 			if (err != nil) != tt.fails {
 				t.Errorf("the error is %v", err)
 			}
-			refreshLimit = was
 			if got := ReadLimits(10 * time.Minute); used(got) != "All models 22" || got.Unknown != tt.want || !got.At.Equal(hourAgo) || time.Since(got.Looked) > time.Minute {
 				t.Errorf("with limits of before: %+v", got)
 			}

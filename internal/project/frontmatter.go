@@ -29,7 +29,7 @@ const byteOrderMark = "\ufeff"
 func splitFrontmatter(text string) (lines []string, body string, ok bool) {
 	text = strings.TrimPrefix(text, byteOrderMark)
 	first, rest, _ := strings.Cut(text, "\n")
-	if strings.TrimSuffix(first, "\r") != "---" || rest == "" {
+	if strings.TrimRight(first, " \t\r") != "---" || rest == "" {
 		return nil, text, false
 	}
 	for {
@@ -263,6 +263,7 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	}
 	// A program that writes the note in place can have done so since the comparison. Its text
 	// is in the file that was replaced, and goes back to the path for the next try.
+	awaitLate()
 	late, err := readFilled(was)
 	if err != nil || bytes.Equal(late, data) {
 		return err == nil, err
@@ -345,6 +346,13 @@ func sameFile(path string, f *os.File) bool {
 
 // beforeRename runs when a write is about to replace the file, for a test to edit it then.
 var beforeRename = func() {}
+
+// awaitLate gives a program that opened the note before it was replaced the time to write to it.
+// A shell opens the file of "command >> README.md" some milliseconds before the command writes.
+//
+// shortcut: what a command writes later than this is lost, ask macOS who has the file open if that
+// is seen.
+var awaitLate = func() { time.Sleep(10 * time.Millisecond) }
 
 // appendTo adds to the end of a file that is there.
 func appendTo(path string, text []byte) error {
