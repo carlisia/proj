@@ -110,6 +110,39 @@ func isFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
+// nothing returns the error for arguments that name no project here, which says how to go on.
+// Projects can match elsewhere, see find. The command is one that lists the projects.
+func nothing(root string, args []string, elsewhere []project.Project, command string) error {
+	if len(elsewhere) == 0 {
+		if all, err := project.Find(root, nil); err != nil {
+			return err
+		} else if len(all) == 0 {
+			return fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
+		}
+	}
+	switch {
+	case len(elsewhere) > 0 && len(args) == 0:
+		return fmt.Errorf("the category that the board showed last has no projects to pick from; there is %s", someNames(elsewhere))
+	case len(elsewhere) > 0:
+		return fmt.Errorf("no project matches %q in the category that the board showed last; there is %s", strings.Join(args, " "), someNames(elsewhere))
+	case len(args) == 0:
+		return fmt.Errorf("every project in %s is inactive; name one to open it", root)
+	case len(args) == 1 && isFolder(args[0]):
+		return fmt.Errorf("no project matches %q; for the folder of that name here, write %q", args[0], "./"+args[0])
+	case isCategory(root, args[0]):
+		return fmt.Errorf("no project matches %q; %q is a category, so write %q", strings.Join(args, " "), args[0], args[0]+"/"+strings.Join(args[1:], " "))
+	}
+	return fmt.Errorf("no project matches %q; %q lists them", strings.Join(args, " "), command)
+}
+
+// matchToo is the note on projects that match elsewhere, see find.
+func matchToo(elsewhere []project.Project) string {
+	if len(elsewhere) == 1 {
+		return fmt.Sprintf("note: %s matches too", someNames(elsewhere))
+	}
+	return fmt.Sprintf("note: %s match too", someNames(elsewhere))
+}
+
 // choose finds the project the arguments name, and asks when several match.
 func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
 	if len(args) == 1 && isPath(args[0]) {
@@ -132,32 +165,13 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 		found = slices.DeleteFunc(found, project.Project.Inactive)
 		elsewhere = slices.DeleteFunc(elsewhere, project.Project.Inactive)
 	}
-	if len(found)+len(elsewhere) == 0 {
-		if all, err := project.Find(root, nil); err != nil {
-			return project.Project{}, err
-		} else if len(all) == 0 {
-			return project.Project{}, fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
-		}
+	if len(found) == 0 {
+		return project.Project{}, nothing(root, args, elsewhere, "proj open")
 	}
-	switch {
-	case len(found) == 0 && len(elsewhere) > 0 && len(args) == 0:
-		return project.Project{}, fmt.Errorf("the category that the board showed last has no projects to pick from; there is %s", someNames(elsewhere))
-	case len(found) == 0 && len(elsewhere) > 0:
-		return project.Project{}, fmt.Errorf("no project matches %q in the category that the board showed last; there is %s", strings.Join(args, " "), someNames(elsewhere))
-	case len(found) == 0 && len(args) == 0:
-		return project.Project{}, fmt.Errorf("every project in %s is inactive; name one to open it", root)
-	case len(found) == 0 && len(args) == 1 && isFolder(args[0]):
-		return project.Project{}, fmt.Errorf("no project matches %q; for the folder of that name here, write %q", args[0], "./"+args[0])
-	case len(found) == 0 && isCategory(root, args[0]):
-		return project.Project{}, fmt.Errorf("no project matches %q; %q is a category, so write %q", strings.Join(args, " "), args[0], args[0]+"/"+strings.Join(args[1:], " "))
-	case len(found) == 0:
-		return project.Project{}, fmt.Errorf("no project matches %q; \"proj open\" lists them", strings.Join(args, " "))
-	case len(found) == 1 && len(args) > 0:
+	if len(found) == 1 && len(args) > 0 {
 		// The board that ran last decides which one is here, so the user can mean another.
-		if len(elsewhere) == 1 {
-			fmt.Fprintf(out, "note: %s matches too\n", someNames(elsewhere))
-		} else if len(elsewhere) > 1 {
-			fmt.Fprintf(out, "note: %s match too\n", someNames(elsewhere))
+		if len(elsewhere) > 0 {
+			fmt.Fprintln(out, matchToo(elsewhere))
 		}
 		return found[0], nil
 	}

@@ -1,0 +1,158 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/spf13/cobra"
+
+	"github.com/carlisia/rex-proj/internal/claude"
+	"github.com/carlisia/rex-proj/internal/project"
+)
+
+func listCmd() *cobra.Command {
+	var inactive, paths bool
+	cmd := &cobra.Command{
+		Use:   "list [CATEGORY/|NUMBER|WORDS|PATH]",
+		Short: "List the projects, or the ones that match",
+		Long: "List the projects, or the ones that match, by category and with their status.\n\n" +
+			"Without arguments that is every active project, and with a category and a slash\n" +
+			"each one there. Else it is what \"proj open\" finds with the same arguments,\n" +
+			"inactive ones too. Under PROJECT are the ones that \"proj open\" takes or asks\n" +
+			"about. What matches in another category than the board showed last comes after\n" +
+			"them, under IN ANOTHER CATEGORY: \"proj open\" needs its category too, as in work/26.\n\n" +
+			"STATUS is \"-\" for a project without one, or whose README.md cannot be read.\n\n" +
+			"With --paths there is one line for each project under PROJECT, with the full path\n" +
+			"of its folder and nothing else, for a program to read.",
+		Example: "  proj list\n" +
+			"  proj list work/         # one category\n" +
+			"  proj list 21 nvim       # number plus part of the title\n" +
+			"  proj list --inactive    # the inactive ones too\n" +
+			"  proj list --paths | while IFS= read -r folder; do du -sh \"$folder\"; done",
+		ValidArgsFunction: completeProject,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out, notes := cmd.OutOrStdout(), cmd.ErrOrStderr()
+			root, err := project.Root()
+			if err != nil {
+				return err
+			}
+			found, elsewhere, err := matching(root, args, inactive)
+			if err != nil {
+				return err
+			}
+			if _, err := project.Tallies(root); err != nil {
+				fmt.Fprintln(notes, "note: projects can be missing here:", claude.Inert(err.Error()))
+			}
+			if len(found) == 0 && (paths || len(elsewhere) == 0) {
+				none := errors.New(claude.Inert(nothing(root, args, elsewhere, "proj list").Error()))
+				if len(args) == 0 {
+					fmt.Fprintln(notes, none)
+					return nil
+				}
+				if category, known := categoryOf(root, args[0]); known && aCategory(args) {
+					return fmt.Errorf("the category %q has no projects", category)
+				}
+				return none
+			}
+			if paths {
+				for _, p := range found {
+					if claude.Shown(p.Dir) != p.Dir {
+						fmt.Fprintf(notes, "note: %s is left out: its path has characters that are not text\n", claude.Inert(p.FullName()))
+						continue
+					}
+					fmt.Fprintln(out, p.Dir)
+				}
+				if len(elsewhere) > 0 {
+					fmt.Fprintln(notes, claude.Inert(matchToo(elsewhere)))
+				}
+				return nil
+			}
+			table(out, found, elsewhere)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&inactive, "inactive", false, "list the inactive projects too")
+	cmd.Flags().BoolVar(&paths, "paths", false, "print the path of each folder instead, one on a line")
+	return cmd
+}
+
+// aCategory reports whether the arguments are a category and nothing more, such as "work/".
+func aCategory(args []string) bool { return len(args) == 1 && strings.HasSuffix(args[0], "/") }
+
+// matching returns the projects that "proj open" finds with these arguments, and those that match
+// elsewhere, see find. A list of everything, or of one category, has the inactive ones only when
+// they are wanted, or when a category has no others.
+func matching(root string, args []string, inactive bool) (found, elsewhere []project.Project, err error) {
+	switch {
+	case len(args) == 0:
+		found, err = project.Find(root, nil)
+	case len(args) == 1 && isPath(args[0]):
+		p, err := choose(nil, io.Discard, args)
+		if err != nil {
+			return nil, nil, err
+		}
+		if p, err = project.Containing(p); err != nil {
+			return nil, nil, err
+		}
+		if !p.Numbered() {
+			return nil, nil, fmt.Errorf("%q is a folder here, and no project", args[0])
+		}
+		return []project.Project{p}, nil, nil
+	default:
+		found, elsewhere, err = find(root, args)
+	}
+	if err != nil || inactive || len(args) > 0 && !aCategory(args) {
+		return found, elsewhere, err
+	}
+	active := slices.DeleteFunc(slices.Clone(found), project.Project.Inactive)
+	if len(active) > 0 || len(args) == 0 {
+		found = active
+	}
+	return found, elsewhere, nil
+}
+
+// table prints projects with an empty line between two categories, and the ones elsewhere under
+// a heading of their own.
+func table(out io.Writer, found, elsewhere []project.Project) {
+	const heading = "STATUS"
+	width := len(heading)
+	for _, p := range slices.Concat(found, elsewhere) {
+		width = max(width, ansi.StringWidth(standing(p)))
+	}
+	line := func(status, name string) {
+		fmt.Fprintf(out, "%s%*s  %s\n", status, width-ansi.StringWidth(status), "", name)
+	}
+	between := ""
+	for _, part := range []struct {
+		title    string
+		projects []project.Project
+	}{{"PROJECT", found}, {"IN ANOTHER CATEGORY", elsewhere}} {
+		for i, p := range part.projects {
+			if i == 0 {
+				fmt.Fprint(out, between)
+				line(heading, part.title)
+			} else if p.Category != part.projects[i-1].Category {
+				fmt.Fprintln(out)
+			}
+			line(standing(p), claude.Shown(p.FullName()))
+			between = "\n"
+		}
+	}
+}
+
+// standing is a project's status as text to show, which says so when the project is inactive.
+func standing(p project.Project) string {
+	status := claude.Shown(p.Status)
+	switch {
+	case !p.Inactive():
+		return cmp.Or(status, "-")
+	case status == "":
+		return "inactive"
+	}
+	return status + ", inactive"
+}
