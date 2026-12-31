@@ -261,7 +261,7 @@ func usageTable(t *testing.T) {
 			"5h     " + usageBar(3) + " 38% used\u2502tight until " + short(hours),
 			"Week   " + usageBar(3) + " 41% used\u2502resets " + short(week),
 			"Fable  " + usageBar(1) + "  5% used\u2502resets " + short(fable),
-		}, []hue{yellow, green, green}},
+		}, []hue{straw, green, green}},
 		{"the rest that it can say", toldNow(early, spent, soon), []string{
 			"Large 30d  " + usageBar(0) + "   0% used\u2502resets " + short(early),
 			"Week       " + usageBar(8) + " 100% used\u2502resets " + short(spent),
@@ -272,7 +272,7 @@ func usageTable(t *testing.T) {
 			"5h        " + usageBar(3) + " 38% used\u2502tight until " + short(hours),
 			"Week      " + usageBar(3) + " 41% used\u2502resets " + short(week),
 			"Fable     " + usageBar(1) + "  5% used\u2502resets " + short(fable),
-		}, []hue{red, yellow, green, green}},
+		}, []hue{red, straw, green, green}},
 	} {
 		const width = 190
 		board := update(providersBoard(t, "Claude Codex", tt.limits, codex), tea.WindowSizeMsg{Width: width, Height: 40})
@@ -512,7 +512,7 @@ func warningNeverOutOfSight(t *testing.T) {
 		color hue
 		each  []usage.Limit
 	}{
-		{"tight until ", yellow, []usage.Limit{lasts, close}},
+		{"tight until ", straw, []usage.Limit{lasts, close}},
 		{runsOut, red, []usage.Limit{close, lasts, out}},
 	} {
 		board := providersBoard(t, "Claude Codex Amp", toldNow(tt.each...), toldNow(lasts), usage.Limits{Balance: "$5.00 of credit left"})

@@ -445,6 +445,27 @@ func TestTheBarAndTheModelHaveTheirInks(t *testing.T) {
 	check("with 16 colors", m, m.muted(), m.muted())
 }
 
+// A limit that is tight has a yellow softer than that of a session that needs the user, and that same
+// one on a terminal that has 16 colors.
+func TestATightLimitHasASofterYellow(t *testing.T) {
+	for background, want := range map[color.Color]color.RGBA{nil: rgb(0xe3c878), color.Black: rgb(0xe3c878), color.White: rgb(0x7d6426)} {
+		m := model{background: background}
+		if got := m.limitStyle(straw).GetForeground(); got != want || got == m.strong(yellow) {
+			t.Errorf("on %v a tight limit is in %v, want %v", background, got, want)
+		}
+		if got := m.limitStyle(red).GetForeground(); got != m.strong(red) {
+			t.Errorf("on %v a limit that runs out is in %v", background, got)
+		}
+	}
+	was := lipgloss.Writer.Profile
+	t.Cleanup(func() { lipgloss.Writer.Profile = was })
+	lipgloss.Writer.Profile = 3 // that of 16 colors
+	m := model{background: color.Black}
+	if got := m.limitStyle(straw).GetForeground(); got != m.strong(yellow) {
+		t.Errorf("with 16 colors a tight limit is in %v", got)
+	}
+}
+
 // What is selected is on screen, in a low terminal as in a high one, and whichever way the selection
 // went. The counts of what is hidden add up, each on a line of its own, and there is none where nothing
 // is hidden. A click goes to what the screen has under the pointer.

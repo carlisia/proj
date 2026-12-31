@@ -37,6 +37,10 @@ var (
 	green  = hue{rgb(0x5bd08a), rgb(0x1c8048)}
 	red    = hue{rgb(0xf2616b), rgb(0xc92a3a)}
 
+	// straw is for a limit that is tight: a yellow softer than that of a session, which asks the user to
+	// act.
+	straw = hue{rgb(0xe3c878), rgb(0x9d7d30)}
+
 	// blue is for the headings of the categories in All. No state has it, but with 16 colors it is
 	// the same as cyan, so chipInk has another one there.
 	blue = hue{rgb(0x4f97f7), rgb(0x1f4fb0)}
@@ -121,6 +125,15 @@ func (m model) modelStyle() lipgloss.Style {
 		return m.muted()
 	}
 	return normal.Foreground(m.ink(pink))
+}
+
+// limitStyle is the style of a limit in the color of its verdict. A terminal that has 16 colors gets
+// straw as yellow.
+func (m model) limitStyle(verdict hue) lipgloss.Style {
+	if verdict == straw && fewColors() {
+		verdict = yellow
+	}
+	return normal.Foreground(m.strong(verdict))
 }
 
 // lineStyle is the style of an outline or a line. A terminal that has 16 colors, or does not report

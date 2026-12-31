@@ -409,7 +409,7 @@ func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []u
 			r.back = ", back " + clock(l.Resets, now)
 		}
 		if h := verdict(l, now); h != green {
-			r.warns, r.style = 1, normal.Foreground(m.strong(h))
+			r.warns, r.style = 1, m.limitStyle(h)
 			if h == red {
 				r.warns = 2
 			}
@@ -477,7 +477,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	if len(providers) > 1 {
 		name, under = span{providers[at].Name, normal}, span{usageKey + " next", m.muted()}
 		if other, h := warningBeside(providers, at, now); h != green {
-			warned, under = true, span{warnMark + other, normal.Foreground(m.strong(h))}
+			warned, under = true, span{warnMark + other, m.limitStyle(h)}
 		}
 		side = []span{name, under}
 	}
@@ -537,7 +537,7 @@ func warningBeside(providers []provider, at int, now time.Time) (name string, mo
 			continue
 		}
 		for _, l := range current(p.limits, now) {
-			if h := verdict(l, now); h == red && most != red || h == yellow && most == green {
+			if h := verdict(l, now); h == red && most != red || h == straw && most == green {
 				name, most = p.Name, h
 			}
 		}
@@ -742,7 +742,7 @@ func forecast(l usage.Limit, now time.Time) int {
 	return int(float64(l.Used) * float64(l.Window) / float64(passed))
 }
 
-// verdict is the color of a limit: green while it will last, yellow when that will be close,
+// verdict is the color of a limit: green while it will last, straw when that will be close,
 // and red when it will run out before it resets, or nearly has.
 func verdict(l usage.Limit, now time.Time) hue {
 	later := forecast(l, now)
@@ -750,7 +750,7 @@ func verdict(l usage.Limit, now time.Time) hue {
 	case l.Used >= veryHigh, later >= 100:
 		return red
 	case later >= closeCall:
-		return yellow
+		return straw
 	}
 	return green
 }

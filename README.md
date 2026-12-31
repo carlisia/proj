@@ -415,7 +415,7 @@ In Rex, a small table in the top-right corner of both views shows how much you h
 With two or more, `u` goes from one to the next by name (Amp, Claude, Codex, Copilot, Grok, and round again), and the table has the name of the one that is up at its right end, in one column for every provider. Under it is `u next`, or, in the color of the warning, the name of another provider that is close to its limit or will run out (`! Claude`). The board opens on the one that you went to last, and on Claude before that. A provider takes part once the board has figures from it.
 
 - `5h  ━━━───── 38% used│tight until 4:12 PM` means 38% is used (the heavy part of the bar) and, at your current pace, 80% or more will be by the reset at 4:12 PM. On pace to last, without a forecast, and at `100% used`, it says `resets 4:12 PM`.
-- **Colors:** Plain when on pace to last; yellow at 80%+ projected; red at 90%+ used or when projected to run out early (e.g., `60% used│runs out Sun 12 PM`).
+- **Colors:** Plain when on pace to last; yellow at 80%+ projected, softer than the yellow of a session that needs you; red at 90%+ used or when projected to run out early (e.g., `60% used│runs out Sun 12 PM`).
 - **At most four lines:** Of more limits, the red ones come first and then the yellow ones, the last ones are left out, and `+2 more` at the right end of the table counts them. The credits count as the last.
 
 <details>

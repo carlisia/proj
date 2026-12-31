@@ -308,9 +308,9 @@ func TestACardHasTheStripeOfItsState(t *testing.T) {
 	}
 }
 
-// Yellow is for what needs the user and for a limit that is close, and for nothing else: it is on
-// the stripe and the state of such a card, on the marks of their counts, and on the line of the
-// limit. A limit that will last has none, and neither has a failure, whose stripe is red.
+// Yellow is for what needs the user, and for nothing else: it is on the stripe and the state of such a
+// card, and on the marks of their counts. A limit that is close has a softer one on its line. A limit
+// that will last has neither, and nor has a failure, whose stripe is red.
 func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProjects, widestHours...) }
 
 func yellowOnTheProjects(t *testing.T) {
@@ -319,17 +319,17 @@ func yellowOnTheProjects(t *testing.T) {
 	m.providers = []provider{{Provider: Provider{Name: "Claude"}, given: true, limits: toldNow(near, ofWindow("All models", 20, 7*aDay, 2*aDay))}}
 	for _, background := range []color.Color{nil, color.Black, color.White} {
 		m.background = background
-		amber, alarm := m.strong(yellow), m.strong(red)
+		amber, soft, alarm := m.strong(yellow), m.strong(straw), m.strong(red)
 		for _, on := range []filter{everything, needsYou} {
 			m.setFilter(on)
 			for _, name := range []string{"ask", "commit"} {
 				m = pick(t, m, name)
-				var words []string
+				words := map[string][]string{} // in each ink
 				stripes, failed := 0, 0
 				lines := screenCells(m.render())
 				for _, line := range lines[:m.headerHeight()+m.bodyHeight()] {
-					word := ""
-					for _, c := range line {
+					word, ink := "", ""
+					for _, c := range append(line, cell{ink: "none"}) {
 						isStripe := strings.Contains("\u256d\u2502\u2570\u250e\u2503\u2516", c.text) && c.text != ""
 						if c.ground == groundOf(amber) || c.ground == groundOf(alarm) {
 							t.Errorf("on %v, %q is on the color of a state", background, c.text)
@@ -341,19 +341,21 @@ func yellowOnTheProjects(t *testing.T) {
 						if isStripe && c.ink == inkOf(alarm) {
 							failed++
 						}
-						if c.ink == inkOf(amber) {
-							word += c.text
-						} else if word != "" {
-							words, word = append(words, strings.TrimSpace(word)), ""
+						if c.ink != ink {
+							words[ink] = append(words[ink], strings.TrimSpace(word))
+							word, ink = "", c.ink
 						}
-					}
-					if word != "" { // which goes to the edge of the terminal
-						words = append(words, strings.TrimSpace(word))
+						word += c.text
 					}
 				}
-				slices.Sort(words)
-				if want := []string{"!", "!", "! asks", "! asks", "$ commit ready", "65%", "tight until " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)}; !slices.Equal(words, want) {
-					t.Errorf("on %v, filter %d, with %s selected: %q is yellow, want %q", background, on, name, words, want)
+				for ink, want := range map[color.RGBA][]string{
+					amber: {"!", "!", "! asks", "! asks", "$ commit ready"},
+					soft:  {"65%", "tight until " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)},
+				} {
+					got := words[inkOf(ink)]
+					if slices.Sort(got); !slices.Equal(got, want) {
+						t.Errorf("on %v, filter %d, with %s selected: %q is in %v, want %q", background, on, name, got, ink, want)
+					}
 				}
 				// Each card has a line for its title and its state, what it asks for and its tab, and
 				// one above and below them. One names a worker, and the selected one has two more
@@ -614,13 +616,13 @@ func TestTheColorsReadOnTheirGrounds(t *testing.T) {
 		grounds := map[string]color.RGBA{"the background": tt.background, "the selected card": m.ink(deep)}
 		inks := map[string]color.RGBA{
 			"needs you": m.strong(yellow), "unread": m.strong(green), "working": m.strong(cyan), "failed": m.strong(stateFailed.wordHue()),
-			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper), "a model": m.ink(pink),
+			"idle, and what is muted": m.strong(slate), "lit": m.ink(paper), "a model": m.ink(pink), "a tight limit": m.strong(straw),
 			"a title, in the ink of a usual terminal": m.ink(hue{rgb(0xe4e4e7), rgb(0x1c1c20)}),
 		}
 		for on, ground := range grounds {
 			for name, ink := range inks {
 				const least = 4.5
-				if name == "lit" && on != "the selected card" || name == "a model" && on == "the selected card" {
+				if name == "lit" && on != "the selected card" || (name == "a model" || name == "a tight limit") && on == "the selected card" {
 					continue
 				}
 				got := contrast(ink, ground)
