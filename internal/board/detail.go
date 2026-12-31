@@ -282,18 +282,18 @@ func (on actions) line() []span {
 	return spans
 }
 
-// headLines are the lines of the detail over its buttons: the name of the session, an empty one, its
+// headLines are the lines of the detail over its buttons: an empty one, the name of the session, its
 // state, and an empty one.
 const headLines = 4
 
-// roomyDetail is the height from which the detail has the empty line under the name. There is room
+// roomyDetail is the height from which the detail has the empty line over the name. There is room
 // then for the buttons, all that a session can ask, a row for each of the five labels, saidRows of its
 // message and the empty last line, with what is asked and each label under an empty line.
 const roomyDetail = headLines + 1 + (1 + maxAskLines) + 5*2 + saidHeadRows + saidRows + 1
 
 // buttonsAt is the line of the detail that has its buttons, in a height. It goes by the size of the
 // terminal alone, so it is the same for every session, and while the footer says something: the empty
-// line under the name goes first, below roomyDetail, and then the last of the lines over it go where
+// line over the name goes first, below roomyDetail, and then the last of the lines over it go where
 // what a session asks, with as many rows as that can have, would else have no room below. The name stays
 // longest.
 func (m model) buttonsAt(height int) int {
@@ -683,8 +683,9 @@ type detailDrawing struct {
 	// room is how wide the text is. A row of over that is wider is cut there as it is drawn.
 	room int
 
-	// name is that of the session where the first row has it cut, with something after it.
-	name string
+	// name is that of the session where the row nameAt has it cut, with something after it.
+	name   string
+	nameAt int
 
 	// top is the line of the message that shows first, and end the one that does at its end. Both
 	// are 0 where all of the message shows, or none.
@@ -722,14 +723,15 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	drawn := detailDrawing{buttons: m.buttonsAt(height), count: -1, room: text}
 	add := func(spans ...span) { lines = append(lines, spans) }
 
-	name, after := m.nameLine(s, text)
-	add(span{name, bold}, span{asideMark + after, muted})
-	if name != s.called() {
-		drawn.name = s.called()
-	}
+	// The name is beside the first session of the list, which has the heading of a group over it.
 	if drawn.buttons == headLines {
 		add()
 	}
+	name, after := m.nameLine(s, text)
+	if name != s.called() {
+		drawn.name, drawn.nameAt = s.called(), len(lines)
+	}
+	add(span{name, bold}, span{asideMark + after, muted})
 	state := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
 	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})

@@ -1251,11 +1251,18 @@ func TestListAndDetailStartOnOneLine(t *testing.T) {
 						top, tt.header, tt.last, strings.Join(lines[:top+1], "\n"))
 				}
 				list := strings.TrimSpace(ansi.Truncate(lines[top], m.listWidth(), ""))
-				detail := ansi.Cut(lines[top], m.listWidth(), tt.width)
+				named := top
+				if m.buttonsAt(m.bodyHeight()) == headLines {
+					named++
+				}
+				detail := ansi.Cut(lines[named], m.listWidth(), tt.width)
 				s, _ := m.chosenRow()
 				if !strings.Contains(list, first) || !strings.Contains(detail, "  "+s.called()+" ") {
-					t.Errorf("the line under the header has %q in the list and %q in the detail, want %q and %q:\n%s",
-						list, detail, first, s.called(), strings.Join(lines[:top+2], "\n"))
+					t.Errorf("the line under the header has %q in the list, and row %d has %q in the detail, want %q and %q:\n%s",
+						list, named, detail, first, s.called(), strings.Join(lines[:top+2], "\n"))
+				}
+				if row := ansi.Truncate(lines[named], m.listWidth(), ""); named > top && !strings.Contains(row, m.rows[0].called()) {
+					t.Errorf("beside the name of the detail the list has %q, want its first session, %q", row, m.rows[0].called())
 				}
 			}
 			check(m, "NEEDS YOU 3")

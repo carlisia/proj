@@ -342,8 +342,12 @@ func TestTheHeaderStaysAndTheListIsApart(t *testing.T) {
 						t.Errorf("%d limits, %dx%d: the rule is on row %d: %v", len(limits), width, height, y, got)
 					}
 				}
-				if detail := strings.TrimSpace(ansi.Cut(lines[list], x+ruleWidth, width)); !strings.Contains(detail, titleOf(*b.selected())) {
-					t.Errorf("%d limits, %dx%d: beside the first line of the list is %q", len(limits), width, height, detail)
+				named := list
+				if b.buttonsAt(b.bodyHeight()) == headLines {
+					named++
+				}
+				if detail := strings.TrimSpace(ansi.Cut(lines[named], x+ruleWidth, width)); !strings.Contains(detail, titleOf(*b.selected())) {
+					t.Errorf("%d limits, %dx%d: the detail has %q on row %d", len(limits), width, height, detail, named)
 				}
 			}
 		}

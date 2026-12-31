@@ -176,19 +176,19 @@ func TestADragLeavesTheButtonsOut(t *testing.T) {
 	left := m.listWidth() + ruleWidth + detailEdge
 	_, last, end := cellOf(t, m, "Paint the fence?")
 	_, _, buttons := cellOf(t, m, answerButton)
-	top := m.headerHeight()
+	_, _, top := cellOf(t, m, " - no project")
 	for name, tt := range map[string]struct {
 		x, y, tx, ty int
 		copies       string
 		shows        int
 	}{
-		"up to the name":           {last, end, left, top, longName + " - no project C1\n\n! asks opus 5.6\n\nPaint the fence?", 3},
-		"down from the name":       {left, top, last, end, longName + " - no project C1\n\n! asks opus 5.6\n\nPaint the fence?", 3},
+		"up to the name":           {last, end, left, top, longName + " - no project C1\n! asks opus 5.6\n\nPaint the fence?", 3},
+		"down from the name":       {left, top, last, end, longName + " - no project C1\n! asks opus 5.6\n\nPaint the fence?", 3},
 		"up to the buttons":        {last, end, left, buttons, "Paint the fence?", 1},
 		"down from the buttons":    {left, buttons, last, end, "enter Answer c Clear\n\nPaint the fence?", 2},
 		"the name to its end":      {left, top, m.width - 1, top, longName + " - no project C1", 1},
 		"what is after the name":   {left + detailRoom(m.detailWidth()-ruleWidth) - len("project  C1"), top, m.width - 1, top, "project C1", 1},
-		"the state but no model":   {left, top + 2, left + len("! asks"), top + 2, "! asks", 1},
+		"the state but no model":   {left, top + 1, left + len("! asks"), top + 1, "! asks", 1},
 		"a name but for its dots":  {left, top, left + 7, top, "The shed", 1},
 		"the first word of a name": {left, top, left + 2, top, "The", 1},
 	} {

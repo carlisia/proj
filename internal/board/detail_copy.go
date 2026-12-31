@@ -595,7 +595,7 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 		if s.card == nil && ansi.StringWidth(r.text) > d.room {
 			r.source, r.dots = r.text, max(1, d.room-len("..."))
 		}
-		if row == 0 && d.name != "" {
+		if row == d.nameAt && d.name != "" {
 			r.source, r.dots = d.name, r.aside-len("...")
 		}
 		add(r, from, to, false)

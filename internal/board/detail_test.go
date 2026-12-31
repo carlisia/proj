@@ -1253,9 +1253,9 @@ func TestDetailDoingOrDone(t *testing.T) {
 	}
 }
 
-// The buttons are right under the name, the state and the place, with an empty row on both sides where
-// there is room for those, and what the session asks is under them. An empty row is under the name too.
-// In a low detail that one goes first, then the place, the state and what it asks, and the name last.
+// The buttons are right under the name and the state, with an empty row on both sides where there is
+// room for those, and what the session asks is under them. An empty row is over the name too. In a low
+// detail that one goes first, then the state and what it asks, and the name last.
 func TestDetailButtonsAreApart(t *testing.T) {
 	m := detailBoard(t)
 	for _, workers := range []int{0, 1, 7} {
@@ -1270,7 +1270,7 @@ func TestDetailButtonsAreApart(t *testing.T) {
 				}
 				over := []string{"  Garden shed - P-001  B1", "  ! asks", ""}[:want]
 				if height >= roomyDetail {
-					over, want = slices.Insert(over, 1, ""), 4
+					over, want = slices.Insert(over, 0, ""), 4
 				}
 				asks := []string{"", "  Paint it green?", ""}
 				if height == 3 {
@@ -1335,14 +1335,14 @@ func modelsAtTheRight(t *testing.T) {
 	}
 }
 
-// The empty row under the name takes nothing away: the lowest detail that has it shows all else that one
+// The empty row over the name takes nothing away: the lowest detail that has it shows all else that one
 // a row lower does, for any session. Each of a board has it, or none does, also while the footer asks.
-func TestTheEmptyRowUnderTheName(t *testing.T) {
+func TestTheEmptyRowOverTheName(t *testing.T) {
 	m := update(detailBoard(t), placeLook())
 	for _, on := range m.rows {
 		m.chosen = key(on.target)
 		with, without := detailLines(m, detailWide, roomyDetail), detailLines(m, detailWide, roomyDetail-1)
-		if with[1] != "" || !slices.Equal(slices.Delete(with, 1, 2), without) {
+		if with[0] != "" || !slices.Equal(with[1:], without) {
 			t.Errorf("%s: the detail reads:\n%s\nand a row lower:\n%s", on.id, strings.Join(with, "\n"), strings.Join(without, "\n"))
 		}
 	}
