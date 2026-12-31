@@ -137,10 +137,10 @@ func TestTheCloseQuestionComesBackAsItIsNow(t *testing.T) {
 			"close the tab C1 of seed list? It is at work. It has no project to save a checkpoint in: P makes one first.",
 			"close the tab C1 of P-050 Kiln? It is at work. To save a checkpoint first, run /proj there yourself: it is at work.",
 		},
-		"another pane": {
-			func(r *rexTabs) { r.change("c1", func(s *rex.OpenSession) { s.Beside = []string{"x"} }) },
-			"close the tab C1 of seed list? Another pane in the tab closes too. It has no project to save a checkpoint in: P makes one first.",
-			"close the tab C1 of P-050 Kiln? Another pane in the tab closes too. It has no checkpoint: s saves one first.",
+		"the board": {
+			func(r *rexTabs) { r.change("c1", func(s *rex.OpenSession) { s.WithBoard = true }) },
+			"close the tab C1 of seed list? This board closes too. It has no project to save a checkpoint in: P makes one first.",
+			"close the tab C1 of P-050 Kiln? This board closes too. It has no checkpoint: s saves one first.",
 		},
 		"unsent text": {
 			func(r *rexTabs) { r.typed, r.unread = "and", errors.New("its prompt has text in it") },

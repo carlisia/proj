@@ -18,6 +18,9 @@ _Avoid_: window (the word of Rex's command line)
 To end a tab with every pane in it, and so the programs there. The session that was open there is a closed one after that, and can be resumed.
 _Avoid_: kill, delete, end the session
 
+**Close the pane**:
+To end the pane of a session, and so the session, in a tab that has other panes. Those stay, and the session can be resumed as after closing the tab.
+
 **Pane**:
 The part of a Rex tab that one program runs in. It is Rex's word, and no part of the board is one.
 _Avoid_: block (the word of Rex's command line, said only when quoting a Rex command)

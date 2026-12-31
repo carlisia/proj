@@ -130,7 +130,7 @@ func lookFor(t *testing.T, pane string, is func(OpenSession) bool) OpenSession {
 const reportsClaude = `printf '\033]7501;state=idle:app=claude-code\033\\'; exec sleep 600`
 
 // The tab of a session closes whole, in this Rex session or another one, with what runs in it. It
-// stays when it is no longer the one that the look found.
+// stays when it is no longer the one that the look found. Beside other panes, only its pane closes.
 func TestCloseTabOnAServer(t *testing.T) {
 	startServer(t)
 	t.Setenv("SHELL", "/bin/sh")
@@ -192,7 +192,21 @@ func TestCloseTabOnAServer(t *testing.T) {
 	was := both
 	was.Tab = before.Tab + "x"
 	stays("a session in another tab", was, ErrMoved)
-	closed("a tab with two panes", both)
+	if err := CloseTab(both); err != nil || isThere(pane) || !isThere(other) {
+		t.Errorf("a pane beside another: %v; it is there: %v, the other is: %v", err, isThere(pane), isThere(other))
+	}
+	if err := CloseTab(both); !errors.Is(err, ErrClosed) {
+		t.Errorf("a pane beside another, closed again: %v", err)
+	}
+
+	// One that ignores the hangup is ended too, and a pane that joined since the look stays.
+	pane = newTab(t, "one", "/bin/sh", "-c", `trap '' HUP; `+strings.Replace(reportsClaude, "exec sleep 600", "while :; do sleep 1; done", 1))
+	other = split(t, "one", pane, "/bin/cat")
+	both = lookFor(t, pane, func(p OpenSession) bool { return len(p.Beside) > 0 })
+	joined := split(t, "one", pane, "/bin/cat")
+	if err := CloseTab(both); err != nil || isThere(pane) || !isThere(other) || !isThere(joined) {
+		t.Errorf("a pane that ignores a hangup: %v; it is there: %v, the others are: %v %v", err, isThere(pane), isThere(other), isThere(joined))
+	}
 
 	// The pane of this process, and a board that floats, are no other panes.
 	beside := split(t, "one", board, "/bin/sh", "-c", reportsClaude)

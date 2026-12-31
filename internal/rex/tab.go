@@ -19,10 +19,10 @@ var (
 	ErrJoined = errors.New("its tab has another pane now")
 )
 
-// CloseTab closes the tab of a session with every pane in it, and returns once their programs have
-// ended: Rex hangs up on each, and ends one that goes on. It closes nothing when that is no
-// longer the tab that the look found: with the session in it, and with no pane that the look did
-// not have in Beside.
+// CloseTab closes the tab of a session, or only the pane of the session where the look found other
+// panes in Beside, which then stay. It returns once the programs that it closed have ended: Rex
+// hangs up on each, and ends one that goes on. It closes nothing when that is no longer the tab
+// that the look found: with the session in it, and, for a tab that closes whole, with no other pane.
 func CloseTab(p OpenSession) error {
 	return talking(func(t *talk) error {
 		// Rex answers for another session only once the talk is attached to it.
@@ -55,10 +55,14 @@ func CloseTab(p OpenSession) error {
 			return ErrClosed
 		case tab != p.Tab:
 			return ErrMoved
-		case len(panes) > 0:
+		case len(p.Beside) == 0 && len(panes) > 0:
 			return ErrJoined
 		}
-		err := t.call("session.close_window", in(p.RexSession, map[string]any{"window_id": tab}), nil)
+		method, what := "session.close_window", map[string]any{"window_id": tab}
+		if len(p.Beside) > 0 {
+			method, what = "block.close", map[string]any{"block_id": p.Pane}
+		}
+		err := t.call(method, in(p.RexSession, what), nil)
 		if errors.Is(err, errNotFound) {
 			return ErrClosed
 		}

@@ -210,8 +210,9 @@ var freshKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
-// closeKeys is the help line while the board asks whether to close a tab. saveKey and newKey are in
-// it only where the board offers that, and go first where there is no room.
+// closeKeys is the help line while the board asks whether to close a tab or a pane, which the first
+// one names. saveKey and newKey are in it only where the board offers that, and go first where
+// there is no room.
 var closeKeys = []shortcut{
 	{openKey, "close the tab", lastRank},
 	{saveKey, "checkpoint first", 0},

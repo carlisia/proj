@@ -257,6 +257,7 @@ func (m model) hints() []hint {
 			keys = slices.DeleteFunc(slices.Clone(closeKeys), func(k shortcut) bool {
 				return k.press == saveKey && !tab.offers || k.press == newKey && !tab.makes
 			})
+			keys[0].does = "close the " + tab.was.place()
 			keys = upTo(rankThatFits(keys, m.width), keys)
 		} else if m.aimed.fresh {
 			keys = freshKeys

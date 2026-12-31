@@ -53,7 +53,7 @@ func closeBoard(t *testing.T) (model, *rexTabs) {
 		}
 		r.closed = append(r.closed, p.Pane)
 		for id, s := range r.open {
-			if s.Tab == p.Tab {
+			if s.Pane == p.Pane || s.Tab == p.Tab && len(p.Beside) == 0 {
 				delete(r.open, id)
 			}
 		}
@@ -203,28 +203,34 @@ func TestTheRowOfAClosedTabGoesAtOnce(t *testing.T) {
 	}
 }
 
-// The question says what closes along with the tab, and only what holds.
+// The question says what closes along with the tab, and only what holds. Beside other panes it is
+// the pane of the session that closes, and the board with them stays.
 func TestCloseSaysWhatIsLost(t *testing.T) {
-	const at = "close the tab C1 of seed list?"
+	const at, pane = "close the tab C1 of seed list?", "close the pane of seed list in the tab C1? The rest of the tab stays."
 	working, shell := rex.Worker{Name: "a", State: "working"}, rex.Worker{Name: "b", State: "working", Shell: true}
 	for name, tt := range map[string]struct {
 		change func(*rex.OpenSession)
 		want   string
 	}{
-		"nothing":           {func(*rex.OpenSession) {}, ""},
-		"at work":           {func(s *rex.OpenSession) { s.State = "working" }, " It is at work."},
-		"workers":           {func(s *rex.OpenSession) { s.Workers = []rex.Worker{working, working, shell, {State: "done"}} }, " It still runs 2 workers and 1 shell."},
-		"a worker, at work": {func(s *rex.OpenSession) { s.State, s.Workers = "working", []rex.Worker{working} }, " It is at work. It still runs 1 worker."},
-		"another pane":      {func(s *rex.OpenSession) { s.Beside = []string{"x"} }, " Another pane in the tab closes too."},
-		"other panes":       {func(s *rex.OpenSession) { s.Beside = []string{"x", "y"} }, " 2 other panes in the tab close too."},
-		"a question":        {func(s *rex.OpenSession) { s.State, s.Kind = "blocked", "permission" }, " It asks you something."},
-		"the board":         {func(s *rex.OpenSession) { s.WithBoard = true }, " This board closes too."},
+		"nothing":           {func(*rex.OpenSession) {}, at},
+		"at work":           {func(s *rex.OpenSession) { s.State = "working" }, at + " It is at work."},
+		"workers":           {func(s *rex.OpenSession) { s.Workers = []rex.Worker{working, working, shell, {State: "done"}} }, at + " It still runs 2 workers and 1 shell."},
+		"a worker, at work": {func(s *rex.OpenSession) { s.State, s.Workers = "working", []rex.Worker{working} }, at + " It is at work. It still runs 1 worker."},
+		"another pane":      {func(s *rex.OpenSession) { s.Beside = []string{"x"} }, pane},
+		"panes, the board":  {func(s *rex.OpenSession) { s.Beside, s.WithBoard = []string{"x", "y"}, true }, pane},
+		"a question":        {func(s *rex.OpenSession) { s.State, s.Kind = "blocked", "permission" }, at + " It asks you something."},
+		"the board":         {func(s *rex.OpenSession) { s.WithBoard = true }, at + " This board closes too."},
 	} {
 		board, r := closeBoard(t)
 		r.change("c1", tt.change)
 		m := pressed(t, onTab(t, update(board, board.loadSessions()()), "C1"), closeKey)
-		if said := overKeys(t, m); said != at+tt.want || strings.Contains(helpLine(m), "checkpoint") {
-			t.Errorf("%s: the board says %q with the keys %q, want %q", name, said, helpLine(m), at+tt.want)
+		what := m.aimed.tab.was.place()
+		keys := "enter close the " + what + "   esc leave it"
+		if said := overKeys(t, m); said != tt.want || !strings.Contains(helpLine(m), keys) {
+			t.Errorf("%s: the board says %q with the keys %q, want %q with %q", name, said, helpLine(m), tt.want, keys)
+		}
+		if m = pressed(t, m, openKey); !strings.HasPrefix(m.message, "closed the "+what+" of seed list") {
+			t.Errorf("%s: enter says %q", name, m.message)
 		}
 	}
 	board, _ := closeBoard(t)
@@ -244,12 +250,28 @@ func TestCloseSaysWhatIsLost(t *testing.T) {
 	}
 }
 
+// Of two sessions in one tab, the pane of one closes, and the other keeps its row.
+func TestCloseTakesOnePaneOfATab(t *testing.T) {
+	board, r := closeBoard(t)
+	r.change("b1", func(s *rex.OpenSession) { s.Beside = []string{"c1"} })
+	r.change("c1", func(s *rex.OpenSession) { s.Tab, s.Beside = "w-b1", []string{"b1"} })
+	m := onTab(t, update(board, board.loadSessions()()), "C1")
+	before := len(m.rows)
+	if does := m.closes(); does != "close the pane" {
+		t.Errorf("the key is said to %q", does)
+	}
+	m = pressed(t, pressed(t, m, closeKey), openKey)
+	if len(m.rows) != before-1 || !slices.Equal(r.closed, []string{"c1"}) || !strings.HasPrefix(m.message, "closed the pane of seed list") {
+		t.Errorf("%d rows are left of %d, closed %q, and the board says %q", len(m.rows), before, r.closed, m.message)
+	}
+}
+
 // On a small terminal the name gives way, and then what matters least.
 func TestTheCloseQuestionOnASmallTerminal(t *testing.T) {
 	board, r := closeBoard(t)
 	r.change("b1", func(s *rex.OpenSession) {
 		s.State, s.Label = "working", "B1 - "+strings.Repeat("Garden shed and ", 9)
-		s.Beside, s.WithBoard = []string{"x", "y"}, true
+		s.WithBoard = true
 	})
 	for _, width := range []int{170, 80, 60, 40, 30} {
 		m := update(board, tea.WindowSizeMsg{Width: width, Height: 24})
@@ -258,7 +280,7 @@ func TestTheCloseQuestionOnASmallTerminal(t *testing.T) {
 		if !strings.HasPrefix(said, "close the tab B1 of P-001") || !strings.Contains(said, "It is at work.") {
 			t.Errorf("at %d columns the board says %q", width, said)
 		}
-		if width >= 60 && !strings.Contains(said, "2 other panes in the tab close too. This board closes too.") {
+		if width >= 60 && !strings.Contains(said, "It is at work. This board closes too.") {
 			t.Errorf("at %d columns the board leaves out what closes: %q", width, said)
 		}
 		if keys := helpLine(m); width >= 40 && !strings.Contains(keys, "enter close the tab   esc leave it") {

@@ -43,6 +43,7 @@ A pane has a label of its own beside that of its tab, and the board reads the pa
 - The last tab of a Rex session can close. The Rex session stays, without a tab.
 - `session.attach` comes first for a tab of another Rex session. A tab that is gone gives `not_found`.
 - An undo is only for the client that closed the tab, and so of no use to a command that ends.
+- `block.close` with `block_id` closes one pane the same way, and the other panes of its tab stay. The last pane takes its tab along.
 
 ## Typing in a pane
 

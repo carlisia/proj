@@ -39,9 +39,11 @@ type closing struct {
 	tried New // the project that newKey could not make, with what the user typed, else zero
 }
 
-// tabClosing is a tab that closes, or that does once its session has saved a checkpoint.
+// tabClosing is a tab that closes, or that does once its session has saved a checkpoint. For a
+// session with other panes beside it, it is the pane of the session.
 type tabClosing struct {
 	name   string
+	what   string             // that closes: "tab" or "pane"
 	cancel context.CancelFunc // calls off the wait for a checkpoint, or nil where there is none
 }
 
@@ -86,12 +88,12 @@ func (m model) askClose() (model, tea.Cmd) {
 	}
 	if tab := m.closings[s.pane]; tab != nil {
 		if tab.cancel == nil {
-			m.report("closing the tab of "+tab.name+"...", nil)
+			m.report("closing the "+tab.what+" of "+tab.name+"...", nil)
 			return m, nil
 		}
 		tab.cancel()
 		m.forget(s.pane)
-		m.report("called off: the tab of "+tab.name+" stays open; a checkpoint that has begun goes on", nil)
+		m.report("called off: the "+tab.what+" of "+tab.name+" stays open; a checkpoint that has begun goes on", nil)
 		return m, nil
 	}
 	asked := &closing{was: s, name: s.name}
@@ -208,8 +210,12 @@ func (m *model) unsaved(msg unsavedMsg) {
 // is cut to a room.
 func (c closing) question(room int) (asks, loses string) {
 	s := c.was
-	asks = "close the tab of " + ansi.Truncate(c.name, room, cutMark) + "?"
-	if s.tab != "" {
+	asks = "close the " + s.place() + " of " + ansi.Truncate(c.name, room, cutMark) + "?"
+	switch {
+	case s.tab == "":
+	case s.place() == "pane":
+		asks = "close the pane of " + ansi.Truncate(c.name, room, cutMark) + " in the tab " + s.tab + "?"
+	default:
 		asks = "close the tab " + s.tab + " of " + ansi.Truncate(c.name, room, cutMark) + "?"
 	}
 	var says []string
@@ -222,11 +228,8 @@ func (c closing) question(room int) (asks, loses string) {
 	if runs := s.runs(); runs != "" {
 		says = append(says, "It still runs "+runs+".")
 	}
-	switch n := len(s.open.Beside); {
-	case n == 1:
-		says = append(says, "Another pane in the tab closes too.")
-	case n > 1:
-		says = append(says, fmt.Sprintf("%d other panes in the tab close too.", n))
+	if s.place() == "pane" {
+		says = append(says, "The rest of the tab stays.")
 	}
 	switch {
 	case s.cleared:
@@ -235,7 +238,7 @@ func (c closing) question(room int) (asks, loses string) {
 	case s.reported == stateCommit:
 		says = append(says, "Its commit is not made yet.")
 	}
-	if s.open.WithBoard {
+	if s.open.WithBoard && s.place() == "tab" {
 		says = append(says, "This board closes too.")
 	}
 	if c.checkpoint != "" {
@@ -275,6 +278,15 @@ func (s session) unended() (workers, shells int) {
 	return workers, shells
 }
 
+// place is what closeKey closes for a session: its pane where the tab has other panes, which stay,
+// and else its tab.
+func (s session) place() string {
+	if len(s.open.Beside) > 0 {
+		return "pane"
+	}
+	return "tab"
+}
+
 // lines are the question as the footer has it.
 func (c closing) lines(m model) []string {
 	width, most := max(1, m.width), m.mostLines()
@@ -304,7 +316,7 @@ func (s session) gains(now session) string {
 		return "has a commit ready now"
 	case nowWorkers > workers || nowShells > shells:
 		return "runs " + now.runs() + " now"
-	case now.open.WithBoard && !s.open.WithBoard:
+	case now.open.WithBoard && !s.open.WithBoard && s.place() == "tab":
 		return "has this board in its tab now"
 	}
 	return ""
@@ -335,13 +347,13 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 		m.report("another session is selected now, so nothing was closed", nil)
 		return m, nil
 	}
-	was, tab := asked.was, &tabClosing{name: asked.name}
+	was, tab := asked.was, &tabClosing{name: asked.name, what: asked.was.place()}
 	ctx := context.Background()
 	if first {
 		ctx, tab.cancel = context.WithCancel(m.refreshes.ctx)
-		m.report(asked.name+" saves a checkpoint, and then its tab closes; "+closeKey+" calls that off", nil)
+		m.report(asked.name+" saves a checkpoint, and then its "+tab.what+" closes; "+closeKey+" calls that off", nil)
 	} else {
-		m.report("closing the tab of "+asked.name+"...", nil)
+		m.report("closing the "+tab.what+" of "+asked.name+"...", nil)
 	}
 	m.closings = maps.Clone(m.closings)
 	if m.closings == nil {
@@ -354,9 +366,9 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 		one := all.do(func() (said string, err error) {
 			if first {
 				if err := save(ctx, was.open, was.project); ctx.Err() != nil {
-					return "the tab of " + tab.name + " stays open; a checkpoint that has begun goes on", nil
+					return "the " + tab.what + " of " + tab.name + " stays open; a checkpoint that has begun goes on", nil
 				} else if err != nil {
-					return "", fmt.Errorf("the tab of %s stays open: %w", tab.name, err)
+					return "", fmt.Errorf("the %s of %s stays open: %w", tab.what, tab.name, err)
 				}
 				// The question that it asked, and the commit that it had ready, came before the
 				// checkpoint. What it asks since is news.
@@ -377,10 +389,10 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 // closeTab looks at a session once more, closes its tab when that takes away nothing that the user
 // was not told, and returns what to say and whether the tab is gone.
 func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent func(rex.OpenSession) (string, error), shut func(rex.OpenSession) (string, error)) (said string, closed bool, err error) {
-	was, name := asked.was, asked.name
+	was, name, what := asked.was, asked.name, asked.was.place()
 	found := find()
 	if found.err != nil && found.sessions == nil {
-		return "", false, fmt.Errorf("the tab of %s stays open: %w", name, found.err)
+		return "", false, fmt.Errorf("the %s of %s stays open: %w", what, name, found.err)
 	}
 	var now session
 	twin := ""
@@ -399,19 +411,19 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 		return "", false, errors.New(name + " is not in that tab any more, so nothing was closed")
 	}
 	if gains := cmp.Or(was.gains(now), asked.gainsText(unsent)); gains != "" {
-		return "", false, fmt.Errorf("%s %s, so its tab stays open; %s asks again", name, gains, closeKey)
+		return "", false, fmt.Errorf("%s %s, so its %s stays open; %s asks again", name, gains, what, closeKey)
 	}
 	if ctx.Err() != nil {
-		return "the tab of " + name + " stays open", false, nil
+		return "the " + what + " of " + name + " stays open", false, nil
 	}
 	resume, err := shut(was.open)
 	switch {
 	case errors.Is(err, rex.ErrClosed):
-		return "the tab of " + name + " was closed already", true, nil
+		return "the " + what + " of " + name + " was closed already", true, nil
 	case err != nil:
-		return "", false, fmt.Errorf("the tab of %s was not closed: %w", name, err)
+		return "", false, fmt.Errorf("the %s of %s was not closed: %w", what, name, err)
 	}
-	said = "closed the tab of " + name + "; "
+	said = "closed the " + what + " of " + name + "; "
 	switch {
 	case twin != "":
 		return said + "its session is still open in " + twin, true, nil
@@ -446,9 +458,13 @@ func (m *model) closed(msg closedMsg) {
 	if m.gone == nil {
 		m.gone = map[string]bool{}
 	}
-	m.gone[msg.was.open.Tab] = true
+	if msg.tab.what == "pane" {
+		m.gone[msg.was.pane] = true
+	} else {
+		m.gone[msg.was.open.Tab] = true
+	}
 	m.looked = maps.Clone(m.looked)
-	maps.DeleteFunc(m.looked, func(_ string, s session) bool { return m.gone[s.open.Tab] })
+	maps.DeleteFunc(m.looked, func(_ string, s session) bool { return m.gone[s.open.Tab] || m.gone[s.pane] })
 	if m.loaded {
 		m.place(m.all)
 	}
@@ -466,7 +482,7 @@ func (m model) saves(s session) bool {
 	return tab != nil && tab.cancel != nil
 }
 
-// closes says what closeKey does to what is selected, or is empty where that has no tab to close.
+// closes says what closeKey does to what is selected, or is empty where that has nothing to close.
 func (m model) closes() string {
 	p := m.selected()
 	if p == nil || m.opts.CloseTab == nil {
@@ -477,9 +493,9 @@ func (m model) closes() string {
 	case !isOpen:
 		return ""
 	case m.saves(s):
-		return "keep the tab"
+		return "keep the " + s.place()
 	}
-	return "close the tab"
+	return "close the " + s.place()
 }
 
 // lookedUp is what a look finds of the open sessions.

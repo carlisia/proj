@@ -335,9 +335,9 @@ func (m model) detailButtons(s session, width int) actions {
 	switch {
 	case m.opts.CloseTab == nil:
 	case m.saves(s):
-		tab = []button{{closeKey, "Keep the tab"}}
+		tab = []button{{closeKey, "Keep the " + s.place()}}
 	default:
-		tab = []button{{closeKey, "Close the tab"}}
+		tab = []button{{closeKey, "Close the " + s.place()}}
 	}
 	switch {
 	case m.leadsToCard(s):

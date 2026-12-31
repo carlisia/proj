@@ -84,8 +84,8 @@ type Options struct {
 	// link it. It is nil for a board that cannot make one. It is never called concurrently.
 	Create func(New) (p project.Project, said string, err error)
 
-	// CloseTab closes the tab of a session with everything in it, and returns the command that
-	// resumes the session, or "" when there is nothing to resume. It closes nothing when that is no
+	// CloseTab closes the tab of a session, or only its pane where others are beside it, and returns
+	// the command that resumes it, or "" when there is nothing to resume. It closes nothing when that is no
 	// longer the tab that the look found. When it is nil, the board cannot close a tab. It may be
 	// called concurrently.
 	CloseTab func(rex.OpenSession) (resume string, err error)
@@ -233,7 +233,7 @@ type model struct {
 	naming     naming
 
 	closings map[string]*tabClosing // by the pane of the session
-	gone     map[string]bool        // the tabs that this board closed: a look that began before that still finds them
+	gone     map[string]bool        // the tabs and panes that this board closed: a look from before still finds them
 
 	// The open sessions as the last look found them, by their IDs, and with their projects, see
 	// joined. The first are nil before that look, and the second while no project is loaded.
@@ -636,7 +636,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:
-		maps.DeleteFunc(msg.sessions, func(_ string, open rex.OpenSession) bool { return m.gone[open.Tab] })
+		maps.DeleteFunc(msg.sessions, func(_ string, open rex.OpenSession) bool { return m.gone[open.Tab] || m.gone[open.Pane] })
 		m.outcome(&m.sessionsError, msg.err)
 		m.learn(msg.limits)
 		if msg.err == nil || msg.sessions != nil {
