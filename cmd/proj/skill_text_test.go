@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/skills"
 )
 
@@ -13,8 +14,9 @@ import (
 // not here has to be in the skill's list of commands, so a new piece of code fails the test
 // until someone has said which of the two it is.
 var notCommands = []string{
-	"$", "~", "/", "./", "../", "26", "work/26", "personal/P-026", "work/P-026", "P-<number> <title>",
-	"proj", "inspect", "rename", "--category", "recorded session", "checkpoint", "x_inActive", "artifacts/",
+	"$", "~", "/", ".", "..", "./", "../", "and/or", "26", "P-026", "work/", "work/26", "side projects/26",
+	"personal/P-026", "work/P-026", "work/P-026 Gaps skill", "PROJECT", "IN ANOTHER CATEGORY",
+	"proj", "inspect", "rename", "--category", "recorded session", "checkpoint", "artifacts/",
 	"REXPROJ", `REXPROJ="<path>"`, "REX_BLOCK",
 	"README.md", "CLAUDE.md", "01-decisions-and-dead-ends.md", "02-working-state.md", "03-next-steps.md",
 }
@@ -171,5 +173,86 @@ func TestSkillNamesTheFreshSessionPrompt(t *testing.T) {
 	}
 	if !rule || !minimal || !section {
 		t.Errorf("%q is in the rule for an earlier checkpoint: %v, in the list for minimal: %v, and a section of its own: %v", is, rule, minimal, section)
+	}
+}
+
+// The skill updates a checkpoint in place, and may drop parts of it, so it has to know one from
+// notes that the user wrote. Every checkpoint has the section that is the mark, also a minimal one.
+func TestSkillKnowsACheckpointFromNotes(t *testing.T) {
+	var rule, minimal, section, notes bool
+	for line := range strings.Lines(skills.Proj) {
+		switch {
+		case strings.HasPrefix(line, "- **An earlier checkpoint of this work:**"):
+			rule = strings.Contains(line, "only when it has a section headed **Sessions** that lists session IDs") &&
+				strings.Contains(line, "A `.` there names none")
+		case strings.HasPrefix(line, "**Minimal** writes"):
+			minimal = strings.Contains(line, "Sessions")
+		case strings.HasPrefix(line, "- **Sessions:**"):
+			section = strings.Contains(line, "the session ID")
+		case strings.HasPrefix(line, "- **Only other files, also a `README.md` with any other text:**"):
+			notes = strings.Contains(line, "leave them as they are") && strings.Contains(line, "new subfolder")
+		}
+	}
+	if !rule || !minimal || !section || !notes {
+		t.Errorf("the mark is in the rule: %v, in a minimal checkpoint: %v, in a full one: %v, and other text is left alone: %v", rule, minimal, section, notes)
+	}
+}
+
+// What the skill says of proj list, beside what that does.
+func TestSkillReadsTheListAsItIs(t *testing.T) {
+	shelves(t, "research")
+	out, _, err := projList(t, "26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, heading := range []string{"PROJECT", "IN ANOTHER CATEGORY"} {
+		if !strings.Contains(out, "  "+heading+"\n") || !strings.Contains(skills.Proj, "`"+heading+"`") {
+			t.Errorf("the heading %q is not in both the list and the skill:\n%s", heading, out)
+		}
+	}
+	// Each use of the command in the steps, with a name from this workspace, does what it is for.
+	_, steps := securitySection(t, skills.Proj)
+	for _, simple := range commandsIn(steps) {
+		rest, is := strings.CutPrefix(simple, "proj list ")
+		if !is {
+			continue
+		}
+		flag, name, _ := strings.Cut(rest, `"`)
+		name = strings.NewReplacer("side projects/26", "side projects/21", "<number or word>", "26", "<category>", "research",
+			"<whole name>", "side projects/P-021 Nvim plugins").Replace(strings.TrimSuffix(name, `"`))
+		args := strings.Fields(flag)
+		if name != "" {
+			args = append(args, name)
+		}
+		if out, notes, err := projList(t, args...); err != nil || out == "" {
+			t.Errorf("%s: %q gives %v, %q, %q", simple, args, err, out, notes)
+		}
+	}
+}
+
+// The board types what argument returns after "/proj ", and nothing after that.
+func TestSkillFindsWhatTheBoardTypes(t *testing.T) {
+	_, root := shelves(t, "research")
+	all, err := project.Find(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range all {
+		if out, _, err := projList(t, "--paths", argument(root, p)); err != nil || out != p.Dir+"\n" {
+			t.Errorf("%q gives %q, %v; want %q", argument(root, p), out, err, p.Dir)
+		}
+	}
+	if !strings.Contains(skills.Proj, "the rest of that project's name") {
+		t.Error("the skill does not say that a whole name can be typed, without a focus")
+	}
+}
+
+// What the skill shows before it runs names each form of its arguments.
+func TestSkillShowsItsArguments(t *testing.T) {
+	front, _, _ := strings.Cut(skills.Proj, "\n---\n")
+	for _, says := range []string{`argument-hint: "[CATEGORY/][NUMBER|WORDS|PATH] [focus]"`, "a category can go before", "minimal asks for a small checkpoint"} {
+		if !strings.Contains(front, says) {
+			t.Errorf("the frontmatter does not say %q:\n%s", says, front)
+		}
 	}
 }

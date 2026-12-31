@@ -1,8 +1,8 @@
 ---
 name: proj
-description: "Checkpoint this session into a proj project, so a fresh session can continue the work. PROJECT is a number, title words or a path."
+description: "Checkpoint this session into a proj project, so a fresh session can continue the work. Name it by number, title words or path; a category can go before, as in work/26, or alone, as in work/. The word minimal asks for a small checkpoint."
 disable-model-invocation: true
-argument-hint: "[PROJECT] [focus] [minimal]"
+argument-hint: "[CATEGORY/][NUMBER|WORDS|PATH] [focus]"
 ---
 
 Write a **checkpoint** of this session: Markdown files that hold the current, true state of the work, organized by topic and filtered through the focus.
@@ -16,6 +16,7 @@ Read this before you install it. Here "you" are the person who runs the skill; i
 | Command             | Step | Reads or writes                                                                                                        |
 | ------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
 | `mkdir`             | 2    | **Writes:** makes a category that you ask for, or a folder for the checkpoint                                          |
+| `proj list`         | 1-2  | Reads: lists your projects, with their status or their folder                                                          |
 | `proj categories`   | 2    | Reads: lists your categories                                                                                           |
 | `proj new`          | 2    | **Writes:** makes the folder of a new project                                                                          |
 | `date`              | 2    | Reads: the time, for the name of a new subfolder                                                                       |
@@ -26,8 +27,8 @@ Read this before you install it. Here "you" are the person who runs the skill; i
 | `git diff`          | 3    | Reads: what has changed; Git may refresh its own index file                                                            |
 | `git show`          | 3    | Reads: what a commit has                                                                                               |
 | `grep`              | 3    | Reads: searches all transcripts for a phrase, only when you paste a status from another session                        |
-| `echo`              | 3    | Reads: the ID of this session                                                                                          |
-| `ls`                | 1-3  | Reads: the folder of your projects, what is in one of them, and the path of this session's transcript                  |
+| `echo`              | 1, 3 | Reads: the folder that `REXPROJ` names, and the ID of this session                                                     |
+| `ls`                | 1-3  | Reads: whether a path is there, what the folder for the checkpoint holds, and the path of this session's transcript    |
 | `proj record`       | 4    | **Writes:** the session, its folder, a status and the place of the checkpoint, at the top of the project's `README.md` |
 
 **Commands it names and never runs:** `go install`, `proj open`, `cd` and `claude --resume`. They are for you.
@@ -50,35 +51,43 @@ Write the checkpoint for a **cold reader**: a fresh LLM coding agent, and me tom
 
 Arguments: $ARGUMENTS
 
-- **PROJECT:** what opens the arguments, when they open with a number such as `26`, a number in a category such as `work/26`, words from a project's title, or a path (it starts with `/`, `~`, `./` or `../`, or names something that exists). A path may contain unquoted spaces: take the longest prefix that exists. A path to a file means the folder that holds it. When you cannot tell where the path ends, or it is still a placeholder, ask me.
+- **PROJECT:** what opens the arguments, when that is one of these:
+  - **A path:** it starts with `/`, `~`, `./` or `../`, is `.` or `..`, or has a slash and names something that exists. It may contain unquoted spaces: take the longest opening that exists. When none does and you cannot tell where the path ends, or it is still a placeholder, ask me. A path to a file means the folder that holds it.
+  - **A category and a slash,** right before a number or title words (`work/26`), or alone (`work/`), as it also is when the words after it match no title there. `proj categories` lists the names, which can have spaces (`side projects/26`); letter case does not matter. When the folder this session works in has one by that path too, ask me which I mean.
+  - **A number** (`26`, `P-026`) **or words from a project's title.** Words after a number are part of PROJECT when they are the rest of that project's name, or when several projects have the number and the words match one title. Else they are the focus.
+- **No PROJECT:** words that match no title are the focus. A category's name without a slash does not name the category: it is a title word or the focus, like any other word. Ask me when a word could be either and the work leaves doubt. An opening with a slash that is no path and names no category (`and/or`, or a category mistyped) never makes a folder: unless it plainly is the focus, name the categories there are and ask me.
 - **Focus:** everything else, e.g. "Checkpoint root-cause findings from this debugging investigation". When absent, the focus is a handoff of the session's main line of work.
-- **Minimal:** the arguments ask for something small ("minimal", "minimum", a tracker, "just a list"). It changes only which files step 4 writes. Unless they do, write all of them.
+- **Minimal:** the words ask for something small ("minimal", "minimum", a tracker, "just a list"). It changes only which files step 4 writes. Unless they do, write all of them.
 
 ## 1. Check the setup
 
-- **No `proj` command:** stop, and tell me to install it as https://github.com/carlisia/rex-proj#install says: with Go, `go install github.com/carlisia/rex-proj/cmd/proj@latest`; without Go, the archive for my computer from https://github.com/carlisia/rex-proj/releases/latest. Do not install it yourself, and do not number a folder by hand.
-- **`REXPROJ` is unset, or not an absolute path:** stop, even when PROJECT is a path, because `proj record` needs it too. Ask me to set it in my shell's startup file to the folder that will hold my projects, and to tell you the path. Then go on with `REXPROJ="<path>"` in front of every `proj` command, since this session still has the old value.
+- **No `proj` command, or one that does not know `proj list`:** stop, and tell me to install it, which also updates an older one, as https://github.com/carlisia/rex-proj#install says: with Go, `go install github.com/carlisia/rex-proj/cmd/proj@latest`; without Go, the archive for my computer from https://github.com/carlisia/rex-proj/releases/latest. Do not install it yourself, and do not number a folder by hand.
+- **`echo "$REXPROJ"` prints nothing, or no absolute path:** stop, even when PROJECT is a path, because `proj record` needs it too. Ask me to set it in my shell's startup file to the folder that will hold my projects, and to tell you the path. Then go on with `REXPROJ="<path>"` in front of every `proj` command, since this session still has the old value.
 - **The folder that `REXPROJ` names is not there:** stop, and tell me the path. It can be a typing mistake, or a disk that is not connected, so do not make the folder: ask me to make it, or to name another.
 
-In every command below, quote what you fill in so that the shell takes it as plain text, also when it has a quote, a `$` or a backtick.
+In every command below, quote what you fill in so that the shell takes it as plain text, also when it has a quote, a `$` or a backtick. Write a `~` that opens a path as my home folder, since quotes keep the shell from doing that.
 
-Done when `ls "<that folder>"` exits 0. An empty folder is fine: `proj new` makes the first project in it.
+Done when `proj list --inactive` exits 0. It lists all my projects. When there are none yet, `proj new` makes the first one.
 
 ## 2. Settle the folder
 
-Projects are the folders named `P-<number> <title>` right in the folder that `REXPROJ` names and in its `x_inActive` subfolder. Any other folder there is a **category**, unless its name starts with a dot or an underscore: it has projects and an `x_inActive` of its own, and numbers of its own, so `personal/P-026` and `work/P-026` are two projects. A bare number is one of the category that the board showed last, which `proj record` knows, or of any category when the board showed all of them: when several categories have the number, ask me which one.
+Each category has numbers of its own, so `personal/P-026` and `work/P-026` are two projects.
 
-- **PROJECT is a number or title words:** that project, when its title and notes fit this work. When no project has the number, stop and tell me.
+- **PROJECT is a number or title words:** `proj list "<number or word>"` finds it, in a category as `proj list "side projects/26"`. While several match, add the next word as an argument of its own; a whole name, such as `work/P-026 Gaps skill`, is one argument. Take the project under the heading `PROJECT` when its title and notes fit this work, whatever else matches under `IN ANOTHER CATEGORY`: that is any category but the one the board showed last. When all matches are there, ask me. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. When it is missing, make it with `mkdir -p "<path>"`.
-- **No PROJECT, but one covers this work:** that project.
-- **None does:** run `proj new "<short title>"` and use the folder it prints. The command claims the number under a lock, because several sessions can checkpoint at once. Where there are categories, which `proj categories` lists, run `proj new --category "<name>" "<short title>"`, and ask me which one unless I said it or the work leaves no doubt: without `--category` the command stops, since a session has no terminal to answer in. Make a category only when I ask for one, with `mkdir "<that folder>/<name>"`.
+- **PROJECT is a category alone:** the project in it that covers this work, from `proj list --inactive "<category>/"`, or else a new one there. The category is settled: look in no other, and do not ask.
+- **No PROJECT, but one covers this work:** that project, from the list of step 1.
+- **None does:** run `proj new "<short title>"` and use the folder it prints. The command claims the number under a lock, because several sessions can checkpoint at once. Where `proj categories` lists any, run `proj new --category "<name>" "<short title>"`, and ask me which one unless I said it or the work leaves no doubt: without `--category` the command stops, since a session has no terminal to answer in. Make a category only when I ask for one, with `mkdir "<folder that REXPROJ names>/<name>"`.
 
-**Ask me first when the project is ambiguous**, before you make, write or rename anything: the opening words fit several titles, the project I named is about other work, or several projects could cover this work. Name the candidates, each with its category (`personal/P-026`), with a new project as one of them.
+`proj list --paths "<whole name>"` prints the folder of a listed project.
+
+**Ask me first when the project is ambiguous**, before you make, write or rename anything: several projects are left under `PROJECT`, the project I named is about other work, or several projects could cover this work. Name the candidates, each with its category (`personal/P-026`), with a new project as one of them.
 
 Then look with `ls` at what the folder already holds, including timestamped subfolders:
 
-- **An earlier checkpoint of this work:** update it in place. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. A section headed **Resume Prompt** is none of mine: it is the old name of **Fresh Session Prompt**. Move what it holds under the new heading, bring it up to date like the rest, and drop the old heading, so that the checkpoint never has both. When there are several checkpoints, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
-- **Only other files:** leave them as they are and write to a new subfolder named for the time that `date +%Y-%m-%d-%H%M` prints. Make it with `mkdir "<folder>/<time>"`.
+- **An earlier checkpoint of this work:** update it in place. A `README.md` is one only when it has a section headed **Sessions** that lists session IDs, as step 4 writes it, or when `checkpoint` in the frontmatter of the project's `README.md` names its subfolder. A `.` there names none: `proj` writes that above notes of mine too. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. A section headed **Resume Prompt** is none of mine: it is the old name of **Fresh Session Prompt**. Move what it holds under the new heading, bring it up to date like the rest, and drop the old heading, so that the checkpoint never has both. When there are several checkpoints, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
+- **Only other files, also a `README.md` with any other text:** they are mine. Read them, leave them as they are, but for the frontmatter that `proj record` writes, and write to a new subfolder named for the time that `date +%Y-%m-%d-%H%M` prints. Make it with `mkdir "<folder>/<time>"`.
+- **Nothing, or a `README.md` with frontmatter alone:** write in the folder itself.
 
 Name this session's terminal tab after the project's folder:
 
