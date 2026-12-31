@@ -234,8 +234,8 @@ func providersTakeTurns(t *testing.T) {
 }
 
 // The usage table is one table in both views: every column of it starts at one place, its last one
-// ends at the right end, and what a limit is about to do has the color of the limit. The word after
-// its share is muted.
+// ends at the right end, and what a limit is about to do has the color of the limit. The shares line
+// up on the right, each with a muted word after it.
 func TestTheUsageTable(t *testing.T) { atHours(t, usageTable, widestHours...) }
 
 func usageTable(t *testing.T) {
@@ -259,18 +259,18 @@ func usageTable(t *testing.T) {
 		{"as drawn", toldNow(hours, week, fable), []string{
 			"5h     " + usageBar(3) + " 38% used  tight until " + short(hours),
 			"Week   " + usageBar(3) + " 41% used  resets " + short(week),
-			"Fable  " + usageBar(1) + " 5% used   resets " + short(fable),
+			"Fable  " + usageBar(1) + "  5% used  resets " + short(fable),
 		}, []hue{yellow, green, green}},
 		{"the rest that it can say", toldNow(early, spent, soon), []string{
-			"Large 30d  " + usageBar(0) + " 0% used    resets " + short(early),
+			"Large 30d  " + usageBar(0) + "   0% used  resets " + short(early),
 			"Week       " + usageBar(8) + " 100% used  resets " + short(spent),
-			"Spark 5h   " + usageBar(7) + " 90% used   " + runs + ", back " + short(soon),
+			"Spark 5h   " + usageBar(7) + "  90% used  " + runs + ", back " + short(soon),
 		}, []hue{green, red, red}},
 		{"those that warn come first of too many", toldNow(week, fable, early, soon, hours), []string{
 			"Spark 5h  " + usageBar(7) + " 90% used  " + runs + ", back " + short(soon),
 			"5h        " + usageBar(3) + " 38% used  tight until " + short(hours),
 			"Week      " + usageBar(3) + " 41% used  resets " + short(week),
-			"Fable     " + usageBar(1) + " 5% used   resets " + short(fable),
+			"Fable     " + usageBar(1) + "  5% used  resets " + short(fable),
 		}, []hue{red, yellow, green, green}},
 	} {
 		const width = 190
@@ -299,7 +299,7 @@ func usageTable(t *testing.T) {
 					continue
 				}
 				bar := usageGap + strings.IndexAny(want, "\u2501\u2500")
-				share := bar + meterWidth + 1
+				share := usageGap + ansi.StringWidth(want[:strings.Index(want, "%")])
 				ink, next := "", inkOf(slate.dark)
 				if h := tt.warns[i]; h != green {
 					ink, next = inkOf(h.dark), inkOf(h.dark)

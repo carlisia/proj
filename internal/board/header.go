@@ -615,7 +615,7 @@ func (m model) usageLines(rows []usageRow, side []span, width, gap int, form usa
 			lines[i] = append(lines[i], span{strings.Repeat("\u2501", used), r.style},
 				span{strings.Repeat("\u2500", meterWidth-used), normal.Foreground(m.ink(rail))}, span{" ", normal})
 		}
-		lines[i] = append(lines[i], span{r.share, r.style}, span{pad(usedWord, len(usedWord)+shares-len(r.share)), m.muted()})
+		lines[i] = append(lines[i], span{fmt.Sprintf("%*s", shares, r.share), r.style}, span{usedWord, m.muted()})
 		if r.next != "" && (form <= withNext || form == withWarnings && r.warns > 0) {
 			style := r.style
 			if r.warns == 0 {
