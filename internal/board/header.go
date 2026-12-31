@@ -35,6 +35,8 @@ const (
 
 	// usageGap is between the usage table and what is on its left.
 	usageGap = 2
+	// closeGap is between the columns of a usage table that has no room for its bars.
+	closeGap = 1
 	// ageGap is between the age of old limits and the first of them.
 	ageGap = "   "
 
@@ -458,10 +460,10 @@ const (
 // the name, and under it the key for the next one, or another provider that warns. Under those is
 // how many limits the table leaves out, if any.
 // The caller says how much room there is for a table of so many lines. What does not fit goes in
-// this order: when a limit is back, the bars, what is to come of the limits that do not warn, and
-// all the limits but one, which then has what it has room for. What is to come of one that warns
-// goes on a line of its own where it has no room beside it. The table is nil where not even the
-// name and the share of that limit fit.
+// this order: when a limit is back, the bars, one of the two spaces between the columns, what is to
+// come of the limits that do not warn, and all the limits but one, which then has what it has room
+// for. What is to come of one that warns goes on a line of its own where it has no room beside it.
+// The table is nil where not even the name and the share of that limit fit.
 func (m model) usageTable(room func(height int) int) [][]span {
 	providers, at := m.cycle()
 	if m.width < minMetersWidth || len(providers) == 0 {
@@ -482,13 +484,22 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	if more > 0 {
 		side = []span{name, under, {moreLimits(more), m.muted()}}
 	}
+	// draw returns nil where the rows have no room in this form, on so many lines.
+	draw := func(form usageForm, height int) [][]span {
+		width, room := m.sideWidth(providers, more), room(height)
+		lines := m.usageLines(rows, side, width, usageGap, form, room)
+		if lines == nil && form > withBar {
+			lines = m.usageLines(rows, side, width, closeGap, form, room)
+		}
+		return lines
+	}
 	form := withBack
 	if m.padding == tightPad {
 		// The names give up their spare room sooner, and a wider header would lose what this one has.
 		form = withBar
 	}
 	for ; form < withShare; form++ {
-		if lines := m.usageLines(rows, side, sideWidth(providers, more), form, room(max(len(rows), len(side)))); lines != nil {
+		if lines := draw(form, max(len(rows), len(side))); lines != nil {
 			return lines
 		}
 	}
@@ -502,12 +513,12 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	for form := withBack; form <= withShare; form++ {
 		if form == withShare && rows[0].warns > 0 && rows[0].next != "" {
 			rows = append(rows, usageRow{words: rows[0].next, warns: rows[0].warns, style: rows[0].style})
-			if lines := m.usageLines(rows, side, sideWidth(providers, more), form, room(len(rows))); lines != nil {
+			if lines := draw(form, len(rows)); lines != nil {
 				return lines
 			}
 			rows = rows[:1]
 		}
-		if lines := m.usageLines(rows, side, sideWidth(providers, more), form, room(len(side))); lines != nil {
+		if lines := draw(form, len(side)); lines != nil {
 			return lines
 		}
 	}
@@ -537,33 +548,41 @@ func warningBeside(providers []provider, at int, now time.Time) (name string, mo
 // moreLimits counts the limits that the usage table leaves out.
 func moreLimits(n int) string { return fmt.Sprintf("+%d more", n) }
 
-// sideWidth is how wide the last column of the usage table is, with the gap before it. Among several
+// sideWidth is how wide the last column of the usage table is. Among several
 // providers it has room for the name of each after warnMark and for moreLimits, whichever is up and
 // whatever is left out, so that the name and what is under it start where they do for every other.
+// With tightPad it has room for warnMark only before the providers that warn.
 // One provider has the column only while limits are left out.
-func sideWidth(providers []provider, more int) int {
+func (m model) sideWidth(providers []provider, more int) int {
 	width := 0
 	if more > 0 || len(providers) > 1 {
 		width = lipgloss.Width(moreLimits(max(more, 1)))
 	}
 	if len(providers) > 1 {
 		for _, p := range providers {
-			width = max(width, lipgloss.Width(warnMark+p.Name))
+			name := warnMark + p.Name
+			if _, h := warningBeside([]provider{p}, -1, m.now()); h == green && m.padding == tightPad {
+				name = p.Name
+			}
+			width = max(width, lipgloss.Width(name))
 		}
 	}
-	if width == 0 {
-		return 0
-	}
-	return usageGap + width
+	return width
 }
+
+// usedWord goes after the share of a limit, which could else be read as what is left.
+const usedWord = " used"
 
 // leastWords is the fewest columns that the words in the place of a limit are cut to.
 const leastWords = len(limitsNotKnown)
 
 // usageLines draws the usage table, with the texts of side down its last column, which takes a
-// width, or returns nil when it is wider than the room for it.
-func (m model) usageLines(rows []usageRow, side []span, width int, form usageForm, room int) [][]span {
-	room -= width
+// width, and this gap between the columns, or returns nil when it is wider than the room for it.
+func (m model) usageLines(rows []usageRow, side []span, width, gap int, form usageForm, room int) [][]span {
+	between := span{strings.Repeat(" ", gap), normal}
+	if width > 0 {
+		room -= gap + width
+	}
 	names, shares := 0, 0
 	for _, r := range rows {
 		names, shares = max(names, lipgloss.Width(r.name)), max(shares, len(r.share))
@@ -590,19 +609,19 @@ func (m model) usageLines(rows []usageRow, side []span, width int, form usageFor
 			widest = max(widest, spanWidth(lines[i]))
 			continue
 		}
-		lines[i] = append(lines[i], span{pad(r.name, names) + "  ", normal})
+		lines[i] = append(lines[i], span{pad(r.name, names), normal}, between)
 		if form <= withBar {
 			used := cellsOf(r.used)
 			lines[i] = append(lines[i], span{strings.Repeat("\u2501", used), r.style},
 				span{strings.Repeat("\u2500", meterWidth-used), normal.Foreground(m.ink(rail))}, span{" ", normal})
 		}
-		lines[i] = append(lines[i], span{pad(r.share, shares), r.style})
+		lines[i] = append(lines[i], span{r.share, r.style}, span{pad(usedWord, len(usedWord)+shares-len(r.share)), m.muted()})
 		if r.next != "" && (form <= withNext || form == withWarnings && r.warns > 0) {
 			style := r.style
 			if r.warns == 0 {
 				style = m.muted()
 			}
-			lines[i] = append(lines[i], span{"  ", normal}, span{r.next, style})
+			lines[i] = append(lines[i], between, span{r.next, style})
 			if form == withBack && r.back != "" {
 				lines[i] = append(lines[i], span{r.back, m.muted()})
 			}
@@ -617,8 +636,10 @@ func (m model) usageLines(rows []usageRow, side []span, width int, form usageFor
 		if i < len(side) {
 			text, style = side[i].text, side[i].style
 		}
-		gap := widest - spanWidth(line) + min(usageGap, width)
-		lines[i] = append(line, span{pad("", gap), normal}, span{pad(text, width-usageGap), style})
+		lines[i] = append(line, span{pad("", widest-spanWidth(line)), normal})
+		if width > 0 {
+			lines[i] = append(lines[i], between, span{pad(text, width), style})
+		}
 	}
 	return lines
 }
@@ -634,7 +655,7 @@ func (m model) leastUsage() int {
 	least := 0
 	for _, p := range providers {
 		rows, more := m.usageRows(p.limits, m.now(), 1)
-		width := lipgloss.Width(rows[0].name) + usageGap + len(rows[0].share)
+		width := lipgloss.Width(rows[0].name) + closeGap + len(rows[0].share+usedWord)
 		if rows[0].words != "" {
 			width = min(leastWords, lipgloss.Width(rows[0].words))
 		}
@@ -644,14 +665,17 @@ func (m model) leastUsage() int {
 		if age := m.howOld(p.limits, m.now()); age != "" {
 			width += lipgloss.Width(age + ageGap)
 		}
-		least = max(least, width+sideWidth(providers, more))
+		if side := m.sideWidth(providers, more); side > 0 {
+			width += closeGap + side
+		}
+		least = max(least, width)
 	}
 	return least
 }
 
 // fullUsage is how wide the usage table is with all that it can say, with the gap before it, and how
 // high, whichever provider is up, but for when a limit is back. What is to come of a limit counts as
-// the widest that it is but for one that is nearly used up or is, so that no hour of the day makes it
+// the widest that it is but for one that is nearly used up, so that no hour of the day makes it
 // another width. It is zero where there are
 // no limits.
 func (m model) fullUsage() (width, height int) {
@@ -666,11 +690,14 @@ func (m model) fullUsage() (width, height int) {
 			}
 			names, next = max(names, lipgloss.Width(r.name)), max(next, len(r.next))
 		}
-		full := usageGap + meterWidth + 1 + len("100%") + usageGap + next
+		full := usageGap + meterWidth + 1 + len("100%"+usedWord) + usageGap + next
 		if names == 0 {
 			full = min(full, words) // which can be cut
 		}
-		width = max(width, usageGap+names+full+sideWidth(providers, more))
+		if side := m.sideWidth(providers, more); side > 0 {
+			full += usageGap + side
+		}
+		width = max(width, usageGap+names+full)
 		height = max(height, len(rows))
 	}
 	return width, height
@@ -727,15 +754,14 @@ func verdict(l usage.Limit, now time.Time) hue {
 const runsOut = "runs out "
 
 // outlook says in the usage table what is to come of a limit, in words that are others for each
-// color. It is empty for one that does not say when it resets.
+// color, but for one that is used up. It is empty for one that does not say when it resets.
 func outlook(l usage.Limit, now time.Time) string {
 	if l.Resets.IsZero() {
 		return ""
 	}
 	resets := clock(l.Resets, now)
 	switch later := forecast(l, now); {
-	case l.Used >= 100:
-		return "used up, resets " + resets
+	case l.Used >= 100: // nothing is left to run out
 	case later >= 100:
 		began := l.Resets.Add(-l.Window)
 		return runsOut + clock(began.Add(time.Duration(float64(now.Sub(began))*100/float64(l.Used))), now)
