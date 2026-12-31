@@ -988,7 +988,7 @@ func TestASessionWithoutALabel(t *testing.T) {
 			if footer := lines[narrow.headerHeight()+narrow.bodyHeight()+1]; !strings.HasPrefix(footer, tt.name) {
 				t.Errorf("the footer is %q, want %q", footer, tt.name)
 			}
-			if top := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()]; !strings.HasSuffix(strings.TrimRight(top, " "), "  "+tt.call) {
+			if top := strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()]; !strings.Contains(top, "  "+tt.call+" ") {
 				t.Errorf("the detail starts with %q, want %q", top, tt.call)
 			}
 			for query, want := range map[string]int{tt.call: 1, "nowhere": 0} {

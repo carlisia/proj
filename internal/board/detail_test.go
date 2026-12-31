@@ -26,7 +26,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// From the top: the name, the state, where it is, what the user can do, and what it asks. What
 	// there is to read comes after that.
 	if want := []string{
-		"  Garden shed", "  ! asks", "  P-001   B1", "", buttonsText, "", "  Paint it green?", "",
+		"  Garden shed - P-001  B1", "  ! asks", "  opus 5.6", "", buttonsText, "", "  Paint it green?", "",
 		"  Goal      We're building the shed from the kit.", "", "  " + saidHeading, "", "  The shed", "", "  The kit has two paints:", "",
 		"  | paint | coats |", "  | green | 2 |", "", "  " + codeIndent + "paint --color green --coats 2 --surface the-whole-shed...", "",
 	}; !slices.Equal(detail[:len(want)], want) {
@@ -40,16 +40,16 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 
 	// Each has the name, the state and the place of its session first, and then these.
 	for tab, want := range map[string][]string{
-		"C1":  {"fence quote", "x failed", "no project   C1", "", " enter" + openButton, "", "API Error: 529"},
-		"D1":  {"recipe book", "$ commit ready", "no project   D1", "", " enter" + commitButton + "   c Clear", "", "feat: Add the index"},
-		"A10": {"Kiln", "+ unread", "P-004   A10", "", " enter" + openButton + "   p Project   c Mark read   R Fresh", "", saidHeading, "", "The kiln is booked for Friday."},
-		"A2":  {"Bread", "* working", "P-002   A2", "", " enter" + openButton + "   p Project   R Fresh", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
+		"C1":  {"fence quote - no project  C1", "x failed", "", " enter" + openButton, "", "API Error: 529"},
+		"D1":  {"recipe book - no project  D1", "$ commit ready", "", " enter" + commitButton + "   c Clear", "", "feat: Add the index"},
+		"A10": {"Kiln - P-004  A10", "+ unread", "opus 5.6", "", " enter" + openButton + "   p Project   c Mark read   R Fresh", "", saidHeading, "", "The kiln is booked for Friday."},
+		"A2":  {"Bread - P-002  A2", "* working", "opus 5.6", "", " enter" + openButton + "   p Project   R Fresh", "", "Doing     Read recipe.md", "", saidHeading, "", "Kneading now."},
 		"AA1": {
-			"seed list", "* working", "no project   AA1   seeds/ @ main", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Hide",
+			"seed list - no project  AA1", "* working", "seeds/ @ main", "", " enter" + openButton, "", "Workers   2 running, 1 waits, 1 idle   w Hide",
 			"          !  count the seeds: approve Bash: ls", "          *  watch the tray", "          *  npm run dev", "          o  sort the packets",
 		},
-		"A1": {"tax forms", "o idle", "no project   A1", "", " enter" + openButton + "   c Mark unread", "", "Goal      We filed the forms."},
-		"E1": {"old notes", "? no report", "no project   E1", "", " enter" + openButton},
+		"A1": {"tax forms - no project  A1", "o idle", "opus 5.6", "", " enter" + openButton + "   c Mark unread", "", "Goal      We filed the forms."},
+		"E1": {"old notes - no project  E1", "? no report", "", " enter" + openButton},
 	} {
 		detail := detailLines(detailOn(t, m, tab), detailWide, detailTall)
 		for i, line := range want {
@@ -65,7 +65,7 @@ func TestDetailOfTheSelectedSession(t *testing.T) {
 	// A cleared session keeps what it asked, and has the key that takes the clearing back.
 	cleared := detailLines(press(m, clearKey), detailWide, detailTall)
 	if want := []string{
-		"  o idle", "  P-001   B1", "", "  " + " enter" + openButton + "   p Project   c Needs you again   R Fresh", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
+		"  o idle", "  opus 5.6", "", "  " + " enter" + openButton + "   p Project   c Needs you again   R Fresh", "", "  " + clearedLabel + "     " + clearedMark + " Paint it green?", "",
 	}; !slices.Equal(cleared[1:1+len(want)], want) {
 		t.Errorf("the detail of a cleared session reads:\n%s", strings.Join(cleared, "\n"))
 	}
@@ -120,11 +120,12 @@ func TestDetailHasOneColor(t *testing.T) {
 			drawn, buttons := detail.lines, detail.buttons
 			for y, cells := range screenCells(strings.Join(drawn, "\n")) {
 				text := strings.TrimSpace(ansi.Strip(drawn[y]))
+				after := detailEdge + strings.Index(text, " - ") // the name, which alone is in bold
 				for x, c := range cells {
 					if c.text == " " || y == buttons {
 						continue
 					}
-					if strings.HasPrefix(c.attributes, "1 ") != (y == 0) && !strings.HasPrefix(text, "The shed") {
+					if strings.HasPrefix(c.attributes, "1 ") != (y == 0 && x < after) && !strings.HasPrefix(text, "The shed") {
 						t.Fatalf("%s on %v: %+v at %d of %q is bold, or the name is not", tab, ground, c, x, text)
 					}
 					if y == 1 && x < detailEdge+len(tt.mark) {
@@ -798,7 +799,7 @@ func TestDetailNamesTheModelsOfTheWorkers(t *testing.T) {
 	// No model has a color, that of the session included, on a known background too.
 	for name, on := range map[string]model{"unknown": on, "black": update(on, tea.BackgroundColorMsg{Color: color.Black})} {
 		drawn := detailDrawn(on, detailWide, detailHigh)
-		for _, model := range []string{"no project   A1   fable 5.2", "opus 5.6", "sonnet 5.6"} {
+		for _, model := range []string{"fable 5.2", " - no project  A1", "opus 5.6", "sonnet 5.6"} {
 			if !strings.Contains(drawn, on.muted().Render(model)) {
 				t.Errorf("on a background that is %s the detail lacks a muted %q:\n%q", name, model, drawn)
 			}
@@ -1260,7 +1261,7 @@ func TestDetailButtonsAreApart(t *testing.T) {
 				if !isLow {
 					want = 4
 				}
-				over := []string{"  Garden shed", "  ! asks", "  P-001   B1", ""}[:want]
+				over := []string{"  Garden shed - P-001  B1", "  ! asks", "  opus 5.6", ""}[:want]
 				if height >= roomyDetail {
 					over, want = slices.Insert(over, 1, ""), 5
 				}

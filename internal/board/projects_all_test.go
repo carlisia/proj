@@ -219,7 +219,7 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 	}
 	// In the list the detail has it, beside the number, and under a list alone the footer does.
 	m = press(m, viewKey)
-	if detail := detailLines(m, 80, 20); detail[0] != "  kiln" || !strings.HasPrefix(detail[2], "  P-004 in career") {
+	if detail := detailLines(m, 80, 20); !strings.HasPrefix(detail[0], "  kiln - P-004 in career") {
 		t.Errorf("the detail starts with %q", detail[:3])
 	}
 	if said := footerText(m); strings.Contains(said, "kiln") {
@@ -233,7 +233,7 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 		t.Errorf("its other tab is one of %q", tab.target.FullName())
 	}
 	m = press(m, viewKey, categoryKey, viewKey)
-	if detail := detailLines(m, 80, 20); detail[0] != "  kiln" || !strings.HasPrefix(detail[2], "  P-004 in career") {
+	if detail := detailLines(m, 80, 20); !strings.HasPrefix(detail[0], "  kiln - P-004 in career") {
 		t.Errorf("with one category up the detail starts with %q", detail[:3])
 	}
 }

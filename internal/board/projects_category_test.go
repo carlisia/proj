@@ -249,7 +249,7 @@ func TestTheListHasEveryCategory(t *testing.T) {
 	for m.rows[m.row()].project.Name != "P-001 c" {
 		m = press(m, downKey)
 	}
-	if detail := detailLines(m, 80, 20); detail[0] != "  c" || !strings.HasPrefix(detail[2], "  P-001 in work") {
+	if detail := detailLines(m, 80, 20); !strings.HasPrefix(detail[0], "  c - P-001 in work") {
 		t.Errorf("the detail starts with %q", detail[:3])
 	}
 	m = press(m, viewKey)

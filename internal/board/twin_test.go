@@ -91,8 +91,8 @@ func TestSecondTabTellsOfItsSession(t *testing.T) {
 		}
 	}
 	for tab, want := range map[string][]string{
-		"B2": {"Garden shed", "P-001   B2   lumber/ @ main   fable 5.2", goalLabel + "      We're building the shed.", nextLabel + "      Order the roof.", saidHeading, "The posts are in."},
-		"C2": {"seeds again", "C2   haiku 5.5", goalLabel + "      We count the seeds.", saidHeading, "Forty so far."},
+		"B2": {"Garden shed - P-001  B2", "lumber/ @ main   fable 5.2", goalLabel + "      We're building the shed.", nextLabel + "      Order the roof.", saidHeading, "The posts are in."},
+		"C2": {"seeds again", "C2", "haiku 5.5", goalLabel + "      We count the seeds.", saidHeading, "Forty so far."},
 	} {
 		detail := strings.Join(detailText(onTab(t, m, tab)), "\n")
 		for _, has := range want {

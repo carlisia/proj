@@ -474,13 +474,16 @@ func (r textRow) bounds(from, to, left int, said bool) (int, int) {
 
 // part returns the text of a row between two columns, and what of it is aside.
 func (r textRow) part(from, to int) (text, aside string) {
+	ends := to
 	if r.dots > 0 && to > r.dots {
-		to = math.MaxInt
+		ends = math.MaxInt
 	}
-	if r.source != "" {
-		text, _, _ = between(r.source, from-r.own, to-r.own)
-	} else {
-		text, _, _ = between(r.text, from, min(to, r.aside))
+	switch {
+	case from >= r.aside:
+	case r.source != "":
+		text, _, _ = between(r.source, from-r.own, ends-r.own)
+	default:
+		text, _, _ = between(r.text, from, min(ends, r.aside))
 		text = strings.TrimRight(text, " ")
 	}
 	if to > r.aside {
@@ -591,6 +594,9 @@ func (s *selection) text(d detailDrawing) (text string, isCut bool) {
 		r := readRow(d.over[row])
 		if s.card == nil && ansi.StringWidth(r.text) > d.room {
 			r.source, r.dots = r.text, max(1, d.room-len("..."))
+		}
+		if row == 0 && d.name != "" {
+			r.source, r.dots = d.name, r.aside-len("...")
 		}
 		add(r, from, to, false)
 	})

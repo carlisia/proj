@@ -283,7 +283,7 @@ func (on actions) line() []span {
 }
 
 // headLines are the lines of the detail over its buttons: the name of the session, an empty one, its
-// state, where it is, and an empty one.
+// state, where it works, and an empty one.
 const headLines = 5
 
 // roomyDetail is the height from which the detail has the empty line under the name. There is room
@@ -291,7 +291,8 @@ const headLines = 5
 // message and the empty last line, with what is asked and each label under an empty line.
 const roomyDetail = headLines + 1 + (1 + maxAskLines) + 5*2 + saidHeadRows + saidRows + 1
 
-// buttonsAt is the line of the detail that has its buttons, in a height. It goes by the size of the
+// buttonsAt is the line of the detail that has its buttons, in a height, or the one under them for a
+// session without a line of where it works, where there is room for that line. It goes by the size of the
 // terminal alone, so it is the same for every session, and while the footer says something: the empty
 // line under the name goes first, below roomyDetail, and then the last of the lines over it go where
 // what a session asks, with as many rows as that can have, would else have no room below. The name stays
@@ -305,14 +306,11 @@ func (m model) buttonsAt(height int) int {
 	return min(head, max(quiet-1-maxAskLines, 1), height-1)
 }
 
-// whereabouts is where a session is, in one line of a width: the number of its project with the
-// category, or that it has no project, its tab, its folder and its model. Where it is too long the model is cut first, and then
-// the folder and the category, before the tab and the number.
-func (m model) whereabouts(s session, width int) string {
-	const dots = "..."
-	join := func(parts ...string) string {
-		return strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), keyGap)
-	}
+// nameLine is what a session goes by, and after it the number of its project with the category, or that
+// it has no project, and its tab, in one line of a width. Where it is too long the category goes first,
+// and then the name is cut, down to minNameWidth. Below that the name has the line for itself, and is
+// whole, for the line to cut.
+func (m model) nameLine(s session, width int) (name, after string) {
 	number, category := noProject, ""
 	if !isNoProject(s.project) {
 		number = ""
@@ -321,16 +319,30 @@ func (m model) whereabouts(s session, width int) string {
 		}
 		category = m.in(s.project.Category)
 	}
-	project, rest := strings.TrimSpace(number+category), join(s.location(""), modelText(s.did.Model))
-	whole := join(project, s.tab, rest)
-	if s.tab != "" && lipgloss.Width(whole) > width {
-		room := width - lipgloss.Width(keyGap+s.tab)
-		if rest != "" {
-			room -= len(dots) // which end the line in place of the rest
+	name = s.called()
+	for _, project := range []string{strings.TrimSpace(number + category), number} {
+		if after = ""; project != "" {
+			after = " - " + project
 		}
-		whole = join(ansi.Truncate(project, max(0, room), dots), s.tab, rest)
+		if s.tab != "" {
+			after += "  " + s.tab
+		}
+		if lipgloss.Width(name+after) <= width {
+			return name, after
+		}
 	}
-	return ansi.Truncate(whole, width, dots)
+	room := width - lipgloss.Width(after)
+	if room < minNameWidth {
+		return name, ""
+	}
+	return ansi.Truncate(name, room, "..."), after
+}
+
+// worksIn is where a session works and its model, in one line of a width, which cuts the model first. It is
+// empty for a session with neither.
+func (s session) worksIn(width int) string {
+	parts := []string{s.location(""), modelText(s.did.Model)}
+	return ansi.Truncate(strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), keyGap), width, "...")
 }
 
 // detailButtons are the keys that act on the session of the detail, in a line of a width under its
@@ -675,6 +687,9 @@ type detailDrawing struct {
 	// room is how wide the text is. A row of over that is wider is cut there as it is drawn.
 	room int
 
+	// name is that of the session where the first row has it cut, with something after it.
+	name string
+
 	// top is the line of the message that shows first, and end the one that does at its end. Both
 	// are 0 where all of the message shows, or none.
 	top, end int
@@ -693,7 +708,7 @@ type detailDrawing struct {
 
 // drawDetail draws the detail of the selected session in a width, as lines of a height, and
 // says which of them has its buttons. From the top it has the session's name, its state, where it
-// is, the keys that act on it, and what it asks. Under those comes what there is to say about it,
+// works, the keys that act on it, and what it asks. Under those comes what there is to say about it,
 // each part under a label, and its latest message, in the rows that the rest leaves: the end of
 // it, or the part that the user scrolled to.
 //
@@ -711,7 +726,11 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	drawn := detailDrawing{buttons: m.buttonsAt(height), count: -1, room: text}
 	add := func(spans ...span) { lines = append(lines, spans) }
 
-	add(span{s.called(), bold})
+	name, after := m.nameLine(s, text)
+	add(span{name, bold}, span{asideMark + after, muted})
+	if name != s.called() {
+		drawn.name = s.called()
+	}
 	if drawn.buttons == headLines {
 		add()
 	}
@@ -723,8 +742,11 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		state = append(state, span{start, muted})
 	}
 	add(state...)
-	add(span{m.whereabouts(s, text), muted})
+	if place := s.worksIn(text); place != "" {
+		add(span{place, muted})
+	}
 	add()
+	drawn.buttons = min(drawn.buttons, len(lines))
 	lines = lines[:drawn.buttons]
 	add(m.detailButtons(s, text).line()...)
 

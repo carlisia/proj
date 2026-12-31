@@ -31,7 +31,8 @@ func crewBoard(t *testing.T, workers []sessions.Worker, lines int) model {
 	session.Workers = workers
 	look.sessions["s4"] = session
 	look.did["s4"] = claude.Activity{
-		Text: "It is done.", Goal: "We build the kiln from the plan.", Next: "Light the kiln.", Said: numbered(lines),
+		Model: "Opus 5.6",
+		Text:  "It is done.", Goal: "We build the kiln from the plan.", Next: "Light the kiln.", Said: numbered(lines),
 		Steps: []claude.Step{{Text: "Read plan.md"}},
 	}
 	m := update(detailBoard(t), tea.WindowSizeMsg{Width: 163, Height: 41})
