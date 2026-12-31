@@ -1,26 +1,52 @@
 package project
 
 import (
-	"context"
 	"errors"
+	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// macOS says of a file outside of iCloud Drive that it does not have it, and no file on the disk is
-// missing.
-func TestAFileOutsideOfICloud(t *testing.T) {
+// No file on the disk is missing, and neither is one that is not there at all.
+func TestAFileOnTheDiskIsNotMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "README.md")
 	write(t, path, "x")
 	if missing(path) || missing(filepath.Dir(path)) || missing(path+" that is not there") {
 		t.Error("something here counts as missing")
 	}
-	err := ask(context.Background(), path)
-	if err != nil && strings.Contains(err.Error(), "sandboxed process") {
-		t.Skip("brctl runs in no sandbox")
-	}
-	if !errors.Is(err, ErrNotInCloud) {
-		t.Errorf("ask: %v", err)
+}
+
+// The answers have the form that brctl gives them, with iCloud Drive and on a Mac that is signed out. A
+// stand-in gives them here, so the test is the same on every Mac.
+func TestAskSaysWhyNothingIsDownloaded(t *testing.T) {
+	const domain = "brctl: Unable to start downloads: Error Domain=BRCloudDocsErrorDomain "
+	real := brctl
+	t.Cleanup(func() { brctl = real })
+	for name, tt := range map[string]struct {
+		said, exit string
+		want       error
+	}{
+		"it downloads": {"", "0", nil},
+		"outside of iCloud Drive": {
+			domain + `Code=6 "Path is outside of any CloudDocs app library, will never sync" UserInfo={NSDescription=Path is outside of any CloudDocs app library, will never sync}`,
+			"1", ErrNotInCloud,
+		},
+		"signed out": {
+			domain + `Code=2 "Logged out - iCloud Drive is not configured" UserInfo={NSDescription=Logged out - iCloud Drive is not configured}`,
+			"1", errors.New(domain + `Code=2 "Logged out - iCloud Drive is not configured"`),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			brctl = filepath.Join(dir, "brctl")
+			write(t, brctl, "#!/bin/sh\ncat <<'END'\n"+tt.said+"\nEND\nexit "+tt.exit+"\n")
+			if err := os.Chmod(brctl, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			err := ask(t.Context(), filepath.Join(dir, "README.md"))
+			if !errors.Is(err, tt.want) && (err == nil || tt.want == nil || err.Error() != tt.want.Error()) {
+				t.Errorf("ask: %v, want %v", err, tt.want)
+			}
+		})
 	}
 }

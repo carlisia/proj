@@ -13,7 +13,7 @@ import (
 
 // brctl is the command of macOS for iCloud Drive, by its path: what Rex starts can have a PATH that
 // lacks it.
-const brctl = "/usr/bin/brctl"
+var brctl = "/usr/bin/brctl"
 
 // dataless is the flag SF_DATALESS of macOS, on a file that has its name and size here and its text
 // elsewhere.

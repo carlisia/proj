@@ -286,10 +286,10 @@ var explained = []struct {
 		{keys: []string{needsYouKey}, sessions: "the next session that needs you", projects: "the first session that needs you, in the list"},
 		{keys: []string{clearKey}, does: "clear a question or commit, or mark read/unread"},
 	}},
-	{"Move", []explainer{
+	{"Copy/move", []explainer{
+		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text", projects: "copy text of a card, with a drag alone"},
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
 		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
-		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text", projects: "copy text of a card, with a drag alone"},
 		{keys: []string{moveToKey, inactiveKey}, projects: "another category, or inactive; asks"},
 	}},
 	{"Go to", []explainer{
