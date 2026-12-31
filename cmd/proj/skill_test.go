@@ -159,10 +159,41 @@ func TestSkillSetupUpdatesAnOutdatedCopy(t *testing.T) {
 			t.Errorf("%s: setup --dry-run: %q, %v", name, out, err)
 		}
 		wantState(t, "outdated")
-		if out, err := skill("setup"); err != nil || !strings.HasPrefix(out, "updated: ") {
+		if out, err := skill("setup"); err != nil || !strings.Contains(out, "updated: ") {
 			t.Errorf("%s: setup: %q, %v", name, out, err)
 		}
 		wantState(t, "current")
+	}
+}
+
+// A text that was changed by hand is kept beside the new one, and once however often setup runs.
+func TestSkillSetupKeepsWhatWasChanged(t *testing.T) {
+	dir, file := skillPlace(t)
+	mine := skillCopy() + "mine\n"
+	put(t, file, mine)
+	was := tree(t, dir)
+	if out, err := skill("setup", "--dry-run"); err != nil || tree(t, dir) != was {
+		t.Errorf("--dry-run: %q, %v", out, err)
+	}
+	for range 2 {
+		put(t, file, mine)
+		out, err := skill("setup")
+		kept, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md"))
+		if err != nil || len(kept) != 1 || text(t, kept[0]) != mine || !strings.Contains(out, "it is kept in "+kept[0]+"\nupdated: "+dir) {
+			t.Fatalf("%q, %v; kept %q", out, err, kept)
+		}
+		wantState(t, "current")
+	}
+	// One that cannot be kept is not replaced.
+	kept, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md"))
+	put(t, file, mine+"more\n")
+	flush = func(*os.File) error { return syscall.ENOSPC }
+	t.Cleanup(func() { flush = project.Flush })
+	if out, err := skill("setup"); !errors.Is(err, syscall.ENOSPC) || text(t, file) != mine+"more\n" {
+		t.Errorf("on a full disk: %q, %v", out, err)
+	}
+	if now, _ := filepath.Glob(filepath.Join(dir, keptName+"*.md")); len(now) != len(kept) {
+		t.Errorf("half a copy stays: %q", now)
 	}
 }
 
@@ -310,12 +341,20 @@ func TestSkillThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// copyOfAnother is what a rex-proj of another version installs.
+func copyOfAnother() string {
+	was := skills.Proj
+	defer func() { skills.Proj = was }()
+	skills.Proj += "older\n"
+	return skillCopy()
+}
+
 const ownSkill = "---\nname: proj\n---\nmine\n"
 
 // A SKILL.md that the user puts in the place of the skill while setup or remove runs is theirs,
 // at whichever step it arrives.
 func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
-	outdated := skillCopy() + "older\n"
+	outdated := copyOfAnother()
 	for _, test := range []struct {
 		name, before string
 		args         []string
@@ -399,7 +438,7 @@ func TestSkillRemoveClearsWhatAStoppedRunLeft(t *testing.T) {
 // it takes its place. When the disk fails to take it, what was there stays.
 func TestSkillIsOnTheDiskBeforeItTakesItsPlace(t *testing.T) {
 	t.Cleanup(func() { flush, beforeSkillMove = project.Flush, func() {} })
-	for name, before := range map[string]string{"setup": "", "update": skillCopy() + "older\n"} {
+	for name, before := range map[string]string{"setup": "", "update": copyOfAnother()} {
 		dir, file := skillPlace(t)
 		if before != "" {
 			put(t, file, before)
@@ -447,7 +486,7 @@ func TestUntouchedKnowsAChangedSkill(t *testing.T) {
 	for name, text := range map[string]string{
 		"a line more":        other + "mine\n",
 		"in the frontmatter": strings.Replace(other, "name: proj", "name: proj2", 1),
-		"in the mark":        strings.Replace(other, "overwrites", "keeps", 1),
+		"in the mark":        strings.Replace(other, "replaces", "keeps", 1),
 		"without a checksum": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nguide\n",
 		"without its mark":   was,
 		"empty":              "",

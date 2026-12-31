@@ -83,7 +83,7 @@ func skillSetupCmd() *cobra.Command {
 			"or in ~/.claude when the variable is not set. If you use more than one config\n" +
 			"directory, run setup once for each, with the variable set to that directory.\n" +
 			"Running setup again is safe, and updates a skill that another rex-proj\n" +
-			"installed. What you changed in an installed skill is lost then.\n\n" +
+			"installed. If you may have changed that one, its text is kept beside it.\n\n" +
 			"If a skill named proj is already installed and rex-proj did not install it, it\n" +
 			"is left alone and reported as a conflict. Use --force to replace it. A link is\n" +
 			"never replaced or written through: remove it by hand first.",
@@ -116,6 +116,11 @@ func skillSetupCmd() *cobra.Command {
 			if dryRun {
 				fmt.Fprintln(cmd.OutOrStdout(), would+":", s.dir)
 				return nil
+			}
+			if s.state == skillOutdated {
+				if err := s.keepChanges(cmd.OutOrStdout()); err != nil {
+					return err
+				}
 			}
 			if err := s.write(); err != nil {
 				return err
@@ -206,7 +211,7 @@ const skillMark = `<!-- Installed by "proj skill setup"`
 // ends with the checksum of all the rest.
 func skillCopy() string {
 	front, guide, _ := strings.Cut(skills.Proj, "\n---\n")
-	top := front + "\n---\n" + skillMark + `, which overwrites changes. Remove it with "proj skill remove". Checksum:`
+	top := front + "\n---\n" + skillMark + `, which replaces this text. Remove it with "proj skill remove". Checksum:`
 	return top + " " + skillSum(top, guide) + markEnd + guide
 }
 

@@ -169,13 +169,21 @@ func findProgram() (program, error) {
 	if info, err := os.Lstat(started); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		p.link = started
 	}
-	// Each of these keeps what it installs in folders of its own, and links to it.
+	// Each of these keeps what it installs in folders of its own, and links to it or starts it there.
+	//
+	// shortcut: a folder that MISE_DATA_DIR, ASDF_DATA_DIR or AQUA_ROOT_DIR moved is not known, look
+	// at these variables if someone sets them.
 	for _, m := range []struct{ folder, name string }{
 		{"/Cellar/", "Homebrew"}, {"/Caskroom/", "Homebrew"}, {"/nix/store/", "Nix"}, {"/opt/local/", "MacPorts"},
+		{"/mise/installs/", "mise"}, {"/.asdf/installs/", "asdf"}, {"/aquaproj-aqua/pkgs/", "aqua"},
 	} {
 		if strings.Contains(file, m.folder) {
 			p.manager = m.name
 		}
+	}
+	// With the Go of mise or asdf, "go install" puts programs into the folder of that Go.
+	if strings.Contains(file, "/mise/installs/go/") || strings.Contains(file, "/.asdf/installs/golang/") {
+		p.manager = ""
 	}
 	return p, nil
 }
@@ -455,12 +463,9 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 		fmt.Fprintln(out, "would update the /proj skill:", s.dir)
 		return nil
 	}
-	if !untouched(s.text) {
-		kept, err := s.keep()
-		if err != nil {
-			return failed(err)
-		}
-		fmt.Fprintln(out, "the /proj skill may have changes of yours; as it was, it is kept in", kept)
+	// Here too, and not by the setup below alone: what that prints is not shown.
+	if err := s.keepChanges(out); err != nil {
+		return failed(err)
 	}
 	if _, err := runProj(ctx, file, "skill", "setup"); err != nil {
 		return failed(err)
@@ -471,6 +476,19 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 
 // keptName begins the name of a file with a text that the skill had.
 const keptName = "SKILL.kept-"
+
+// keepChanges keeps what the skill holds when the user can have changed it, and says where.
+func (s installedSkill) keepChanges(out io.Writer) error {
+	if untouched(s.text) {
+		return nil
+	}
+	kept, err := s.keep()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "the /proj skill may have changes of yours; as it was, it is kept in", kept)
+	return nil
+}
 
 // keep writes what the skill holds to a file of its own beside it, and returns that path. A file
 // that has the same text already, as an update that failed later leaves it, is the one.

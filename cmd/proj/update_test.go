@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/project"
-	"github.com/carlisia/rex-proj/skills"
 )
 
 // github stands in for the releases of rex-proj on GitHub.
@@ -324,19 +323,38 @@ func TestUpdateFollowsALinkAndKeepsIt(t *testing.T) {
 }
 
 func TestUpdateLeavesTheProgramOfAPackageManager(t *testing.T) {
-	hub, file := updateWorld(t, "v0.2.0")
-	brewed := filepath.Join(filepath.Dir(file), "Cellar", "proj", "0.2.0", "bin", "proj")
-	put(t, brewed, projOf(t, "v0.2.0"))
-	if err := os.Chmod(brewed, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	executable = func() (string, error) { return brewed, nil }
-	out, err := updated()
-	if err != nil || !strings.Contains(out, "left alone: "+brewed+" belongs to Homebrew") || len(hub.asked) > 0 {
-		t.Errorf("%q, %v, asked for %v", out, err, hub.asked)
-	}
-	if text(t, brewed) != projOf(t, "v0.2.0") {
-		t.Error("the program was changed")
+	for at, manager := range map[string]string{
+		"Cellar/proj/0.2.0/bin":                            "Homebrew",
+		".local/share/mise/installs/proj/0.2.0":            "mise",
+		".local/share/mise/installs/go-rex-proj/0.2.0/bin": "mise",
+		".asdf/installs/proj/0.2.0/bin":                    "asdf",
+		".local/share/aquaproj-aqua/pkgs/github_release/x": "aqua",
+		// "go install" put it there.
+		".local/share/mise/installs/go/1.27.5/bin": "",
+		".asdf/installs/golang/1.27.5/bin":         "",
+	} {
+		t.Run(at, func(t *testing.T) {
+			hub, file := updateWorld(t, "v0.2.0")
+			installed := filepath.Join(filepath.Dir(file), at, "proj")
+			put(t, installed, projOf(t, "v0.2.0"))
+			if err := os.Chmod(installed, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			executable = func() (string, error) { return installed, nil }
+			out, err := updated()
+			if manager == "" {
+				if err != nil || !strings.Contains(out, "updated: "+installed) || text(t, installed) != projOf(t, "v0.3.0") {
+					t.Errorf("%q, %v", out, err)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(out, "left alone: "+installed+" belongs to "+manager+";") || len(hub.asked) > 0 {
+				t.Errorf("%q, %v, asked for %v", out, err, hub.asked)
+			}
+			if text(t, installed) != projOf(t, "v0.2.0") {
+				t.Error("the program was changed")
+			}
+		})
 	}
 }
 
@@ -344,11 +362,6 @@ func TestUpdateLeavesTheProgramOfAPackageManager(t *testing.T) {
 // that is there at the end.
 func TestUpdateRefreshesTheSkill(t *testing.T) {
 	const older = "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n"
-	was := skills.Proj
-	t.Cleanup(func() { skills.Proj = was })
-	skills.Proj += "older\n"
-	ofAnother := skillCopy()
-	skills.Proj = was
 	for _, installed := range []string{"v0.2.0", "v0.3.0", "(devel)"} {
 		for name, test := range map[string]struct {
 			before, state, says string
@@ -358,7 +371,7 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 			"outdated": {older, "current", "updated the /proj skill", true},
 			"edited":   {skillCopy() + "mine\n", "current", "updated the /proj skill", true},
 			// As go install or an update that failed at the skill leaves it.
-			"of another version": {ofAnother, "current", "updated the /proj skill", false},
+			"of another version": {copyOfAnother(), "current", "updated the /proj skill", false},
 			"foreign":            {ownSkill, "foreign", "left alone, since rex-proj did not install it", false},
 		} {
 			t.Run(installed+" "+name, func(t *testing.T) {
