@@ -258,20 +258,20 @@ func usageTable(t *testing.T) {
 		warns  []hue
 	}{
 		{"as drawn", toldNow(hours, week, fable), []string{
-			"5h     " + usageBar(3) + " 38% used, tight until " + short(hours),
-			"Week   " + usageBar(3) + " 41% used, resets " + short(week),
-			"Fable  " + usageBar(1) + "  5% used, resets " + short(fable),
+			"5h     " + usageBar(3) + " 38% used\u2502tight until " + short(hours),
+			"Week   " + usageBar(3) + " 41% used\u2502resets " + short(week),
+			"Fable  " + usageBar(1) + "  5% used\u2502resets " + short(fable),
 		}, []hue{yellow, green, green}},
 		{"the rest that it can say", toldNow(early, spent, soon), []string{
-			"Large 30d  " + usageBar(0) + "   0% used, resets " + short(early),
-			"Week       " + usageBar(8) + " 100% used, resets " + short(spent),
-			"Spark 5h   " + usageBar(7) + "  90% used, " + runs + ", back " + short(soon),
+			"Large 30d  " + usageBar(0) + "   0% used\u2502resets " + short(early),
+			"Week       " + usageBar(8) + " 100% used\u2502resets " + short(spent),
+			"Spark 5h   " + usageBar(7) + "  90% used\u2502" + runs + ", back " + short(soon),
 		}, []hue{green, red, red}},
 		{"those that warn come first of too many", toldNow(week, fable, early, soon, hours), []string{
-			"Spark 5h  " + usageBar(7) + " 90% used, " + runs + ", back " + short(soon),
-			"5h        " + usageBar(3) + " 38% used, tight until " + short(hours),
-			"Week      " + usageBar(3) + " 41% used, resets " + short(week),
-			"Fable     " + usageBar(1) + "  5% used, resets " + short(fable),
+			"Spark 5h  " + usageBar(7) + " 90% used\u2502" + runs + ", back " + short(soon),
+			"5h        " + usageBar(3) + " 38% used\u2502tight until " + short(hours),
+			"Week      " + usageBar(3) + " 41% used\u2502resets " + short(week),
+			"Fable     " + usageBar(1) + "  5% used\u2502resets " + short(fable),
 		}, []hue{red, yellow, green, green}},
 	} {
 		const width = 190
@@ -311,8 +311,8 @@ func usageTable(t *testing.T) {
 				if used := usageGap + ansi.StringWidth(want[:strings.Index(want, "used")]); line[used].ink != inkOf(slate.dark) {
 					t.Errorf("%s, view %d: line %d has the word after the share in %q", tt.what, view, i, line[used].ink)
 				}
-				if comma := strings.Index(want, "used,"); comma > 0 && line[usageGap+ansi.StringWidth(want[:comma])+len("used")].ink != inkOf(slate.dark) {
-					t.Errorf("%s, view %d: line %d has a comma that is not muted", tt.what, view, i)
+				if at := strings.Index(want, "\u2502"); line[usageGap+ansi.StringWidth(want[:at])].ink != inkOf(outline.dark) {
+					t.Errorf("%s, view %d: line %d has a bar that is not in the ink of an outline", tt.what, view, i)
 				}
 				last := usageGap + widest - 1
 				for line[last].text == " " {
@@ -468,8 +468,8 @@ func usageTableGivesWay(t *testing.T) {
 			if strings.Count(text, "%") != strings.Count(text, "% used") {
 				t.Errorf("%s: in %d columns a share has no word:\n%s", tt.what, room, text)
 			}
-			if regexp.MustCompile(`used, *(\n|Claude|u next|\+)|used +(resets|tight|runs)`).MatchString(text) {
-				t.Errorf("%s: in %d columns a comma has nothing after it, or is missing:\n%s", tt.what, room, text)
+			if regexp.MustCompile(`used\x{2502} *(\n|Claude|u next|\+)|used\x{2502} |used +(resets|tight|runs)`).MatchString(text) {
+				t.Errorf("%s: in %d columns a bar has nothing right after it, or is missing:\n%s", tt.what, room, text)
 			}
 			if close := oneApart.MatchString(text); close {
 				if closer = true; strings.Contains(text, "\u2501") {
