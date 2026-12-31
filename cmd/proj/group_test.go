@@ -10,7 +10,7 @@ func TestAMistypedCommandFails(t *testing.T) {
 	workersOf(t, "s1")
 	for command, want := range map[string]string{
 		"worker finish api": `unknown command "finish" for "proj worker"; it has done, list, parent, run, set, start`,
-		"skill install":     `unknown command "install" for "proj skill"; it has remove, setup, show, status`,
+		"skill install":     `unknown command "install" for "proj skill"; it has setup, show, status, uninstall`,
 		"completion tcsh":   `unknown command "tcsh" for "proj completion"; it has bash, fish, powershell, zsh`,
 	} {
 		out, err := projCmd(t, strings.Fields(command)...).CombinedOutput()
@@ -28,7 +28,7 @@ func TestAMistypedCommandFails(t *testing.T) {
 // A word too many is no command. The error shows what there is to type.
 func TestAWordTooManyIsNoCommand(t *testing.T) {
 	workersOf(t, "s1")
-	for _, command := range []string{"categories", "board", "worker list", "worker parent", "update", "uninstall", "skill setup", "skill status", "skill remove", "skill show"} {
+	for _, command := range []string{"categories", "board", "worker list", "worker parent", "update", "uninstall", "skill setup", "skill status", "skill uninstall", "skill show"} {
 		out, err := projCmd(t, append(strings.Fields(command), "x")...).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "wrong number of arguments: 1; the command is: proj "+command) {
 			t.Errorf("proj %s x: %v\n%s", command, err, out)

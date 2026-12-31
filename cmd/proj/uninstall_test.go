@@ -161,7 +161,7 @@ func TestUninstallRemovesWhatProjPutThereAndNothingElse(t *testing.T) {
 			t.Errorf("it does not say %q:\n%s", says, out)
 		}
 	}
-	if strings.Index(out, "removed: "+w.program) < strings.Index(out, "removed: "+w.skillDir) {
+	if strings.Index(out, "removed: "+w.program) < strings.Index(out, "uninstalled: "+w.skillDir) {
 		t.Error("the program did not go last")
 	}
 }
@@ -176,11 +176,11 @@ func TestUninstallAsksFirst(t *testing.T) {
 		}
 	}
 	list, err := w.run("", "--dry-run", "--yes")
-	if err != nil || !strings.HasSuffix(list, "\nnothing was removed\n") {
+	if err != nil || !strings.HasSuffix(list, "\nnothing was uninstalled\n") {
 		t.Errorf("--dry-run: %q, %v", list, err)
 	}
 	same("--dry-run")
-	list = strings.TrimSuffix(list, "\nnothing was removed\n")
+	list = strings.TrimSuffix(list, "\nnothing was uninstalled\n")
 
 	out, err := w.run("yes\n")
 	if err == nil || !strings.Contains(err.Error(), "no terminal to ask on") || !strings.Contains(err.Error(), "--yes") || out != list {
@@ -190,7 +190,7 @@ func TestUninstallAsksFirst(t *testing.T) {
 
 	onTerminal = func() bool { return true }
 	for _, answer := range []string{"", "\n", "n\n", "no\n", "yep\n"} {
-		if out, err := w.run(answer); err != nil || !strings.HasPrefix(out, list) || !strings.HasSuffix(out, "nothing was removed\n") {
+		if out, err := w.run(answer); err != nil || !strings.HasPrefix(out, list) || !strings.HasSuffix(out, "nothing was uninstalled\n") {
 			t.Errorf("the answer %q: %q, %v", answer, out, err)
 		}
 		same("the answer " + answer)
@@ -215,14 +215,14 @@ func TestUninstallWaitsForTheBoards(t *testing.T) {
 			return nil, nil
 		}
 		out, err := w.run("y\n")
-		if err == nil || !strings.Contains(err.Error(), "nothing was removed: a board is open") || !strings.Contains(err.Error(), "kill 12 34") {
+		if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: a board is open") || !strings.Contains(err.Error(), "kill 12 34") {
 			t.Errorf("a board that opens after %d looks: %q, %v", opens, out, err)
 		}
 		if tree(t, w.home) != was {
 			t.Error("something was changed")
 		}
 	}
-	if out, err := w.run("", "--yes"); err == nil || !strings.Contains(err.Error(), "nothing was removed: a board is open") || tree(t, w.home) != was {
+	if out, err := w.run("", "--yes"); err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: a board is open") || tree(t, w.home) != was {
 		t.Errorf("--yes: %q, %v", out, err)
 	}
 	if out, err := w.run("", "--dry-run"); err != nil || !strings.Contains(out, "a board is open") {
@@ -397,7 +397,7 @@ func TestUninstallRemovesNothingAmongTheProjects(t *testing.T) {
 		t.Error("the workspace was changed")
 	}
 	w.wantLeft("program", "skill")
-	if out, err := w.run("", "--yes"); err != nil || !strings.Contains(out, "there is nothing to remove") {
+	if out, err := w.run("", "--yes"); err != nil || !strings.Contains(out, "there is nothing to uninstall") {
 		t.Errorf("again: %q, %v", out, err)
 	}
 }
@@ -408,7 +408,7 @@ func TestUninstallSaysThatChangesOfTheSkillGo(t *testing.T) {
 	kept := filepath.Join(w.skillDir, "SKILL.kept-1.md")
 	put(t, kept, "older")
 	out, err := w.run("", "--yes")
-	if err != nil || !strings.Contains(out, "with any changes that you made to it") || !strings.Contains(out, kept+", beside the skill") {
+	if err != nil || !strings.Contains(out, "with any changes that you made to it") || !strings.Contains(out, kept+", in the folder of the skill") {
 		t.Errorf("%q, %v", out, err)
 	}
 	if textOf(t, kept) != "older" || onDisk(t, filepath.Join(w.skillDir, "SKILL.md")) {
@@ -497,7 +497,7 @@ func TestUninstallOfACacheThatItCannotRead(t *testing.T) {
 		back := unreadable(t, filepath.Join(w.cache, folder))
 		_, err := w.run("", "--yes")
 		back()
-		if err == nil || !strings.HasPrefix(err.Error(), "nothing was removed: cannot tell what rex-proj keeps in its cache folder: ") || !strings.HasSuffix(err.Error(), "; make that folder readable, and run proj uninstall again") {
+		if err == nil || !strings.HasPrefix(err.Error(), "nothing was uninstalled: cannot tell what rex-proj keeps in its cache folder: ") || !strings.HasSuffix(err.Error(), "; make that folder readable, and run proj uninstall again") {
 			t.Errorf("%s: %v", folder, err)
 		}
 		w.wantLeft(before...)
@@ -518,6 +518,25 @@ func TestUninstallLeavesAFileInThePlaceOfAFolder(t *testing.T) {
 	w.wantLeft("cache")
 	if textOf(t, file) != "mine" {
 		t.Error("the file was changed")
+	}
+}
+
+// "proj skill uninstall" leaves the texts that a setup kept, and so does an uninstall that is stopped
+// after the skill went.
+func TestUninstallNamesATextThatWasKeptOfASkillThatIsGone(t *testing.T) {
+	w := uninstallWorld(t)
+	kept := filepath.Join(w.skillDir, keptName+"1.md")
+	put(t, kept, "mine")
+	if out, err := skill("uninstall"); err != nil {
+		t.Fatalf("%q, %v", out, err)
+	}
+	out, err := w.run("", "--yes")
+	if _, stays, _ := strings.Cut(out, "This stays:\n"); err != nil || !strings.Contains(stays, kept+", in the folder of the skill\n") {
+		t.Errorf("%q, %v", out, err)
+	}
+	w.wantLeft("skill")
+	if textOf(t, kept) != "mine" {
+		t.Error("the text that was kept was changed")
 	}
 }
 

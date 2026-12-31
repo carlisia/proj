@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -105,7 +106,7 @@ func TestSkillCopyIsTheSkillWithItsMark(t *testing.T) {
 	}
 }
 
-func TestSkillSetupAndRemove(t *testing.T) {
+func TestSkillSetupAndUninstall(t *testing.T) {
 	dir, file := skillPlace(t)
 	other := filepath.Join(filepath.Dir(dir), "other", "SKILL.md")
 	put(t, other, "other")
@@ -114,8 +115,8 @@ func TestSkillSetupAndRemove(t *testing.T) {
 		t.Errorf("setup --dry-run: %q, %v", out, err)
 	}
 	wantState(t, "missing")
-	if out, err := skill("remove"); err != nil || out != "not installed: "+dir+"\n" {
-		t.Errorf("remove with nothing there: %q, %v", out, err)
+	if out, err := skill("uninstall"); err != nil || out != "not installed: "+dir+"\n" {
+		t.Errorf("uninstall with nothing there: %q, %v", out, err)
 	}
 
 	if out, err := skill("setup"); err != nil || out != "installed: "+dir+"\n" {
@@ -129,14 +130,14 @@ func TestSkillSetupAndRemove(t *testing.T) {
 		t.Errorf("the skill is %v, %v", info, err)
 	}
 	was := tree(t, dir)
-	for _, args := range [][]string{{"setup"}, {"setup", "--force"}, {"remove", "--dry-run"}} {
+	for _, args := range [][]string{{"setup"}, {"setup", "--force"}, {"uninstall", "--dry-run"}} {
 		if out, err := skill(args...); err != nil || tree(t, dir) != was {
 			t.Errorf("%v changed a current skill: %q, %v", args, out, err)
 		}
 	}
 
-	if out, err := skill("remove"); err != nil || out != "removed: "+dir+"\n" {
-		t.Errorf("remove: %q, %v", out, err)
+	if out, err := skill("uninstall"); err != nil || out != "uninstalled: "+dir+"\n" {
+		t.Errorf("uninstall: %q, %v", out, err)
 	}
 	wantState(t, "missing")
 	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
@@ -214,20 +215,27 @@ func TestSkillLeavesAForeignFile(t *testing.T) {
 		if out, err := skill("setup", "--force", "--dry-run"); err != nil || !strings.HasPrefix(out, "would replace: ") {
 			t.Errorf("setup --force --dry-run: %q, %v", out, err)
 		}
-		if out, err := skill("remove"); err != nil || !strings.HasPrefix(out, "left alone") {
-			t.Errorf("remove of a foreign skill: %q, %v", out, err)
+		if out, err := skill("uninstall"); err != nil || !strings.HasPrefix(out, "left alone") {
+			t.Errorf("uninstall of a foreign skill: %q, %v", out, err)
 		}
 		if tree(t, dir) != was {
 			t.Errorf("a foreign skill was changed")
 		}
-		if out, err := skill("setup", "--force"); err != nil || !strings.HasPrefix(out, "replaced: ") {
-			t.Errorf("setup --force: %q, %v", out, err)
+		// The text that was there is someone's, and stays beside the new one.
+		out, err := skill("setup", "--force")
+		said, rest, _ := strings.Cut(out, "\n")
+		kept, named := strings.CutPrefix(said, "the skill that was there is kept in ")
+		if err != nil || !named || filepath.Dir(kept) != dir || !strings.HasPrefix(rest, "replaced: ") {
+			t.Fatalf("setup --force: %q, %v", out, err)
+		}
+		if had, err := os.ReadFile(kept); err != nil || string(had) != text {
+			t.Errorf("the kept file has %q, %v; want %q", had, err, text)
 		}
 		wantState(t, "current")
 	}
 }
 
-func TestSkillRemoveKeepsAFolderWithOtherFiles(t *testing.T) {
+func TestSkillUninstallKeepsAFolderWithOtherFiles(t *testing.T) {
 	dir, file := skillPlace(t)
 	notes := filepath.Join(dir, "notes.md")
 	put(t, notes, "mine")
@@ -235,8 +243,8 @@ func TestSkillRemoveKeepsAFolderWithOtherFiles(t *testing.T) {
 	if _, err := skill("setup"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := skill("remove"); err != nil || !strings.Contains(out, "other files") {
-		t.Errorf("remove: %q, %v", out, err)
+	if out, err := skill("uninstall"); err != nil || !strings.Contains(out, "other files") {
+		t.Errorf("uninstall: %q, %v", out, err)
 	}
 	if _, err := os.Lstat(file); !os.IsNotExist(err) {
 		t.Errorf("the skill is still there: %v", err)
@@ -283,7 +291,7 @@ func TestSkillNeverGoesThroughALink(t *testing.T) {
 						t.Errorf("%v: %q, %v", args, out, err)
 					}
 				}
-				for _, args := range [][]string{{"remove"}, {"remove", "--dry-run"}} {
+				for _, args := range [][]string{{"uninstall"}, {"uninstall", "--dry-run"}} {
 					if out, err := skill(args...); err != nil || !strings.HasPrefix(out, "left alone") || !strings.Contains(out, target) {
 						t.Errorf("%v: %q, %v", args, out, err)
 					}
@@ -312,8 +320,8 @@ func TestSkillSetupReplacesNoFolder(t *testing.T) {
 		if out, err := skill("setup", "--force"); err == nil || !strings.Contains(err.Error(), test.why) {
 			t.Errorf("setup --force: %q, %v; want %s", out, err, test.why)
 		}
-		if out, err := skill("remove"); err != nil || !strings.HasPrefix(out, "left alone") {
-			t.Errorf("remove: %q, %v", out, err)
+		if out, err := skill("uninstall"); err != nil || !strings.HasPrefix(out, "left alone") {
+			t.Errorf("uninstall: %q, %v", out, err)
 		}
 		if tree(t, dir) != was {
 			t.Errorf("what was in the way was changed: %s", test.why)
@@ -331,7 +339,7 @@ func TestSkillThatCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantState(t, "unreadable")
-	for _, args := range [][]string{{"setup", "--force"}, {"remove"}} {
+	for _, args := range [][]string{{"setup", "--force"}, {"uninstall"}} {
 		if out, err := skill(args...); err == nil || !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("%v: %q, %v", args, out, err)
 		}
@@ -351,7 +359,7 @@ func copyOfAnother() string {
 
 const ownSkill = "---\nname: proj\n---\nmine\n"
 
-// A SKILL.md that the user puts in the place of the skill while setup or remove runs is theirs,
+// A SKILL.md that the user puts in the place of the skill while setup or uninstall runs is theirs,
 // at whichever step it arrives.
 func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
 	outdated := copyOfAnother()
@@ -364,7 +372,7 @@ func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
 		{"update, before the old one goes", outdated, []string{"setup"}, 1},
 		{"update, before the new one comes", outdated, []string{"setup"}, 2},
 		{"setup --force", "---\nname: proj\n---\nfirst\n", []string{"setup", "--force"}, 1},
-		{"remove", skillCopy(), []string{"remove"}, 1},
+		{"uninstall", skillCopy(), []string{"uninstall"}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir, file := skillPlace(t)
@@ -388,16 +396,54 @@ func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
 			if text, err := os.ReadFile(file); err != nil || string(text) != ownSkill {
 				t.Errorf("the file of the user is %q, %v", text, err)
 			}
-			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
-				t.Errorf("the folder has %v, %v; want SKILL.md alone", entries, err)
+			// The text that --force was to replace is kept by then, and stays.
+			want := 1
+			if slices.Contains(test.args, "--force") {
+				want = 2
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != want || want == 2 && !strings.HasPrefix(entries[0].Name(), keptName) {
+				t.Errorf("the folder has %v, %v; want SKILL.md, and what --force kept", entries, err)
 			}
 		})
 	}
 }
 
-// A setup or a remove that was stopped leaves its files, or an empty folder. remove clears them,
+func TestSkillSetupThatMeetsAnotherSaysToRunItAgain(t *testing.T) {
+	t.Cleanup(func() { flush, beforeSkillMove = project.Flush, func() {} })
+	again := func(name string, err error) {
+		t.Helper()
+		if err == nil || !strings.HasSuffix(err.Error(), "changed in the meantime and is left as it is; run the command again") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	_, file := skillPlace(t)
+	put(t, file, skillCopy()+"mine\n")
+	beforeSkillMove = func() { _ = os.Rename(file, file+".taken") }
+	_, err := skill("setup")
+	again("the other one has moved the skill", err)
+
+	s, err := findSkill()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flush = func(*os.File) error { return nil } // so that two of them fit in one millisecond
+	for n := 0; n < 1000 && err == nil; n++ {
+		s.text = strings.Repeat("x", n)
+		_, err = s.keep()
+	}
+	again("both keep a text in the same millisecond", err)
+
+	if err := os.RemoveAll(s.dir); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.keep()
+	again("the folder is gone", err)
+}
+
+// An uninstall clears the files, or the empty folder, that a setup or an uninstall left when stopped,
 // and leaves a file of the user that has such a name.
-func TestSkillRemoveClearsWhatAStoppedRunLeft(t *testing.T) {
+func TestSkillUninstallClearsWhatAStoppedRunLeft(t *testing.T) {
 	for name, left := range map[string]map[string]string{
 		"an empty folder":       {},
 		"before the text":       {".setup-1": ""},
@@ -416,11 +462,11 @@ func TestSkillRemoveClearsWhatAStoppedRunLeft(t *testing.T) {
 				put(t, file, skillCopy())
 			}
 			was := tree(t, dir)
-			if out, err := skill("remove", "--dry-run"); err != nil || tree(t, dir) != was {
-				t.Errorf("%s: remove --dry-run changed the folder: %q, %v", name, out, err)
+			if out, err := skill("uninstall", "--dry-run"); err != nil || tree(t, dir) != was {
+				t.Errorf("%s: uninstall --dry-run changed the folder: %q, %v", name, out, err)
 			}
-			if out, err := skill("remove"); err != nil {
-				t.Errorf("%s: remove: %q, %v", name, out, err)
+			if out, err := skill("uninstall"); err != nil {
+				t.Errorf("%s: uninstall: %q, %v", name, out, err)
 			}
 			if text, theirs := left[".setup-notes"]; theirs {
 				got, err := os.ReadFile(filepath.Join(dir, ".setup-notes"))

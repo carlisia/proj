@@ -28,7 +28,7 @@ func skillCmd() *cobra.Command {
 			"other means, run \"proj skill setup\" again.\n\n" +
 			"All the subcommands are safe to run multiple times.",
 	}
-	cmd.AddCommand(skillStatusCmd(), skillSetupCmd(), skillRemoveCmd(), skillShowCmd())
+	cmd.AddCommand(skillStatusCmd(), skillSetupCmd(), skillUninstallCmd(), skillShowCmd())
 	return cmd
 }
 
@@ -85,8 +85,9 @@ func skillSetupCmd() *cobra.Command {
 			"Running setup again is safe, and updates a skill that another rex-proj\n" +
 			"installed. If you may have changed that one, its text is kept beside it.\n\n" +
 			"If a skill named proj is already installed and rex-proj did not install it, it\n" +
-			"is left alone and reported as a conflict. Use --force to replace it. A link is\n" +
-			"never replaced or written through: remove it by hand first.",
+			"is left alone and reported as a conflict. Use --force to replace it: its text\n" +
+			"is kept beside the new one. A link is never replaced or written through:\n" +
+			"remove it by hand first.",
 		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -117,10 +118,18 @@ func skillSetupCmd() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), would+":", s.dir)
 				return nil
 			}
-			if s.state == skillOutdated {
+			switch s.state {
+			case skillOutdated:
 				if err := s.keepChanges(cmd.OutOrStdout()); err != nil {
 					return err
 				}
+			case skillForeign:
+				// Whoever wrote it may have no other copy.
+				kept, err := s.keep()
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "the skill that was there is kept in", kept)
 			}
 			if err := s.write(); err != nil {
 				return err
@@ -134,27 +143,28 @@ func skillSetupCmd() *cobra.Command {
 	return cmd
 }
 
-func skillRemoveCmd() *cobra.Command {
+func skillUninstallCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "remove",
-		Short: "Remove the /proj skill from Claude Code",
-		Long: "Remove the /proj skill from Claude Code.\n\n" +
-			"Only a skill that rex-proj installed is removed, and its folder when nothing\n" +
-			"else is in it. A file or a link that rex-proj did not install is left as it was.",
+		Use:   "uninstall",
+		Short: "Uninstall the /proj skill from Claude Code",
+		Long: "Uninstall the /proj skill from Claude Code.\n\n" +
+			"Only a skill that rex-proj installed goes, and its folder when nothing else is\n" +
+			"in it. It goes with any changes that you made to it. A file or a link that\n" +
+			"rex-proj did not install is left as it was.",
 		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return removeSkill(cmd.OutOrStdout(), dryRun)
+			return uninstallSkill(cmd.OutOrStdout(), dryRun)
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing anything")
 	return cmd
 }
 
-// removeSkill removes the skill if rex-proj installed it, and says what became of it.
-func removeSkill(out io.Writer, dryRun bool) error {
+// uninstallSkill takes the skill away if rex-proj installed it, and says what became of it.
+func uninstallSkill(out io.Writer, dryRun bool) error {
 	s, err := findSkill()
 	if err != nil {
 		return err
@@ -173,7 +183,7 @@ func removeSkill(out io.Writer, dryRun bool) error {
 		return errors.New(s.what)
 	}
 	if dryRun {
-		fmt.Fprintln(out, "would remove:", s.dir)
+		fmt.Fprintln(out, "would uninstall:", s.dir)
 		return nil
 	}
 	old, err := s.take()
@@ -185,12 +195,12 @@ func removeSkill(out io.Writer, dryRun bool) error {
 	}
 	// A folder with other files in it says that it exists, and stays.
 	if err := s.removeFolder(); errors.Is(err, fs.ErrExist) {
-		fmt.Fprintln(out, "removed:", s.file(), "(its folder has other files, and stays)")
+		fmt.Fprintln(out, "uninstalled:", s.file(), "(its folder has other files, and stays)")
 		return nil
 	} else if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "removed:", s.dir)
+	fmt.Fprintln(out, "uninstalled:", s.dir)
 	return nil
 }
 
@@ -211,7 +221,7 @@ const skillMark = `<!-- Installed by "proj skill setup"`
 // ends with the checksum of all the rest.
 func skillCopy() string {
 	front, guide, _ := strings.Cut(skills.Proj, "\n---\n")
-	top := front + "\n---\n" + skillMark + `, which replaces this text. Remove it with "proj skill remove". Checksum:`
+	top := front + "\n---\n" + skillMark + `, which replaces this text. Uninstall it with "proj skill uninstall". Checksum:`
 	return top + " " + skillSum(top, guide) + markEnd + guide
 }
 
@@ -286,7 +296,7 @@ func findSkill() (installedSkill, error) {
 	return s, nil
 }
 
-// asideName begins the names of the files that setup and remove have in the folder of the skill
+// asideName begins the names of the files that setup and uninstall have in the folder of the skill
 // while they run. One that is stopped can leave such a file behind.
 const asideName = ".setup-"
 
@@ -340,7 +350,9 @@ func (s installedSkill) write() error {
 func (s installedSkill) take() (string, error) {
 	old := filepath.Join(s.dir, fmt.Sprintf("%sold-%d", asideName, os.Getpid()))
 	beforeSkillMove()
-	if err := os.Rename(s.file(), old); err != nil {
+	if err := os.Rename(s.file(), old); errors.Is(err, fs.ErrNotExist) {
+		return "", s.changed()
+	} else if err != nil {
 		return "", err
 	}
 	info, err := os.Lstat(old)
@@ -360,7 +372,7 @@ func (s installedSkill) changed() error {
 	return fmt.Errorf("%s changed in the meantime and is left as it is; run the command again", s.file())
 }
 
-// removeFolder removes the folder of the skill if nothing is in it but what a setup or a remove
+// removeFolder removes the folder of the skill if nothing is in it but what a setup or an uninstall
 // that was stopped left there. Such a file is empty or a copy that rex-proj installed.
 func (s installedSkill) removeFolder() error {
 	entries, _ := os.ReadDir(s.dir)

@@ -25,11 +25,11 @@ func uninstallCmd() *cobra.Command {
 	var dryRun, yes bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove rex-proj, the /proj skill and the files that rex-proj keeps",
-		Long: "Remove rex-proj, the /proj skill and the files that rex-proj keeps.\n\n" +
-			"It lists what goes and what stays, and asks before it removes anything. What\n" +
-			"goes is the /proj skill if rex-proj installed it, what rex-proj keeps in your\n" +
-			"cache folder, and last the program itself. Your projects, their notes and your\n" +
+		Short: "Uninstall rex-proj, its /proj skill and the files it keeps",
+		Long: "Uninstall rex-proj, its /proj skill and the files it keeps.\n\n" +
+			"It lists what goes and what stays, and asks before it starts. What goes is the\n" +
+			"/proj skill if rex-proj installed it, what rex-proj keeps in your cache\n" +
+			"folder, and last the program itself. Your projects, their notes and your\n" +
 			"Claude Code sessions stay as they are.\n\n" +
 			"Close every board first, a hidden one too: an open board writes its files again.\n" +
 			"A worker that runs goes on, and is no longer on record.\n\n" +
@@ -41,8 +41,8 @@ func uninstallCmd() *cobra.Command {
 			return uninstall(cmd.InOrStdin(), cmd.OutOrStdout(), dryRun, yes)
 		},
 	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "list what goes and what stays without removing anything")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "remove without asking")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "list what goes and what stays without uninstalling anything")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "uninstall without asking")
 	return cmd
 }
 
@@ -64,12 +64,12 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 	}
 	kept, err := findKept()
 	if err != nil {
-		return fmt.Errorf("nothing was removed: %w", err)
+		return fmt.Errorf("nothing was uninstalled: %w", err)
 	}
 	anything := listParts(out, program, skill, kept)
 
 	if !anything {
-		fmt.Fprintln(out, "\nthere is nothing to remove")
+		fmt.Fprintln(out, "\nthere is nothing to uninstall")
 		return nil
 	}
 	open := noBoards()
@@ -77,40 +77,40 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		if open != nil {
 			fmt.Fprintf(out, "\nit would not start yet: %v\n", open)
 		}
-		fmt.Fprintln(out, "\nnothing was removed")
+		fmt.Fprintln(out, "\nnothing was uninstalled")
 		return nil
 	}
 	if open != nil {
-		return fmt.Errorf("nothing was removed: %w", open)
+		return fmt.Errorf("nothing was uninstalled: %w", open)
 	}
 	if !yes {
 		if !onTerminal() {
-			return errors.New("nothing was removed: there is no terminal to ask on; to remove all of this without being asked: proj uninstall --yes")
+			return errors.New("nothing was uninstalled: there is no terminal to ask on; to uninstall without being asked: proj uninstall --yes")
 		}
-		fmt.Fprint(out, "\nRemove what goes? [y/N] ")
+		fmt.Fprint(out, "\nUninstall rex-proj? [y/N] ")
 		answer, _ := bufio.NewReader(in).ReadString('\n')
 		if answer = strings.ToLower(strings.TrimSpace(answer)); answer != "y" && answer != "yes" {
-			fmt.Fprintln(out, "nothing was removed")
+			fmt.Fprintln(out, "nothing was uninstalled")
 			return nil
 		}
 		// The answer can take a while.
 		if open := noBoards(); open != nil {
-			return fmt.Errorf("nothing was removed: %w", open)
+			return fmt.Errorf("nothing was uninstalled: %w", open)
 		}
 		if now, err := findSkill(); err != nil || now != skill {
-			return fmt.Errorf("nothing was removed: %s changed while this asked; look at it, and run proj uninstall again", skill.dir)
+			return fmt.Errorf("nothing was uninstalled: %s changed while this asked; look at it, and run proj uninstall again", skill.dir)
 		}
 	}
 	// Where no lock can be had, it goes on without one, as an update does.
 	if turn, err := lock.Try("update"); err == nil {
 		if turn == nil {
-			return errors.New("nothing was removed: a proj update or another proj uninstall runs; wait for it to end")
+			return errors.New("nothing was uninstalled: a proj update or another proj uninstall runs; wait for it to end")
 		}
 		defer turn.Close()
 	}
 	// Another proj command can have kept something since, and the lock is a file there too.
 	if kept, err = findKept(); err != nil {
-		return fmt.Errorf("nothing was removed: %w", err)
+		return fmt.Errorf("nothing was uninstalled: %w", err)
 	}
 	fmt.Fprintln(out)
 
@@ -121,7 +121,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 	case skill.state == skillUnreadable:
 		fmt.Fprintln(out, "left alone, since it cannot be read:", skill.what)
 	default:
-		failed = removeSkill(out, false)
+		failed = uninstallSkill(out, false)
 	}
 	if !inProjects(kept.dir) {
 		failed = errors.Join(failed, kept.remove(out))
@@ -166,11 +166,12 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 	case skill.state == skillUnreadable:
 		stays = append(stays, "a skill that cannot be read: "+skill.what)
 	}
-	if skill.state == skillCurrent || skill.state == skillOutdated {
+	// Without its SKILL.md too, since a text that a setup kept stays when the skill goes.
+	if skill.state == skillCurrent || skill.state == skillOutdated || skill.state == skillMissing {
 		entries, _ := os.ReadDir(skill.dir)
 		for _, e := range entries {
 			if e.Name() != "SKILL.md" && !strings.HasPrefix(e.Name(), asideName) {
-				stays = append(stays, filepath.Join(skill.dir, e.Name())+", beside the skill")
+				stays = append(stays, filepath.Join(skill.dir, e.Name())+", in the folder of the skill")
 			}
 		}
 	}
@@ -197,7 +198,7 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 		stays = append(stays, other+", another command of that name")
 	}
 	stays = append(stays, "your projects and their notes, and your Claude Code sessions",
-		"the /proj skill in any other config directory of Claude Code; to remove one now:\n    CLAUDE_CONFIG_DIR=DIRECTORY proj skill remove")
+		"the /proj skill in any other config directory of Claude Code; to uninstall one now:\n    CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall")
 	if len(goes) > 0 {
 		fmt.Fprintf(out, "This goes:\n  %s\n\n", strings.Join(goes, "\n  "))
 	}
@@ -249,7 +250,7 @@ func inProjects(path string) bool {
 func (p program) stays() string {
 	switch {
 	case p.manager != "":
-		return "it belongs to " + p.manager + ": remove it there"
+		return "it belongs to " + p.manager + ": uninstall it there"
 	case inProjects(p.file):
 		return "it is among your projects"
 	}

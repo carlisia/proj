@@ -423,6 +423,10 @@ func (s installedSkill) keep() (string, error) {
 	}
 	kept := filepath.Join(s.dir, keptName+time.Now().Format("20060102-150405.000")+".md")
 	f, err := os.OpenFile(kept, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	// Another setup keeps a text in this same millisecond, or a remove took the folder.
+	if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
+		return "", s.changed()
+	}
 	if err != nil {
 		return "", err
 	}

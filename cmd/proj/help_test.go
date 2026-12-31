@@ -41,6 +41,8 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		{"list", []string{"--inactive ", "--paths ", "needs its category too"}},
 		{"move", []string{"One in no category is not moved"}},
 		{"skill", []string{`"proj update" updates an installed skill too`}},
+		{"skill setup", []string{"Use --force to replace it: its text\nis kept beside the new one."}},
+		{"skill uninstall", []string{"It goes with any changes that you made to it."}},
 	} {
 		out, err := projCmd(t, append(strings.Fields(test.command), "--help")...).CombinedOutput()
 		if err != nil {

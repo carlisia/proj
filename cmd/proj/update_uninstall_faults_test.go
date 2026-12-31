@@ -120,7 +120,7 @@ func TestUninstallWaitsForAnUpdate(t *testing.T) {
 	half := filepath.Join(filepath.Dir(w.program), newName+"1")
 	put(t, half, "half")
 	out, err := w.run("", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "nothing was removed: a proj update or another proj uninstall runs") {
+	if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: a proj update or another proj uninstall runs") {
 		t.Errorf("%q, %v", out, err)
 	}
 	w.wantLeft("cache", "program", "skill")
@@ -169,7 +169,7 @@ func TestUninstallAsksAgainWhenTheSkillChangesWhileItAsks(t *testing.T) {
 	w := uninstallWorld(t)
 	file := filepath.Join(w.skillDir, "SKILL.md")
 	out, err := w.asked(func() { put(t, file, textOf(t, file)+"mine\n") })
-	if err == nil || !strings.Contains(err.Error(), "nothing was removed: "+w.skillDir+" changed") {
+	if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled: "+w.skillDir+" changed") {
 		t.Errorf("%q, %v", out, err)
 	}
 	w.wantLeft("cache", "program", "skill")
