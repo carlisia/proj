@@ -146,6 +146,14 @@ func under(detail []string, label string) []string {
 // buttonsText is the line of the detail with the buttons of a session that waits for an answer.
 const buttonsText = "  " + " enter" + answerButton + "   p Project   c Clear   R Fresh"
 
+// buttonsRow is where the buttons are in a detail of 7 rows or more.
+func buttonsRow(height int) int {
+	if height >= roomyDetail {
+		return 5
+	}
+	return min(4, height-6)
+}
+
 // buttonsOf returns the line of the detail that has its buttons.
 func buttonsOf(m model, width, height int) string {
 	at := m.drawDetail(width, height).buttons

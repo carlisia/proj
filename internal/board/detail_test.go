@@ -645,7 +645,7 @@ func TestDetailSpareRows(t *testing.T) {
 						t.Helper()
 						t.Errorf("%s: %s:\n%s", at, what, strings.Join(detail, "\n"))
 					}
-					if len(detail) != height || detail[min(4, height-6)] != buttonsText {
+					if len(detail) != height || detail[buttonsRow(height)] != buttonsText {
 						fail("the buttons are not in their place")
 					}
 					// What of the workers is there: the count, and each by name or as one of the rest.
@@ -733,8 +733,8 @@ func TestDetailSpareRows(t *testing.T) {
 		t.Errorf("seven workers with notes over a message:\n%s", strings.Join(detail, "\n"))
 	}
 	// Rows past the workers are the message's, down to the last one.
-	if got, before := saidText(t, detailLines(seven, detailWide, 34)); len(got) != 12 || before != 28 || got[11] != "Line 40 of it." {
-		t.Errorf("with nine rows more the message is %q", got)
+	if got, before := saidText(t, detailLines(seven, detailWide, 34)); len(got) != 11 || before != 29 || got[10] != "Line 40 of it." {
+		t.Errorf("with four rows more the message is %q", got)
 	}
 
 	// Each worker has a row before one has a second for its note.
@@ -1246,8 +1246,8 @@ func TestDetailDoingOrDone(t *testing.T) {
 }
 
 // The buttons are right under the name, the state and the place, with an empty row on both sides where
-// there is room for those, and what the session asks is under them. In a low detail the place goes, then
-// the state, then what it asks, and the name last.
+// there is room for those, and what the session asks is under them. An empty row is under the name too.
+// In a low detail that one goes first, then the place, the state and what it asks, and the name last.
 func TestDetailButtonsAreApart(t *testing.T) {
 	m := detailBoard(t)
 	for _, workers := range []int{0, 1, 7} {
@@ -1261,6 +1261,9 @@ func TestDetailButtonsAreApart(t *testing.T) {
 					want = 4
 				}
 				over := []string{"  Garden shed", "  ! asks", "  P-001   B1", ""}[:want]
+				if height >= roomyDetail {
+					over, want = slices.Insert(over, 1, ""), 5
+				}
 				asks := []string{"", "  Paint it green?", ""}
 				if height == 3 {
 					asks = asks[1:2]
@@ -1270,6 +1273,36 @@ func TestDetailButtonsAreApart(t *testing.T) {
 					t.Errorf("%d workers and %d lines, in %d rows, with the buttons at %d:\n%s", workers, lines, height, at, strings.Join(detail, "\n"))
 				}
 			}
+		}
+	}
+}
+
+// The empty row under the name takes nothing away: the lowest detail that has it shows all else that one
+// a row lower does, for any session. Each of a board has it, or none does, also while the footer asks.
+func TestTheEmptyRowUnderTheName(t *testing.T) {
+	m := update(detailBoard(t), placeLook())
+	for _, on := range m.rows {
+		m.chosen = key(on.target)
+		with, without := detailLines(m, detailWide, roomyDetail), detailLines(m, detailWide, roomyDetail-1)
+		if with[1] != "" || !slices.Equal(slices.Delete(with, 1, 2), without) {
+			t.Errorf("%s: the detail reads:\n%s\nand a row lower:\n%s", on.id, strings.Join(with, "\n"), strings.Join(without, "\n"))
+		}
+	}
+
+	// A click finds the buttons with the row and without it.
+	for height, want := range map[int]int{40: 4, 41: 5} { // of the terminal, but for a row of its margin
+		on := detailOn(t, update(detailBoard(t), tea.WindowSizeMsg{Width: 163, Height: height - 1}), "A10")
+		at := slices.IndexFunc(panel(on), func(line string) bool { return strings.Contains(line, openButton) })
+		x := on.listWidth() + ruleWidth + detailEdge + 1
+		if got := on.detailKey(x, on.headerHeight()+want); at != want || got != openKey || on.detailKey(x, on.headerHeight()+want-1) != "" {
+			t.Errorf("in %d rows the buttons are in row %d, want %d, and a click there is on %q", height, at, want, got)
+		}
+		asking := press(on, clearKey, closeKey)
+		if asking.footerHeight() == on.footerHeight() {
+			t.Fatalf("in %d rows the footer asks nothing: %q", height, asking.message)
+		}
+		if got := panel(asking); !strings.Contains(got[want], openButton) {
+			t.Errorf("in %d rows the buttons move while the footer asks:\n%s", height, strings.Join(got, "\n"))
 		}
 	}
 }
@@ -1289,7 +1322,7 @@ func TestDetailSpareRowsUnderAPastStep(t *testing.T) {
 		wasNamed, wasSaid := named, said
 		rows, _ := saidText(t, detail)
 		named, said = strings.Count(strings.Join(detail, "\n"), "crewmate: lane "), len(rows)
-		if len(detail) != height || detail[min(4, height-6)] != buttonsText || len(under(detail, doingLabel)) > maxDoingRows ||
+		if len(detail) != height || detail[buttonsRow(height)] != buttonsText || len(under(detail, doingLabel)) > maxDoingRows ||
 			named < wasNamed && (said == 0 || wasSaid > 0) || said < wasSaid || named > 0 && said > 0 && said < saidRows || named < 7 && said > saidRows {
 			t.Errorf("in %d rows %d workers are named over %d rows of the message:\n%s", height, named, said, strings.Join(detail, "\n"))
 		}

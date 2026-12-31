@@ -44,7 +44,7 @@ func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 	m := crewBoard(t, idleWorkers(17), 60)
 	named := panel(m)
 	got := under(named, workersLabel)
-	if len(got) != 11 || got[0] != "17 idle   w Hide" || !strings.HasPrefix(got[1], "o  crewmate: lane 1 ") || got[10] != "   8 more" {
+	if len(got) != 10 || got[0] != "17 idle   w Hide" || !strings.HasPrefix(got[1], "o  crewmate: lane 1 ") || got[9] != "   9 more" {
 		t.Errorf("at the start the detail has %q:\n%s", got, strings.Join(named, "\n"))
 	}
 	if said, before := saidText(t, named); len(said) != saidRows || before != 60-saidRows {
@@ -56,7 +56,7 @@ func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 	if got, want := under(folded, workersLabel), []string{"17 idle   w Show"}; !slices.Equal(got, want) {
 		t.Errorf("with %s the detail has %q, want %q:\n%s", idleKey, got, want, strings.Join(folded, "\n"))
 	}
-	if said, _ := saidText(t, folded); len(said) != 18 || said[17] != "Line 60 of it." {
+	if said, _ := saidText(t, folded); len(said) != 17 || said[16] != "Line 60 of it." {
 		t.Errorf("with %s the message has %d rows:\n%s", idleKey, len(said), strings.Join(folded, "\n"))
 	}
 	if again := press(m, idleKey); !slices.Equal(panel(again), named) {

@@ -282,17 +282,27 @@ func (on actions) line() []span {
 	return spans
 }
 
-// headLines are the lines of the detail over its buttons: the name of the session, its state, where it
-// is, and an empty one.
-const headLines = 4
+// headLines are the lines of the detail over its buttons: the name of the session, an empty one, its
+// state, where it is, and an empty one.
+const headLines = 5
+
+// roomyDetail is the height from which the detail has the empty line under the name. There is room
+// then for the buttons, all that a session can ask, a row for each of the five labels, saidRows of its
+// message and the empty last line, with what is asked and each label under an empty line.
+const roomyDetail = headLines + 1 + (1 + maxAskLines) + 5*2 + saidHeadRows + saidRows + 1
 
 // buttonsAt is the line of the detail that has its buttons, in a height. It goes by the size of the
-// terminal alone, so it is the same for every session, and while the footer says something: the last of
-// the lines over it go where what a session asks, with as many rows as that can have, would else have no
-// room below. The name stays longest.
+// terminal alone, so it is the same for every session, and while the footer says something: the empty
+// line under the name goes first, below roomyDetail, and then the last of the lines over it go where
+// what a session asks, with as many rows as that can have, would else have no room below. The name stays
+// longest.
 func (m model) buttonsAt(height int) int {
 	quiet := height + m.footerHeight() - quietFooter
-	return min(headLines, max(quiet-1-maxAskLines, 1), height-1)
+	head := headLines
+	if quiet < roomyDetail {
+		head--
+	}
+	return min(head, max(quiet-1-maxAskLines, 1), height-1)
 }
 
 // whereabouts is where a session is, in one line of a width: the number of its project with the
@@ -702,6 +712,9 @@ func (m model) drawDetail(width, height int) detailDrawing {
 	add := func(spans ...span) { lines = append(lines, spans) }
 
 	add(span{s.called(), bold})
+	if drawn.buttons == headLines {
+		add()
+	}
 	state := []span{{badge.mark + " " + badge.word, normal.Foreground(m.strong(s.state.wordHue()))}}
 	if since := s.stateSince(); !since.IsZero() {
 		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})
