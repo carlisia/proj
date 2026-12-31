@@ -362,9 +362,17 @@ func (m model) shownKeys() []shortcut {
 	if does, rank := m.clears(); does != "" && most > 0 {
 		keys = slices.Insert(slices.Clone(keys), 0, shortcut{clearKey, does, rank})
 	}
-	if does := m.closes(); does != "" && len(lead) == len(leadKeys) {
+	if len(lead) == len(leadKeys) {
+		var last []shortcut
+		if does := m.closes(); does != "" {
+			last = append(last, shortcut{closeKey, does, closeRank})
+		}
+		// copyKey stands after every other key of the selection, so that it moves none of them.
+		if m.copies() {
+			last = append(last, shortcut{copyKey, "copy", copyRank})
+		}
 		at := slices.IndexFunc(keys, func(k shortcut) bool { return slices.Contains(rightKeys, k.press) })
-		keys = slices.Insert(slices.Clone(keys), at, shortcut{closeKey, does, closeRank})
+		keys = slices.Insert(slices.Clone(keys), at, last...)
 	}
 	room := m.width
 	for _, k := range lead {

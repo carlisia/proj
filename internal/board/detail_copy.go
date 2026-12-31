@@ -335,6 +335,12 @@ func linesOf(text string) string {
 	return "1 line"
 }
 
+// copies is whether copyKey has a last message to copy.
+func (m model) copies() bool {
+	s, isUp := m.chosenRow()
+	return isUp && m.opts.Message != nil && len(s.did.Said) > 0
+}
+
 // copyMessage copies the last message of the selected session as Claude wrote it, but for control
 // characters, which nobody sees and a terminal obeys. The ends of lines and tabs stay.
 func (m model) copyMessage() (model, tea.Cmd) {

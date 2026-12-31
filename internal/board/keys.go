@@ -114,10 +114,11 @@ type shortcut struct {
 const lastRank = -1
 
 // markRank is above the rank of every key of projectsKeys and listKeys, and closeRank above that:
-// closeKey goes before any other key where there is no room.
+// where there is no room, copyKey goes before any other key, and closeKey before the rest.
 const (
 	markRank  = 8
 	closeRank = 9
+	copyRank  = 10
 )
 
 // The keys that select a card of the projects, and a row of the list.
@@ -339,6 +340,7 @@ var taps = map[string]tea.KeyPressMsg{
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
 	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
 	closeKey:    {Code: rune(closeKey[0]), Text: closeKey},
+	copyKey:     {Code: rune(copyKey[0]), Text: copyKey},
 	saveKey:     {Code: rune(saveKey[0]), Text: saveKey},
 }
 
