@@ -127,7 +127,7 @@ func boardCmd() *cobra.Command {
 			}
 			choice, err := runBoard(opts)
 			if err != nil {
-				return err
+				return errors.Join(err, late)
 			}
 			if choice == nil {
 				return late

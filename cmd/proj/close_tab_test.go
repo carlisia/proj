@@ -344,3 +344,78 @@ func TestCloseTabSaysHowToResume(t *testing.T) {
 		t.Errorf("with a transcript that cannot be read: %q", resume)
 	}
 }
+
+// While Rex does not answer, a save that is called off ends at once and leaves nothing behind it: the
+// session can be sent /proj again, and what Rex says later sends it nothing.
+func TestSaveIsCalledOffWhileRexHangs(t *testing.T) {
+	for name, tt := range map[string]struct {
+		hangs func(s *saver, hang func())
+		sent  int
+	}{
+		"at the first look": {func(s *saver, hang func()) {
+			find := s.find
+			s.find = func() (map[string]rex.OpenSession, error) { found, err := find(); hang(); return found, err }
+		}, 0},
+		"at the prompt": {func(s *saver, hang func()) {
+			s.prompt = func(rex.OpenSession) (claude.Prompt, error) { hang(); return claude.Prompt{}, nil }
+		}, 0},
+		"at a later look": {func(s *saver, hang func()) {
+			find, looks := s.find, 0
+			s.find = func() (map[string]rex.OpenSession, error) {
+				found, err := find()
+				if looks++; looks > 1 {
+					hang()
+				}
+				return found, err
+			}
+		}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTalks(t)
+			hangs, goOn := make(chan struct{}), make(chan struct{})
+			save := s.saver()
+			tt.hangs(&save, func() { close(hangs); <-goOn })
+			ctx, callOff := context.WithCancel(t.Context())
+			ended := make(chan error, 1)
+			go func() { ended <- save.save(ctx, s.on, s.w.p) }()
+			<-hangs
+			callOff()
+			select {
+			case err := <-ended:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("the save says %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the save waits for Rex")
+			}
+			if held, err := lock.Try("checkpoint p1"); held == nil || err != nil {
+				t.Errorf("no other save can begin: %v", err)
+			} else {
+				held.Close()
+			}
+			close(goOn)
+			time.Sleep(20 * time.Millisecond)
+			if len(s.sent) != tt.sent {
+				t.Errorf("it was sent %q", s.sent)
+			}
+		})
+	}
+}
+
+// A board that fails still tells what came of what it was opening, making or closing.
+func TestABoardThatFailsTellsWhatCameLate(t *testing.T) {
+	newWorld(t)
+	runs := runBoard
+	t.Cleanup(func() { runBoard = runs })
+	ended, late := errors.New("the terminal went away"), errors.New("the tab was not made")
+	runBoard = func(opts board.Options) (*board.Choice, error) {
+		opts.Late("", late)
+		return nil, ended
+	}
+	cmd := boardCmd()
+	cmd.SetArgs([]string{})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	if err := cmd.Execute(); !errors.Is(err, ended) || !errors.Is(err, late) {
+		t.Errorf("the command says %v", err)
+	}
+}

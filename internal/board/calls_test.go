@@ -148,3 +148,34 @@ func TestNeitherQuitCutsOffAProject(t *testing.T) {
 		}
 	}
 }
+
+// A board that waits for longer than a moment says so once, before the outcomes. One that has nothing
+// to wait for does not.
+func TestQuittingSaysThatItWaits(t *testing.T) {
+	const says = "finishing what was opened, made or closed; Ctrl-C stops that/<nil>"
+	was := callsSlow
+	callsSlow = 20 * time.Millisecond
+	t.Cleanup(func() { callsSlow = was })
+	for _, slow := range []bool{true, false} {
+		c, goOn := &calls{}, make(chan struct{})
+		for range 2 {
+			begun := make(chan struct{})
+			go c.do(func() (string, error) { close(begun); <-goOn; return "opened", nil })
+			<-begun
+		}
+		want := lates{"opened/<nil>", "opened/<nil>"}
+		if slow {
+			want = append(lates{says}, want...)
+			time.AfterFunc(10*callsSlow, func() { close(goOn) })
+		} else {
+			close(goOn)
+			for _, one := range c.all {
+				<-one.over
+			}
+		}
+		var got lates
+		if c.wait(got.add); !slices.Equal(got, want) {
+			t.Errorf("slow is %v: the caller hears %q, want %q", slow, got, want)
+		}
+	}
+}

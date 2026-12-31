@@ -19,7 +19,7 @@ const (
 	asksSeeds   = "close the tab C1 of seed list? It has no project to save a checkpoint in: P makes one first."
 	asksKiln    = "close the tab C1 of P-050 Kiln? It has no checkpoint: s saves one first."
 	keysOfNone  = "enter close the tab   P new project first   esc leave it"
-	keysOfOne   = "enter close the tab   s checkpoint first   esc leave it"
+	keysOfOne   = "enter close the tab   esc leave it   s checkpoint first"
 	seedsAreOut = "seed list is not in that tab any more, so there is no tab to close"
 )
 

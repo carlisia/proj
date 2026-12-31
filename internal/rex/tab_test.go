@@ -275,7 +275,7 @@ func TestCloseTabLeavesWhatItWasNotAskedAbout(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			t.Error("the other program never starts")
-		}, errAway},
+		}, ErrAway},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p := lookFor(t, newTab(t, "one", "/bin/sh", "-i", "-c", tt.program, "sh", reportsClaude), any)
@@ -365,7 +365,7 @@ func TestTypeOnAServer(t *testing.T) {
 	sent := filepath.Join(t.TempDir(), "sent")
 	p := lookFor(t, newTab(t, "one", "/usr/bin/env", asClaude+"=nothing", heard+"="+sent, self), func(p OpenSession) bool { return p.PID > 0 })
 	p.PID = os.Getpid()
-	if err := Type(p, "/proj 26"); !errors.Is(err, errAway) {
+	if err := Type(p, "/proj 26"); !errors.Is(err, ErrAway) {
 		t.Errorf("typing where another program has the keys: %v", err)
 	}
 	if got, _ := os.ReadFile(sent); len(got) != 0 {

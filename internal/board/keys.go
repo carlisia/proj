@@ -212,12 +212,12 @@ var freshKeys = []shortcut{
 
 // closeKeys is the help line while the board asks whether to close a tab or a pane, which the first
 // one names. saveKey and newKey are in it only where the board offers that, and go first where
-// there is no room.
+// there is no room. saveKey comes last: it is offered once the question is up, and moves no other key.
 var closeKeys = []shortcut{
 	{openKey, "close the tab", lastRank},
-	{saveKey, "checkpoint first", 0},
 	{newKey, "new project first", 0},
 	{escKey, "leave it", lastRank},
+	{saveKey, "checkpoint first", 0},
 }
 
 // newKeys is the help line while the board asks for the title of a new project. stateKey is in it only

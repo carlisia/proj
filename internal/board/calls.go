@@ -11,6 +11,9 @@ import (
 // callsEnd is how long a board that ends waits for what it is still opening or making.
 var callsEnd = 30 * time.Second
 
+// callsSlow is how long it waits before it says so.
+var callsSlow = 200 * time.Millisecond
+
 // call is one of Options.Open, Options.Create or Options.CloseTab. Its outcome is there once over is closed.
 type call struct {
 	text string
@@ -49,7 +52,8 @@ func (c *calls) shown(one *call) {
 	c.all = slices.DeleteFunc(c.all, func(o *call) bool { return o == one })
 }
 
-// wait lets nothing more begin, waits for each call that is left, and gives late its outcome.
+// wait lets nothing more begin, waits for each call that is left, and gives late its outcome. A wait
+// that lasts for callsSlow gives late a line that says so first.
 func (c *calls) wait(late func(text string, err error)) {
 	c.mu.Lock()
 	c.ended = true
@@ -57,10 +61,17 @@ func (c *calls) wait(late func(text string, err error)) {
 	c.mu.Unlock()
 	limit, stop := context.WithTimeout(context.Background(), callsEnd)
 	defer stop()
+	slow := time.After(callsSlow)
 	for _, one := range left {
-		select {
-		case <-one.over:
-		case <-limit.Done():
+		for waits := true; waits; {
+			select {
+			case <-one.over:
+				waits = false
+			case <-limit.Done():
+				waits = false
+			case <-slow:
+				late("finishing what was opened, made or closed; Ctrl-C stops that", nil)
+			}
 		}
 		select {
 		case <-one.over:

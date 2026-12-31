@@ -702,3 +702,14 @@ func TestOpenSaysThatTheBoardLeavesOutAnInactiveProject(t *testing.T) {
 		t.Errorf("a new tab, from a folder in it: %v, out = %q", err, out)
 	}
 }
+
+// A Claude Code that is there and does not start is named.
+func TestACommandThatDoesNotStartIsNamed(t *testing.T) {
+	damaged := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(damaged, []byte{0xcf, 0xfa, 0xed}, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := become(damaged, []string{"claude"}); err == nil || err.Error() != damaged+" did not start: exec format error" {
+		t.Errorf("the error is %v", err)
+	}
+}

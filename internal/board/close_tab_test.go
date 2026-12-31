@@ -122,7 +122,7 @@ func TestCloseAsksFirst(t *testing.T) {
 				t.Fatalf("before it knows of the checkpoint the board says %q", said)
 			}
 			m = carriedOut(m, cmd)
-			if said := overKeys(t, m); said != asks || helpLine(m) != "enter close the tab   s checkpoint first   esc leave it" {
+			if said := overKeys(t, m); said != asks || helpLine(m) != "enter close the tab   esc leave it   s checkpoint first" {
 				t.Fatalf("the board says %q with the keys %q", said, helpLine(m))
 			}
 			twice := pressed(t, m, closeKey)
@@ -622,9 +622,10 @@ func TestAFloatingBoardWaitsForACloseToEnd(t *testing.T) {
 }
 
 // Rex can close a tab and give no answer in time. The board then says that it closed, as long as both
-// a look and Rex have its pane no more.
+// a look and Rex have its pane no more. Where these cannot tell either, it says that nobody knows.
 func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
 	const closed, stays = "closed the tab of P-002 Bread; enter on its card resumes the session", "the tab of P-002 Bread was not closed: no answer in 20s"
+	const nobodyKnows = "it is not known whether the tab of P-002 Bread closed: no answer in 20s"
 	elsewhere := func(r *rexTabs) { r.change("a1", func(s *rex.OpenSession) { s.Pane, s.Tab = "a9", "w-a9" }) }
 	leaves := func(r *rexTabs) {
 		for id, s := range r.open {
@@ -641,17 +642,19 @@ func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
 	}{
 		"it closed":                            {leaves, rex.ErrClosed, false, closed},
 		"it did not":                           {func(*rexTabs) {}, nil, false, stays},
-		"Claude Code left the pane":            {leaves, errors.New("another program takes the keys"), false, stays},
+		"Claude Code left the pane":            {leaves, rex.ErrAway, false, stays},
 		"the pane is in another Rex session":   {func(*rexTabs) {}, rex.ErrClosed, false, stays},
-		"it is not known whether it closed":    {leaves, rex.ErrClosed, true, stays},
-		"the session went on in another place": {elsewhere, errors.New("no prompt"), false, stays},
+		"a look fails too":                     {leaves, rex.ErrClosed, true, nobodyKnows},
+		"Rex does not answer for the pane":     {leaves, errors.New("no answer"), false, nobodyKnows},
+		"the session went on in another place": {elsewhere, rex.ErrAway, false, stays},
 	} {
 		m, r := closeBoard(t)
 		m = pressed(t, onTab(t, m, "A1"), closeKey)
 		find, over := m.opts.Sessions, false
 		m.opts.Sessions = func() (map[string]rex.OpenSession, error) {
 			if over && tt.silent {
-				return nil, errors.New("no answer")
+				found, _ := find()
+				return found, errors.New("no answer") // what it has can be a part of them
 			}
 			return find()
 		}
@@ -667,7 +670,7 @@ func TestATabThatClosedWithoutAnAnswer(t *testing.T) {
 			return "claude --resume s1", errors.New("no answer in 20s")
 		}
 		m = pressed(t, m, openKey)
-		if m.message != tt.says || m.failed != (tt.says == stays) || slices.Contains(rowNames(m), "A1") != (tt.says == stays) {
+		if m.message != tt.says || m.failed != (tt.says != closed) || slices.Contains(rowNames(m), "A1") != (tt.says != closed) {
 			t.Errorf("%s: the board says %q (an error: %v), with the rows %q", name, m.message, m.failed, rowNames(m))
 		}
 	}
@@ -680,5 +683,43 @@ func TestTheCloseQuestionHasNothingForATerminal(t *testing.T) {
 	m = pressed(t, onTab(t, m, "A1"), closeKey)
 	if drawn := m.render(); strings.Contains(drawn, "\x1b[2J") || strings.Contains(drawn, "\a") || !strings.Contains(overKeys(t, m), "no answer here") {
 		t.Errorf("the question is %q", overKeys(t, m))
+	}
+}
+
+// saveKey is offered once the board knows of the checkpoint. No other key moves for that, so a click
+// that was on its way to one of them does not save a checkpoint.
+func TestTheOfferOfACheckpointMovesNoKey(t *testing.T) {
+	for width := 30; width <= 200; width++ {
+		board, _ := closeBoard(t)
+		m, cmd := onTab(t, update(board, tea.WindowSizeMsg{Width: width, Height: 24}), "A1").press(closeKey)
+		before := m.hints()
+		m = carriedOut(m, cmd)
+		after := m.hints()
+		for i, h := range before {
+			if after[i] != h {
+				t.Errorf("at %d columns %q is at %d, and then %q at %d", width, h.press, h.x, after[i].press, after[i].x)
+			}
+		}
+		if offers := len(after) > len(before); !offers && width > 60 || offers && after[len(after)-1].press != saveKey {
+			t.Errorf("at %d columns the keys are %q", width, helpLine(m))
+		}
+	}
+}
+
+// Rex refuses to close the tab of a session that is stopped, so the board says so and asks nothing. For
+// a session without a process ID it cannot know, and asks.
+func TestNoQuestionForASessionThatIsStopped(t *testing.T) {
+	const refuses = "the tab of P-001 Garden shed was not closed: another program takes the keys in its tab"
+	for name, pid := range map[string]int{"stopped": 7, "without a process ID": 0} {
+		m, r := closeBoard(t)
+		r.blind = rex.ErrAway
+		r.change("b1", func(s *rex.OpenSession) { s.PID = pid })
+		m = pressed(t, onTab(t, update(m, m.loadSessions()()), "B1"), closeKey)
+		if asks := m.input() == aimInput; asks != (pid == 0) {
+			t.Errorf("%s: the board asks %t: %q", name, asks, overKeys(t, m))
+		}
+		if pid != 0 && (overKeys(t, m) != refuses || !m.failed) {
+			t.Errorf("%s: the board says %q", name, overKeys(t, m))
+		}
 	}
 }

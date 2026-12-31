@@ -348,5 +348,10 @@ func launch(out io.Writer, p project.Project, cwd, note, resumed string, command
 	if note != "" {
 		fmt.Fprintf(out, "%s\n\n", note)
 	}
-	return syscall.Exec(path, command, os.Environ())
+	return become(path, command)
+}
+
+// become puts a command in the place of this process. It returns only when that fails.
+func become(path string, command []string) error {
+	return fmt.Errorf("%s did not start: %w", path, syscall.Exec(path, command, os.Environ()))
 }

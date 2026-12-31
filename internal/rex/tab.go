@@ -2,6 +2,7 @@ package rex
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -65,7 +66,7 @@ func CloseTab(p OpenSession) error {
 		if on, err := t.process(p.RexSession, p.Pane); err != nil && !errors.Is(err, errNotFound) {
 			return err
 		} else if p.PID > 0 && on.Front != nil && !on.inFront(p.PID) {
-			return errAway
+			return ErrAway
 		}
 		method, what := "session.close_window", map[string]any{"window_id": tab}
 		if len(p.Beside) > 0 {
@@ -110,10 +111,11 @@ func (t *talk) isBoard(session, pane string) bool {
 	return false
 }
 
-var (
-	errAway     = errors.New("another program takes the keys in its tab")
-	errNoPrompt = errors.New("its prompt cannot be read")
-)
+// ErrAway is the error of CloseTab, Prompt and Type for a session that does not have the keys in its
+// pane, such as one that ctrl+z stopped. Prompt and Type give it for a session without a process ID too.
+var ErrAway = errors.New("another program takes the keys in its tab")
+
+var errNoPrompt = errors.New("its prompt cannot be read")
 
 // Prompt returns the prompt of a session as its pane shows it.
 func Prompt(p OpenSession) (prompt claude.Prompt, err error) {
@@ -150,8 +152,11 @@ func (t *talk) prompt(p OpenSession) (claude.Prompt, error) {
 	if err != nil {
 		return claude.Prompt{}, err
 	}
+	if on.Front == nil {
+		return claude.Prompt{}, errNoPrompt // Rex does not say who has the keys, and CloseTab closes then
+	}
 	if p.PID <= 0 || !on.inFront(p.PID) {
-		return claude.Prompt{}, errAway
+		return claude.Prompt{}, ErrAway
 	}
 	terminal := func(method string, args map[string]any, into any) error {
 		return t.call("block.method", in(p.RexSession, map[string]any{"block_id": p.Pane, "method": method, "args": args}), into)
@@ -191,13 +196,14 @@ var typeLimit = 3 * time.Second
 // Type sends a session a message, as the user does who types it in the prompt and presses enter.
 // It types only in an empty prompt that takes text, and presses enter only once the prompt has
 // that text and nothing else. Else it takes back what it typed, where it can see that, and
-// returns why.
+// returns why. An error says so where some of the message may be left in the prompt.
 //
 // A message with a control character is not typed: that is a key, which could send a part of it.
 func Type(p OpenSession, message string) error {
 	if strings.ContainsFunc(message, unicode.IsControl) {
 		return errors.New("what is to be typed there has a character that is a key")
 	}
+	mayBeLeft := false
 	err := talking(func(t *talk) error {
 		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
 			return err
@@ -212,6 +218,7 @@ func Type(p OpenSession, message string) error {
 		if err := prompt.Takes(); err != nil {
 			return err
 		}
+		mayBeLeft = true
 		if err := write(message); err != nil {
 			return err
 		}
@@ -233,12 +240,16 @@ func Type(p OpenSession, message string) error {
 			if err := write(strings.Repeat("\x7f", utf8.RuneCountInString(message))); err != nil {
 				return err
 			}
+			mayBeLeft = false
 			return errors.New("something else was typed in its prompt")
 		}
-		return errors.New("its prompt does not show what was typed there; look whether some of \"" + message + "\" is left in it")
+		return errors.New("its prompt does not show what was typed there")
 	})
 	if errors.Is(err, errNotFound) {
 		return ErrClosed
+	}
+	if err != nil && mayBeLeft {
+		return fmt.Errorf("%w; look whether some of \"%s\" is left in its prompt", err, message)
 	}
 	return err
 }

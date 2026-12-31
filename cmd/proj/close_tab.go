@@ -62,15 +62,15 @@ func (s saver) unsaved(on rex.OpenSession, p project.Project) (bool, error) {
 			return false, nil
 		}
 	}
-	return true, s.takes(on, p)
+	return true, s.takes(context.Background(), on, p)
 }
 
 // takes returns why a session cannot be sent /proj, or nil.
-func (s saver) takes(on rex.OpenSession, p project.Project) error {
+func (s saver) takes(ctx context.Context, on rex.OpenSession, p project.Project) error {
 	if !p.Numbered() {
 		return errors.New("its project has no number")
 	}
-	prompt, err := s.prompt(on)
+	prompt, err := until(ctx, func() (claude.Prompt, error) { return s.prompt(on) })
 	if err != nil {
 		return err
 	}
@@ -86,6 +86,9 @@ func isOver(on rex.OpenSession) bool {
 // save sends a session /proj, and returns nil once the checkpoint of the project is saved and the
 // turn is over. Else the error says what came between: the session asks something or fails, the
 // user writes in it, or its turn ends without a checkpoint.
+//
+// It returns as soon as the context ends, also while Rex does not answer, and the session can be sent
+// another /proj then. It waits for Rex only while it types, which nothing else may do meanwhile.
 func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project) error {
 	held, err := lock.Try("checkpoint " + was.Pane)
 	if err != nil {
@@ -96,14 +99,14 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 	}
 	defer held.Close()
 
-	on, err := s.look(was)
+	on, err := s.look(ctx, was)
 	if err != nil {
 		return err
 	}
 	if !isOver(on) {
 		return errors.New("it is at work or waits for you")
 	}
-	if err := s.takes(on, p); err != nil {
+	if err := s.takes(ctx, on, p); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -124,7 +127,7 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 			return ctx.Err()
 		case <-time.After(s.every):
 		}
-		on, err := s.look(was)
+		on, err := s.look(ctx, was)
 		if errors.Is(err, errLeft) {
 			return err
 		}
@@ -158,13 +161,13 @@ func (s saver) save(ctx context.Context, was rex.OpenSession, p project.Project)
 			}
 			continue
 		}
-		return s.saved(on, p, since, before, began)
+		return s.saved(ctx, on, p, since, before, began)
 	}
 }
 
 // saved returns nil when a session whose turn is over saved the checkpoint of a project since a
 // time, and nothing more came after that. before is what writtenIn returned at that time.
-func (s saver) saved(on rex.OpenSession, p project.Project, since claude.After, before written, began time.Time) error {
+func (s saver) saved(ctx context.Context, on rex.OpenSession, p project.Project, since claude.After, before written, began time.Time) error {
 	if now, ok := p.Renamed(); ok {
 		p = now
 	}
@@ -189,7 +192,7 @@ func (s saver) saved(on rex.OpenSession, p project.Project, since claude.After, 
 	if since.More {
 		return errors.New("it went on after the checkpoint")
 	}
-	prompt, err := s.prompt(on)
+	prompt, err := until(ctx, func() (claude.Prompt, error) { return s.prompt(on) })
 	if err != nil {
 		return err
 	}
@@ -245,8 +248,8 @@ var errLeft = errors.New("the session is not in it any more")
 
 // look returns a session as it is now. An error that comes with the sessions is about the records
 // of workers, and stops no save.
-func (s saver) look(was rex.OpenSession) (rex.OpenSession, error) {
-	found, err := s.find()
+func (s saver) look(ctx context.Context, was rex.OpenSession) (rex.OpenSession, error) {
+	found, err := until(ctx, s.find)
 	if err != nil && found == nil {
 		return rex.OpenSession{}, err
 	}
@@ -256,4 +259,25 @@ func (s saver) look(was rex.OpenSession) (rex.OpenSession, error) {
 		}
 	}
 	return rex.OpenSession{}, errLeft
+}
+
+// until returns what a function that only reads returns, or the error of the context when that ends
+// first. The function goes on then, and nobody hears of its outcome.
+func until[T any](ctx context.Context, read func() (T, error)) (T, error) {
+	type outcome struct {
+		found T
+		err   error
+	}
+	over := make(chan outcome, 1)
+	go func() {
+		found, err := read()
+		over <- outcome{found, err}
+	}()
+	select {
+	case is := <-over:
+		return is.found, is.err
+	case <-ctx.Done():
+		var none T
+		return none, ctx.Err()
+	}
 }

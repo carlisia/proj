@@ -60,6 +60,7 @@ type (
 		asked   *closing
 		unsent  string
 		isRead  bool
+		isAway  bool // whether another program has the keys, so that CloseTab refuses
 		checked bool // whether Options.Unsaved was asked
 		unsaved bool
 		err     error
@@ -153,6 +154,7 @@ func (m model) unsavedOf(asked *closing) tea.Cmd {
 		if unsent != nil {
 			text, err := unsent(s.open)
 			msg.unsent, msg.isRead = text, err == nil
+			msg.isAway = s.open.PID > 0 && errors.Is(err, rex.ErrAway)
 		}
 		if unsaved != nil {
 			msg.checked = true
@@ -182,9 +184,15 @@ func (s session) takesNothing() string {
 	return ""
 }
 
-// unsaved puts what is not saved in the question that it was looked up for.
+// unsaved puts what is not saved in the question that it was looked up for. The question goes where the
+// tab cannot close.
 func (m *model) unsaved(msg unsavedMsg) {
 	if m.aimed.tab != msg.asked {
+		return
+	}
+	if msg.isAway {
+		m.aimed = aim{}
+		m.report("", fmt.Errorf("the %s of %s was not closed: %w", msg.asked.was.place(), msg.asked.name, rex.ErrAway))
 		return
 	}
 	now := *msg.asked
@@ -417,8 +425,15 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 		return "the " + what + " of " + name + " stays open", false, nil
 	}
 	resume, err := shut(was.open)
-	if err != nil && !errors.Is(err, rex.ErrClosed) && isGone(was, find, unsent) {
-		err = nil // Rex closed it, and did not say so in time
+	refused := errors.Is(err, rex.ErrAway) || errors.Is(err, rex.ErrMoved) || errors.Is(err, rex.ErrJoined)
+	if err != nil && !errors.Is(err, rex.ErrClosed) && !refused {
+		gone, known := isGone(was, find, unsent)
+		if !known {
+			return "", false, fmt.Errorf("it is not known whether the %s of %s closed: %w", what, name, err)
+		}
+		if gone {
+			err = nil // Rex closed it, and did not say so in time
+		}
 	}
 	switch {
 	case errors.Is(err, rex.ErrClosed):
@@ -440,22 +455,20 @@ func closeTab(ctx context.Context, asked closing, find func() lookedUp, unsent f
 
 // isGone reports whether the pane of a session is there no more, once closing it failed. It takes both
 // signs: a look does not have a pane that Claude Code has left, and Rex does not find one that went to
-// another Rex session where it was.
-func isGone(was session, find func() lookedUp, unsent func(rex.OpenSession) (string, error)) bool {
-	if unsent == nil {
-		return false
-	}
+// another Rex session where it was. known is false when neither can tell.
+func isGone(was session, find func() lookedUp, unsent func(rex.OpenSession) (string, error)) (gone, known bool) {
 	found := find()
-	if found.err != nil {
-		return false
-	}
 	for _, open := range found.sessions {
 		if open.Pane == was.pane {
-			return false
+			return false, true
 		}
 	}
+	if found.err != nil || unsent == nil {
+		return false, false
+	}
 	_, err := unsent(was.open)
-	return errors.Is(err, rex.ErrClosed)
+	gone = errors.Is(err, rex.ErrClosed)
+	return gone, gone || err == nil || errors.Is(err, rex.ErrAway)
 }
 
 // closed takes the row of a tab that closed off the board, without waiting for the next look. A

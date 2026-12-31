@@ -108,7 +108,8 @@ type Options struct {
 
 	// Late gets what Open, Create or CloseTab returned that the board did not show, as it closed first.
 	// Run calls it before it returns, one call at a time, and waits for what is under way for
-	// callsEnd at most: an error then says that there was no answer.
+	// callsEnd at most: an error then says that there was no answer. Where that takes longer than
+	// callsSlow, Late gets a line first that says what Run waits for.
 	Late func(text string, err error)
 
 	// Hide hides the floating pane that the board is in, while the board goes on. It is nil for
