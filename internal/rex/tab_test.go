@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -312,22 +313,23 @@ func TestTypeOnAServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const message = "/proj work/26"
 	for _, tt := range []struct {
 		odd, shell    string // the shell is what the stand-in is started from
+		message       string // "/proj work/26" when it is empty
 		says          string // the error
 		heard, prompt string
 	}{
-		{odd: "nothing", heard: message},
-		{odd: "suggests", heard: message},
-		{odd: "nothing", shell: `"$@" || exec sh`, heard: message},
+		{odd: "nothing", heard: "/proj work/26"},
+		{odd: "suggests", heard: "/proj work/26"},
+		{odd: "nothing", shell: `"$@" || exec sh`, heard: "/proj work/26"},
+		{odd: "nothing", message: "/proj work\rmore/26", says: "a character that is a key"},
 		{odd: "half-written", says: "its prompt has text in it", prompt: "runthe"},
 		{odd: "chooses", says: "its prompt cannot be read"},
 		{odd: "deaf", says: "does not show what was typed"},
 		{odd: "is typed in", says: "something else was typed", prompt: "me:"},
 		{odd: "is typed in after", says: "look whether some of", prompt: "/projwork/26andme"},
 	} {
-		t.Run(tt.odd+tt.shell, func(t *testing.T) {
+		t.Run(tt.odd+tt.shell+tt.message, func(t *testing.T) {
 			sent := filepath.Join(t.TempDir(), "sent")
 			command := []string{"/usr/bin/env", asClaude + "=" + tt.odd, heard + "=" + sent, self}
 			if tt.shell != "" {
@@ -341,6 +343,7 @@ func TestTypeOnAServer(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
+			message := cmp.Or(tt.message, "/proj work/26")
 			err = Type(p, message)
 			if tt.says == "" && err != nil || tt.says != "" && (err == nil || !strings.Contains(err.Error(), tt.says)) {
 				t.Errorf("typing says %v, want %q", err, tt.says)
@@ -355,7 +358,7 @@ func TestTypeOnAServer(t *testing.T) {
 			if err := CloseTab(p); err != nil {
 				t.Error(err)
 			}
-			if err := Type(p, message); !errors.Is(err, ErrClosed) {
+			if err := Type(p, "/proj 26"); !errors.Is(err, ErrClosed) {
 				t.Errorf("typing in a pane that is gone: %v", err)
 			}
 		})
@@ -365,7 +368,7 @@ func TestTypeOnAServer(t *testing.T) {
 	sent := filepath.Join(t.TempDir(), "sent")
 	p := lookFor(t, newTab(t, "one", "/usr/bin/env", asClaude+"=nothing", heard+"="+sent, self), func(p OpenSession) bool { return p.PID > 0 })
 	p.PID = os.Getpid()
-	if err := Type(p, message); !errors.Is(err, errAway) {
+	if err := Type(p, "/proj 26"); !errors.Is(err, errAway) {
 		t.Errorf("typing where another program has the keys: %v", err)
 	}
 	if got, _ := os.ReadFile(sent); len(got) != 0 {

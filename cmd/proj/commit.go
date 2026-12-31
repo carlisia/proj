@@ -231,6 +231,8 @@ func committedIn(repo string, c claude.Commit) bool {
 		endsWhole(cmd)
 		// A git command that runs the board can name its own repository, which -C does not undo.
 		cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_DIR=") })
+		// A repository can name a program for git to get what it lacks. This only reads what is there.
+		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
 		subjects, err := cmd.Output()
 		if err != nil {
 			continue

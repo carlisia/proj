@@ -31,6 +31,11 @@ func TestSessionDir(t *testing.T) {
 	if _, err := SessionDir("missing"); !errors.Is(err, ErrNoTranscript) {
 		t.Errorf("missing: err = %v", err)
 	}
+	for _, none := range []string{"", ".", "../-src-github-com-me-app/moved", "a;b/../moved", "a\nb", "-x", "--x=/../moved", "$(x) " + strings.Repeat("x", 300)} {
+		if _, err := SessionDir(none); !errors.Is(err, ErrNoTranscript) {
+			t.Errorf("%q is no ID of a session: err = %v", none, err)
+		}
+	}
 }
 
 func TestSessionDirBeforeTheFirstTranscript(t *testing.T) {

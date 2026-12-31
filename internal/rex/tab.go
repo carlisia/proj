@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/carlisia/rex-proj/internal/claude"
@@ -191,7 +192,12 @@ var typeLimit = 3 * time.Second
 // It types only in an empty prompt that takes text, and presses enter only once the prompt has
 // that text and nothing else. Else it takes back what it typed, where it can see that, and
 // returns why.
+//
+// A message with a control character is not typed: that is a key, which could send a part of it.
 func Type(p OpenSession, message string) error {
+	if strings.ContainsFunc(message, unicode.IsControl) {
+		return errors.New("what is to be typed there has a character that is a key")
+	}
 	err := talking(func(t *talk) error {
 		if err := t.call("session.attach", in(p.RexSession, map[string]any{}), nil); err != nil {
 			return err

@@ -4,10 +4,13 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/carlisia/rex-proj/internal/claude"
 )
 
 // helpWidth is how many columns the help takes at most, which is what a terminal has at first.
@@ -21,6 +24,8 @@ func main() {
 		SilenceUsage: true,
 	}
 	root.Version = version()
+	root.SetOut(plainText{os.Stdout})
+	root.SetErr(plainText{os.Stderr})
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
@@ -48,6 +53,20 @@ func main() {
 	if root.Execute() != nil {
 		os.Exit(1)
 	}
+}
+
+// plainText writes what a command says without anything that a terminal obeys but the ends of lines and
+// tabs. The name of a folder, a README.md and the error of another program can each have such.
+type plainText struct{ to io.Writer }
+
+func (p plainText) Write(said []byte) (int, error) {
+	_, err := io.WriteString(p.to, strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && claude.Shown(string(r)) == "" {
+			return -1
+		}
+		return r
+	}, string(said)))
+	return len(said), err
 }
 
 // group runs a command that does nothing but hold others, such as "proj worker": it shows the

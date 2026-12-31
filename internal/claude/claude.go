@@ -19,6 +19,10 @@ import (
 // cannot be resumed.
 var ErrNoTranscript = errors.New("no transcript for this session")
 
+// sessionID matches what the ID of a session is made of. A README.md or Rex can name anything as one,
+// and an ID goes into a path, into the arguments of a program and into a command that the user copies.
+var sessionID = regexp.MustCompile(`^\w[\w-]*$`)
+
 var nonAlphanumeric = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 // SessionDir returns the directory a session was started in, which is where Claude Code
@@ -57,6 +61,9 @@ func stateFile() (string, error) {
 }
 
 func transcript(session string) (string, error) {
+	if !sessionID.MatchString(session) {
+		return "", ErrNoTranscript
+	}
 	config, err := ConfigDir()
 	if err != nil {
 		return "", err

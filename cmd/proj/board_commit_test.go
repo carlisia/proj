@@ -55,6 +55,31 @@ func brokenGit(t *testing.T, script string) {
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 }
 
+// To ask about a commit is to read a repository. Nothing that its settings name is started for it, also
+// where they say how to get what is missing there.
+func TestCommittedStartsNoProgramOfARepository(t *testing.T) {
+	repo := plainGit(t)
+	started := filepath.Join(t.TempDir(), "started")
+	program := filepath.Join(t.TempDir(), "program")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\n: >'"+started+"'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range [][2]string{
+		{"core.repositoryformatversion", "1"}, {"extensions.partialClone", "origin"}, {"remote.origin.promisor", "true"},
+		{"remote.origin.url", repo}, {"remote.origin.uploadpack", program}, {"mailmap.blob", strings.Repeat("1", 40)},
+	} {
+		gitIn(t, repo, "config", set[0], set[1])
+	}
+	commitIn(t, repo, "")
+	committedIn(repo, offered(repo, theOne))
+	if _, err := os.Stat(started); err == nil {
+		t.Error("the program that the repository names was started")
+	}
+	if !committedIn(repo, offered(repo, "docs: Write it down")) {
+		t.Error("a commit there is not seen")
+	}
+}
+
 func offered(dir, title string) claude.Commit {
 	return claude.Commit{Title: title, Dir: dir, At: time.Now().Add(-time.Minute)}
 }

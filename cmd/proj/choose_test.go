@@ -151,3 +151,23 @@ func TestQuotedIsOneWordInAShell(t *testing.T) {
 		}
 	}
 }
+
+// Whatever a folder in the workspace is called, no command says anything that a terminal obeys: not in
+// what it prints, not in its errors and not in what Tab offers.
+func TestCommandsSayPlainText(t *testing.T) {
+	w := newWorld(t)
+	const odd = "\x1b]0;t\a\u009b31m\u202e"
+	w.filed("work", "wo"+odd+"rk/P-003 a"+odd, "home/P-003 b")
+	for _, args := range [][]string{
+		{"open", "3"}, {"open", "a"}, {"categories"}, {"move", "3", "none"}, {"new", "--category", "none", "x"},
+		{"record", "a", "--session", "none"}, {"__complete", "open", ""}, {"__complete", "list", ""},
+	} {
+		said, _ := projCmd(t, args...).CombinedOutput()
+		if strings.ContainsAny(string(said), "\x1b\a\u009b\u202e") || !strings.Contains(string(said), "rk") {
+			t.Errorf("%q says %q", args, said)
+		}
+	}
+	if out, err := projCmd(t, "categories").Output(); err != nil || strings.Count(string(out), "\n") != 3+1 {
+		t.Errorf("the lines of a table: %q, %v", out, err)
+	}
+}
