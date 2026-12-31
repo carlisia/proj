@@ -30,6 +30,7 @@ const (
 // Options connects the board to the projects and to Rex.
 type Options struct {
 	// Load returns the projects. Those that come with an error are shown too.
+	// It waits for no download: a project that is in iCloud has Away, and a later call has the rest.
 	Load func() ([]project.Project, error)
 
 	// Categories returns the categories of the projects, in the order that the board goes
@@ -338,6 +339,9 @@ type model struct {
 	// next one of its kind succeeds.
 	loadError, sessionsError string
 
+	// cloud says what the last reading of the projects found to be in iCloud, or is empty.
+	cloud string
+
 	// hiding means that Options.Hide is under way.
 	hiding bool
 
@@ -627,7 +631,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case loadSessionsMsg:
 		return m, m.loadSessions()
 	case projectsMsg:
-		m.outcome(&m.loadError, msg.err)
+		folders, err := foldersAway(msg.err)
+		m.outcome(&m.loadError, err)
+		m.cloud = m.inCloud(msg.projects, folders)
 		if len(msg.said) > 0 {
 			said := make(map[string]time.Time, len(m.said)+len(msg.said))
 			maps.Copy(said, m.said)
@@ -636,7 +642,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		if msg.edits == m.edits && (msg.err == nil || msg.projects != nil) {
 			m.categories = msg.categories
-			m.place(msg.projects)
+			m.place(m.recalled(msg.projects))
 		}
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:

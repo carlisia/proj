@@ -98,6 +98,10 @@ type Project struct {
 
 	// Changed is when the project's README.md was last written. It is zero without one.
 	Changed time.Time
+
+	// Away is an InCloud for a project whose README.md is in iCloud and not on the disk. Nothing
+	// that it holds is known then. It is nil for any other project.
+	Away error
 }
 
 // Root returns the workspace, the folder that REXPROJ names, as an absolute path.
@@ -199,7 +203,7 @@ func Tallies(root string) ([]Tally, error) {
 // are in none. A link that cannot be followed is a category too, since its disk can be away, unless
 // it has the name of a file.
 func categories(root string) (names []string, loose bool, err error) {
-	entries, err := os.ReadDir(root)
+	entries, err := readDir(root)
 	for _, e := range entries {
 		switch {
 		case !isCategory(e.Name()) && !numberPattern.MatchString(e.Name()), !isDir(root, e):
@@ -427,7 +431,7 @@ func highestNumber(root string) (int, error) {
 	for range maxTries {
 		before := changed(root)
 		for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
-			entries, err := os.ReadDir(parent)
+			entries, err := readDir(parent)
 			if errors.Is(err, fs.ErrNotExist) && parent != root {
 				if _, err := os.Lstat(parent); err == nil {
 					return 0, fmt.Errorf("%s is a link to a folder that is not there, so its numbers are not known", parent)
@@ -456,9 +460,12 @@ var afterReading = func(dir string) {}
 
 // Current returns the projects in root and in its categories, without the inactive ones. The
 // error names what cannot be read, and the projects that can be are returned all the same.
+// One whose README.md is in iCloud is among them, and in no error: it has Away.
 func Current(root string) ([]Project, error) {
 	// The inactive projects can be on a disk that is seldom connected, and none of them is missed.
-	places := slices.DeleteFunc(homes(root), func(home folder) bool { return home.inactive && away(home.dir) != nil })
+	places := slices.DeleteFunc(homes(root), func(home folder) bool {
+		return home.inactive && (away(home.dir) != nil || Cloud.Missing(home.dir))
+	})
 	all, err := foldersIn(root, places)
 	if err != nil && all == nil {
 		return nil, err
@@ -469,10 +476,12 @@ func Current(root string) ([]Project, error) {
 		if f.inactive {
 			continue
 		}
-		if p, err := f.load(); err != nil {
-			unreadable = append(unreadable, err)
-		} else {
+		if p, err := f.load(); err == nil {
 			found = append(found, p)
+		} else if p = f.unread(err); p.Away != nil {
+			found = append(found, p)
+		} else {
+			unreadable = append(unreadable, err)
 		}
 	}
 	return found, errors.Join(unreadable...)
@@ -488,11 +497,15 @@ func Current(root string) ([]Project, error) {
 // nothing of what the README.md holds: Load gives the error to whoever goes on to read it.
 func Find(root string, terms []string) ([]Project, error) {
 	all, err := folders(root)
+	all = slices.DeleteFunc(all, func(f folder) bool { return !matches(f.category, f.name(), terms) })
+	// Those that iCloud has are asked for side by side, so that one limit is enough for them all.
+	for _, f := range all {
+		if readme := filepath.Join(f.dir, readmeName); Cloud.Missing(readme) {
+			request(readme)
+		}
+	}
 	var found []Project
 	for _, f := range all {
-		if !matches(f.category, f.name(), terms) {
-			continue
-		}
 		found = append(found, f.found())
 	}
 	if len(terms) == 1 {
@@ -600,7 +613,7 @@ func (f folder) load() (Project, error) {
 	p.folder, _ = os.Stat(dir)
 	p.Rank = float64(number(p.Name))
 	readme := filepath.Join(dir, readmeName)
-	data, err := os.ReadFile(readme)
+	data, err := ReadNote(readme)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := cmp.Or(away(dir), away(readme)); err != nil {
 			return Project{}, err
@@ -919,7 +932,16 @@ func (f folder) name() string { return filepath.Base(f.dir) }
 func (f folder) found() Project {
 	p, err := f.load()
 	if err != nil {
-		return Project{Name: f.name(), Dir: f.dir, Category: f.category, Rank: float64(number(f.name()))}
+		return f.unread(err)
+	}
+	return p
+}
+
+// unread is the project of a folder whose README.md could not be read, with what the folder shows.
+func (f folder) unread(err error) Project {
+	p := Project{Name: f.name(), Dir: f.dir, Category: f.category, Rank: float64(number(f.name()))}
+	if away, is := errors.AsType[InCloud](err); is {
+		p.Away = away
 	}
 	return p
 }
@@ -946,7 +968,7 @@ func foldersIn(root string, places []folder) ([]folder, error) {
 	var all []folder
 	var unreadable []error
 	for _, home := range places {
-		entries, err := os.ReadDir(home.dir)
+		entries, err := readDir(home.dir)
 		if errors.Is(err, fs.ErrNotExist) && home.dir != root {
 			if err := away(home.dir); err != nil {
 				unreadable = append(unreadable, err)

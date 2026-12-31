@@ -169,6 +169,11 @@ func writeFields(path string, change func(lines []string, body string) []field) 
 
 // writeFieldsUnder is writeFields with the way to take the lock on the note's folder.
 func writeFieldsUnder(take func(dir string) (*os.File, error), path string, change func(lines []string, body string) []field) error {
+	// Before the lock, which nothing else should have to wait for as long as a download takes.
+	note := path
+	if err := onDisk(note); err != nil {
+		return err
+	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	} else if info, linked := os.Lstat(path); linked == nil && info.Mode()&fs.ModeSymlink != 0 {
@@ -185,7 +190,7 @@ func writeFieldsUnder(take func(dir string) (*os.File, error), path string, chan
 	defer held.Close()
 	for try := range flushTries + maxTries {
 		if done, err := tryWriteFields(path, change, try < flushTries); done || err != nil {
-			return err
+			return inCloud(note, err)
 		}
 	}
 	return fmt.Errorf("%s keeps changing; try again", path)
@@ -234,7 +239,10 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	if err := replaceFile(tmp, []byte(text), mode, flush); err != nil {
 		return false, err
 	}
-	now, err := os.ReadFile(path)
+	now, err := readFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
 	if errors.Is(err, fs.ErrNotExist) != missing || !bytes.Equal(now, data) {
 		return false, nil
 	}
@@ -256,6 +264,8 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	switch {
 	case errors.Is(swapped, fs.ErrNotExist):
 		return false, nil // somebody took the note away
+	case errors.Is(swapped, syscall.EDEADLK):
+		return false, swapped // iCloud did, and a rename would go over what it has
 	case swapped != nil:
 		// A disk that offers no swap takes the rename, which goes over such a save.
 		if err := os.Rename(tmp, path); err != nil {
@@ -268,6 +278,10 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 	// is in the file that was replaced, and goes back to the path for the next try.
 	awaitLate()
 	late, err := readFilled(was)
+	if err != nil && swapped == nil {
+		// What the replaced note holds by now is not known, so it goes back.
+		return false, errors.Join(err, swapBack(tmp, path, ours))
+	}
 	if err != nil || bytes.Equal(late, data) {
 		return err == nil, err
 	}
@@ -296,7 +310,7 @@ const fillTime = 100 * time.Millisecond
 // stays the same if one does.
 func readFilled(note *os.File) ([]byte, error) {
 	for end := time.Now().Add(fillTime); ; time.Sleep(fillTime / 20) {
-		text, err := io.ReadAll(io.NewSectionReader(note, 0, 1<<62))
+		text, err := readOpen(io.NewSectionReader(note, 0, 1<<62))
 		if err != nil || len(text) > 0 || time.Now().After(end) {
 			return text, err
 		}

@@ -191,6 +191,8 @@ func (m model) renderClosed(p project.Project, width int, picked bool) string {
 	room := inner - rowGap - min(lipgloss.Width(title), len("Tid"+cutMark))
 	note := "-"
 	switch {
+	case p.Away != nil:
+		note = "in iCloud"
 	case hasOddStatus(p):
 		note = ansi.Truncate(claude.Shown(p.Status), max(0, room), cutMark)
 	case p.Session != "":
@@ -221,7 +223,9 @@ func (m model) withClosedNote(name string, room int) string {
 		return name
 	}
 	is, does := noSession+", ", openKey+" starts one"
-	if p.Session != "" {
+	if p.Away != nil {
+		is, does = "", "still in iCloud"
+	} else if p.Session != "" {
 		is, does = "session closed, ", openKey+" resumes it"
 	} else if p.Checkpoint != "" {
 		is, does = "checkpoint only, ", openKey+" starts a session from it"

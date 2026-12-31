@@ -130,6 +130,9 @@ func (m model) footer(name string) string {
 		if m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   %s (%s)", m.filterInWords(), stateKey)
 		}
+		if m.cloud != "" {
+			note += keyGap + m.cloud
+		}
 		room := max(0, m.width-lipgloss.Width(note))
 		name = ansi.Truncate(m.withClosedNote(name+dim.Render(m.selectedIn()), room), room, cutMark)
 		lines = []string{name + dim.Render(note)}
@@ -401,7 +404,7 @@ const quietFooter = 2
 // those over it, but for a footer beside the detail that has nothing else to say.
 func (m model) footerHeight() int {
 	lines := len(m.footerLines())
-	if lines == 0 && !m.finding && m.view == sessionsView && m.detailWidth() > 0 {
+	if lines == 0 && !m.finding && m.cloud == "" && m.view == sessionsView && m.detailWidth() > 0 {
 		return quietFooter
 	}
 	return 3 + max(1, lines)

@@ -48,6 +48,8 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
+	project.WaitForCloud(false) // names are enough here
+	defer project.WaitForCloud(true)
 	var offers []string
 	if len(args) == 0 {
 		found, _ := project.Current(root)
@@ -116,6 +118,8 @@ func isFolder(path string) bool {
 // nothing returns the error for arguments that name no project here, which says how to go on.
 // Projects can match elsewhere, see find.
 func nothing(root string, args []string, elsewhere []project.Project) error {
+	project.WaitForCloud(false) // names are enough here
+	defer project.WaitForCloud(true)
 	if len(elsewhere) == 0 {
 		if all, err := project.Find(root, nil); err != nil {
 			return err
@@ -167,6 +171,7 @@ func matchToo(elsewhere []project.Project) string {
 
 // choose finds the project the arguments name, and asks when several match. An empty name, which
 // is what a script passes for a variable that is not set, would match every project, and is refused.
+// A project that is still in iCloud comes with the error that says so.
 func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
 	if len(args) == 1 && isPath(args[0]) {
 		if err := there(args[0]); err != nil {
@@ -199,7 +204,7 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 		if len(elsewhere) > 0 {
 			fmt.Fprintln(out, matchToo(elsewhere))
 		}
-		return found[0], nil
+		return found[0], found[0].Away
 	}
 
 	lines := bufio.NewReader(in)
@@ -216,7 +221,7 @@ func choose(in io.Reader, out io.Writer, args []string) (project.Project, error)
 		}
 		picked := pick(found, strings.Fields(line))
 		if len(picked) == 1 {
-			return picked[0], nil
+			return picked[0], picked[0].Away
 		}
 		question = "Answer with a number or a word from the title:"
 		if len(picked) > 1 {

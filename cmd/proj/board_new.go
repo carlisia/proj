@@ -32,6 +32,9 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Session == n.Session }); i >= 0 {
 		return none, "", fmt.Errorf("%s has this session already", all[i].FullName())
 	}
+	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Away != nil }); i >= 0 {
+		return none, "", fmt.Errorf("a project can have this session already: %w", all[i].Away)
+	}
 	cwd, err := claude.SessionDir(n.Session)
 	if errors.Is(err, claude.ErrNoTranscript) {
 		return none, "", fmt.Errorf("%w; Claude Code saves a session at its first message, so send it one and try again", err)

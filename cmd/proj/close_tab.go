@@ -218,7 +218,7 @@ func writtenIn(p project.Project) (written, error) {
 		return written{}, err
 	}
 	is := written{path: strings.TrimPrefix(now.Checkpoint, now.Dir)}
-	text, err := os.ReadFile(now.Checkpoint)
+	text, err := project.ReadNote(now.Checkpoint)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return written{}, err
 	}

@@ -55,6 +55,9 @@ func boardCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The board shows what is in iCloud as such, and looks again.
+			project.WaitForCloud(false)
+			defer project.WaitForCloud(true)
 
 			opts := board.Options{
 				Load:       func() ([]project.Project, error) { return project.Current(root) },
@@ -130,6 +133,7 @@ func boardCmd() *cobra.Command {
 				return late
 			}
 			watcher.Close()
+			project.WaitForCloud(true)
 			return open(cmd.OutOrStdout(), rex.OpenSessions, choice.Project, choice.Fresh)
 		},
 	}

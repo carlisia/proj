@@ -154,6 +154,8 @@ func describe(out io.Writer, root, dir string) {
 		checkpoint = rel
 	}
 	fmt.Fprintf(out, "%s: status %s, checkpoint %s\n", p.FullName(), p.Status, checkpoint)
+	project.WaitForCloud(false)
+	defer project.WaitForCloud(true)
 	all, err := project.Find(root, nil)
 	if err != nil {
 		return

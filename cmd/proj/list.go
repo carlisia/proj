@@ -28,7 +28,8 @@ func listCmd() *cobra.Command {
 			"about. What matches in another category than the board showed last comes after\n" +
 			"them, under IN ANOTHER CATEGORY: \"proj open\" needs its category too, as in\n" +
 			"work/26.\n\n" +
-			"STATUS is \"-\" for a project without one, or whose README.md cannot be read.\n\n" +
+			"STATUS is \"-\" for a project without one, or whose README.md cannot be read. It\n" +
+			"is \"in iCloud\" for one whose README.md did not arrive from there in time.\n\n" +
 			"With --paths there is one line for each project under PROJECT, with the full\n" +
 			"path of its folder and nothing else, for a program to read.",
 		Example: "  proj list\n" +
@@ -42,6 +43,10 @@ func listCmd() *cobra.Command {
 			root, err := project.Root()
 			if err != nil {
 				return err
+			}
+			if paths { // which no README.md says
+				project.WaitForCloud(false)
+				defer project.WaitForCloud(true)
 			}
 			found, elsewhere, err := matching(root, args, inactive)
 			if err != nil {
@@ -75,6 +80,12 @@ func listCmd() *cobra.Command {
 					fmt.Fprintln(notes, claude.Inert(matchToo(elsewhere)))
 				}
 				return nil
+			}
+			away := slices.DeleteFunc(slices.Concat(found, elsewhere), func(p project.Project) bool { return p.Away == nil })
+			if len(away) == 1 {
+				fmt.Fprintln(notes, "note:", claude.Inert(away[0].Away.Error()))
+			} else if len(away) > 1 {
+				fmt.Fprintf(notes, "note: %d projects are still in iCloud: %s; check that this Mac is online, and try again\n", len(away), claude.Inert(someNames(away)))
 			}
 			return table(out, found, elsewhere)
 		},
@@ -170,6 +181,9 @@ func table(to io.Writer, found, elsewhere []project.Project) error {
 // standing is a project's status as text to show, which says so when the project is inactive.
 func standing(p project.Project) string {
 	status := claude.Shown(p.Status)
+	if p.Away != nil {
+		status = "in iCloud"
+	}
 	switch {
 	case !p.Inactive():
 		return cmp.Or(status, "-")
