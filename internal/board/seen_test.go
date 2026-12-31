@@ -385,3 +385,28 @@ func TestClearedCardStaysIdleWhereverTheUserIs(t *testing.T) {
 		t.Errorf("a board that starts later: %s, cleared %v", badge(later), later.looked["s1"].cleared)
 	}
 }
+
+// What a later version keeps in a record outlasts a board that does not know it: when the user sees the
+// session, and when they mark one again that they marked before.
+func TestUnknownFieldsOfTheSeenFileAreKept(t *testing.T) {
+	at := time.Now().Add(-time.Hour).UTC()
+	stamp := at.Format(time.RFC3339Nano)
+	file := filepath.Join(t.TempDir(), "seen.json")
+	text := `{"s1":{"since":"` + stamp + `","later":{"a":[1,2]}},"mark:s2":{"since":"` + stamp + `","seen":true,"later":"b"}}`
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, pick := clearBoard(t, Options{SeenFile: file})
+	m = update(m, sessionsMsg{sessions: map[string]rex.OpenSession{"s1": {State: "done", Since: at}, "s2": {State: "done", Since: at}}})
+	m = update(m, openedMsg{key: key(m.all[0])})
+	press(pick(m, "P-002 b"), clearKey)
+	all := seenRecords(t, file)
+	if !all["s1"].Seen || all["mark:s2"].Seen {
+		t.Errorf("the board noted nothing: %+v", all)
+	}
+	for id, want := range map[string]string{"s1": `{"later":{"a":[1,2]}}`, "mark:s2": `{"later":"b"}`} {
+		if got := all[id].unknown; got != want {
+			t.Errorf("%s has %q of a later version, want %q", id, got, want)
+		}
+	}
+}

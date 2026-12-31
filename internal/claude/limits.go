@@ -252,10 +252,10 @@ func look(ctx context.Context) (reason string, err error) {
 		return "", nil
 	case errors.Is(err, exec.ErrNotFound):
 		reason = "not installed"
+	case signedOut.Match(out): // also when it hangs after that
+		reason = "signed out"
 	case ctx.Err() != nil:
 		reason, err = "no answer", ctx.Err()
-	case signedOut.Match(out):
-		reason = "signed out"
 	case err == nil:
 		return "Claude Code gave no new limits", nil
 	case errors.As(err, new(*exec.ExitError)):

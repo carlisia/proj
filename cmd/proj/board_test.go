@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -204,7 +205,7 @@ func TestCommitted(t *testing.T) {
 			Dir: filepath.Join(repo, "worktrees", "gone"), At: offered}, true},
 		"no time": {claude.Commit{Title: "fix: The old one", Dir: repo}, false},
 	} {
-		if got := committedBy(committedIn, tt.commit); got != tt.want {
+		if got := committedBy(tellsOf(committedIn), tt.commit); got != tt.want {
 			t.Errorf("%s: got %v", name, got)
 		}
 	}
@@ -214,7 +215,7 @@ func TestCommitted(t *testing.T) {
 func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
 	repo := plainGit(t)
 	asked := 0
-	k := &commits{ask: func(repo string, c claude.Commit) bool { asked++; return committedIn(repo, c) }}
+	k := &commits{ask: func(repo string, c claude.Commit) (bool, error) { asked++; return committedIn(repo, c) }}
 	offered := claude.Commit{Title: "fix: The one", Dir: repo, At: time.Now().Add(-time.Minute)}
 	for range 3 {
 		if k.committed(offered) {
@@ -250,6 +251,76 @@ func TestCommitsAsksGitWhenHistoryMoved(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Errorf("git was asked %d times of 2 where there is no log to go by", asked)
+	}
+}
+
+// An offer that is newer than all that happened in a repository was not taken there yet. Git is
+// asked about it once that answer is old, and once something happens.
+func TestCommitsKnowsAnOfferNewerThanTheHistory(t *testing.T) {
+	repo := plainGit(t)
+	asked := 0
+	k := &commits{ask: func(repo string, c claude.Commit) (bool, error) { asked++; return committedIn(repo, c) }}
+	before := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(repo, ".git", "logs", "HEAD"), before, before); err != nil {
+		t.Fatal(err)
+	}
+	offered := claude.Commit{Title: "fix: The one", Dir: repo, At: time.Now().Add(-time.Minute)}
+	for range 3 {
+		if k.committed(offered) {
+			t.Fatal("committed before the commit")
+		}
+	}
+	if asked != 0 {
+		t.Errorf("git was asked %d times about a repository where nothing happened since the offer", asked)
+	}
+	for about, last := range k.known {
+		last.when = last.when.Add(-keepAnswer)
+		k.known[about] = last
+	}
+	if k.committed(offered) || asked != 1 {
+		t.Errorf("git was asked %d times once the answer was old", asked)
+	}
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "fix: The one")
+	if !k.committed(offered) || asked != 2 {
+		t.Errorf("not committed after the commit, with git asked %d times", asked)
+	}
+}
+
+// A disk that keeps the time of a file to the second alone has a commit of the same second before
+// the offer. Git is asked then.
+func TestCommitsAsksGitWithinTheSecondOfTheOffer(t *testing.T) {
+	repo := plainGit(t)
+	second := time.Now().Add(-time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Join(repo, ".git", "logs", "HEAD"), second, second); err != nil {
+		t.Fatal(err)
+	}
+	k := &commits{ask: func(string, claude.Commit) (bool, error) { return true, nil }}
+	if !k.committed(claude.Commit{Title: "fix: The one", Dir: repo, At: second.Add(time.Second / 2)}) {
+		t.Error("git is not asked")
+	}
+}
+
+// Where git gives no answer, none is kept: it is asked again at the next look, and not only once the
+// history moves or a minute is over.
+func TestCommitsKeepsNoAnswerThatGitDidNotGive(t *testing.T) {
+	repo := plainGit(t)
+	asked := 0
+	k := &commits{ask: func(string, claude.Commit) (bool, error) {
+		if asked++; asked == 1 {
+			return false, context.DeadlineExceeded
+		}
+		return true, nil
+	}}
+	offered := claude.Commit{Title: "fix: The one", Dir: repo, At: time.Now().Add(-time.Minute)}
+	if k.committed(offered) {
+		t.Error("committed, though git did not say so")
+	}
+	if !k.committed(offered) || asked != 2 {
+		t.Errorf("not committed once git says so, and it was asked %d times", asked)
+	}
+	brokenGit := t.TempDir()
+	if _, err := committedIn(brokenGit, offered); err == nil {
+		t.Error("git answers about a folder without a repository")
 	}
 }
 
@@ -300,11 +371,11 @@ func TestCommittedInByTheTitleOffered(t *testing.T) {
 	if offered.Title != title || !slices.Contains(offered.Worked, repo) {
 		t.Fatalf("the offer is read as %+v", offered)
 	}
-	if committedBy(committedIn, offered) {
+	if committedBy(tellsOf(committedIn), offered) {
 		t.Fatal("committed before the commit")
 	}
 	git("commit", "-q", "--allow-empty", "-m", title)
-	if !committedBy(committedIn, offered) {
+	if !committedBy(tellsOf(committedIn), offered) {
 		t.Errorf("the commit %q is not seen to take the offer %q", title, offered.Title)
 	}
 }
@@ -730,5 +801,13 @@ func TestBoardWaitsBrieflyForTheStore(t *testing.T) {
 	workers, err := store.List()
 	if err != nil || len(workers) != 2 || workers[0].Parent.Session != "s2" || workers[1].Parent.Session != "s2" {
 		t.Errorf("on record after the next look: %+v, %v", workers, err)
+	}
+}
+
+// tellsOf is an answer about a repository, for a test that does not tell no from no answer.
+func tellsOf(ask func(string, claude.Commit) (bool, error)) func(string, claude.Commit) bool {
+	return func(repo string, c claude.Commit) bool {
+		made, _ := ask(repo, c)
+		return made
 	}
 }

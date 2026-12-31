@@ -71,12 +71,12 @@ func TestCommittedStartsNoProgramOfARepository(t *testing.T) {
 		gitIn(t, repo, "config", set[0], set[1])
 	}
 	commitIn(t, repo, "")
-	committedIn(repo, offered(repo, theOne))
+	_, _ = committedIn(repo, offered(repo, theOne))
 	if _, err := os.Stat(started); err == nil {
 		t.Error("the program that the repository names was started")
 	}
-	if !committedIn(repo, offered(repo, "docs: Write it down")) {
-		t.Error("a commit there is not seen")
+	if made, err := committedIn(repo, offered(repo, "docs: Write it down")); !made {
+		t.Errorf("a commit there is not seen: %v", err)
 	}
 }
 
@@ -239,15 +239,15 @@ func TestOffersAreAskedAboutSideBySide(t *testing.T) {
 	const offers = 10
 	var asked atomic.Int32
 	all := make(chan struct{})
-	k := &commits{ask: func(string, claude.Commit) bool {
+	k := &commits{ask: func(string, claude.Commit) (bool, error) {
 		if asked.Add(1) == offers {
 			close(all)
 		}
 		select {
 		case <-all:
-			return true
+			return true, nil
 		case <-time.After(gitLimit / 2):
-			return false
+			return false, nil
 		}
 	}}
 	go k.committed(offered(away, theOne))
@@ -280,8 +280,8 @@ func TestAnswersAreKeptForManyOffers(t *testing.T) {
 		repos = append(repos, repo)
 	}
 	asked := 0
-	k := &commits{ask: func(string, claude.Commit) bool { asked++; return false }}
-	at := time.Now()
+	k := &commits{ask: func(string, claude.Commit) (bool, error) { asked++; return false, nil }}
+	at := time.Now().Add(-time.Minute) // before the histories, so that git is asked
 	for range 3 {
 		for n := range 10 {
 			k.committed(claude.Commit{Title: fmt.Sprint("fix: ", n), Dir: repos[0], Worked: repos, At: at})

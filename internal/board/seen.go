@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,43 @@ type lastTurn struct {
 	// ClearedAt is when the user did that, or in a record after markRecord when they marked the
 	// session. It is zero in a record of a board that does not keep it.
 	ClearedAt time.Time `json:"cleared_at,omitzero"`
+
+	unknown string // the fields of the record that this version does not know, as JSON, or empty
+}
+
+// knownTurn is a lastTurn without its methods, for the fields that this version knows.
+type knownTurn lastTurn
+
+func (t *lastTurn) UnmarshalJSON(record []byte) error {
+	var turn knownTurn
+	var fields, known map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(record, &turn), json.Unmarshal(record, &fields)); err != nil {
+		return err
+	}
+	*t = lastTurn(turn)
+	data, err := json.Marshal(turn)
+	if err := errors.Join(err, json.Unmarshal(data, &known)); err != nil {
+		return err
+	}
+	maps.DeleteFunc(fields, func(name string, _ json.RawMessage) bool { return known[name] != nil })
+	if len(fields) == 0 {
+		return nil
+	}
+	data, err = json.Marshal(fields)
+	t.unknown = string(data)
+	return err
+}
+
+func (t lastTurn) MarshalJSON() ([]byte, error) {
+	record, err := json.Marshal(knownTurn(t))
+	if err != nil || t.unknown == "" {
+		return record, err
+	}
+	var fields map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal([]byte(t.unknown), &fields), json.Unmarshal(record, &fields)); err != nil {
+		return nil, err
+	}
+	return json.Marshal(fields)
 }
 
 // clearedAt is ClearedAt, or zero for a time to come: that is from a clock which was ahead, and says
@@ -282,7 +320,7 @@ func (s *seen) look(sessions map[string]session) {
 			if late(was) {
 				continue
 			}
-			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active || read, ClearedAt: was.ClearedAt}
+			now := lastTurn{Since: one.since, Left: was.Left || !one.active, Seen: was.Seen || was.Left && one.active || read, ClearedAt: was.ClearedAt, unknown: was.unknown}
 			if at != id {
 				now.Since = was.Since
 			}
@@ -339,8 +377,11 @@ func clearOffer(all map[string]lastTurn, one *session, late func(lastTurn) bool)
 		}
 		if !one.did.Asks {
 			// Whoever cleared the commit has read the offer, which counts once it is made.
-			if last := all[one.id]; !last.Seen || !last.Since.Equal(one.since) {
+			if last := all[one.id]; !last.Since.Equal(one.since) {
 				all[one.id] = lastTurn{Since: one.since, Seen: true}
+				changed = true
+			} else if !last.Seen {
+				all[one.id] = lastTurn{Since: one.since, Seen: true, unknown: last.unknown}
 				changed = true
 			}
 			one.state, one.cleared = stateIdle, true
@@ -402,6 +443,7 @@ func (s *seen) mark(what session, read bool) {
 		if !all[markRecord+what.id].clearedAt().Before(now.ClearedAt) {
 			return false
 		}
+		now.unknown = all[markRecord+what.id].unknown
 		all[markRecord+what.id] = now
 		return true
 	})

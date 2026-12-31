@@ -77,13 +77,15 @@ func isMainFolder(repo string) bool {
 
 // commits answers committedBy for the same offers again and again. It asks git about a
 // repository when the history of what is checked out there has changed since its last answer,
-// and when that answer is older than keepAnswer, for what changes a branch from elsewhere.
+// and when that answer is older than keepAnswer, for what changes a branch from elsewhere. It
+// keeps no answer where git gave none.
 type commits struct {
 	mu    sync.Mutex // for known and out
 	known map[offer]answer
-	out   map[offer]*question                     // each under the folder of its session, as in made
-	made  sync.Map                                // the offers that were taken
-	ask   func(repo string, c claude.Commit) bool // committedIn when nil
+	out   map[offer]*question // each under the folder of its session, as in made
+	made  sync.Map            // the offers that were taken
+
+	ask func(repo string, c claude.Commit) (made bool, err error) // committedIn when nil
 }
 
 // question is one about an offer that waits for its answer.
@@ -168,21 +170,37 @@ func (k *commits) committedIn(repo string, c claude.Commit) bool {
 		moved.Size() == last.moved.Size() && moved.ModTime().Equal(last.moved.ModTime()) {
 		return last.made
 	}
+	// A log of HEAD from before the offer has no commit made since, so the first answer needs no
+	// git. The next one, after keepAnswer, is git's, for what changes a branch from elsewhere. Some
+	// disks keep the time of a file to the second alone.
+	if !known && moved != nil && moved.ModTime().Before(c.At.Truncate(time.Second)) {
+		k.keep(asked, answer{false, time.Now(), moved})
+		return false
+	}
 	ask := k.ask
 	if ask == nil {
 		ask = committedIn
 	}
-	made := ask(repo, c)
+	made, err := ask(repo, c)
+	if err != nil {
+		return false
+	}
+	k.keep(asked, answer{made, time.Now(), moved})
+	return made
+}
+
+// keep notes an answer, and drops the old ones where there are many. One that a look is about to renew
+// stays: without it, the next answer would be a first one.
+func (k *commits) keep(asked offer, is answer) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.known == nil {
 		k.known = map[offer]answer{}
 	}
 	if len(k.known) >= 256 {
-		maps.DeleteFunc(k.known, func(_ offer, old answer) bool { return time.Since(old.when) >= keepAnswer })
+		maps.DeleteFunc(k.known, func(_ offer, old answer) bool { return time.Since(old.when) >= 2*keepAnswer })
 	}
-	k.known[asked] = answer{made, time.Now(), moved}
-	return made
+	k.known[asked] = is
 }
 
 // gitFolder returns the folder where git keeps what is checked out in a repository, and is
@@ -218,10 +236,10 @@ func headLog(repo string) fs.FileInfo {
 	return info
 }
 
-// committedIn asks git about one repository, and is false when git cannot tell. A commit counts
+// committedIn asks git about one repository. The error is why git cannot tell. A commit counts
 // when what is checked out has it, and when it was made there since the offer, as git's log of
 // HEAD says: another branch can have it by now, or an amended commit its place.
-func committedIn(repo string, c claude.Commit) bool {
+func committedIn(repo string, c claude.Commit) (made bool, unknown error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
 	defer cancel()
 	title := claude.Plain(c.Title)
@@ -235,6 +253,7 @@ func committedIn(repo string, c claude.Commit) bool {
 		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
 		subjects, err := cmd.Output()
 		if err != nil {
+			unknown = err
 			continue
 		}
 		for subject := range strings.Lines(string(subjects)) {
@@ -247,9 +266,9 @@ func committedIn(repo string, c claude.Commit) bool {
 				subject = title
 			}
 			if c.Title == claude.Untitled || claude.Plain(subject) == title {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, unknown
 }

@@ -214,6 +214,7 @@ func TestAFailedLookKeepsItsReason(t *testing.T) {
 		{"another error", "echo 'API Error: 503' >&2; exit 3\n", "Claude Code gave an error", true},
 		{"no new limits", "echo 'Total cost: $0.00'\n", "Claude Code gave no new limits", false},
 		{"a command that hangs", "sleep 90\n", "no answer", true},
+		{"signed out, and it hangs", "echo 'Not logged in · Please run /login'; sleep 90\n", "signed out", true},
 		{"no command", "", "not installed", true},
 	} {
 		t.Run(tt.what, func(t *testing.T) {
