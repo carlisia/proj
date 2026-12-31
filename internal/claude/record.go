@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -13,6 +14,13 @@ import (
 // recordMark starts what "proj record" prints once it has a session on record in a project, before
 // the ID of the session.
 const recordMark = "recorded session "
+
+// interruptMark starts the note that Claude Code leaves where the user interrupted a turn.
+const interruptMark = "[Request interrupted by user"
+
+// telling has what a line has one of when it changes an After: the type of what Claude says, who a
+// message of the user is from, a record and an interruption.
+var telling = [][]byte{[]byte(`"assistant"`), []byte(`"human"`), []byte(recordMark), []byte(interruptMark)}
 
 // After is what a transcript has from a time on. The zero value is nothing.
 type After struct {
@@ -91,7 +99,7 @@ func (l logged) interrupted() bool {
 		return false
 	}
 	for _, text := range textsOf(l.Message.Content) {
-		if strings.HasPrefix(text, "[Request interrupted by user") {
+		if strings.HasPrefix(text, interruptMark) {
 			return true
 		}
 	}
@@ -147,6 +155,10 @@ func WhatCameAfter(session string, at time.Time) (After, error) {
 func readAfter(lines []byte, session string, at time.Time) (after After, whole bool) {
 	ended := "" // the ID of the message that ended the turn of the record
 	for line := range bytes.Lines(lines) {
+		// Most of a transcript is what tools gave back, which takes long to decode.
+		if !slices.ContainsFunc(telling, func(word []byte) bool { return bytes.Contains(line, word) }) {
+			continue
+		}
 		var l logged
 		if json.Unmarshal(line, &l) != nil || l.Timestamp.IsZero() {
 			continue

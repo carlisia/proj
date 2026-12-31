@@ -64,23 +64,34 @@ func Inline(line string, refs Refs) []Run {
 	// A closing run of marks pairs with the nearest open one of its kind and length, and
 	// those that opened in between are plain text.
 	var open []int
+	waiting := map[string]int{} // how many of open there are, by their marks
 	for i, p := range pieces {
 		if p.mark == 0 {
 			continue
 		}
-		paired := false
-		for j := len(open) - 1; j >= 0 && p.closes && !paired; j-- {
-			if o := open[j]; pieces[o].mark == p.mark && len(pieces[o].text) == len(p.text) {
-				pieces[o].partner, pieces[i].partner = i, o
-				open, paired = open[:j], true
+		if p.closes && waiting[p.text] > 0 {
+			for pieces[i].partner < 0 {
+				o := open[len(open)-1]
+				open = open[:len(open)-1]
+				waiting[pieces[o].text]--
+				if pieces[o].text == p.text {
+					pieces[o].partner, pieces[i].partner = i, o
+				}
 			}
-		}
-		if !paired && p.opens {
+		} else if p.opens {
 			open = append(open, i)
+			waiting[p.text]++
 		}
 	}
 
 	var runs []Run
+	var text strings.Builder // of the last run, which has it once the run is whole
+	end := func() {
+		if len(runs) > 0 {
+			runs[len(runs)-1].Text = text.String()
+			text.Reset()
+		}
+	}
 	strong, emph, struck := 0, 0, 0
 	add := func(run Run) {
 		if !run.Break {
@@ -88,10 +99,12 @@ func Inline(line string, refs Refs) []Run {
 		}
 		if n := len(runs); n > 0 && !run.Code && !run.Break {
 			if last := runs[n-1]; last == (Run{last.Text, run.Strong, run.Emph, false, run.Struck, run.Link, false}) {
-				runs[n-1].Text += run.Text
+				text.WriteString(run.Text)
 				return
 			}
 		}
+		end()
+		text.WriteString(run.Text)
 		runs = append(runs, run)
 	}
 	for i, p := range pieces {
@@ -120,12 +133,14 @@ func Inline(line string, refs Refs) []Run {
 			strong += step
 		}
 	}
+	end()
 	return runs
 }
 
 // readPieces splits a line into its text, its code spans and links, and its runs of marks.
 func readPieces(line string, refs Refs) []piece {
 	var found []piece
+	alone := map[int]bool{} // the lengths of runs of backticks that have no partner from here on
 	var text strings.Builder
 	flush := func() {
 		if text.Len() > 0 {
@@ -170,11 +185,12 @@ func readPieces(line string, refs Refs) []piece {
 			text.WriteByte(line[i+1])
 			i += 2
 			continue
-		case c == '`':
+		case c == '`' && !alone[n]:
 			if span, size := spanOfCode(line[i:], n); size > 0 {
 				i += whole(size, Run{Text: span, Code: true})
 				continue
 			}
+			alone[n] = true
 		case c == '*' && n <= maxMarks || c == '_' && n == 1 || c == '~' && n == 2:
 			before, _ := utf8.DecodeLastRuneInString(line[:i])
 			after, _ := utf8.DecodeRuneInString(line[i+n:])

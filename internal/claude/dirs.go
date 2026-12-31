@@ -52,16 +52,19 @@ func (c content) dirs(cwd string) []string {
 	return dirs
 }
 
+// maxPath is how long a path can be on a Mac, in bytes and with the zero that ends it.
+const maxPath = 1024
+
 // appendDir adds a directory that something in cwd names, and nothing where the two together
-// are no whole path.
+// are no whole path, or one that is too long to be of any directory.
 func appendDir(dirs []string, dir, cwd string) []string {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(cwd, dir)
 	}
-	if !filepath.IsAbs(dir) {
+	if dir = filepath.Clean(dir); !filepath.IsAbs(dir) || len(dir) >= maxPath {
 		return dirs
 	}
-	return append(dirs, filepath.Clean(dir))
+	return append(dirs, dir)
 }
 
 // dirsIn lists the directories that a command in cwd goes to. A variable stands for the plain
@@ -70,6 +73,9 @@ func appendDir(dirs []string, dir, cwd string) []string {
 // variable that has a list or a value that is not known, a relative one after a cd to any of
 // those or to "-", and a relative one in quotes, where "cd" is most often a word.
 func dirsIn(command, cwd string) []string {
+	if !strings.Contains(command, "cd") && !strings.Contains(command, "-C") {
+		return nil // most commands go nowhere, which is much faster to see so
+	}
 	var dirs []string
 	values := map[string]string{}
 	home, err := os.UserHomeDir()

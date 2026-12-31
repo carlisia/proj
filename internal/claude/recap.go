@@ -139,19 +139,33 @@ func lineAt(f io.ReaderAt, at int64) []byte {
 // lastPart is how much of a text lastIndex searches at a time.
 const lastPart = 1 << 12
 
+// seldom has the bytes that a transcript has least of, the rarest first.
+const seldom = "zqjxkybwv"
+
 // lastIndex returns what bytes.LastIndex does, for a mark of up to 32 bytes. That function
 // compares a byte at a time, and bytes.Index as many as the processor can. So this one goes
-// back through a text in parts, and forward through each.
+// back through a text in parts, and forward through each. It looks for the mark from its rarest
+// byte on, since bytes.Index stops at each byte that is as the first, and quotes are everywhere.
 func lastIndex(text, mark []byte) int {
+	rare := 0
+	for i := range len(seldom) {
+		if at := bytes.IndexByte(mark, seldom[i]); at >= 0 {
+			rare = at
+			break
+		}
+	}
 	for end := len(text); end >= len(mark); {
 		start := max(0, end-lastPart)
 		last := -1
-		for from := start; ; from = last + 1 {
-			at := bytes.Index(text[from:end], mark)
+		for from := start + rare; ; from++ {
+			at := bytes.Index(text[from:end], mark[rare:])
 			if at < 0 {
 				break
 			}
-			last = from + at
+			from += at
+			if bytes.HasSuffix(text[start:from], mark[:rare]) {
+				last = from - rare
+			}
 		}
 		if last >= 0 || start == 0 {
 			return last

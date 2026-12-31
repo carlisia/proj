@@ -9,7 +9,7 @@ import (
 // lastIndex finds what bytes.LastIndex does, wherever the edges of its parts fall.
 func TestLastIndex(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
-	for _, mark := range [][]byte{markStart, sentMark, []byte("aab")} {
+	for _, mark := range [][]byte{markStart, sentMark, []byte(recordMark), []byte("aab")} {
 		for size := range 3 * len(mark) {
 			text := bytes.Repeat(mark, 3)[:size]
 			if got, want := lastIndex(text, mark), bytes.LastIndex(text, mark); got != want {

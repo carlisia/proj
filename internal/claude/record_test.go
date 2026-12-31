@@ -45,6 +45,10 @@ func TestAfter(t *testing.T) {
 		"a turn of its own":      {before + saved + says(14, "m3", "tool_use"), After{Sent: 1, Recorded: true, Readme: readme, More: true}},
 		"two of them":            {before + saved + says(14, "m3", "end_turn"), After{Sent: 1, Recorded: true, Readme: readme, Ended: true, More: true}},
 		"another message":        {before + saved + human(15, "and now?"), After{Sent: 2, Recorded: true, Readme: readme}},
+		"another message, with its parts in another order": {
+			before + saved + at(15, `"type": "user", "origin": {"from": "x", "kind": "human"}, "message": {"content": "and now?"}`),
+			After{Sent: 2, Recorded: true, Readme: readme},
+		},
 		"interrupted": {
 			before + human(10, "/proj 1") + at(11, `"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}`),
 			After{Sent: 1, Interrupted: true},

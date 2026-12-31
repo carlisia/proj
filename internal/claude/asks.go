@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,6 +14,10 @@ import (
 // lookBack is how many of a message's last lines can hold what it asks of the user. Claude
 // often closes with a line or two after its question.
 const lookBack = 4
+
+// maxAsides is how many asides within one another heard takes out of a line. More of them is no
+// text, and takes long to read.
+const maxAsides = 32
 
 var (
 	codeSpan    = regexp.MustCompile("`[^`]*`")
@@ -36,7 +39,7 @@ func heard(line string) string {
 	text := leading.ReplaceAllString(printable(line), "")
 	text = codeSpan.ReplaceAllString(link.ReplaceAllString(text, "$1"), "")
 	text = strings.ReplaceAll(text, "**", "")
-	for {
+	for range maxAsides {
 		without := slanted.ReplaceAllString(bracketed.ReplaceAllString(text, ""), "$1$2")
 		without = emptied.ReplaceAllString(without, "$1$2")
 		if without == text {
@@ -50,27 +53,49 @@ func heard(line string) string {
 // gist picks one line out of a message: the one that asks of the user, or else its first line.
 // A line of a fenced block counts only in a message that has no other.
 func gist(message string) (line string, asks bool) {
-	var lines, read []string
-	block := ""
 	whole := slices.Collect(strings.Lines(message))
-	for i, at := range Fences(whole) {
-		if at == Inside {
-			block = cmp.Or(block, printable(whole[i]))
-		} else if text := Plain(whole[i]); at == Outside && text != "" {
+	fences := Fences(whole)
+	// The last lines can ask, and of the others only the first counts.
+	var lines, read []string
+	for i := len(whole) - 1; i >= 0 && len(lines) < lookBack; i-- {
+		if fences[i] != Outside {
+			continue
+		}
+		if text := Plain(whole[i]); text != "" {
 			lines, read = append(lines, text), append(read, heard(whole[i]))
 		}
 	}
 	if len(lines) == 0 {
-		return block, false
+		return firstLine(whole, fences, Inside), false
 	}
+	slices.Reverse(lines)
+	slices.Reverse(read)
 	at, leads := request(read)
 	switch {
 	case at < 0:
-		return lines[0], false
+		return firstLine(whole, fences, Outside), false
 	case leads && at+1 < len(lines):
 		return lines[at] + " " + lines[at+1], true
 	}
 	return lines[at], true
+}
+
+// firstLine returns the first line with text of those that stand to the fenced blocks in one way,
+// without the Markdown that a line outside them has.
+func firstLine(lines []string, fences []Fenced, at Fenced) string {
+	read := Plain
+	if at == Inside {
+		read = printable
+	}
+	for i, line := range lines {
+		if fences[i] != at {
+			continue
+		}
+		if text := read(line); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // request finds what the last lines of a message ask of the user. It returns the index of
