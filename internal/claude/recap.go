@@ -58,12 +58,17 @@ var (
 type recap struct{ goal, next string }
 
 // searched is how far a transcript was searched: up to a byte that starts a line, with the
-// newest recap before it, and when the user sent the latest message before it. The zero value
-// is a transcript not searched at all.
+// newest recap before it, and when the user sent the latest message before it. It has the last
+// message of Claude too, as Activity does. The zero value is a transcript not searched at all.
 type searched struct {
 	to     int64
 	newest recap
 	sent   time.Time
+
+	text    string
+	saidAt  time.Time
+	said    []string
+	earlier int
 }
 
 // searchBlock is how much of a transcript searchBack reads at a time, and lineBlock how much

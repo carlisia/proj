@@ -225,8 +225,9 @@ func (r *Reader) Activity(session string) Activity {
 // can be of any size. So a transcript whose end holds no recap is searched for one, and
 // only once: before is what an earlier read found, and what the transcript has grown by
 // since is all that is searched. The latest message of the user is searched for in the same
-// way. What this read found goes with what Claude did, and read is false when the
-// transcript cannot be read.
+// way, and so is what Claude said last, which can be as far back while a session works. What
+// this read found goes with what Claude did, and read is false when the transcript cannot be
+// read.
 func readActivity(path string, size int64, before searched) (activity Activity, now searched, read bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -250,7 +251,10 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 		}
 		reached := false
 		activity, now.newest, reached = parse(tail)
-		if start > 0 && (activity.Text == "" || !reached && length < maxTail) {
+		// A message from before the last read is known already. It is not the last step, so it asks
+		// and offers nothing, only where there is a step since.
+		known := start <= before.to && len(activity.Steps) > 0
+		if start > 0 && (activity.Text == "" && !known || !reached && length < maxTail) {
 			continue
 		}
 		if now.newest == (recap{}) {
@@ -264,6 +268,10 @@ func readActivity(path string, size int64, before searched) (activity Activity, 
 			now.sent = before.sent
 		}
 		activity.Sent = now.sent
+		if activity.Text == "" {
+			activity.Text, activity.SaidAt, activity.Said, activity.Earlier = before.text, before.saidAt, before.said, before.earlier
+		}
+		now.text, now.saidAt, now.said, now.earlier = activity.Text, activity.SaidAt, activity.Said, activity.Earlier
 		activity.Title = lastTitle(tail)
 		return activity, now, true
 	}
