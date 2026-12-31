@@ -165,28 +165,6 @@ func TestTheMessageKeepsItsRows(t *testing.T) {
 	}
 }
 
-// The message has saidRows before an empty row parts two workers that take two rows each.
-func TestTheMessageComesBeforeTheRowsBetweenWorkers(t *testing.T) {
-	workers := idleWorkers(3)
-	for i := range workers {
-		workers[i].Note = strings.Repeat("page ", 25) + "9"
-	}
-	m := crewBoard(t, workers, 60)
-	parted := map[bool]bool{}
-	for height := 30; height <= 41; height++ {
-		detail := detailLines(m, m.detailWidth()-ruleWidth, height)
-		got := under(detail, workersLabel)
-		apart := slices.Contains(got, "")
-		parted[apart] = true
-		if said, _ := saidText(t, detail); len(said) < min(saidRows, height-23) || apart && (len(got) != 9 || len(said) < saidRows) {
-			t.Errorf("in %d rows the message has %d under %q", height, len(said), got)
-		}
-	}
-	if len(parted) != 2 {
-		t.Errorf("the empty rows are there, or not: %v, want both", parted)
-	}
-}
-
 // An idle worker never takes the row of one that works or waits: in a detail of any height those are
 // named as they are with the idle ones hidden.
 func TestAnIdleWorkerTakesNoRowOfTheOthers(t *testing.T) {

@@ -519,9 +519,8 @@ func (m model) workerCount(s session) []span {
 // first row, where a shell command has shellNote.
 //
 // It takes no more rows than most. Each worker has one before any has a second for its note,
-// and where not every worker has one, the last row says how many are left out. Where any worker has
-// a second row, an empty one parts every two workers, if there is room for all of those. One that
-// is idle takes no row from the others: where they just fit, it is in the count alone.
+// and where not every worker has one, the last row says how many are left out. One that is idle takes
+// no row from the others: where they just fit, it is in the count alone.
 func (m model) workerDetail(s session, width, most int) [][]span {
 	if most <= 0 {
 		return nil
@@ -563,7 +562,6 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		return rows
 	}
-	starts, wrapped := []int(nil), false // the first row of each worker, and whether any has a second
 	for i, worker := range workers {
 		rest, left := len(workers)-i, most-len(lines)
 		if left == 0 {
@@ -589,14 +587,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		// The workers under this one have a row each before it has a second.
 		rows := min(maxWorkerRows, max(1, left-rest+1))
 		mark := span{badge.mark, normal.Foreground(m.strong(badge.hue))}
-		of := led(mark, times[i], models[i], capped(wrapSpans(spans, text), rows, text))
-		starts, wrapped = append(starts, len(lines)), wrapped || len(of) > 1
-		lines = append(lines, of...)
-	}
-	if wrapped && len(lines)+len(starts)-1 <= most {
-		for _, at := range slices.Backward(starts[1:]) {
-			lines = slices.Insert(lines, at, nil)
-		}
+		lines = append(lines, led(mark, times[i], models[i], capped(wrapSpans(spans, text), rows, text))...)
 	}
 	return lines
 }
