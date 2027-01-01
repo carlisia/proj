@@ -17,8 +17,8 @@ type Notice struct {
 	Count int    // how many sessions need the user now, this one included
 }
 
-// ErrNotGiven is what Options.Notify returns for a notice that another board has the turn to give,
-// and has not given yet.
+// ErrNotGiven is what Options.Notify returns for a notice that a board has the turn to give, or
+// began to, and has not yet.
 var ErrNotGiven = errors.New("another board has the turn to give notices")
 
 // A notice whose command failed is given again while its session still needs the user: after

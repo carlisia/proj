@@ -17,14 +17,16 @@ import (
 )
 
 // oneNotifier returns give for one board at a time: the first that has a notice to give, and
-// after it has closed the next that does. Every board that is up sees the same sessions, so
+// after it has closed, or its command has failed, the next. All boards see the same sessions, so
 // without it each of them would give the same notice. The others get board.ErrNotGiven until that
 // board has given theirs, so that the next one gives what it left, and the record of what was
-// given keeps that one from giving any twice.
+// given keeps that one from giving it once more.
 func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 	var (
-		mu   sync.Mutex
-		turn *os.File
+		mu      sync.Mutex
+		turn    *os.File
+		running int  // how many commands of this board run now
+		failed  bool // whether one has failed since the turn was last left
 	)
 	return func(n board.Notice) error {
 		mu.Lock()
@@ -44,24 +46,39 @@ func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 		}
 		all := givenNotices()
 		one, known := all[n.ID]
-		if turn == nil && !one.Over {
-			return board.ErrNotGiven
-		}
-		// One that is not over was begun by a board that has closed since. Its command goes on.
-		if known {
+		switch age := time.Since(one.At); {
+		case one.Over:
 			return nil
+		// One that is not over was begun by a board that has closed since, or by this one where
+		// the record could not be written after it. Its command goes on for stillRuns at most.
+		// After that it has ended with no board to note how, and the notice is given again.
+		case turn == nil, known && age >= 0 && age < stillRuns:
+			return board.ErrNotGiven
 		}
 		all[n.ID] = given{At: time.Now()}
 		all.keep()
+		running++
 		mu.Unlock()
 		err := give(n)
 		mu.Lock()
+		running--
 		if all = givenNotices(); err != nil {
 			delete(all, n.ID)
+			failed = true
 		} else {
 			all[n.ID] = given{At: time.Now(), Over: true}
 		}
 		all.keep()
+		// The command may work where another board runs, so the next one that asks has the turn.
+		// Not before the last command of this board has ended and the record has how: only the
+		// board that has the turn writes the record.
+		if running == 0 {
+			if failed && turn != nil {
+				turn.Close()
+				turn = nil
+			}
+			failed = false
+		}
 		return err
 	}
 }
@@ -78,6 +95,10 @@ func inPlace(f *os.File) bool {
 
 // notifyLimit is how long the command of a notice may run.
 const notifyLimit = 20 * time.Second
+
+// stillRuns is how long after a notice was begun its command can still run, or its board still
+// has to note how it ended. What watches the command ends it a second after notifyLimit.
+const stillRuns = notifyLimit + 5*time.Second
 
 // runNotify runs the user's command for a notice, in a shell. The notice is in the command's
 // environment, and not in its text, so that no word of a session reaches the shell as code.
