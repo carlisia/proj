@@ -50,9 +50,10 @@ func committedBy(in func(repo string, c claude.Commit) bool, c claude.Commit) bo
 // and when that answer is older than keepAnswer, for what changes a branch from elsewhere. It
 // keeps no answer where git gave none.
 type commits struct {
-	mu    sync.Mutex // for known and out
+	mu    sync.Mutex // for known, out and late
 	known map[offer]answer
 	out   map[offer]*question // each under the folder of its session, as in made
+	late  map[offer]bool      // the offers whose last question took gitLimit or longer
 	made  sync.Map            // the offers that were taken
 
 	ask func(repo string, c claude.Commit) (made bool, err error) // committedIn when nil
@@ -86,7 +87,9 @@ const gitLimit = 2 * time.Second
 // committed is committedBy for the board. An offer that was taken stays so, whatever becomes
 // of the commit's branch, of its folder or of git. When a disk or git does not answer within
 // gitLimit, the question stays out and the look goes on. Until it is answered, committed is
-// false for that offer. It can be called for several offers at once.
+// false for that offer. No later look waits for such an offer: its question is asked beside the
+// look, and the answer is there for the look after, until one comes within gitLimit again. It
+// can be called for several offers at once.
 func (k *commits) committed(c claude.Commit) bool {
 	taken := offer{c.Dir, c.Title, c.At}
 	if _, known := k.made.Load(taken); known {
@@ -115,7 +118,11 @@ func (k *commits) question(taken offer, c claude.Commit) *question {
 		return q
 	}
 	if k.out == nil {
-		k.out = map[offer]*question{}
+		k.out, k.late = map[offer]*question{}, map[offer]bool{}
+	}
+	asked := q.began
+	if k.late[taken] {
+		q.began = asked.Add(-gitLimit) // so that the look does not wait
 	}
 	k.out[taken] = q
 	go func() {
@@ -124,6 +131,13 @@ func (k *commits) question(taken offer, c claude.Commit) *question {
 		}
 		k.mu.Lock()
 		delete(k.out, taken)
+		if delete(k.late, taken); time.Since(asked) >= gitLimit {
+			// shortcut: every offer waits once more after 256 late ones; keep them by age if that shows.
+			if len(k.late) >= 256 {
+				clear(k.late)
+			}
+			k.late[taken] = true
+		}
 		k.mu.Unlock()
 		close(q.answered)
 	}()
@@ -175,19 +189,24 @@ func (k *commits) keep(asked offer, is answer) {
 
 // committedIn asks git about one repository. The error is why git cannot tell. A commit counts
 // when what is checked out has it, and when it was made there since the offer, as git's log of
-// HEAD says: another branch can have it by now, or an amended commit its place.
+// HEAD says: another branch can have it by now, or an amended commit its place. For an offer
+// with no title, a commit that is checked out counts only where that log has nothing since the
+// offer, as where git keeps none: what a pull, a merge or another branch brought was not made
+// there, and the log tells it apart.
 func committedIn(repo string, c claude.Commit) (made bool, unknown error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitLimit)
 	defer cancel()
-	title := claude.Plain(c.Title)
-	for _, moves := range []bool{false, true} {
+	title, untitled := claude.Plain(c.Title), c.Title == claude.Untitled
+	for _, moves := range []bool{true, false} {
 		ask := git.Titles
 		if moves {
 			ask = git.Moves
 		}
 		subjects, err := ask(ctx, repo, c.At)
 		if err != nil {
-			unknown = err
+			if unknown = err; untitled {
+				break
+			}
 			continue
 		}
 		for subject := range strings.Lines(subjects) {
@@ -199,9 +218,12 @@ func committedIn(repo string, c claude.Commit) (made bool, unknown error) {
 				}
 				subject = title
 			}
-			if c.Title == claude.Untitled || claude.Plain(subject) == title {
+			if untitled || claude.Plain(subject) == title {
 				return true, nil
 			}
+		}
+		if untitled && subjects != "" {
+			break
 		}
 	}
 	return false, unknown

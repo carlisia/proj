@@ -85,16 +85,33 @@ func folder(repo string) string {
 
 // HeadLog returns the file where git notes every commit, checkout and reset of what is checked
 // out in a repository, or nil when there is none.
+//
+// A repository of the format reftable keeps its references and their log in tables, and writes
+// the list of them again at each change. There it is that list. The branch of a linked worktree
+// is in the tables of the repository that it shares, so of the two lists it is the newer one.
 func HeadLog(repo string) fs.FileInfo {
 	git := folder(repo)
 	if git == "" {
 		return nil
 	}
-	info, err := os.Stat(filepath.Join(git, "logs", "HEAD"))
+	if info, err := os.Stat(filepath.Join(git, "logs", "HEAD")); err == nil {
+		return info
+	}
+	tables := filepath.Join("reftable", "tables.list")
+	list, err := os.Stat(filepath.Join(git, tables))
 	if err != nil {
 		return nil
 	}
-	return info
+	if shared, err := os.ReadFile(filepath.Join(git, "commondir")); err == nil {
+		common := strings.TrimSpace(string(shared))
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(git, common)
+		}
+		if of, err := os.Stat(filepath.Join(common, tables)); err == nil && of.ModTime().After(list.ModTime()) {
+			list = of
+		}
+	}
+	return list
 }
 
 // Titles returns the titles of the commits since a time that what is checked out in a repository has,

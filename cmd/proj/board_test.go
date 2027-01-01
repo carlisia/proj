@@ -217,6 +217,7 @@ func TestCommitted(t *testing.T) {
 	offered := time.Now().Add(-time.Minute)
 	elsewhere, tree := t.TempDir(), filepath.Join(t.TempDir(), "tree")
 	git("worktree", "add", "-q", tree)
+	commitIn(t, tree, "") // an offer with no title is taken by a commit that is made there
 	another := oldRepository(t, t.TempDir())
 	for name, tt := range map[string]struct {
 		commit claude.Commit
