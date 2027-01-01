@@ -99,8 +99,8 @@ type Project struct {
 	// Changed is when the project's README.md was last written. It is zero without one.
 	Changed time.Time
 
-	// Away is an InCloud for a project whose README.md is on a cloud drive and not here. Nothing
-	// that it holds is known then. It is nil for any other project.
+	// Away is why nothing that the README.md holds is known: an InCloud for one on a cloud drive
+	// and not here, a Conflict for one with a git conflict. Else nil.
 	Away error
 }
 
@@ -460,7 +460,7 @@ var afterReading = func(dir string) {}
 
 // Current returns the projects in root and in its categories, without the inactive ones. The
 // error names what cannot be read, and the projects that can be are returned all the same.
-// One whose README.md is off the disk is among them, and in no error: it has Away.
+// One whose README.md is off the disk or has a git conflict is among them, with Away.
 func Current(root string) ([]Project, error) {
 	// The inactive projects can be on a disk that is seldom connected, and none of them is missed.
 	places := slices.DeleteFunc(homes(root), func(home folder) bool {
@@ -631,6 +631,9 @@ func (f folder) load() (Project, error) {
 	}
 	if err != nil {
 		return Project{}, err
+	}
+	if conflicted(string(data)) {
+		return Project{}, Conflict{readme}
 	}
 
 	p.Changed = changed(readme)
@@ -951,6 +954,8 @@ func (f folder) unread(err error) Project {
 	p := Project{Name: f.name(), Dir: f.dir, Category: f.category, Rank: float64(number(f.name()))}
 	if away, is := errors.AsType[InCloud](err); is {
 		p.Away = away
+	} else if unmerged, is := errors.AsType[Conflict](err); is {
+		p.Away = unmerged
 	}
 	return p
 }

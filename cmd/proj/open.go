@@ -79,10 +79,19 @@ func open(out io.Writer, look look, p project.Project, fresh bool) error {
 		if now, ok := p.Renamed(); ok {
 			p = now
 		}
-		var err error
-		if p, err = project.Load(p.Dir); err != nil {
+		now, err := project.Load(p.Dir)
+		if err != nil {
+			// The tab of a session that is open comes to the front whatever the note holds now: that
+			// reads and writes none of it. The session is the one that the caller knew of.
+			if !fresh && p.Session != "" && rex.Available() {
+				if shown, _ := sessions.Switch(look, p.Session); shown {
+					fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
+					return nil
+				}
+			}
 			return err
 		}
+		p = now
 		if _, err := os.Stat(p.Dir); err != nil {
 			return err
 		}

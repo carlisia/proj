@@ -196,6 +196,8 @@ func (m model) renderClosed(p project.Project, width int, picked bool) string {
 	switch {
 	case isAway:
 		note = away.Word()
+	case unmerged(p):
+		note = conflictNote
 	case hasOddStatus(p):
 		note = ansi.Truncate(text.Shown(p.Status), max(0, room), cutMark)
 	case p.Session != "":
@@ -228,6 +230,8 @@ func (m model) withClosedNote(name string, room int) string {
 	is, does := noSession+", ", openKey+" starts one"
 	if away, isAway := errors.AsType[project.InCloud](p.Away); isAway {
 		is, does = "", "still "+away.Place()
+	} else if unmerged(*p) {
+		is, does = "", conflictNote
 	} else if p.Session != "" {
 		is, does = "session closed, ", openKey+" resumes it"
 	} else if p.Checkpoint != "" {

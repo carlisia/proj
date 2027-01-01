@@ -47,7 +47,15 @@ func (m model) inCloud(projects []project.Project, folders []project.InCloud) st
 	who, whose := fmt.Sprintf("%d projects are", len(away)), "each"
 	switch len(away) {
 	case 0:
-		return ""
+		// shortcut: a project on a cloud drive has this line to itself; say both once that is met.
+		unread := slices.DeleteFunc(slices.Clone(projects), func(p project.Project) bool { return !unmerged(p) })
+		switch len(unread) {
+		case 0:
+			return ""
+		case 1:
+			return m.name(unread[0]) + " has a " + conflictNote + " in its README.md: resolve it first"
+		}
+		return fmt.Sprintf("%d projects have a %s in their README.md: resolve each first", len(unread), conflictNote)
 	case 1:
 		who, whose = m.name(away[0])+" is", "its"
 	}
@@ -59,6 +67,15 @@ func (m model) inCloud(projects []project.Project, folders []project.InCloud) st
 		return said + ": open " + whose + " README.md in Finder"
 	}
 	return said + "; no download yet, is this Mac online?"
+}
+
+// conflictNote stands where the status of a project does whose README.md has a git conflict.
+const conflictNote = "git conflict"
+
+// unmerged reports whether git left a conflict in the frontmatter of a project's README.md.
+func unmerged(p project.Project) bool {
+	_, is := errors.AsType[project.Conflict](p.Away)
+	return is
 }
 
 // recalled returns the projects with what the board knows of those whose README.md has gone off

@@ -45,6 +45,64 @@ func splitFrontmatter(text string) (lines []string, body string, ok bool) {
 	}
 }
 
+// Conflict is the error for a README.md in which git left a conflict where its frontmatter
+// stands. Which side holds there is for the user to say, so nothing of the note is read as
+// the project's, and nothing is written to it.
+type Conflict struct {
+	Readme string // the path of the README.md
+}
+
+func (c Conflict) Error() string {
+	return fmt.Sprintf("%s of %s has a git conflict: resolve it first", filepath.Base(c.Readme), filepath.Base(filepath.Dir(c.Readme)))
+}
+
+// conflictMark returns the character that one of git's lines around the sides of a conflict
+// is made of, or 0 for any other line: "<" before the first side, "|" before what both sides
+// started from, "=" between two sides, ">" after the last. Git writes seven of it or more, and
+// then the end of the line or a space.
+func conflictMark(line string) byte {
+	line = strings.TrimSuffix(line, "\r")
+	if line == "" || !strings.Contains("<|=>", line[:1]) {
+		return 0
+	}
+	if n := len(line) - len(strings.TrimLeft(line, line[:1])); n >= 7 && (n == len(line) || line[n] == ' ') {
+		return line[0]
+	}
+	return 0
+}
+
+// conflicted reports whether git left a conflict where the frontmatter of a note stands: one
+// of its lines between the two "---", or a conflict from the first line on in which a side
+// starts with "---", as when both sides added the frontmatter. One in the body alone is none.
+func conflicted(text string) bool {
+	first := true
+	front := false  // whether the note starts with "---"
+	found := false  // whether a line of git's stands in the frontmatter that this opens
+	marked := false // whether the line before was git's, where a conflict starts the note
+	for line := range strings.SplitSeq(strings.TrimPrefix(text, byteOrderMark), "\n") {
+		mark := conflictMark(line)
+		// A side that git put after one of its lines can start with the byte order mark of its note.
+		opens := strings.TrimRight(strings.TrimPrefix(line, byteOrderMark), " \t\r") == "---"
+		switch {
+		case first && !opens && mark != '<':
+			return false
+		case first:
+			first, front, marked = false, opens, !opens
+		case front && opens:
+			return found
+		case front:
+			found = found || mark != 0
+		case marked && opens:
+			return true
+		case mark == '>':
+			return false
+		default:
+			marked = mark != 0
+		}
+	}
+	return false // no second "---", so no frontmatter, or no side that starts with one
+}
+
 // getField returns the value of a top-level property, or "" when it is absent.
 func getField(lines []string, key string) string {
 	for _, line := range lines {
@@ -216,6 +274,9 @@ func tryWriteFields(path string, change func(lines []string, body string) []fiel
 		mode = info.Mode().Perm()
 	}
 
+	if conflicted(string(data)) {
+		return false, Conflict{path}
+	}
 	lines, body, had := splitFrontmatter(string(data))
 	for _, f := range change(lines, body) {
 		lines = setField(lines, f)

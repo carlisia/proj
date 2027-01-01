@@ -82,7 +82,14 @@ func listCmd() *cobra.Command {
 				}
 				return nil
 			}
-			away := slices.DeleteFunc(slices.Concat(found, elsewhere), func(p project.Project) bool { return p.Away == nil })
+			away := slices.DeleteFunc(slices.Concat(found, elsewhere), func(p project.Project) bool {
+				// Each conflict is for the user to resolve in its own file, so each has its note.
+				if unmerged, is := errors.AsType[project.Conflict](p.Away); is {
+					fmt.Fprintln(notes, "note:", text.Inert(unmerged.Error()))
+					return true
+				}
+				return p.Away == nil
+			})
 			if len(away) == 1 {
 				fmt.Fprintln(notes, "note:", text.Inert(away[0].Away.Error()))
 			} else if len(away) > 1 {
