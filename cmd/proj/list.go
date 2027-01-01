@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -17,17 +18,19 @@ import (
 )
 
 func listCmd() *cobra.Command {
-	var inactive, paths bool
+	var active, inactive, paths bool
+	var category string
 	cmd := &cobra.Command{
 		Use:   "list [CATEGORY/|NUMBER|WORDS|PATH]",
 		Short: "List the projects, or the ones that match",
 		Long: "List the projects, or the ones that match, by category and with their status.\n\n" +
-			"Without arguments that is every active project, and with a category and a slash\n" +
-			"each one there. Else it is what \"proj open\" finds with the same arguments,\n" +
-			"inactive ones too. Under PROJECT are the ones that \"proj open\" takes or asks\n" +
-			"about. What matches in another category than the board showed last comes after\n" +
-			"them, under IN ANOTHER CATEGORY: \"proj open\" needs its category too, as in\n" +
-			"work/26.\n\n" +
+			"Without arguments that is every project, and with --category each one there,\n" +
+			"as with the category and a slash. Else it is what \"proj open\" finds with the\n" +
+			"same arguments. Inactive ones are in it: --active leaves them out, and\n" +
+			"--inactive leaves the others out.\n\n" +
+			"Under PROJECT are the ones that \"proj open\" takes or asks about. What matches\n" +
+			"in another category than the board showed last comes after them, under IN\n" +
+			"ANOTHER CATEGORY: \"proj open\" needs its category too, as in work/26.\n\n" +
 			"STATUS is \"-\" for a project without one, or whose README.md cannot be read. It\n" +
 			"is \"in iCloud\" for one whose README.md did not arrive from there in time, and\n" +
 			"\"cloud drive\" for one that is still on another cloud drive.\n\n" +
@@ -35,10 +38,12 @@ func listCmd() *cobra.Command {
 			"path of its folder and nothing else, for a program to read.",
 		Example: "  proj list\n\n" +
 			"  # one category\n" +
-			"  proj list work/\n\n" +
+			"  proj list --category work\n\n" +
 			"  # number plus part of the title\n" +
 			"  proj list 21 nvim\n\n" +
-			"  # the inactive ones too\n" +
+			"  # without the inactive ones\n" +
+			"  proj list --active\n\n" +
+			"  # the inactive ones alone\n" +
 			"  proj list --inactive\n\n" +
 			"  proj list --paths | tr '\\n' '\\0' | xargs -0 du -sh",
 		ValidArgsFunction: completeList,
@@ -48,13 +53,38 @@ func listCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if category != "" {
+				in, err := newIn(nil, nil, root, category)
+				if err != nil {
+					return err
+				}
+				first := filepath.Base(in) + "/"
+				if len(args) > 0 {
+					first += args[0]
+					args = args[1:]
+				}
+				args = append([]string{first}, args...)
+			}
 			if paths { // which no README.md says
 				project.WaitForCloud(false)
 				defer project.WaitForCloud(true)
 			}
-			found, elsewhere, err := matching(root, args, inactive)
+			found, elsewhere, err := matching(root, args)
 			if err != nil {
 				return err
+			}
+			if active || inactive {
+				all := len(found) + len(elsewhere)
+				unwanted := func(p project.Project) bool { return p.Inactive() == active }
+				found, elsewhere = slices.DeleteFunc(found, unwanted), slices.DeleteFunc(elsewhere, unwanted)
+				if all > 0 && len(found)+len(elsewhere) == 0 {
+					only, flag := "inactive", "--active"
+					if inactive {
+						only, flag = "active", "--inactive"
+					}
+					fmt.Fprintf(notes, "note: only %s projects match; without %s they are listed\n", only, flag)
+					return nil
+				}
 			}
 			if _, err := project.Tallies(root); err != nil {
 				fmt.Fprintln(notes, "note: projects can be missing here:", text.Inert(err.Error()))
@@ -107,7 +137,13 @@ func listCmd() *cobra.Command {
 			return table(out, found, elsewhere)
 		},
 	}
-	cmd.Flags().BoolVar(&inactive, "inactive", false, "list the inactive projects too")
+	cmd.Flags().StringVarP(&category, "category", "c", "", "list the projects of this category alone")
+	_ = cmd.RegisterFlagCompletionFunc("category", func(cmd *cobra.Command, _ []string, typed string) ([]string, cobra.ShellCompDirective) {
+		return completeMove(cmd, []string{""}, typed)
+	})
+	cmd.Flags().BoolVar(&active, "active", false, "leave the inactive projects out")
+	cmd.Flags().BoolVar(&inactive, "inactive", false, "list the inactive projects alone")
+	cmd.MarkFlagsMutuallyExclusive("active", "inactive")
 	cmd.Flags().BoolVar(&paths, "paths", false, "print the path of each folder instead, one on a line")
 	return cmd
 }
@@ -131,9 +167,8 @@ func completeList(cmd *cobra.Command, args []string, typed string) ([]string, co
 func aCategory(args []string) bool { return len(args) == 1 && strings.HasSuffix(args[0], "/") }
 
 // matching returns the projects that "proj open" finds with these arguments, and those that match
-// elsewhere, see find. A list of everything, or of one category, has the inactive ones only when
-// they are wanted, or when a category has no others.
-func matching(root string, args []string, inactive bool) (found, elsewhere []project.Project, err error) {
+// elsewhere, see find.
+func matching(root string, args []string) (found, elsewhere []project.Project, err error) {
 	switch {
 	case len(args) == 0:
 		found, err = project.Find(root, nil)
@@ -152,14 +187,7 @@ func matching(root string, args []string, inactive bool) (found, elsewhere []pro
 	default:
 		found, elsewhere, _, err = find(root, args)
 	}
-	if err != nil || inactive || len(args) > 0 && !aCategory(args) {
-		return found, elsewhere, err
-	}
-	active := slices.DeleteFunc(slices.Clone(found), project.Project.Inactive)
-	if len(active) > 0 || len(args) == 0 {
-		found = active
-	}
-	return found, elsewhere, nil
+	return found, elsewhere, err
 }
 
 // table prints projects with an empty line between two categories, and the ones elsewhere under

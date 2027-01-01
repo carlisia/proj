@@ -47,15 +47,32 @@ func TestList(t *testing.T) {
 		"-        research/P-026 kiln\n" +
 		"\n" +
 		"-        side projects/P-021 Nvim plugins\n"
+	const inactiveToo = "STATUS          PROJECT\n" +
+		"active          P-001 x\n" +
+		"\n" +
+		"-               personal/P-026 shed\n" +
+		"\n" +
+		"waiting         research/P-003 clay\n" +
+		"-               research/P-021 Nvim config\n" +
+		"-               research/P-026 kiln\n" +
+		"done, inactive  research/P-002 old glaze\n" +
+		"\n" +
+		"-               side projects/P-021 Nvim plugins\n" +
+		"inactive        side projects/P-004 loom\n"
 	for name, test := range map[string]struct {
 		last string
 		args []string
 		want string
 	}{
-		"all, after one category":  {"research", nil, all},
-		"all, after all of them":   {project.All, nil, all},
-		"a category":               {"personal", []string{"Research/"}, "STATUS   PROJECT\nwaiting  research/P-003 clay\n-        research/P-021 Nvim config\n-        research/P-026 kiln\n"},
-		"a category with inactive": {"personal", []string{"side projects/", "--inactive"}, "STATUS    PROJECT\n-         side projects/P-021 Nvim plugins\ninactive  side projects/P-004 loom\n"},
+		"all, after one category":  {"research", nil, inactiveToo},
+		"all, after all of them":   {project.All, nil, inactiveToo},
+		"the active ones":          {"research", []string{"--active"}, all},
+		"the inactive ones":        {"research", []string{"--inactive"}, "STATUS          PROJECT\ndone, inactive  research/P-002 old glaze\n\ninactive        side projects/P-004 loom\n"},
+		"the inactive ones there":  {"research", []string{"--inactive", "-c", "side projects"}, "STATUS    PROJECT\ninactive  side projects/P-004 loom\n"},
+		"a category by option":     {"personal", []string{"--category", "Side Projects"}, "STATUS    PROJECT\n-         side projects/P-021 Nvim plugins\ninactive  side projects/P-004 loom\n"},
+		"a number there":           {"personal", []string{"-c", "research", "21", "config"}, "STATUS  PROJECT\n-       research/P-021 Nvim config\n"},
+		"its active ones":          {"personal", []string{"Research/", "--active"}, "STATUS   PROJECT\nwaiting  research/P-003 clay\n-        research/P-021 Nvim config\n-        research/P-026 kiln\n"},
+		"a category with inactive": {"personal", []string{"side projects/"}, "STATUS    PROJECT\n-         side projects/P-021 Nvim plugins\ninactive  side projects/P-004 loom\n"},
 		"a number": {"research", []string{"26"}, "STATUS  PROJECT\n-       research/P-026 kiln\n" +
 			"\nSTATUS  IN ANOTHER CATEGORY\n-       personal/P-026 shed\n"},
 		"a number, after all":  {project.All, []string{"P-026"}, "STATUS  PROJECT\n-       personal/P-026 shed\n\n-       research/P-026 kiln\n"},
@@ -94,18 +111,30 @@ func TestListThatCannotBeWritten(t *testing.T) {
 	}
 }
 
-func TestListWithInactiveOnes(t *testing.T) {
+func TestListOfACategory(t *testing.T) {
 	shelves(t, "research")
-	out, _, err := projList(t, "--inactive")
-	if err != nil || !strings.Contains(out, "\ndone, inactive  research/P-002 old glaze\n") || strings.Count(out, "P-") != 8 {
-		t.Errorf("%v\n%s", err, out)
+	if out, notes, err := projList(t, "-c", "nowhere"); err == nil || out != "" || !strings.Contains(notes, `there is no category "nowhere"; there is empty, personal, research, side projects`) {
+		t.Errorf("one that is not there: %v, %q, %q", err, out, notes)
 	}
-	// A category that has no others lists them unasked.
-	if err := os.RemoveAll(filepath.Join(os.Getenv("REXPROJ"), "side projects", "P-021 Nvim plugins")); err != nil {
+	if out, _, err := projList(t, "-c", "empty"); err == nil || out != "" {
+		t.Errorf("an empty one: %v\n%s", err, out)
+	}
+	// The categories that Tab offers are the folders there at that moment.
+	if err := os.Mkdir(filepath.Join(os.Getenv("REXPROJ"), "garden"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, err := projList(t, "side projects/"); err != nil || out != "STATUS    PROJECT\ninactive  side projects/P-004 loom\n" {
-		t.Errorf("a category of inactive ones: %v\n%s", err, out)
+	offers, err := projCmd(t, "__complete", "list", "--category", "").Output()
+	if err != nil || !strings.HasPrefix(string(offers), "empty\ngarden\npersonal\nresearch\nside projects\n") {
+		t.Errorf("%v\n%s", err, offers)
+	}
+	if out, notes, err := projList(t, "--active", "glaze"); err != nil || out != "" || !strings.Contains(notes, "only inactive projects match") {
+		t.Errorf("an inactive one with --active: %v, %q, %q", err, out, notes)
+	}
+	if out, notes, err := projList(t, "--inactive", "clay"); err != nil || out != "" || !strings.Contains(notes, "only active projects match") {
+		t.Errorf("an active one with --inactive: %v, %q, %q", err, out, notes)
+	}
+	if out, _, err := projList(t, "--inactive", "--active"); err == nil || out != "" {
+		t.Errorf("both options: %v, %q", err, out)
 	}
 }
 
@@ -137,7 +166,7 @@ func TestListPaths(t *testing.T) {
 		}
 		return lines
 	}
-	if out, notes, err := projList(t, "--paths", "side projects/"); err != nil || out != in("side projects/P-021 Nvim plugins") || notes != "" {
+	if out, notes, err := projList(t, "--paths", "side projects/"); err != nil || out != in("side projects/P-021 Nvim plugins", "side projects/x_inActive/P-004 loom") || notes != "" {
 		t.Errorf("a category: %q, %q, %v", out, notes, err)
 	}
 	// Only what "proj open" takes is there for a program, and the rest is a note.
@@ -215,7 +244,7 @@ func TestListOfNothing(t *testing.T) {
 	if err := os.Rename(w.p.Dir, was); err != nil {
 		t.Fatal(err)
 	}
-	if out, notes, err := projList(t); err != nil || out != "" || !strings.Contains(notes, "is inactive") {
+	if out, notes, err := projList(t); err != nil || out != "STATUS            PROJECT\nactive, inactive  P-001 x\n" || notes != "" {
 		t.Errorf("with an inactive one: %v, %q, %q", err, out, notes)
 	}
 	if err := os.RemoveAll(was); err != nil {
@@ -268,7 +297,7 @@ func TestListOnlyReads(t *testing.T) {
 		return all
 	}
 	was := state()
-	for _, args := range [][]string{nil, {"26"}, {"--paths", "--inactive"}} {
+	for _, args := range [][]string{nil, {"26"}, {"--paths", "--active"}} {
 		if out, notes, err := projList(t, args...); err != nil {
 			t.Errorf("%q: %v, %q, %q", args, err, out, notes)
 		}

@@ -67,7 +67,7 @@ Arguments: $ARGUMENTS
 
 In every command below, quote what you fill in so that the shell takes it as plain text, also when it has a quote, a `$` or a backtick. Write a `~` that opens a path as my home folder, since quotes keep the shell from doing that.
 
-Done when `proj list --inactive` exits 0. It lists all my projects. When there are none yet, `proj new` makes the first one.
+Done when `proj list` exits 0. It lists all my projects. When there are none yet, `proj new` makes the first one.
 
 ## 2. Settle the folder
 
@@ -75,7 +75,7 @@ Each category has numbers of its own, so `personal/P-026` and `work/P-026` are t
 
 - **PROJECT is a number or title words:** `proj list "<number or word>"` finds it, in a category as `proj list "side projects/26"`. While several match, add the next word as an argument of its own; a whole name, such as `work/P-026 Gaps skill`, is one argument. Take the project under the heading `PROJECT` when its title and notes fit this work, whatever else matches under `IN ANOTHER CATEGORY`: that is any category but the one the board showed last. When all matches are there, ask me. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. When it is missing, make it with `mkdir -p "<path>"`.
-- **PROJECT is a category alone:** the project in it that covers this work, from `proj list --inactive "<category>/"`, or else a new one there. The category is settled: look in no other, and do not ask.
+- **PROJECT is a category alone:** the project in it that covers this work, from `proj list "<category>/"`, or else a new one there. The category is settled: look in no other, and do not ask.
 - **No PROJECT, but one covers this work:** that project, from the list of step 1.
 - **None does:** run `proj new "<short title>"` and use the folder it prints. The command claims the number under a lock, because several sessions can checkpoint at once. Where `proj categories` lists any, run `proj new --category "<name>" "<short title>"`, and ask me which one unless I said it or the work leaves no doubt: without `--category` the command stops, since a session has no terminal to answer in. Make a category only when I ask for one, with `mkdir "<folder that REXPROJ names>/<name>"`.
 

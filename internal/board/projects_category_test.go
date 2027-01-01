@@ -565,7 +565,7 @@ func TestMakeInactive(t *testing.T) {
 		t.Errorf("esc leaves %+v", left.aimed)
 	}
 	m = press(m, openKey)
-	if _, err := os.Stat(filepath.Join(root, "personal", "x_inActive", name)); err != nil || m.message != "personal/"+name+" is inactive now; the CLI command \"proj open\" still finds it" {
+	if _, err := os.Stat(filepath.Join(root, "personal", "x_inActive", name)); err != nil || m.message != "personal/"+name+" is inactive now; the CLI command \"proj open NAME\" still opens it" {
 		t.Errorf("%q, %v", m.message, err)
 	}
 	if m.count(everything) != 1 || m.card() == nil || m.card().Name == name || cards(reload(m)) != cards(m) {

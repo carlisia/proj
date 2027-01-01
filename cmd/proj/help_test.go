@@ -38,7 +38,7 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 	}{
 		{"", []string{"REXPROJ            Directory that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", short(skill.dir), short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
 		{"open", []string{"is gone,\nthe session before it is resumed", "A numbered project that has neither starts\nfresh"}},
-		{"list", []string{"--inactive ", "--paths ", "needs its category too"}},
+		{"list", []string{"--active ", "--inactive ", "--paths ", "needs its category too"}},
 		{"move", []string{"One in no category is not moved"}},
 		{"skill", []string{`"proj update" updates an installed skill too`}},
 		{"skill setup", []string{"Use --force to replace it: its text\nis kept beside the new one."}},
