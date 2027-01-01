@@ -1,54 +1,33 @@
-// The two stories on the page: where enter leads, and what a checkpoint hands to a new session.
-// Without this script the HTML shows how each one ends.
+// The story of what a checkpoint hands to a new session, the slides, and the rest that the page
+// does. Without this script the HTML shows how the story ends.
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // tells plays a story. It has parts, each from a first step to a last one, and picks holds the
-// button of each. The button next to the window says which part plays, and then offers the
-// following one by its title. Where nothing may move a part shows its still.
+// button of each. The button next to the window pauses a part that plays, and else offers the
+// next one by its title. Where nothing may move a part shows its still. The button beside it
+// stops the story and shows the next step, and the first one again after the last. The other button
+// then plays the rest of the part.
 const tells = ({ button, picks, parts, titles, stills, waits, show }) => {
-  let timer, part = -1; // part: the one that was played last
-  const at = (step) => {
-    show(step);
-    picks.forEach((pick, i) => pick.setAttribute('aria-pressed', step >= parts[i][0] && step <= parts[i][1]));
-  };
-  const play = (step, end) => {
+  let timer, now, next; // now: the step that shows, next: the part that the button plays
+  const go = (step, playing) => {
     clearTimeout(timer);
-    at(step);
-    const ready = step === end;
+    show(now = step);
+    const part = parts.findIndex(([, end]) => step <= end), over = step === parts[part][1] || (playing && calm);
+    picks.forEach((pick, i) => pick.setAttribute('aria-pressed', i === part));
+    next = over ? (part + 1) % parts.length : part;
+    const ready = over || !playing;
     button.classList.toggle('ready', ready);
-    button.setAttribute('aria-disabled', !ready);
-    button.textContent = ready ? `Play: ${titles[(part + 1) % parts.length]}` : `Playing: ${titles[part]}`;
-    if (!ready) timer = setTimeout(play, waits[step], step + 1, end);
+    button.textContent = ready ? `Play: ${titles[next]}` : 'Pause';
+    if (!ready) timer = setTimeout(() => go(document.hidden ? step : step + 1, true), waits[step]);
   };
-  const tell = (i) => {
-    part = i;
-    calm ? play(stills[i], stills[i]) : play(...parts[i]);
-  };
+  const tell = (i) => go(calm ? stills[i] : parts[i][0], true);
   picks.forEach((pick, i) => pick.addEventListener('click', () => tell(i)));
-  button.addEventListener('click', () => { if (button.classList.contains('ready')) tell((part + 1) % parts.length); });
-  at(0);
+  button.addEventListener('click', () => {
+    if (!button.classList.contains('ready')) return go(now);
+    now > parts[next][0] && now < parts[next][1] && !calm ? go(now + 1, true) : tell(next);
+  });
+  button.nextElementSibling.addEventListener('click', () => go((now + 1) % (parts.at(-1)[1] + 1)));
+  go(0);
 };
-
-const trip = document.querySelector('.trip'), cases = [...document.querySelectorAll('[data-case]')];
-// Each case has five steps: the board, the project picked on it, enter pressed, and the session, at
-// first with what the board also shows of it lit.
-tells({
-  button: trip.querySelector('.onward'), picks: cases,
-  parts: [[0, 4], [5, 9], [10, 14]], titles: ['session open', 'session closed', 'no session yet'], stills: [3, 8, 13],
-  waits: cases.flatMap(() => [900, 1900, 1700, 3400, 0]),
-  show: (step) => {
-    const scene = cases[Math.floor(step / 5)].dataset.case, at = step % 5, board = at < 3;
-    trip.querySelectorAll('[data-scene]').forEach((el) => { el.hidden = !el.dataset.scene.split(' ').includes(scene); });
-    trip.dataset.now = scene;
-    trip.classList.toggle('picked', at === 1 || at === 2);
-    trip.classList.toggle('pressed', at === 2);
-    trip.querySelector('.session').classList.toggle('from-board', board);
-    // An open session has its tab all along, with a dot while it waits for an answer.
-    const tab = trip.querySelector('.strip [data-scene="open"]');
-    tab.classList.toggle('here', !board);
-    tab.classList.toggle('dot', board);
-    trip.querySelectorAll('mark').forEach((el) => el.classList.toggle('lit', at === 3));
-  },
-});
 
 const relay = document.querySelector('.relay');
 // The steps: a file is written at each one from 2 to 6, and the session is closed. Then the board is
@@ -78,6 +57,15 @@ const show = (step) => {
   relay.querySelectorAll('[data-at]').forEach((el) => el.classList.toggle('off', el.dataset.at > step));
 };
 tells({ button: relay.querySelector('.onward'), picks: document.querySelectorAll('[data-story]'), parts, titles, stills, waits, show });
+
+// A part that is picked plays where it can be seen: a story that has less than half of its window
+// on the screen comes up under the bar. The story of the keys, which board.js plays, does so too.
+for (const [picks, story] of [['[data-story]', relay], ['.cases button', document.querySelector('.trip')]]) {
+  document.querySelectorAll(picks).forEach((pick) => pick.addEventListener('click', () => {
+    const box = story.querySelector('figure').getBoundingClientRect();
+    if (Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) < box.height / 2) story.scrollIntoView({ behavior: calm ? 'instant' : 'smooth' });
+  }));
+}
 
 // The two slides at the top take turns, until the visitor uses a board. They wait while the
 // pointer or the focus of the keyboard is on them. After a tap a touch screen has the pointer stay

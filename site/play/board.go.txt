@@ -16,13 +16,13 @@ type Play struct {
 	Wheel func(moved bool) // called after each turn of the wheel, with whether it changed the screen
 
 	msgs chan tea.Msg
-	hold chan bool
+	hold chan [2]bool // still, and away
 	done chan struct{}
 }
 
 // NewPlay returns a board that Run has yet to start.
 func NewPlay() *Play {
-	return &Play{msgs: make(chan tea.Msg, 64), hold: make(chan bool, 8), done: make(chan struct{})}
+	return &Play{msgs: make(chan tea.Msg, 64), hold: make(chan [2]bool, 8), done: make(chan struct{})}
 }
 
 // Send hands the board a message, as a terminal would.
@@ -43,8 +43,9 @@ func (p *Play) Look() { p.Send(lookMsg{}) }
 
 type lookMsg struct{}
 
-// Hold stops the marks that move and the clocks, or lets them go on.
-func (p *Play) Hold(still bool) { go func() { p.hold <- still }() }
+// Hold stops the marks that move and the clocks, or lets them go on. away says that nobody is at
+// the board, which then looks at nothing by itself, and looks at once when somebody is back.
+func (p *Play) Hold(still, away bool) { go func() { p.hold <- [2]bool{still, away} }() }
 
 // Run runs the board until Stop. It comes up on the projects or else on the sessions.
 func (p *Play) Run(opts Options, projects bool, width, height int, background color.Color) {
@@ -81,15 +82,35 @@ func (p *Play) Run(opts Options, projects bool, width, height int, background co
 	take(tea.BackgroundColorMsg{Color: background})
 	take(tea.WindowSizeMsg{Width: width, Height: height})
 	do(b.Init())
-	still, turned, looks := false, false, false
-	last := ""
+	still, away, turned, looks := false, false, false, false
+	last, asked := "", 0
+	var due []tea.Msg // the looks that came due while nobody was at the board
 	for {
 		select {
 		case <-p.done:
 			return
 		case msg := <-p.msgs:
-			if _, asked := msg.(lookMsg); asked {
+			// Each look has the board look again later, and so on. One that the page asks for takes
+			// the place of the next one that is due, or the board would look once more at a time
+			// for every one that was asked for, until it does nothing else.
+			switch msg.(type) {
+			case lookMsg:
 				looks, msg = true, loadSessionsMsg{}
+				asked++
+			case loadSessionsMsg:
+				if asked > 0 {
+					asked--
+					continue
+				}
+				if away && last != "" {
+					due = append(due, msg)
+					continue
+				}
+			case loadProjectsMsg:
+				if away && last != "" {
+					due = append(due, msg)
+					continue
+				}
 			}
 			if _, spins := msg.(spinMsg); spins && still {
 				turned = true
@@ -111,10 +132,17 @@ func (p *Play) Run(opts Options, projects bool, width, height int, background co
 				}
 				looks = looks && !found
 			}
-		case still = <-p.hold:
+		case held := <-p.hold:
+			still, away = held[0], held[1]
 			if !still && turned {
 				turned = false
 				take(spinMsg{})
+			}
+			if !away {
+				for _, msg := range due {
+					take(msg)
+				}
+				due = nil
 			}
 		}
 		if !b.loaded || opts.Sessions != nil && b.looked == nil {

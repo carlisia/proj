@@ -3,12 +3,16 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/carlisia/rex-proj/internal/board"
@@ -28,7 +32,7 @@ const (
 	haiku  = "claude-haiku-5-5"
 )
 
-// world is a made-up workspace with its sessions. Its files are what proj, Claude Code, Codex and
+// world is a made-up workspace with its sessions. Its files are what rex-proj, Claude Code, Codex and
 // Amp would leave on disk, so that the board reads them as it does anywhere.
 type world struct {
 	projects string // the folder of the projects
@@ -38,11 +42,17 @@ type world struct {
 	open     []sessions.OpenSession
 	numbers  map[string]int  // the last project number of each category
 	talks    map[string]talk // what each session holds, by its ID
+	saved    map[string]bool // the sessions whose checkpoint has all that they said, by their IDs
 }
+
+// making is held while a world is made: all of them write the limits to the same files.
+var making sync.Mutex
 
 // newWorld makes one below a folder, with what a list of entries has in it.
 func newWorld(root string, list func(*world) []entry) *world {
-	w := &world{projects: root, config: "/claude", name: filepath.Base(root), start: time.Now(), numbers: map[string]int{}, talks: map[string]talk{}}
+	making.Lock()
+	defer making.Unlock()
+	w := &world{projects: root, config: "/claude", name: filepath.Base(root), start: time.Now(), numbers: map[string]int{}, talks: map[string]talk{}, saved: map[string]bool{}}
 	must(os.Setenv("CLAUDE_CONFIG_DIR", w.config))
 	must(os.Setenv("HOME", "/home"))
 	must(os.MkdirAll(filepath.Join(w.config, "projects", "-made-up"), 0o755))
@@ -100,7 +110,8 @@ func (t talk) place() (at, name string) {
 
 // transcript writes that of a session, and returns its ID.
 func (w *world) transcript(t talk) string {
-	id := w.name + "-" + t.dir
+	_, name := t.place()
+	id := w.name + "-" + strings.ReplaceAll(strings.ToLower(cmp.Or(name, t.title)), " ", "-") // a folder can have several
 	w.talks[id] = t
 	var out strings.Builder
 	line := func(at time.Time, more map[string]any) {
@@ -142,10 +153,59 @@ func (w *world) transcript(t talk) string {
 // session has a session open.
 func (w *world) session(t talk) string {
 	id := w.transcript(t)
-	open := sessions.OpenSession{Pane: "pane-" + id, Claude: id, RexSession: "made-up", Tab: "tab-" + id, Here: true, Label: t.label, State: t.state, Since: w.start.Add(-t.ago), Workers: t.workers}
+	open := sessions.OpenSession{Pane: "pane-" + id, Claude: id, RexSession: "made-up", Tab: "tab-" + t.label[:1], Here: true, Label: t.label, State: t.state, Since: w.start.Add(-t.ago), Workers: t.workers}
 	open.Message = t.asks
 	w.open = append(w.open, open)
+	w.saved[id] = t.state == "idle" && t.settled != "" && t.ago >= 90*time.Minute // the others said more since
 	return id
+}
+
+// beside returns the other panes in the tab of a session.
+func (w *world) beside(s sessions.OpenSession) []string {
+	var panes []string
+	for _, other := range w.open {
+		if other.Tab == s.Tab && other.Pane != s.Pane {
+			panes = append(panes, other.Pane)
+		}
+	}
+	return panes
+}
+
+// close takes a session out of its pane, and reports whether it was in one. What it holds stays, for
+// enter to resume it.
+func (w *world) close(s sessions.OpenSession) bool {
+	at := slices.IndexFunc(w.open, func(open sessions.OpenSession) bool { return open.Pane == s.Pane })
+	if at < 0 {
+		return false
+	}
+	w.open = slices.Delete(w.open, at, at+1)
+	t := w.talks[s.Claude]
+	t.label, t.state = "", "idle"
+	w.talks[s.Claude] = t
+	return true
+}
+
+// save has a session save a checkpoint of its project, as /proj does.
+func (w *world) save(s sessions.OpenSession, p project.Project) error {
+	at := slices.IndexFunc(w.open, func(open sessions.OpenSession) bool { return open.Pane == s.Pane })
+	if at < 0 {
+		return errors.New("the session is not in it any more")
+	}
+	t := w.talks[s.Claude]
+	if t.settled == "" {
+		for _, step := range t.steps {
+			if said, ok := step.(string); ok {
+				t.settled = said
+			}
+		}
+		w.talks[s.Claude] = t
+	}
+	if p.Checkpoint == "" {
+		appendTo(filepath.Join(p.Dir, "README.md"), t.checkpoint()+"\n")
+	}
+	w.ends(&w.open[at], "The checkpoint is saved in README.md.")
+	w.saved[s.Claude] = true
+	return nil
 }
 
 // closed is a session that has ended, and that enter resumes.
@@ -153,9 +213,16 @@ func closed(dir, you, said string, days int) talk {
 	return talk{state: "idle", model: opus, dir: dir, branch: "main", you: you, steps: []any{said}, settled: said, ago: Age(days) * 24 * time.Hour}
 }
 
-// runs is a worker that started some seconds ago.
-func (w *world) runs(name string, seconds int) sessions.Worker {
-	return sessions.Worker{Name: name, State: "working", Since: w.start.Add(-Age(seconds) * time.Second)}
+// runs is a worker on a model, such as "Sonnet 5.6", that started some seconds ago.
+func (w *world) runs(model, name string, seconds int) sessions.Worker {
+	return sessions.Worker{Name: name, State: "working", Model: model, Since: w.start.Add(-Age(seconds) * time.Second)}
+}
+
+// rests is a worker on a model that started some seconds ago, and has been idle for the last ones of them.
+func (w *world) rests(model, name string, seconds, idle int) sessions.Worker {
+	worker := w.runs(model, name, seconds)
+	worker.State, worker.Changed = "idle", w.start.Add(-Age(idle)*time.Second)
+	return worker
 }
 
 // ask has the session at work that has something to say end its turn with it, and returns its place.
@@ -167,22 +234,34 @@ func (w *world) ask() string {
 		if t.then == "" || open.State != "working" {
 			continue
 		}
-		line, err := json.Marshal(map[string]any{
-			"cwd": "/made/up/" + t.dir, "gitBranch": t.branch, "timestamp": time.Now().UTC().Format(time.RFC3339),
-			"type": "assistant", "message": map[string]any{"model": t.model, "content": []any{map[string]any{"type": "text", "text": t.then}}},
-		})
-		must(err)
-		f, err := os.OpenFile(filepath.Join(w.config, "projects", "-made-up", open.Claude+".jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
-		must(err)
-		_, err = f.Write(append(line, '\n'))
-		must(err)
-		must(f.Close())
-		t.state, t.steps = "done", []any{t.then}
+		t.steps = nil
 		w.talks[open.Claude] = t
-		open.State, open.Since = "done", time.Now()
+		w.ends(open, t.then)
 		place, _ = t.place()
 	}
 	return place
+}
+
+// ends has an open session end its turn with a message.
+func (w *world) ends(open *sessions.OpenSession, said string) {
+	t := w.talks[open.Claude]
+	line, err := json.Marshal(map[string]any{
+		"cwd": "/made/up/" + t.dir, "gitBranch": t.branch, "timestamp": time.Now().UTC().Format(time.RFC3339),
+		"type": "assistant", "message": map[string]any{"model": t.model, "content": []any{map[string]any{"type": "text", "text": said}}},
+	})
+	must(err)
+	appendTo(filepath.Join(w.config, "projects", "-made-up", open.Claude+".jsonl"), string(line)+"\n")
+	t.state, t.steps = "done", append(slices.Clone(t.steps), said)
+	w.talks[open.Claude] = t
+	open.State, open.Since = "done", time.Now()
+}
+
+func appendTo(file, text string) {
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600)
+	must(err)
+	_, err = f.WriteString(text)
+	must(err)
+	must(f.Close())
 }
 
 func (w *world) project(e entry, session string) {
@@ -204,7 +283,7 @@ func (w *world) project(e entry, session string) {
 	must(os.Chtimes(readme, month, month))
 }
 
-// create makes a project for a session, as proj does for the key that asks for one.
+// create makes a project for a session, as rex-proj does for the key that asks for one.
 func (w *world) create(n board.New) (project.Project, string, error) {
 	none := project.Project{}
 	cwd, err := claude.SessionDir(n.Session)
@@ -219,10 +298,11 @@ func (w *world) create(n board.New) (project.Project, string, error) {
 		return none, "", err
 	}
 	p, err := project.Load(dir)
+	p.Category = n.Category // Load takes it from REXPROJ, which the page does not set
 	return p, p.FullName() + ": linked. Type /proj in the session to save a checkpoint.", err
 }
 
-// limits writes what Claude Code, and proj for Codex and Amp, keep of the usage limits.
+// limits writes what Claude Code, and rex-proj for Codex and Amp, keep of the usage limits.
 func (w *world) limits() {
 	in := func(d Age) string { return w.start.Add(d).UTC().Format(time.RFC3339) }
 	const day = 24 * time.Hour

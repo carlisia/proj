@@ -1,0 +1,88 @@
+// The tests of board.go.txt. play_test.go runs those whose names have ThePage, in the board's package.
+package board
+
+import (
+	"image/color"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/sessions"
+)
+
+// The board looks at the sessions again and again, and the page has it look at once each time that
+// a visitor comes back from a session. However often that was, the board goes on to look as often
+// as before: each look more would run forever, and enough of them leave the page no time to answer.
+func TestALookThatThePageAsksForAddsNone(t *testing.T) {
+	var looks atomic.Int32
+	p := NewPlay()
+	p.Draw, p.Quit, p.Wheel = func(string, string, string, bool) {}, func() {}, func(bool) {}
+	go p.Run(Options{
+		Load: func() ([]project.Project, error) { return nil, nil },
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			looks.Add(1)
+			return map[string]sessions.OpenSession{}, nil
+		},
+	}, true, 120, 40, color.Black)
+	defer p.Stop()
+	for range 10 {
+		p.Look()
+	}
+	time.Sleep(lookEvery / 2) // those that were asked for are over
+	before := looks.Load()
+	if before < 10 {
+		t.Fatalf("the board looked %d times when the page asked 10 times", before)
+	}
+	time.Sleep(lookEvery)
+	if got := looks.Load() - before; got < 1 || got > 2 {
+		t.Errorf("the board looked %d times in the time between two looks, after the page asked for 10", got)
+	}
+}
+
+// A board that nobody is at, out of sight or with a demo that is over, looks at nothing: each look
+// of the two boards of the page reads some 40 files for a screen that stays as it is. It looks at
+// once when somebody is back, and a look that the page asks for is not held back.
+func TestABoardOfThePageThatNobodyIsAtLooksAtNothing(t *testing.T) {
+	var sessionsRead, projectsRead atomic.Int32
+	drawn := make(chan struct{}, 64)
+	p := NewPlay()
+	p.Draw, p.Quit, p.Wheel = func(string, string, string, bool) { drawn <- struct{}{} }, func() {}, func(bool) {}
+	go p.Run(Options{
+		Load: func() ([]project.Project, error) {
+			projectsRead.Add(1)
+			return nil, nil
+		},
+		Sessions: func() (map[string]sessions.OpenSession, error) {
+			sessionsRead.Add(1)
+			return map[string]sessions.OpenSession{}, nil
+		},
+	}, true, 120, 40, color.Black)
+	defer p.Stop()
+	<-drawn
+	looks := func() int32 { return sessionsRead.Load() + projectsRead.Load() }
+
+	p.Hold(true, true)
+	time.Sleep(lookEvery + lookEvery/2) // the looks that were on their way are over
+	before := looks()
+	time.Sleep(2 * lookEvery)
+	if got := looks() - before; got != 0 {
+		t.Errorf("the board looked %d times in the time of two looks, with nobody at it", got)
+	}
+	p.Look()
+	time.Sleep(lookEvery / 6)
+	if got := sessionsRead.Load() + projectsRead.Load() - before; got != 1 {
+		t.Errorf("the board looked %d times when the page asked once, with nobody at it", got)
+	}
+
+	before = looks()
+	p.Hold(false, false)
+	time.Sleep(lookEvery / 6)
+	if got := looks() - before; got != 2 {
+		t.Errorf("the board looked %d times as somebody came back; want once at the projects and once at the sessions", got)
+	}
+	time.Sleep(lookEvery + lookEvery/2)
+	if got := looks() - before; got < 4 || got > 6 {
+		t.Errorf("the board looked %d times in the time of a look and a half since somebody came back; want 4", got)
+	}
+}

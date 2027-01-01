@@ -6,6 +6,9 @@ import { drawSession } from './session.js';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 40rem)');
 const touch = matchMedia('(pointer: coarse)');
+// On a phone, or where data is to be saved, the program loads when it is asked for.
+const sparing = () => (touch.matches && narrow.matches) || navigator.connection?.saveData;
+const lost = 'The board did not load. The picture shows what it looks like.';
 
 // The buttons beside a board: the key, its text, its label, and what it does in each view. One
 // that does nothing in the view that is up is not shown, but for left and right, which are then
@@ -21,6 +24,7 @@ const buttons = [
   ['Tab', 'tab', 'tab, next filter or group', { projects: 'tab shows only what needs you, is at work, unread or idle.', sessions: 'tab goes to the next group.' }],
   ['p', 'p', 'p, the other view', { projects: 'p goes to your open sessions, and back.', sessions: 'p goes to your projects, and back.' }],
   ['u', 'u', 'u, limits of the next provider', { projects: 'u shows the limits of the next provider.', sessions: 'u shows the limits of the next provider.' }],
+  ['d', 'd', 'd, close the session', { projects: 'd closes the selected session, once you say yes.', sessions: 'd closes the selected session, once you say yes.' }],
 ];
 
 // What each board shows once by itself, and its label.
@@ -96,7 +100,6 @@ function memory() {
       files.set(to, it);
     },
     link(from, to) { if (files.has(to)) throw error('EEXIST'); above(to); files.set(to, get(from)); },
-    link(from, to) { if (files.has(to)) throw error('EEXIST'); above(to); files.set(to, get(from)); },
     unlink(path) { if (get(path).dir) throw error('EISDIR'); files.delete(path); },
     rmdir(path) { if (!get(path).dir) throw error('ENOTDIR'); if (under(path).length) throw error('ENOTEMPTY'); files.delete(path); },
     stat: (path) => stat(get(path)),
@@ -123,18 +126,42 @@ function memory() {
   return fs;
 }
 
-let started;
+// stopped comes when the program ends, which only a panic does: no board on the page works after that.
+let started, over;
+const stopped = new Promise((done) => { over = done; });
+const told = new Set(); // each is called with how much of the program has come, in percent
+// loading has a button say how far the program is.
+const loading = (button) => {
+  button.textContent = 'Loading...';
+  told.add((part) => { button.textContent = `Loading... ${part}%`; });
+};
 const program = () => started ??= (async () => {
   globalThis.fs = memory();
-  await import('./board/wasm_exec.js');
-  const got = await fetch('board/board.wasm.gz', { cache: 'no-cache' }); // the program has to match this script
+  // After 15 seconds without a byte, counted from the last one that came, the program is not loaded.
+  const wait = new AbortController();
+  let late;
+  const came = () => { clearTimeout(late); late = setTimeout(() => wait.abort(new Error('board.wasm.gz: no byte for 15 seconds')), 15000); };
+  came();
+  await Promise.race([import('./board/wasm_exec.js'), new Promise((_, fail) => { wait.signal.onabort = () => fail(wait.signal.reason); })]);
+  const got = await fetch('board/board.wasm.gz', { cache: 'no-cache', signal: wait.signal }); // the program has to match this script
   if (!got.ok) throw new Error(`board.wasm.gz: ${got.status}`);
-  let code = await got.arrayBuffer();
+  const size = Number(got.headers.get('content-length')), parts = [], from = got.body.getReader();
+  for (let have = 0; ;) {
+    const { done, value } = await from.read();
+    if (done) break;
+    came();
+    parts.push(value);
+    have += value.length;
+    // A server that unpacks the file on the way sends more than the size it gave.
+    if (size) told.forEach((tell) => tell(Math.min(99, Math.floor(have / size * 100))));
+  }
+  clearTimeout(late);
+  let code = await new Blob(parts).arrayBuffer();
   // Some servers have a .gz file unpacked on the way.
   if (new Uint8Array(code, 0, 1)[0] === 0x1f) code = await new Response(new Blob([code]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const go = new Go();
   const { instance } = await WebAssembly.instantiate(code, go.importObject);
-  go.run(instance);
+  go.run(instance).then(over);
 })();
 
 // painted makes the runs of a line of the terminal, each with its colors. Both sides of
@@ -185,7 +212,7 @@ function painted(line) {
 async function board(figure) {
   const own = boards[figure.dataset.board], bar = figure.previousElementSibling;
   const hint = touch.matches ? 'Tap the board, or use its keys.' : 'Click the board, then use its keys, or scroll.';
-  let play, timer, paused = calm.matches, touched = false, shows = true, lines = [], selected = '', view = figure.dataset.board, turning = 0, stuck = 0, naming = false;
+  let play, timer, state = calm.matches ? 'stopped' : 'playing', touched = false, shows = true, lines = [], selected = '', view = figure.dataset.board, turning = 0, stuck = 0, naming = false, seen = false, steps = [...own.tour];
   const face = make('div', { ariaHidden: 'true' });
   const screen = make('div', { className: 'screen', tabIndex: 0, role: 'group', ariaLabel: own.label }, face);
   const stage = make('div', { className: 'stage' }, screen);
@@ -213,9 +240,19 @@ async function board(figure) {
     },
     open(session) { enter(session); },
     asks(place) { tabOf(place)?.classList.add('dot'); },
+    // A tab goes with its last pane, and else is called after another one that it has.
+    closed(place, next, name, needs) {
+      const tab = tabOf(place);
+      if (!tab || tab.dataset.place !== place) return;
+      if (!next) { tab.remove(); return; }
+      tab.dataset.place = next;
+      tab.textContent = name;
+      tab.classList.toggle('dot', needs);
+    },
     // The way that the wheel no longer moves anything is the page's.
     wheeled(moved) { stuck = moved ? 0 : turning; },
-    copy(text, done) { navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); },
+    // A page that is not served over https has no clipboard at all.
+    async copy(text, done) { try { await navigator.clipboard.writeText(text); done(true); } catch { done(false); } },
     quit() { say('On your machine, q closes the board.'); },
   };
   const fit = () => {
@@ -224,16 +261,45 @@ async function board(figure) {
     figure.style.setProperty('--cols', on.cols);
     lines = [];
   };
-  const hold = () => play.hold(paused || !shows || document.hidden);
+  // What a board of before Reset still had under way, such as a tab that was to close, is not for this one.
+  let latest, drawn; // drawn comes with the first picture of the latest board, which takes nothing before that
+  const start = () => {
+    drawn = new Promise((done) => { on.drawn = done; });
+    const mine = latest = Object.create(on);
+    for (const [name, call] of Object.entries(on)) if (typeof call === 'function') mine[name] = (...all) => { if (mine === latest) call(...all); };
+    return playBoard(mine);
+  };
+  // The demo is stopped, playing, paused or finished. A visitor who uses the board pauses it, and the
+  // board stays live for them. Otherwise nothing moves unless the demo plays. Nobody is at a board
+  // that is out of sight, or whose demo does not play and that no visitor has used: it is held, and
+  // told so, since it then has no reason to look at its sessions and projects either.
+  const resting = () => !shows || document.hidden;
+  const hold = () => {
+    const away = resting() || (state !== 'playing' && !touched);
+    play?.hold(away || (state !== 'playing' && calm.matches), away);
+  };
+  const button = make('button', { type: 'button', className: 'run' }), status = make('p', { className: 'state' });
+  const now = { playing: 'Playing', paused: 'Paused', stopped: 'Stopped', finished: 'Finished' };
+  const turn = (to) => {
+    if (to === 'paused' && !steps.length) to = 'finished';
+    state = to;
+    clearTimeout(timer);
+    const all = own.tour.length;
+    demo.dataset.state = to;
+    button.textContent = to === 'playing' ? 'Pause' : 'Play';
+    status.replaceChildren(make('span', { textContent: now[to] }), `${all - steps.length} of ${all}`);
+    hold();
+    if (to === 'playing') tour();
+  };
+  const take = () => { touched = true; if (state === 'playing') turn('paused'); else hold(); };
   const press = (key, shift = false) => {
     if (key === 'event') { play.ask(); said.textContent = own.event; return; }
     said.textContent = naming ? '' : buttons.find(([name]) => name === key)?.[3][view] ?? '';
     play.key(key, shift);
   };
   const byHand = (key, shift) => {
-    touched = true;
+    take();
     stuck = 0;
-    clearTimeout(timer);
     press(key, shift);
   };
 
@@ -249,7 +315,7 @@ async function board(figure) {
   const layTabs = () => strip.replaceChildren(home, ...first.map(({ textContent, className, dataset }) => {
     const tab = make('button', { type: 'button', textContent, className });
     tab.dataset.place = dataset.place;
-    tab.addEventListener('click', () => { touched = true; clearTimeout(timer); play.tab(tab.dataset.place); });
+    tab.addEventListener('click', async () => { take(); await drawn; play.tab(tab.dataset.place); });
     return tab;
   }));
   let inside, from;
@@ -286,72 +352,96 @@ async function board(figure) {
     screen.classList.remove('behind');
     fitKeys();
     play.back();
-    (from?.isConnected && from !== document.body ? from : screen).focus({ preventScroll: true });
+    // A control of the demo that ends the session keeps the focus that the visitor put on it.
+    if (!demo.contains(document.activeElement)) (from?.isConnected && from !== document.body ? from : screen).focus({ preventScroll: true });
     say(hint);
   };
   home.addEventListener('click', leave);
-  figure.addEventListener('keydown', (e) => { if (inside && e.key === 'Escape') { e.preventDefault(); leave(); } });
+  // esc leads back from the board and from its keys. It also does from nowhere, which is where a
+  // click on what takes no focus, such as the line of the session for typing, leaves the focus.
+  document.addEventListener('keydown', (e) => {
+    if (inside && e.key === 'Escape' && (e.target === document.body || figure.contains(e.target) || bar.contains(e.target))) { e.preventDefault(); leave(); }
+  });
 
-  // On a phone, or where data is to be saved, the program loads when it is asked for.
   let asked;
-  if ((touch.matches && narrow.matches) || navigator.connection?.saveData) {
+  if (sparing()) {
     asked = make('button', { type: 'button', className: 'btn btn--quiet', textContent: 'Play with the board' });
     bar.append(asked);
     await new Promise((go) => asked.addEventListener('click', go, { once: true }));
-    asked.textContent = 'Loading...';
+    loading(asked);
   }
   try {
     await program();
     fit();
-    const drawn = new Promise((done) => { on.drawn = done; });
-    play = playBoard(on);
-    await drawn;
+    play = start();
+    await Promise.race([drawn, stopped.then(() => { throw new Error('the program stopped'); })]);
   } catch (err) {
     console.warn(err);
-    if (asked) asked.replaceWith(make('p', { textContent: 'The board did not load. The picture shows what it looks like.' })); else bar.remove();
+    if (asked) asked.replaceWith(make('p', { textContent: lost })); else bar.remove();
     return;
   }
+  const byKey = asked && document.activeElement === asked; // the board takes the focus of the button that goes
   asked?.remove();
-  hold();
   for (const [key, textContent, ariaLabel] of buttons) {
     const btn = make('button', { type: 'button', textContent, ariaLabel });
     btn.dataset.key = key;
     btn.addEventListener('click', () => byHand(key));
     keys.append(btn);
   }
-  const pause = make('button', { type: 'button', className: 'pause', textContent: paused ? 'Play' : 'Pause' });
-  pause.addEventListener('click', () => {
-    paused = !paused;
-    pause.textContent = paused ? 'Play' : 'Pause';
-    clearTimeout(timer);
-    hold();
-    tour();
-  });
-  const reset = make('button', { type: 'button', className: 'pause', textContent: 'Reset' });
-  reset.addEventListener('click', () => {
-    clearTimeout(timer);
+  const rewind = () => {
     leave();
     layTabs();
-    steps.length = 0;
+    steps = [...own.tour];
+    touched = false;
     play.stop();
     lines = [];
     selected = '';
-    play = playBoard(on);
-    hold();
+    play = start();
     say(hint);
+  };
+  button.addEventListener('click', () => {
+    if (state === 'playing') return turn('paused');
+    ready();
+    turn('playing');
   });
-  demo.append(pause, reset);
+  const ready = () => {
+    if (!steps.length) rewind();
+    // The demo goes on from its own view, with nothing open or asked that the visitor left there.
+    if (touched) {
+      leave();
+      press('Escape');
+      if (view !== figure.dataset.board) press('p');
+      touched = false;
+    }
+    seen = true;
+  };
+  const step = make('button', { type: 'button', textContent: 'Step', title: 'Play one step' });
+  step.addEventListener('click', async () => { ready(); await advance(); turn('paused'); });
+  const reset = make('button', { type: 'button', textContent: 'Reset' });
+  reset.addEventListener('click', () => { rewind(); turn('stopped'); });
+  demo.append(status, button, step, reset);
+  turn(state);
   fitKeys();
   tabs.removeAttribute('aria-hidden');
+  const pictures = figure.querySelectorAll('picture'), drawnTabs = [...strip.children];
   layTabs();
-  figure.querySelectorAll('picture').forEach((picture) => picture.remove());
+  pictures.forEach((picture) => picture.remove());
   figure.append(stage);
   bar.append(keys, said, demo, news);
+  if (byKey) screen.focus({ preventScroll: true });
+  stopped.then(() => {
+    play = null;
+    clearTimeout(timer);
+    tabs.setAttribute('aria-hidden', 'true');
+    strip.replaceChildren(...drawnTabs);
+    stage.replaceWith(...pictures);
+    bar.remove();
+  });
 
   screen.addEventListener('keydown', (e) => {
     // Tab and space stay with the page, but for the name of a new project, which esc ends.
     if (e.ctrlKey || e.metaKey || e.altKey || (e.key === ' ' && !naming)) return;
-    if (e.key.length > 1 && !/^(Arrow.*|Enter|Escape|Backspace)$/.test(e.key) && !(e.key === 'Tab' && naming)) return;
+    if (e.key.length !== 1 && !/^(Arrow.*|Enter|Escape|Backspace)$/.test(e.key) && !(e.key === 'Tab' && naming)) return;
     e.preventDefault();
     byHand(e.key, e.shiftKey);
   });
@@ -364,8 +454,7 @@ async function board(figure) {
   let over = '';
   screen.addEventListener('pointerdown', (e) => {
     if (e.button) return;
-    touched = true;
-    clearTimeout(timer);
+    take();
     said.textContent = '';
     if (e.pointerType === 'touch') return;
     screen.setPointerCapture(e.pointerId);
@@ -404,28 +493,190 @@ async function board(figure) {
     for (let i = 0; i < by; i++) play.mouse(way < 0 ? 'wheelup' : 'wheeldown', ...cell(e));
   }, { passive: false });
 
-  // Until the visitor takes over, the board shows once what it can do.
-  const steps = [...own.tour];
-  let seen = false;
+  // Until the visitor takes over, the board shows once what it can do. Out of sight the demo waits.
   function tour() {
-    if (!seen || touched || paused || !steps.length) return;
-    timer = setTimeout(() => {
-      const key = steps.shift(), btn = keys.querySelector(`[data-key="${key}"]`);
-      press(key);
-      btn?.classList.add('lit');
-      setTimeout(() => btn?.classList.remove('lit'), 600);
-      tour();
+    if (!seen) return;
+    timer = setTimeout(async () => {
+      if (resting()) return tour();
+      if (!steps.length) return turn('finished');
+      await advance();
+      if (state === 'playing') turn('playing');
     }, 2800);
   }
-  new IntersectionObserver(([it], self) => { if (it.isIntersecting) { self.disconnect(); seen = true; tour(); } }, { threshold: 0.3 }).observe(figure);
+  async function advance() {
+    await drawn;
+    if (!steps.length) return;
+    const key = steps.shift(), btn = keys.querySelector(`[data-key="${key}"]`);
+    press(key);
+    btn?.classList.add('lit');
+    setTimeout(() => btn?.classList.remove('lit'), 600);
+  }
+  new IntersectionObserver(([it], self) => { if (it.isIntersecting) { self.disconnect(); seen = true; if (state === 'playing') turn('playing'); } }, { threshold: 0.3 }).observe(figure);
   new IntersectionObserver(([it]) => { shows = it.isIntersecting; hold(); }).observe(figure);
   document.addEventListener('visibilitychange', hold);
-  const again = () => { fit(); play.look(); };
+  const again = () => { fit(); play?.look(); };
   document.addEventListener('themechange', again);
   narrow.addEventListener('change', again);
 }
 
+// The story of the keys plays on a board of its own, which gets real keys. Each part starts a board
+// on a view and presses the keys of before unseen. Then each step lights what it names and shows
+// its key beside that, if it has one, and presses it: the board does the rest.
+const keyStory = [
+  { title: 'p to switch sides', view: 'projects', before: ['l'], steps: [['Passkey recovery', 'p'], ['Passkey recovery', 'p'], ['Passkey recovery']] },
+  { title: 'P to make a project', view: 'sessions', before: [], steps: [['Double rollouts', 'P'], ['in research: ', 'Enter'], ['linked.', 'p'], ['Double rollouts']] },
+  { title: 'n for what needs you', view: 'sessions', before: [], steps: [['Double rollouts', 'n'], ['Typed timeouts', 'n'], ['Trim IAM roles']] },
+];
+// The board of the story is as large as the picture that it takes the place of.
+const small = matchMedia('(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)');
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// boxOf returns where a thing is on the screen, in cells: a card, the lines of a session, or a line at the end.
+function boxOf(lines, name, view, cols) {
+  const text = lines.map((line) => [...line.replace(/\x1b\[[\d;]*m/g, '')]);
+  const has = (row) => text[row].join('').indexOf(name);
+  const all = [...text.keys()].filter((row) => row > 3 && has(row) >= 0);
+  if (!all.length) return null;
+  const foot = text.length - 4;
+  if (all[0] >= foot) return { x: 0, y: all[0], w: cols, h: 1 };
+  let y = all[0];
+  if (view === 'sessions') return { x: 0, y, w: cols - 1, h: /^\s*[!$x]|^ . \S/.test(text[y + 1].join('').slice(3)) || text[y + 1].join('').trim().length > 3 && !/@/.test(text[y + 1].join('')) ? 2 : 1 };
+  const x = has(y) - 2;
+  while (y > 0 && !'╭┎┌┏'.includes(text[y][x])) y--;
+  let end = y, right = x;
+  while (end < text.length - 1 && !'╰┖└┗'.includes(text[end][x])) end++;
+  while (right < cols && !'╮┒┐┓'.includes(text[y][right])) right++;
+  return { x, y, w: right - x + 1, h: end - y + 1 };
+}
+
+async function story(section) {
+  const figure = section.querySelector('.board'), button = section.querySelector('.onward'), picks = [...section.querySelectorAll('.cases button')];
+  // Without the program the section is its text and its picture, with nothing to press.
+  const still = (say) => { section.classList.add('no-stories'); if (say) figure.before(make('p', { textContent: lost })); };
+  let asked = false, first = 0;
+  // A part that is picked before the program is there plays once it is.
+  const early = new AbortController();
+  const picked = new Promise((go) => [button, ...picks].forEach((it, i) => it.addEventListener('click', () => {
+    first = Math.max(0, i - 1);
+    picks.forEach((pick, n) => pick.setAttribute('aria-pressed', n === first));
+    if (!asked) loading(button);
+    asked = true;
+    go();
+  }, { signal: early.signal })));
+  if (sparing()) await picked;
+  try { await program(); } catch (err) { console.warn(err); still(asked); return; }
+
+  const face = make('div'), dim = make('i'), ring = make('b'), key = make('kbd');
+  const spot = make('div', { className: 'spot' }, dim, ring, key);
+  const stage = make('div', { className: 'stage' }, make('div', { className: 'screen', ariaHidden: 'true' }, face, spot));
+  let play, lines = [], view, cols, draws = 0, part = 0, next = 0, run = 0, paused, goOn, shows = true;
+
+  const start = async ({ view: from, before }) => {
+    play?.stop();
+    let drawn, mine = true, shown = !before.length;
+    const came = new Promise((done) => { drawn = done; });
+    const ground = () => getComputedStyle(figure).getPropertyValue('--color-paper').trim();
+    const on = {
+      view: from, cols: small.matches ? 42 : 82, rows: small.matches ? 24 : 27, ground: ground(),
+      draw(text, _, up) {
+        if (!mine) return;
+        lines = text.split('\n');
+        view = up;
+        draws++;
+        if (shown) face.replaceChildren(...lines.map(painted));
+        drawn();
+      },
+      open() {}, asks() {}, closed() {}, wheeled() {}, copy(_, done) { done(false); }, quit() {},
+    };
+    figure.style.setProperty('--cols', cols = on.cols);
+    const board = playBoard(on);
+    play = {
+      key: (name) => board.key(name, false),
+      // Nobody is at a board that is out of sight: it then looks at nothing by itself.
+      hold: () => board.hold(true, !shows || document.hidden),
+      look() { on.ground = ground(); board.look(); },
+      stop() { mine = false; board.stop(); },
+    };
+    await came;
+    await sleep(200);
+    if (mine) play.hold();
+    // Another part can have been picked meanwhile, and play is the board of that one then.
+    for (const name of before) { board.key(name, false); await sleep(200); }
+    if (!mine) return;
+    shown = true;
+    face.replaceChildren(...lines.map(painted));
+  };
+  const light = (name, press) => {
+    const box = boxOf(lines, name, view, cols);
+    spot.classList.toggle('on', Boolean(box));
+    if (!box) return;
+    const [l, t, r, b] = [box.x / cols, box.y / lines.length, (box.x + box.w) / cols, (box.y + box.h) / lines.length].map((n) => `${n * 100}%`);
+    dim.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t}, 0 0)`;
+    ring.style.cssText = `left:${l};top:${t};width:${box.w / cols * 100}%;height:${box.h / lines.length * 100}%`;
+    key.textContent = press === 'Enter' ? 'enter' : press ?? '';
+    // Beside a card, on the side that has room, and under the end of a line, where it hides no text of it. The last lines have it above.
+    const wide = box.w > cols / 2, low = box.y > lines.length - 5, side = box.x + box.w > cols - 8 ? `right:calc(${100 - box.x / cols * 100}% + 0.6em)` : `left:calc(${r} + 0.6em)`;
+    key.style.cssText = wide ? `right:4%;${low ? `bottom:${(1 - box.y / lines.length) * 100 + 1}%` : `top:calc(${b} + 0.2em)`}` : `${side};bottom:${(1 - (box.y + box.h) / lines.length) * 100}%`;
+  };
+  // The button pauses a part that plays, and else offers the next one by its title.
+  const rest = (i) => { next = i; button.classList.add('ready'); button.textContent = `Play: ${keyStory[i].title}`; };
+  const plays = () => { paused = null; goOn?.(); button.classList.remove('ready'); button.textContent = 'Pause'; };
+  // wait goes on after ms, and after a pause, and says whether another part has taken over. Where
+  // nothing may move it does not wait, and the part shows how it ends.
+  const wait = async (ms, mine) => { if (!calm.matches) await sleep(ms); await paused; return mine !== run; };
+  // settled waits for what a key brings: a picture after it, then a moment without another, then the name of the next step.
+  const settled = async (was, name) => {
+    for (let n = 0, last; n < 40 && (draws === was || draws !== last); n++) { last = draws; await sleep(75); }
+    for (let n = 0; n < 40 && !boxOf(lines, name, view, cols); n++) await sleep(75);
+  };
+  const tell = async (i) => {
+    const mine = ++run;
+    part = i;
+    picks.forEach((pick, n) => pick.setAttribute('aria-pressed', n === i));
+    plays();
+    if (calm.matches) rest((i + 1) % keyStory.length);
+    spot.className = 'spot';
+    await start(keyStory[i]);
+    const { steps } = keyStory[i];
+    for (const [n, [name, press]] of steps.entries()) {
+      if (await wait(700, mine)) return;
+      light(name, press);
+      if (!press) break;
+      if (await wait(1500, mine)) return;
+      spot.classList.add('key');
+      if (await wait(1100, mine)) return;
+      const was = draws;
+      play.key(press);
+      spot.className = 'spot';
+      await settled(was, steps[n + 1][0]);
+    }
+    if (await wait(1500, mine)) return;
+    rest((i + 1) % keyStory.length);
+  };
+  try {
+    await Promise.race([start(keyStory[first]), stopped.then(() => { throw new Error('the program stopped'); })]);
+  } catch (err) { console.warn(err); still(asked); return; }
+  const pictures = figure.querySelectorAll('picture');
+  pictures.forEach((picture) => picture.remove());
+  figure.append(stage);
+  early.abort();
+  rest(first);
+  picks.forEach((pick, i) => pick.addEventListener('click', () => tell(i)));
+  button.addEventListener('click', () => {
+    if (!button.classList.contains('ready')) { paused = new Promise((go) => { goOn = go; }); rest(part); } else if (paused) plays(); else tell(next);
+  });
+  if (asked) tell(first);
+  stopped.then(() => { run++; stage.replaceWith(...pictures); still(); });
+  new IntersectionObserver(([it]) => { shows = it.isIntersecting; play.hold(); }).observe(figure);
+  document.addEventListener('visibilitychange', () => play.hold());
+  document.addEventListener('themechange', () => play.look());
+  // A board of another size starts its part again.
+  small.addEventListener('change', () => { run++; plays(); rest(part); spot.className = 'spot'; start(keyStory[part]); });
+}
+
+const starts = (figure, start) => new IntersectionObserver(([it], self) => { if (it.isIntersecting) { self.disconnect(); start(); } }, { rootMargin: '400px' }).observe(figure);
 document.querySelectorAll('[data-board]').forEach((figure) => {
   figure.before(make('div', { className: 'play' })); // holds the place of the keys, so that nothing moves when they come
-  new IntersectionObserver(([it], self) => { if (it.isIntersecting) { self.disconnect(); board(figure); } }, { rootMargin: '400px' }).observe(figure);
+  starts(figure, () => board(figure));
 });
+document.querySelectorAll('.return').forEach((section) => starts(section.querySelector('.board'), () => story(section)));

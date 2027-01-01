@@ -8,258 +8,267 @@ import (
 	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
-// ofSessions is the world of the board that starts on its sessions, of which one belongs to a
-// project. All of it is made up.
+// ofSessions is the world of the board that starts on its sessions. Some belong to a project, and
+// most to none. All of it is made up.
 func ofSessions(w *world) []entry {
 	const s, hour = time.Second, time.Hour
 	return []entry{
 		{"", "", "", talk{
-			label: "A1 - Refund API", state: "done", model: opus, dir: "refunds", branch: "retries", ago: 100 * s,
-			you: "Some customers get paid twice, because we send a refund again when it times out. Can we fix that on our side?",
-			steps: []any{`No, I tried. After a timeout you cannot know if the refund went through. The payments API has no way to ask, and its docs say:
+			label: "A1 - Double rollouts", state: "done", model: opus, dir: "slipway-poll", branch: "poll", ago: 100 * s,
+			you: "Some services get rolled out twice, because the pipeline retries the deploy call when it times out. Can we fix that on our side?",
+			steps: []any{`Not by retrying smarter, I tried. After a timeout you can't know whether the rollout started. The deploy API has no way to ask, and its docs say:
 
-> Every POST creates a new refund.
+> Every POST to /deployments starts a new rollout.
 
-| After a timeout, you | The customer gets |
+| After a timeout, the pipeline | The service gets |
 |---|---|
-| send it again | sometimes twice the money, as today |
-| do not send it again | sometimes nothing, and nobody notices |
-| wait for the bank file | the right amount, a day late |
+| retries | sometimes two rollouts, as today |
+| doesn't retry | sometimes none, and nobody notices |
+| polls the rollout status | one rollout, up to 2 minutes later |
 
-What solves it is one field in their API: a key that you make up for each refund. When the same key comes twice, they answer with the first refund. That is written up for their team, with 3 cases for their tests.
+The real fix is one field in their API: an idempotency key that the pipeline makes up for each deploy. When the same key arrives twice, they answer with the first rollout. I wrote that up for the platform team, with 3 cases for their tests.
 
-May a refund come a day late? If not, some customers are paid twice, as today, until the payments API changes.`},
-			recap: "Stopping refunds that are paid twice. Next: send the proposal to the payments team.",
+Is it OK if a deploy step takes up to 2 minutes longer? If not, some services keep rolling out twice until the deploy API takes a key.`},
+			recap: "Stopping deploys that roll out twice. Next: send the proposal to the platform team.",
 			workers: []sessions.Worker{
-				w.runs("List the refunds that were paid twice this year", 150),
+				w.runs("Haiku 5.5", "List the double rollouts of the last 90 days", 150),
 			},
 		}},
-		{"", "", "", talk{
-			label: "A2 - Money type", state: "done", model: fable, dir: "money", branch: "main", ago: 210 * s,
-			you: "An amount without its currency is just a number, and our code happily adds those. I want the two to be one type. What breaks?",
-			steps: []any{`They are one type now, and the compiler stopped at 64 places. 8 of them added euros to dollars, and no test had noticed:
+		{"work", "Typed timeouts", "active", talk{
+			label: "A2 - typed timeouts", state: "done", model: fable, dir: "dialtone", branch: "main", ago: 210 * s,
+			you: "A timeout without its unit is just a number, and our config happily mixes seconds and milliseconds. I want one duration type end to end. What breaks?",
+			steps: []any{step{"go build ./... 2>&1 | ./tools/by-package", "Count the compile errors by package"}, `It's one type now, and the compiler stopped at 64 places. 8 of them mixed seconds and milliseconds, and no test had noticed:
 
-- **5 in reports**, where only your team saw the wrong sum.
-- **3 in refunds**, where a customer got the wrong amount.
+- **5 in dashboards**, where only we saw the wrong number.
+- **3 in client timeouts**, where a call gave up after 30 ms instead of 30 s.
 
-Converting is not in it yet. A rate belongs to a day, so whoever converts has to name the day.
+Parsing isn't in it yet. A bare number in a config file still needs a unit, and I'd rather reject it than guess.
 
-` + "```sh\ngit commit -m 'Give every amount its currency'\n```"},
-			recap: "Making it impossible to add euros to dollars. Next: commit, then find the refunds that were wrong.",
+` + "```sh\ngit commit -m 'Give every timeout its unit'\n```"},
+			recap: "Making it impossible to mix seconds and milliseconds. Next: commit, then find the calls that gave up early.",
 		}},
 		{"", "", "", talk{
-			label: "A3 - Permissions", state: "done", model: opus, dir: "permissions", branch: "rules", ago: 330 * s,
-			you: "We have 34 roles because every exception became one. What we need is four rules about the data. Does anyone lose access if we switch?",
-			steps: []any{`Yes, 5 of 212 people. For the other 207 nothing changes, even though 19 of the 34 roles exist for one person each.
+			label: "A3 - Trim IAM roles", state: "done", model: opus, dir: "infra-iam", branch: "iam", ago: 330 * s,
+			you: "We have 34 IAM roles because every exception became one. What we need is four policies about the data. Does anyone lose access if we switch?",
+			steps: []any{step{"./tools/access-diff roles/ policies/", "Compare what each person can reach before and after"}, `Yes, 5 of 212 people. For the other 207 nothing changes, even though 19 of the 34 roles exist for one person each.
 
 | Who | Can no longer |
 |---|---|
-| 3 in support | open the orders of teams that they have left |
-| 2 in finance | edit orders, which they have not done this year |
+| 3 in support | read the buckets of teams that they have left |
+| 2 in finance | write to the billing tables, which they haven't done this year |
 
-May 5 people lose access that they have today? If not, each gets a rule of their own, and four rules become nine.`},
-			recap: "Replacing roles that nobody understands any more. Next: run the rules beside the roles for a week, and log where they differ.",
+Is it OK for 5 people to lose access that they have today? If not, each gets a policy of their own, and four policies become nine.`},
+			recap: "Replacing roles that nobody understands any more. Next: run the policies beside the roles for a week, and log where they differ.",
 		}},
-		{"", "", "", talk{
-			label: "A4 - Report queries", state: "error", model: opus, dir: "reports", branch: "views", ago: 840 * s,
-			you: "Finance reads our tables directly, so I can't rename a column without breaking a report. Views could stand in between. How many do we need?",
-			steps: []any{`4, and 21 of their 23 queries fit them. The views promise what the reports need, and nothing more.
+		{"work", "Stable views for BI", "active", talk{
+			label: "A4 - bi views", state: "error", model: opus, dir: "silo", branch: "views", ago: 840 * s,
+			you: "The BI tool reads our tables directly, so I can't rename a column without breaking a dashboard. Views could sit in between. How many do we need?",
+			steps: []any{`4, and 21 of their 23 queries fit them. The views promise what the dashboards need, and nothing more.
 
-The other two read a column that you want to remove. They need a talk with finance, not a view.
+The other two read a column that you want to drop. Those need a conversation with the data team, not a view.
 
-I am now running each report both ways, to compare the sums.`},
+I'm now running each dashboard query both ways, to compare the results.`},
 			asks:  "API Error: 529 Overloaded",
-			recap: "Making the tables yours to change again, without breaking the reports. Next: compare the sums, then agree on the views with finance.",
+			recap: "Making the tables ours to change again, without breaking the dashboards. Next: compare the results, then agree on the views with the data team.",
 		}},
 		{"", "", "", talk{
-			label: "B1 - Schema drift", state: "done", model: opus, dir: "drift", branch: "main", ago: 1500 * s,
-			you: "Staging has a column that none of our migrations adds. So the migrations are not the whole truth. Is it in production too, and who fills it?",
-			steps: []any{step{"rg -n gift_note services/ jobs/ tools/", "Look for whatever writes the column"}, `Yes, gift_note is in the orders table in production too. None of your services fills it.
+			label: "B1 - Schema drift in staging", state: "done", model: opus, dir: "till", branch: "main", ago: 1500 * s,
+			you: "Staging has a column that none of our migrations adds. So the migrations aren't the whole truth. Is it in prod too, and what writes it?",
+			steps: []any{step{"rg -n gift_note services/ jobs/ tools/", "Look for whatever writes the column"}, `Yes, gift_note is on the orders table in prod too. None of the services writes it.
 
-- **Verified:** 14% of the orders since 4 November have a value in it.
+- **Verified:** 14% of the orders of the last six weeks have a value in it.
 - **Inferred:** a person or a tool with direct access writes it.
-- **Speculative:** it is the gift wrap trial, which started that week.
+- **Speculative:** it's the gift wrap trial, which started that week.
 
-If that is right, the drift is not the problem. A team needed a field and had no way to ask for one.`},
+If that's right, the drift isn't the problem. A team needed a field and had no way to ask for one.`},
 			recap: "Finding out how a table got a column that no migration adds. Next: decide who may add a column, and how they ask.",
 		}},
 		{"", "", "", talk{
-			label: "B2 - Flaky tests", state: "working", model: fable, dir: "storefront", branch: "clock", ago: 70 * s,
-			you: "We run failed tests again until they pass, and that hides something. Is it lots of bad tests, or one thing we keep doing wrong?",
-			steps: []any{`Mostly one thing: the code asks for the time wherever it needs it, so a test can only sleep and hope. That is 22 of the 31 tests that fail now and then.
+			label: "B2 - Flaky clock tests", state: "working", model: fable, dir: "till-clock", branch: "clock", ago: 70 * s,
+			you: "CI retries failed tests until they pass, and that hides something. Is it lots of bad tests, or one thing we keep doing wrong?",
+			steps: []any{`Mostly one thing: the code calls time.Now() wherever it needs the time, so a test can only sleep and hope. That's 22 of the 31 tests that fail now and then.
 
-The fix is to pass the clock in from outside, so that a test moves it on by itself.
+The fix is to pass a clock in, so that a test moves it forward itself.
 
-Running failed tests again is no way out: it hid two real bugs for a month.
+Retrying is no way out: it hid two real bugs for a month.
 
-Four subagents now change a package each. A fifth looks at the other 9.`, step{"go test -count=200 ./cart", "Run the cart tests 200 times"}},
-			recap: "Getting the tests to pass without running them twice. Next: make the build fail when new code asks for the time directly.",
+Four subagents have a package each. Email and shipping are done, and checkout and payments are still being changed. A fifth looks at the other 9.`, step{"go test -count=200 ./cart", "Run the cart tests 200 times"}},
+			recap: "Getting the tests to pass without retries. Next: make the build fail when new code calls time.Now() directly.",
 			workers: []sessions.Worker{
-				w.runs("Pass the clock into checkout", 40),
-				w.runs("Pass the clock into payments", 100),
-				w.runs("Pass the clock into email", 190),
-				w.runs("Pass the clock into shipping", 220),
-				w.runs("Find what the other 9 have in common", 260),
+				w.runs("Sonnet 5.6", "Pass the clock into checkout", 280),
+				w.runs("Sonnet 5.6", "Pass the clock into payments", 290),
+				w.rests("Haiku 5.5", "Pass the clock into email", 300, 150),
+				w.rests("Haiku 5.5", "Pass the clock into shipping", 310, 190),
+				w.runs("Opus 5.6", "Find what the other 9 have in common", 270),
+			},
+		}},
+		{"research", "One alert router", "active", talk{
+			label: "B3 - alert routing", state: "working", model: sonnet, dir: "foghorn", branch: "main", ago: 130 * s,
+			you: "Five services page on-call directly, and none knows what the others sent. A shared library would only make the pages look alike. What could actually hold a page back?",
+			steps: []any{`A router. The five would report what happened, "replica lag over 30 s", and not "page someone". Today each decides alone, and one incident last month paged 9 times.
+
+The five teams would lose control over who gets woken up. Before I propose that, I'm replaying last month's pages through it, to see which ones it would have held back.`, step{"go run ./cmd/replay -since 30d", "Replay last month's pages"}},
+			recap:   "Deciding what decides who gets paged. Next: show the two teams who won't like it what changes for them.",
+			settled: "The services report what happened, and one router decides who is paged.",
+			workers: []sessions.Worker{
+				w.runs("Haiku 5.5", "List what each of the five sends", 90),
+				w.runs("Opus 5.6", "Find the pages that must never be held back", 170),
 			},
 		}},
 		{"", "", "", talk{
-			label: "B3 - Notifications", state: "working", model: sonnet, dir: "notify", branch: "main", ago: 130 * s,
-			you: "Five services send email, and none knows what the others sent. A shared library would only make them look alike. What could hold an email back?",
-			steps: []any{`A service. The five would say what happened, "order shipped", and not "send this email". Today each decides alone, and one customer got 9 emails about one order.
-
-The five would lose control over the wording. Before I propose that, I replay last month through it, to see which emails it would have held back.`, step{"go run ./replay -since 30d", "Replay the emails of last month"}},
-			recap: "Deciding who decides what a customer hears from you. Next: show the two teams who will not like it what changes for them.",
-			workers: []sessions.Worker{
-				w.runs("List what each of the five sends", 90),
-				w.runs("Find the emails that must never be held back", 170),
-			},
-		}},
-		{"", "", "", talk{
-			label: "B4 - Offline edits", state: "working", model: haiku, dir: "offline", branch: "main", ago: 330 * s,
-			you:   "Two people edit the same note offline, and both devices must end up the same. The simple rule is that the last change wins. What does it cost?",
-			steps: []any{`The other person's edit. How often, I am finding out: 400 real conflicts go through that rule now. Both devices do end up with the same text already.`, step{"go test -run Replay ./merge", "Replay 400 conflicts"}},
-			then: `31 edits in 400 real conflicts, and nobody hears about it. I ran two other rules as well, and all three leave both devices with the same text:
+			label: "B4 - Lost config edits", state: "working", model: haiku, dir: "switchboard", branch: "main", ago: 330 * s,
+			you:   "Two people edit the same routing config in the admin UI, and the last save wins. It's simple. What does it cost us?",
+			steps: []any{`Somebody's edit. How often, I'm finding out: 400 real concurrent saves from the audit log are going through that rule now.`, step{"go test ./config -run TestReplayConflicts", "Replay 400 concurrent saves"}},
+			then: `31 edits in 400 concurrent saves, and nobody hears about it. I ran two other rules as well:
 
 | Rule | Edits lost | What people see |
 |---|---|---|
-| The last change wins | 31 | nothing |
-| Keep both, side by side | 0 | two versions, in 1 of 13 conflicts |
-| Merge word by word | 0 | sometimes a sentence nobody wrote |
+| The last save wins | 31 | nothing |
+| Reject the stale save | 0 | a diff to resolve, in 1 of 13 saves |
+| Merge field by field | 0 | sometimes a config that nobody wrote |
 
 The first is the simplest by far. That choice is yours.
 
-May the app drop an edit without telling anyone? If not, it keeps both versions and asks the person: that is 1 conflict in 13.`,
-			recap: "Choosing what happens when two people change the same note offline. Next: count the edits that each rule loses.",
+Is it OK for the admin UI to drop an edit without telling anyone? If not, it rejects the stale save and shows the diff: that's 1 save in 13.`,
+			recap: "Choosing what happens when two people save the same config. Next: count the edits that each rule loses.",
 		}},
 		{"", "", "", talk{
-			label: "C1 - Image upload", state: "idle", model: haiku, dir: "images", branch: "main", ago: 1980 * s,
-			you:   "We guess every photo size at upload, and the new home page needs one we never guessed. Should we resize on request instead?",
-			steps: []any{`Yes, if the first visitor may wait 0.4 s for each new size. You keep the original, and every other size can be thrown away and made again. The 2 million old photos get the new size the same way.`},
-			recap: "Deciding when a photo is resized. Next: limit the sizes that a visitor can ask for.",
-		}},
-		{"", "", "", talk{
-			label: "C2 - Reading list", state: "idle", model: haiku, dir: "reading", branch: "main", ago: 2500 * s,
-			you:   "Any reason not to keep my reading list in one file? My devices sync a folder anyway, so it needs no server.",
-			steps: []any{step{"go test ./sync", "Add from two devices at once"}, `One: it lost an article the first time that your phone and your laptop both added one. With one file for each article, two devices rarely touch the same one.`},
-			recap: "Deciding where a reading list lives when there is no server. Next: mark an article as read on two devices at once.",
-		}},
-		{"", "", "", talk{
-			label: "C3 - One repo or many", state: "idle", model: haiku, dir: "monorepo", branch: "main", ago: 3100 * s,
-			you:   "The teams want their own repos so that nobody else can break their part. Find me a way to give them that without the split.",
-			steps: []any{`Owners for each folder. A change to a shared type then stays one pull request. With six repos it would be seven, in the right order.`},
-			recap: "Deciding whether to split the repo by team. Next: give each folder an owner.",
-		}},
-		{"", "", "", talk{
-			label: "D2 - Cache or index", state: "idle", model: sonnet, dir: "cacheindex", branch: "main", ago: 4400 * s,
-			you: "The product list is slow. A cache is the obvious fix, and then we have to remember to empty it everywhere. Is an index fast enough?",
-			steps: []any{`Yes: 9 ms, and 2 ms with the cache. The products change in 9 places, and each one that forgets the cache shows an old price. An index is kept right by the database itself.
+			label: "C1 - Artifact bucket cleanup", state: "idle", model: haiku, dir: "infra-s3", branch: "s3", ago: 1980 * s,
+			you: "We keep every build artifact forever, and the bucket bill doubled. What's safe to expire?",
+			steps: []any{step{"./tools/bucket-usage --by-prefix", "Break the bucket down by prefix and last read"}, `Everything but the release builds, after 30 days. 96% of the bucket is CI artifacts that nobody has fetched since the day they were built. Releases are 2%, and get fetched for years.
 
-A cache is worth another look when a page needs more than the database can give. This one takes 3% of its time.`},
-			recap: "Speeding up the product list without a second copy to keep right. Next: see what the index costs when products are saved.",
+One lifecycle rule on the ci/ prefix does it. The releases prefix gets none.`},
+			recap: "Deciding which build artifacts may expire. Next: apply the rule to a copy of the bucket first.",
 		}},
 		{"", "", "", talk{
-			label: "D3 - Home sensors", state: "idle", model: sonnet, dir: "sensors", branch: "main", ago: 5900 * s,
-			you: "With everything on one hub, a new lamp is one change. And when the hub is down I'm standing in the dark. What should not go through it?",
-			steps: []any{step{"go run ./cmd/hub -drop", "Take the hub away and try the switches"}, `The light switches. Keep those direct, and send everything else through the hub.
+			label: "C2 - Renovate PR noise", state: "idle", model: haiku, dir: "housekeeper", branch: "main", ago: 2500 * s,
+			you: "Renovate opens 40 PRs a week and nobody reviews them. How do I get that down without falling behind?",
+			steps: []any{`Group them, and schedule them. One PR a week for the patch and minor bumps of anything whose tests pass, merged automatically. Majors stay separate, one at a time.
 
-Sensors that talk to the lights directly work without a hub, and every new lamp means changing every sensor.
+That leaves about 3 PRs a week that need a person.`},
+			recap: "Getting dependency updates down to what a person has to read. Next: turn automerge on for one repo, and watch a week.",
+		}},
+		{"work", "Monorepo ownership", "waiting", talk{
+			label: "C3 - monorepo ownership", state: "idle", model: haiku, dir: "mainland", branch: "main", ago: 3100 * s,
+			you:     "The teams want their own repos so that nobody else can break their part. Find me a way to give them that without the split.",
+			steps:   []any{`CODEOWNERS for each directory, with required reviews. A change to a shared type then stays one pull request. With six repos it would be seven, merged in the right order.`},
+			recap:   "Deciding whether to split the repo by team. Next: give each directory an owner.",
+			settled: "One repo, with an owner for each directory.",
+		}},
+		{"research", "Redis or an index", "waiting", talk{
+			label: "D2 - redis or index", state: "idle", model: sonnet, dir: "almanac", branch: "main", ago: 4400 * s,
+			you: "The catalog list endpoint is slow. Redis is the obvious fix, and then we have to invalidate it everywhere. Is an index fast enough?",
+			steps: []any{step{"go test -bench ListProducts ./catalog", "Benchmark the list with an index, and with a cache"}, `Yes: 9 ms with the index, and 2 ms with Redis. Products change in 9 code paths, and each one that forgets to invalidate serves a stale price. An index is kept right by the database itself.
 
-With a hub in the middle, a sensor only says "dark in the hall".`},
-			recap: "Deciding what in the house may depend on the hub. Next: decide what the heating does without it.",
+Redis is worth another look when a page needs more than the database can give. Today this query is 3% of the request.`},
+			recap:   "Speeding up the catalog list without a second copy to keep right. Next: see what the index costs when products are saved.",
+			settled: "An index, and no cache: the query is 3% of the request.",
 		}},
 		{"", "", "", talk{
-			label: "D1 - HTTP caching", state: "idle", model: sonnet, dir: "caching", branch: "main", ago: 3700 * s,
-			you:   "The price is good for a minute, the text for days. The browser fetches all of it again anyway. How do I get it to keep the text?",
-			steps: []any{step{"curl -sI localhost:8080/items/42", "Check what the browser may keep"}, `Send the price on its own. As one answer, the whole page can only be as fresh as its price. Without it, the page can be kept.`},
-			recap: "Deciding what a browser may keep, and for how long. Next: find other parts that age at their own speed.",
-		}},
-		{"", "", "", talk{
-			label: "D4 - Budget app", state: "idle", model: opus, dir: "budget", branch: "main", ago: 6700 * s,
-			you: "A transfer was one row, from and to. Now there is one with a fee, and it has three sides. Another column, or is the model wrong?",
-			steps: []any{step{"go test ./ledger", "Check that every transfer adds up to zero"}, `The model. Now each transfer is a set of lines that add up to zero. The fee is one more line, and a balance is a sum. A set that does not add up cannot be saved.
+			label: "D3 - Log bill by service", state: "idle", model: sonnet, dir: "log-exports", ago: 5900 * s,
+			you: "Our log bill is up 40% and I don't know who did it. Break the ingest down by service for me.",
+			steps: []any{step{"duckdb ingest.db < by-service.sql", "Break the log ingest down by service"}, `One service: since its last release, checkout logs every request body at info. That's 61% of the increase, and the rest is spread evenly.
 
-It makes the simple case longer: buying a coffee is two lines.`},
-			recap: "Finding a data model that survives the second kind of transfer. Next: two currencies in one transfer.",
+Moving that one line to debug brings the total back under last month's.`},
+			recap: "Finding out which service made the log bill grow. Next: add a budget per service, so that the next one shows up in a day.",
 		}},
 		{"", "", "", talk{
-			label: "E1 - Notes search", state: "idle", model: haiku, dir: "notes", branch: "main", ago: 2 * hour,
-			you:   "The index is only a copy of my notes, so I should be able to delete it. Is anything in there that isn't in the notes?",
-			steps: []any{`There was: tags and stars lived in the index alone. Both are in your notes now, as text. So the index can be deleted at any time, and is built again from the notes.`},
-			recap: "Searching your notes without a second place that knows things. Next: update the index for one note, and not for all.",
+			label: "D1 - CDN cache headers", state: "idle", model: sonnet, dir: "edgewise", branch: "main", ago: 3700 * s,
+			you:   "The price is good for a minute, and the product text for days. The CDN fetches the whole page again anyway. How do I get it to keep the text?",
+			steps: []any{step{"curl -sI localhost:8080/items/42", "Check what the CDN may keep"}, `Serve the price on its own. As one response, the whole page can only be as fresh as its price. Without it, the page can stay at the edge for days.`},
+			recap: "Deciding what the CDN may keep, and for how long. Next: find other parts that age at their own speed.",
 		}},
 		{"", "", "", talk{
-			label: "E3 - Cron or queue", state: "idle", model: sonnet, dir: "cron", branch: "main", ago: 4 * hour,
-			you: "Which of our 12 jobs does a missed run matter for? Those get a queue, and the rest can stay on cron.",
-			steps: []any{`One, the export: somebody has to know which day is absent. The other 11 only need cron.
+			label: "D4 - Needless Helm restarts", state: "idle", model: opus, dir: "chartroom", branch: "main", ago: 6700 * s,
+			you: "helm upgrade keeps restarting pods whose config didn't change. Why?",
+			steps: []any{step{"helm diff upgrade api ./charts/api", "Diff the release against the chart"}, `A timestamp. The chart stamps an annotation with the current time on every render, so every pod template differs on every upgrade.
 
-Cron will start the export, and the export puts one job for each missing day in the queue.`},
-			recap: "Deciding which jobs have outgrown cron. Next: move the export.",
+With a hash of the config map in that annotation, a pod restarts only when its config changed.`},
+			recap: "Finding out why an upgrade restarts everything. Next: do the same for the two charts that copied the annotation.",
 		}},
 		{"", "", "", talk{
-			label: "E2 - Test data", state: "idle", model: haiku, dir: "testdata", branch: "main", ago: 3 * hour,
-			you: "What does it cost us if each test says what it needs? Today they share one set, and nobody dares to touch it.",
-			steps: []any{`Longer tests. In return each can be read alone, and changing one breaks no other. The shared set had grown to 300 rows, and 140 tests read it.
+			label: "E1 - CI cache restore", state: "idle", model: haiku, dir: "boiler-room", branch: "main", ago: 2 * hour,
+			you:   "Restoring the build cache takes longer than building without it. Is the cache worth keeping?",
+			steps: []any{`Not as it is. It's 4.1 GB because its key never changes, so every run adds to it. Keyed on go.sum it's 600 MB, restores in 20 seconds, and saves 3 minutes.`},
+			recap: "Deciding whether the build cache earns its restore time. Next: key the lint cache the same way.",
+		}},
+		{"work", "Cron jobs to a queue", "active", talk{
+			label: "E3 - cron or queue", state: "idle", model: sonnet, dir: "metronome", branch: "main", ago: 4 * hour,
+			you: "For which of our 12 cron jobs does a missed run matter? Those get a queue, and the rest can stay on cron.",
+			steps: []any{`One, the export: somebody has to know which day is missing. The other 11 only need cron.
+
+Cron will still start the export, and the export enqueues one job for each missing day.`},
+			recap:   "Deciding which jobs have outgrown cron. Next: move the export.",
+			settled: "Only the export gets a queue. The other 11 stay on cron.",
+		}},
+		{"", "", "", talk{
+			label: "E2 - Shared test fixtures", state: "idle", model: haiku, dir: "crashmat", branch: "fixtures", ago: 3 * hour,
+			you: "What does it cost us if each test declares what it needs? Today they all share one fixture set, and nobody dares to touch it.",
+			steps: []any{`Longer tests. In return each one reads on its own, and changing one breaks no other. The shared set had grown to 300 rows, and 140 tests read it.
 
 Now each test builds what it needs, and says only what matters to it: "an order that is paid and not shipped". The rest is filled in for it.`},
 			recap: "Deciding where tests get their data from. Next: move the checkout tests over, then delete the shared set.",
 		}},
 		{"", "", "", talk{
-			label: "E4 - Undo", state: "idle", model: haiku, dir: "undo", branch: "main", ago: 7 * hour,
-			you: "Putting the old state back takes back the other person's change too, so that is no undo for a shared page. What do we store instead?",
-			steps: []any{`For every change, the one that reverses it. "Delete" stores what it deleted.
+			label: "E4 - Rollback for migrations", state: "idle", model: haiku, dir: "slipway", branch: "main", ago: 7 * hour,
+			you: "Our rollback doc says to redeploy the previous version. That doesn't undo a migration. What does a real rollback need?",
+			steps: []any{`For every migration, the one that reverses it, written and tested at the same time.
 
-Sending an email has no reverse. Those wait for 10 seconds before they happen, and undo cancels them.`},
-			recap: "Finding a way to undo that works with several people on one page. Next: list the actions that have no reverse.",
+Dropping a column has no reverse. Those ship in two releases: stop writing the column first, and drop it a release later.`},
+			recap: "Making a rollback undo the schema too. Next: list the migrations that have no reverse.",
 		}},
 		{"", "", "", talk{
-			label: "E5 - Family calendar", state: "idle", model: opus, dir: "calendar", branch: "main", ago: 8 * hour,
-			you: "I could store \"every Tuesday\" as 52 entries or as one rule. I want the rule, but people skip single days. Does it survive that?",
-			steps: []any{`Yes. "Every Tuesday, but not this one" is the rule and an exception to it.
+			label: "E5 - Nightly job ran twice", state: "idle", model: opus, dir: "metronome", branch: "main", ago: 8 * hour,
+			you: "The nightly job ran twice when the clocks changed. Do I keep schedules in local time or in UTC?",
+			steps: []any{`UTC for anything that machines wait on. Local time only where a person expects it, like "the 9 am report", and those name their time zone.
 
-What the rule cannot do alone is "from now on at 5". That ends the old rule and starts a new one, or the past changes too.`},
-			recap: "Storing events that repeat, in a way that survives exceptions. Next: move one event of a series to another day.",
+The nightly job is at 03:00 UTC now, and can't run twice.`},
+			recap: "Keeping scheduled jobs right when the clocks change. Next: find the other jobs that are in local time.",
 		}},
 		{"", "", "", talk{
-			label: "E6 - Links", state: "idle", model: haiku, dir: "links", branch: "main", ago: 20 * hour,
-			you:   "If I send you a link, you should see what I see, but not my column widths. Where's the line?",
-			steps: []any{`Between what you see and how you like to see it. The filter, the page and the open order go into the URL. How wide a column is stays in the browser.`},
-			recap: "Deciding which state of a page belongs in its URL. Next: move the filters over.",
+			label: "E6 - Wrong-cluster guard", state: "idle", model: haiku, dir: "kube-guard", ago: 20 * hour,
+			you:   "I keep running kubectl against the wrong cluster. Give me something that makes prod hard to hit by accident.",
+			steps: []any{`Two things: the prompt shows the context, in red for prod, and a wrapper asks before any write there. Reads go through untouched.`},
+			recap: "Making it hard to change prod by accident. Next: use it for a week, and see what the wrapper gets in the way of.",
 		}},
-		{"", "", "", talk{
-			label: "F1 - Error codes", state: "idle", model: opus, dir: "errors", branch: "main", ago: 26 * hour,
+		{"research", "Actionable error codes", "backlog", talk{
+			label: "F1 - error codes", state: "idle", model: opus, dir: "frontdoor", branch: "main", ago: 26 * hour,
 			you: "A caller only wants to know what to do next, and we give it 212 codes for what went wrong. How many would do?",
-			steps: []any{`14, such as "try again later", "correct this field" and "sign in again". Of the 212, the callers handled three.
+			steps: []any{`14, such as "retry later", "fix this field" and "sign in again". Of the 212, callers handled three.
 
-What went wrong in detail is in the text beside the code. That is for people, and no program may depend on it.`},
-			recap: "Choosing error codes that a caller can act on. Next: map the 212 old codes to the 14.",
+What went wrong in detail is in the message beside the code. That's for people, and no program may depend on it.`},
+			recap:   "Choosing error codes that a caller can act on. Next: map the 212 old codes to the 14.",
+			settled: "14 codes that say what to do next. The detail is in the message.",
 		}},
 
-		// Its neighbors, which have no session open.
-		{"research", "Read receipts", "backlog", talk{}},
-		{"research", "Search in two languages", "backlog", closed("languages", "People here search in one language and read in the other. Two indexes would keep the two apart. Does one index for both work?", "Yes, with the words of both in it.", 5)},
+		// Projects that have no session open.
+		{"research", "Request hedging", "backlog", talk{}},
+		{"research", "Multi-region reads", "backlog", closed("till", "Reads from the nearest region would halve latency in Asia. What do we give up?", "Read-your-writes, unless a session sticks to the primary for a few seconds after it writes.", 5)},
 		orderHistory(w),
-		{"research", "Rules engine", "waiting", closed("rules", "I'd love to hand support the rules, so that they stop asking us for every change. How much can I give away?", "The numbers in the rules, and not the rules. A rule that needs a test stays in the code.", 4)},
-		{"research", "Long requests", "done", closed("tickets", "What do we answer when a request runs for minutes? A longer timeout only hides the problem.", "A ticket, at once. The caller comes back with it for the result.", 8)},
-		{"work", "Gift cards", "backlog", closed("giftcards", "A gift card looks like a discount at checkout, but somebody has already paid for it. So where does it belong?", "With the payments, and not with the prices. It is money that you owe.", 6)},
-		{"work", "Invoice numbers", "done", closed("invoices", "When does an invoice get its number? We throw drafts away all the time, and the numbers can't have gaps.", "When it is sent, and not when it is drafted. A draft that is thrown away then leaves no gap.", 15)},
-		{"personal", "Music library", "done", closed("music", "Where do playlists live if they should outlast the player? I change players more often than I change music.", "As text beside the files. The player can change, and the lists stay.", 19)},
+		{"research", "Alerts as code", "waiting", closed("foghorn", "I'd love to hand the teams their own alert rules, so that they stop filing tickets with us. How much can I give away?", "The thresholds, and not the routing. A rule that pages someone still goes through review.", 4)},
+		{"research", "Async job API", "done", closed("frontdoor", "What do we answer when a request runs for minutes? A longer timeout only hides the problem.", "A 202 with a job ID, right away. The caller polls it for the result.", 8)},
+		{"work", "Secrets as files", "backlog", closed("infra", "Our secrets are env vars in the deployment manifests. What's the smallest step that gets them out of git?", "Mount them from the secret store as files. The app reads a path, and rotation stops needing a deploy.", 6)},
+		{"work", "Release versioning", "done", closed("slipway", "When does a build get its version? We throw away release candidates all the time, and the numbers shouldn't have gaps.", "When it's promoted, and not when it's built. A candidate that is dropped then leaves no gap.", 15)},
+		{"personal", "Laptop bootstrap", "done", closed("dotfiles", "A new laptop takes me a day to set up. What should the bootstrap script not try to do?", "Anything that needs a login. It installs and links, and prints the three sign-ins that are left.", 19)},
 	}
 }
 
 // orderHistory is the project that both worlds have, with its session at work.
 func orderHistory(w *world) entry {
 	const s = time.Second
-	return entry{"research", "Order history", "active", talk{
-		label: "B5 - order history", state: "working", model: opus, dir: "history", branch: "events", ago: 240 * s,
-		you: "The tables say how an order stands, never how it got there. I need both. Can a history sit beside them, or does it have to replace them?",
-		steps: []any{`It can sit beside them, and I am trying that now: the tables stay the truth, and the history is written in the same transaction. It answers what you cannot answer today: who changed the address, and what the price was before.
+	return entry{"research", "Order history CDC", "active", talk{
+		label: "B5 - order history", state: "working", model: opus, dir: "till-orders", branch: "orders", ago: 240 * s,
+		you: "The tables only say where an order is now, not how it got there, and support keeps asking who changed what. Can we get a history from CDC without touching the write path?",
+		steps: []any{`Most of it, and I'm trying that now: change data capture on the order tables, into a history table. It answers what you can't answer today: what the address was before, and when the price changed.
 
-It costs you in one place, and for good: an event that is stored keeps its shape. After three versions of "order placed", every reader has to understand all three.`, step{"go test ./history", "Rebuild 1,000 orders from their history"}},
-		recap:   "Deciding whether orders are stored as a list of events or as rows with a history. Next: see which questions the history cannot answer.",
-		settled: "The tables stay the truth while a history beside them is tried.",
+What it can't see is who. The WAL has the row and not the request, so the actor has to come from the app: one updated_by column, set in the same transaction.
+
+It costs you in one place, and for good: a stored change keeps its shape. After three versions of the orders schema, every reader has to understand all three.`, step{"go test ./history -run TestRebuild", "Rebuild 1,000 orders from their history"}},
+		recap:   "Deciding how orders get a change history: from CDC, or from events in the app. Next: see which of support's questions the history can't answer.",
+		settled: "CDC writes the history. The app only adds who made the change.",
 		workers: []sessions.Worker{
-			w.runs("Collect the questions support asks about orders", 200),
-			w.runs("Write the same feature on events alone", 340),
+			w.rests("Haiku 5.5", "Collect the questions support asks about orders", 200, 60),
+			w.runs("Sonnet 5.6", "Replay last week's WAL into the history table", 340),
 		},
 	}}
 }

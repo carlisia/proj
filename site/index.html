@@ -3,20 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page runs its own files alone, and its two scripts below, each by its hash: one that changes needs its new hash here, which the console of the browser gives when it refuses the script. The third hash is the script of Netlify's badge, which Netlify adds to the page; the badge's styles hold the size of the window, so no hash fits them, and inline styles are allowed. The board is WebAssembly. The icons of the stylesheet are data. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-IT3oin4XKJLpFC7XO+7fgk/DyCguHgHmC/Vue10lBu8=' 'sha256-L7E0cAmR8uvTaZJ9uhJYGEB7TfwDhzUgE8cXeCQm5qE=' 'sha256-BkKP2XO6WOEc3kXOiLr2ZoY83hamalKjPY9xBcbXVuw='; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <title>rex-proj: stop anytime, go touch grass</title>
-<meta name="description" content="Chat history keeps every wrong turn; rex-proj keeps the decisions. Stop anytime, move fast between parallel Claude Code sessions, and pick back up clean, in the Rex terminal on your Mac.">
+<meta name="description" content="Chat history keeps every wrong turn; rex-proj keeps the decisions. Stop anytime, move fast between parallel sessions, and pick back up clean, in the Rex terminal on your Mac.">
 <link rel="canonical" href="https://rex-proj.grokkingtech.io/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://rex-proj.grokkingtech.io/">
 <meta property="og:title" content="rex-proj: stop anytime, go touch grass">
-<meta property="og:description" content="Chat history keeps every wrong turn; rex-proj keeps the decisions. Stop anytime, move fast between parallel Claude Code sessions, and pick back up clean, in the Rex terminal on your Mac.">
+<meta property="og:description" content="Chat history keeps every wrong turn; rex-proj keeps the decisions. Stop anytime, move fast between parallel sessions, and pick back up clean, in the Rex terminal on your Mac.">
 <meta property="og:image" content="https://rex-proj.grokkingtech.io/images/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#1a1a1d">
 <link rel="icon" href="icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&amp;family=Inter:wght@400;600;700&amp;display=swap">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Nothing is painted before the two stylesheets that styles.css imports, and the script that board.js imports: asked for here, they come beside those files and not after them. -->
+<link rel="preload" href="tokens.css" as="style">
+<link rel="preload" href="base.css" as="style">
+<link rel="modulepreload" href="session.js">
 <link rel="stylesheet" href="styles.css">
 <script>
 document.documentElement.classList.add('js');
@@ -31,6 +35,8 @@ const setTheme = (theme) => {
 };
 setTheme(picked ?? (system.matches ? 'light' : 'dark'));
 system.addEventListener('change', () => { if (!picked) setTheme(system.matches ? 'light' : 'dark'); });
+// Without demos.js the page shows how each story ends, and the stylesheet takes away what it has to press.
+addEventListener('error', (e) => { if (e.target.matches?.('script[src="demos.js"]')) document.documentElement.classList.add('no-stories'); }, true);
 </script>
 <script src="board.js" type="module"></script>
 <script src="demos.js" type="module"></script>
@@ -38,7 +44,7 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="container nav">
-  <p class="brand"><a class="wordmark" href="https://grokkingtech.io" aria-label="grokkingtech.io (opens in a new tab)" target="_blank" rel="noopener"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><g id="cc"><rect width="32" height="32" rx="7" fill="#a83382"/><path fill="#fff" fill-rule="evenodd" d="M9.29 9.5C9.75 9.26 10.26 9.08 10.77 8.97C11.28 8.86 11.83 8.79 12.34 8.85C12.85 8.91 13.48 8.99 13.81 9.31C14.14 9.63 14.32 10.26 14.33 10.75C14.34 11.24 14.18 11.93 13.88 12.25C13.58 12.57 12.98 12.69 12.5 12.67C12.03 12.65 11.51 12.07 11.05 12.12C10.6 12.17 10.12 12.58 9.79 12.95C9.47 13.32 9.25 13.86 9.09 14.35C8.93 14.84 8.88 15.38 8.81 15.9C8.74 16.42 8.61 16.97 8.68 17.47C8.74 17.98 8.88 18.55 9.19 18.93C9.49 19.32 10.01 19.66 10.49 19.78C10.96 19.9 11.54 19.8 12.03 19.64C12.51 19.49 12.97 19.17 13.39 18.86C13.82 18.55 14.24 18.2 14.55 17.79C14.86 17.38 15.05 16.87 15.26 16.39C15.46 15.91 15.61 15.4 15.79 14.91C15.97 14.41 16.11 13.9 16.36 13.44C16.6 12.97 16.92 12.55 17.25 12.14C17.57 11.72 17.93 11.33 18.31 10.97C18.69 10.61 19.09 10.26 19.52 9.96C19.95 9.67 20.41 9.37 20.89 9.19C21.38 9.01 21.91 8.92 22.43 8.87C22.95 8.83 23.55 8.76 24.01 8.93C24.46 9.1 24.94 9.48 25.14 9.9C25.33 10.33 25.3 10.99 25.16 11.46C25.02 11.92 24.68 12.55 24.29 12.69C23.9 12.84 23.32 12.38 22.82 12.32C22.33 12.26 21.74 12.13 21.32 12.33C20.91 12.54 20.58 13.1 20.34 13.55C20.1 14.01 20.01 14.55 19.9 15.06C19.79 15.57 19.68 16.1 19.65 16.62C19.62 17.14 19.56 17.72 19.72 18.19C19.89 18.65 20.26 19.15 20.66 19.42C21.06 19.7 21.66 19.87 22.15 19.85C22.64 19.83 23.16 19.55 23.61 19.31C24.07 19.07 24.49 18.73 24.89 18.39C25.29 18.06 25.62 17.62 26.01 17.28C26.41 16.95 26.98 16.32 27.28 16.38C27.58 16.43 27.82 17.16 27.82 17.61C27.82 18.06 27.51 18.61 27.27 19.08C27.03 19.54 26.73 19.98 26.4 20.39C26.06 20.79 25.68 21.16 25.28 21.5C24.87 21.83 24.44 22.14 23.98 22.39C23.52 22.64 23.03 22.84 22.52 22.97C22.02 23.1 21.48 23.14 20.96 23.17C20.43 23.2 19.9 23.21 19.38 23.15C18.86 23.1 18.32 23.04 17.84 22.84C17.36 22.65 16.95 22.27 16.52 21.99C16.1 21.7 15.71 21.15 15.27 21.12C14.83 21.1 14.33 21.58 13.88 21.84C13.42 22.09 13.01 22.46 12.54 22.67C12.06 22.87 11.53 22.98 11.02 23.07C10.5 23.15 9.97 23.19 9.44 23.19C8.92 23.2 8.38 23.18 7.87 23.08C7.36 22.98 6.83 22.85 6.38 22.6C5.93 22.35 5.5 21.99 5.17 21.6C4.84 21.2 4.57 20.71 4.4 20.23C4.22 19.74 4.15 19.2 4.12 18.68C4.09 18.16 4.12 17.62 4.2 17.11C4.29 16.59 4.46 16.09 4.61 15.59C4.77 15.09 4.91 14.57 5.12 14.09C5.32 13.61 5.58 13.15 5.87 12.71C6.16 12.28 6.5 11.87 6.85 11.48C7.21 11.09 7.58 10.72 7.99 10.39C8.4 10.06 8.83 9.73 9.29 9.5Z"/></g></svg><span>grokkingtech.io</span></a><a class="product" href="#top" title="Back to top">rex-proj<svg class="up" viewBox="0 0 16 16" aria-hidden="true"><path id="up" d="M3 10.5 8 5.5l5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></a> <span class="tag">Track projects and Claude Code sessions, in flight or idle, in the Rex terminal on macOS</span></p>
+  <p class="brand"><a class="wordmark" href="https://grokkingtech.io" aria-label="grokkingtech.io (opens in a new tab)" target="_blank" rel="noopener"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><g id="cc"><rect width="32" height="32" rx="7" fill="#a83382"/><path fill="#fff" fill-rule="evenodd" d="M9.29 9.5C9.75 9.26 10.26 9.08 10.77 8.97C11.28 8.86 11.83 8.79 12.34 8.85C12.85 8.91 13.48 8.99 13.81 9.31C14.14 9.63 14.32 10.26 14.33 10.75C14.34 11.24 14.18 11.93 13.88 12.25C13.58 12.57 12.98 12.69 12.5 12.67C12.03 12.65 11.51 12.07 11.05 12.12C10.6 12.17 10.12 12.58 9.79 12.95C9.47 13.32 9.25 13.86 9.09 14.35C8.93 14.84 8.88 15.38 8.81 15.9C8.74 16.42 8.61 16.97 8.68 17.47C8.74 17.98 8.88 18.55 9.19 18.93C9.49 19.32 10.01 19.66 10.49 19.78C10.96 19.9 11.54 19.8 12.03 19.64C12.51 19.49 12.97 19.17 13.39 18.86C13.82 18.55 14.24 18.2 14.55 17.79C14.86 17.38 15.05 16.87 15.26 16.39C15.46 15.91 15.61 15.4 15.79 14.91C15.97 14.41 16.11 13.9 16.36 13.44C16.6 12.97 16.92 12.55 17.25 12.14C17.57 11.72 17.93 11.33 18.31 10.97C18.69 10.61 19.09 10.26 19.52 9.96C19.95 9.67 20.41 9.37 20.89 9.19C21.38 9.01 21.91 8.92 22.43 8.87C22.95 8.83 23.55 8.76 24.01 8.93C24.46 9.1 24.94 9.48 25.14 9.9C25.33 10.33 25.3 10.99 25.16 11.46C25.02 11.92 24.68 12.55 24.29 12.69C23.9 12.84 23.32 12.38 22.82 12.32C22.33 12.26 21.74 12.13 21.32 12.33C20.91 12.54 20.58 13.1 20.34 13.55C20.1 14.01 20.01 14.55 19.9 15.06C19.79 15.57 19.68 16.1 19.65 16.62C19.62 17.14 19.56 17.72 19.72 18.19C19.89 18.65 20.26 19.15 20.66 19.42C21.06 19.7 21.66 19.87 22.15 19.85C22.64 19.83 23.16 19.55 23.61 19.31C24.07 19.07 24.49 18.73 24.89 18.39C25.29 18.06 25.62 17.62 26.01 17.28C26.41 16.95 26.98 16.32 27.28 16.38C27.58 16.43 27.82 17.16 27.82 17.61C27.82 18.06 27.51 18.61 27.27 19.08C27.03 19.54 26.73 19.98 26.4 20.39C26.06 20.79 25.68 21.16 25.28 21.5C24.87 21.83 24.44 22.14 23.98 22.39C23.52 22.64 23.03 22.84 22.52 22.97C22.02 23.1 21.48 23.14 20.96 23.17C20.43 23.2 19.9 23.21 19.38 23.15C18.86 23.1 18.32 23.04 17.84 22.84C17.36 22.65 16.95 22.27 16.52 21.99C16.1 21.7 15.71 21.15 15.27 21.12C14.83 21.1 14.33 21.58 13.88 21.84C13.42 22.09 13.01 22.46 12.54 22.67C12.06 22.87 11.53 22.98 11.02 23.07C10.5 23.15 9.97 23.19 9.44 23.19C8.92 23.2 8.38 23.18 7.87 23.08C7.36 22.98 6.83 22.85 6.38 22.6C5.93 22.35 5.5 21.99 5.17 21.6C4.84 21.2 4.57 20.71 4.4 20.23C4.22 19.74 4.15 19.2 4.12 18.68C4.09 18.16 4.12 17.62 4.2 17.11C4.29 16.59 4.46 16.09 4.61 15.59C4.77 15.09 4.91 14.57 5.12 14.09C5.32 13.61 5.58 13.15 5.87 12.71C6.16 12.28 6.5 11.87 6.85 11.48C7.21 11.09 7.58 10.72 7.99 10.39C8.4 10.06 8.83 9.73 9.29 9.5Z"/></g></svg><span>grokkingtech.io</span></a><a class="product" href="#top" title="Back to top">rex-proj<svg class="up" viewBox="0 0 16 16" aria-hidden="true"><path id="up" d="M3 10.5 8 5.5l5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></a> <span class="tag">Track projects and sessions, in flight or idle, in the Rex terminal on macOS</span></p>
   <nav aria-label="Main"><ul>
     <li><a href="#install">Install</a></li>
     <li><a href="#faq">FAQ</a></li>
@@ -60,16 +66,16 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
   </div>
   <button type="button" class="next" aria-label="Next slide"></button>
   </div>
-  <p class="what">Track projects and Claude Code sessions, in flight or idle, in the Rex terminal on macOS.</p>
+  <p class="what">Track projects and sessions, in flight or idle, in the Rex terminal on macOS.</p>
   <figure class="board rex" data-board="projects">
-    <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span class="dot" data-place="A1">Postgres as a queue</span><span data-place="B1">Passkey recovery</span><span data-place="C1">API versions</span><span data-place="D3">Customer records</span><span data-place="E3">Service boundaries</span><span data-place="F4">Go posts</span><span data-place="G2">Homelab</span></div></div>
+    <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span class="dot" data-place="A1">Postgres as a queue</span><span data-place="B1">Passkey recovery</span><span data-place="C1">API versioning policy</span><span data-place="D3">Terraform state split</span><span data-place="E3">Service boundary audit</span><span data-place="F4">Go HTTP blog series</span><span data-place="G2">Homelab: k3s or not</span></div></div>
     <picture class="on-dark">
       <source media="(max-width: 40rem)" srcset="images/projects-narrow.png" width="828" height="1256">
-      <img src="images/projects.png" width="2604" height="1573" loading="lazy" alt="The board's projects in the category research, with the Active column selected. Its first card, Postgres as a queue, is selected and asks: May an order exist without its job? Below it are WASM plugins, which has a commit ready, and Order history, which is at work with two workers. The cards in Waiting show the goal of each session and its next step. In the top right corner are the usage limits of Claude.">
+      <img src="images/projects.png" width="2604" height="1573" loading="lazy" alt="The board's projects in the category research, with the Active column selected. Its first card, Postgres as a queue, is selected and asks: Can an order ever exist without its job? Below it are WASM sandbox, which has a commit ready, and Order history CDC, which is at work with a worker. The cards in Waiting show the goal of each session and its next step. In the top right corner are the usage limits of Claude.">
     </picture>
     <picture class="on-light">
       <source media="(max-width: 40rem)" srcset="images/projects-narrow-light.png" width="828" height="1256">
-      <img src="images/projects-light.png" width="2604" height="1573" loading="lazy" alt="The board's projects in the category research, with the Active column selected. Its first card, Postgres as a queue, is selected and asks: May an order exist without its job? Below it are WASM plugins, which has a commit ready, and Order history, which is at work with two workers. The cards in Waiting show the goal of each session and its next step. In the top right corner are the usage limits of Claude.">
+      <img src="images/projects-light.png" width="2604" height="1573" loading="lazy" alt="The board's projects in the category research, with the Active column selected. Its first card, Postgres as a queue, is selected and asks: Can an order ever exist without its job? Below it are WASM sandbox, which has a commit ready, and Order history CDC, which is at work with a worker. The cards in Waiting show the goal of each session and its next step. In the top right corner are the usage limits of Claude.">
     </picture>
   </figure>
 </section>
@@ -79,31 +85,36 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
     <h2>Don’t decide the same thing twice</h2>
     <p class="lead">Resuming a long session drags every old tangent back into context, and a blank session revisits ideas you already killed.</p>
     <ul class="story">
-      <li><button type="button" data-story="1">Type <code>/proj</code> to save</button><p>Claude writes what’s settled, what’s tested and what’s next into your project’s folder, and saves the scripts worth keeping. Then you close the session.</p></li>
-      <li><button type="button" data-story="2">Press <kbd>enter</kbd> to resume</button><p>You’re back in the same Claude Code session, with the same context as before: the whole chat, wrong turns included.</p></li>
-      <li><button type="button" data-story="3">Press <kbd>R</kbd> to start fresh</button><p>A new Claude Code session opens, without the old chat in its context. It reads your project’s files first, so it knows what’s settled and what’s next.</p></li>
+      <li><button type="button" data-story="1">Type <code>/proj</code> to save</button><p>Your session writes what’s settled, what’s tested and what’s next into your project’s folder, and saves the drafts that exist only in the chat. Then you close the session.</p></li>
+      <li><button type="button" data-story="2">Press <kbd>enter</kbd> to resume</button><p>You’re back in the same session, with the same context as before: the whole chat, wrong turns included.</p></li>
+      <li><button type="button" data-story="3">Press <kbd>R</kbd> to start fresh</button><p>A new session opens, without the old chat in its context. It reads your project’s files first, so it knows what’s settled and what’s next.</p></li>
     </ul>
     <div class="relay">
-      <button class="btn btn--quiet onward ready" type="button">Play: /proj to save</button>
-      <figure class="rex session" role="group" aria-label="Example of a Claude Code session before the checkpoint, and of the new one after it">
-        <div class="tabs" aria-hidden="true"><div class="strip"><span class="home">rex-proj board</span><span>Passkey recovery</span><span>API versions</span><span class="here">Postgres as a queue</span></div></div>
-        <div class="claude"><svg viewBox="0 0 18 12" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M3 0h13v2h-13zM3 2h2v2h-2zM6 2h7v2h-7zM14 2h2v2h-2zM1 4h17v2h-17zM3 6h13v2h-13zM3 8h1v2h-1zM5 8h1v2h-1zM13 8h1v2h-1zM15 8h1v2h-1z"/></svg><p><b>Claude Code</b><br><span class="dim">~/code/pgqueue</span></p></div>
+      <div class="teller"><button class="btn btn--quiet onward ready" type="button">Play: /proj to save</button><button class="btn btn--quiet onestep" type="button" title="Show one step">Step</button></div>
+      <figure class="rex session" role="group" aria-label="Example of a session before the checkpoint, and of the new one after it">
+        <div class="tabs" aria-hidden="true"><div class="strip"><span class="home">rex-proj board</span><span>Passkey recovery</span><span>API versioning policy</span><span class="here">Postgres as a queue</span></div></div>
+        <div class="claude"><svg viewBox="0 0 18 12" aria-hidden="true" shape-rendering="crispEdges"><path id="mascot" fill="currentColor" d="M3 0h13v2h-13zM3 2h2v2h-2zM6 2h7v2h-7zM14 2h2v2h-2zM1 4h17v2h-17zM3 6h13v2h-13zM3 8h1v2h-1zM5 8h1v2h-1zM13 8h1v2h-1zM15 8h1v2h-1z"/></svg><p><b>Claude Code</b><br><span class="dim">~/code/pgqueue</span></p></div>
         <div class="scenes">
           <div class="before">
-            <p class="you"><mark data-lit="2">Each job has to go to one worker.</mark> How?</p>
-            <div class="tool"><p class="says-so"><b>Write</b>(<mark data-lit="6">jobs.sql</mark>)</p><p class="says-so"><b>Write</b>(<mark data-lit="6">crash-test.sh</mark>)</p></div>
-            <p class="says-so"><mark data-lit="3">LISTEN/NOTIFY is out</mark>: a worker that is not connected never hears about the job.</p>
-            <p class="says-so"><mark data-lit="3">SKIP LOCKED is in.</mark> <mark data-lit="4">I crashed a worker, and another one took over its job.</mark></p>
-            <p class="says-so">Still open: <mark data-lit="5">does the queue share the orders database?</mark></p>
-            <div class="reply"><p class="you">/proj</p><div class="now"><p class="busy"></p><p class="says-so" data-at="7">Checkpoint written.</p></div></div>
+            <p class="you">Do I need Kafka for the order jobs, or can the queue live in Postgres? <mark data-lit="2">Each job has to go to exactly one worker.</mark></p>
+            <p class="says-so">Postgres can do it. <mark data-lit="3">With SKIP LOCKED</mark>, two workers never take the same job. <mark data-lit="4">I tried it with 8 workers and 6,000 jobs, and each job went to one worker.</mark></p>
+            <p class="you">Could the workers wait for LISTEN/NOTIFY instead? Compare the two for my team.</p>
+            <div class="says-so">
+              <p><mark data-lit="3">LISTEN/NOTIFY can’t replace it</mark>:</p>
+              <table data-lit="6"><thead><tr><th>When a worker</th><th>SKIP LOCKED</th><th>LISTEN/NOTIFY</th></tr></thead><tbody><tr><td>is offline</td><td>its job waits</td><td>its job is lost</td></tr><tr><td>crashes</td><td>another takes over</td><td>nobody is told</td></tr></tbody></table>
+              <p>Still open: <mark data-lit="5">does the queue share the orders database?</mark></p>
+            </div>
+            <div class="reply"><p class="you">/proj</p><div class="now"><p class="busy"></p><p class="says-so" data-at="7">Files written, in ~/projects/P-001 Postgres as a queue/.</p></div></div>
             <div class="input"><span class="typed">/proj</span></div><p class="hint" aria-hidden="true">? for shortcuts</p>
           </div>
           <div class="after">
             <p class="you">Continue the work checkpointed in “README.md”. Read that file first, then the files it points to as you need them.</p>
             <div class="tool"><p class="says-so" data-at="15"><b>Read</b>(<mark data-lit="15">README.md</mark>)</p><p class="says-so" data-at="16"><b>Read</b>(<mark data-lit="16">01-decisions-and-dead-ends.md</mark>)</p><p class="says-so" data-at="17"><b>Read</b>(<mark data-lit="17">03-next-steps.md</mark>)</p></div>
-            <p class="says-so" data-at="18"><mark data-lit="18">SKIP LOCKED is settled</mark>, so I won’t reopen that.</p>
-            <p class="says-so" data-at="19">Next: <mark data-lit="19">does the queue share the orders database?</mark></p>
-            <p class="says-so" data-at="20">I’ll run <mark data-lit="20">crash-test.sh</mark> during checkout, and see which design loses a job.</p>
+            <div class="says-so" data-at="18">
+              <p><mark data-lit="18">SKIP LOCKED is settled</mark>, so I won’t reopen that.</p>
+              <p data-at="19">Next: <mark data-lit="19">does the queue share the orders database?</mark> If it does, an order and its job are saved together, or not at all.</p>
+              <p data-at="20">Should I add that to <mark data-lit="20">queue-comparison.md</mark>, for your team?</p>
+            </div>
             <div class="input" aria-hidden="true"><span></span></div><p class="hint" aria-hidden="true">? for shortcuts</p>
           </div>
         </div>
@@ -114,9 +125,9 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
         <dl class="files" aria-label="The files in the project’s folder">
           <div data-at="2" data-lit="2 15"><dt>README.md</dt><dd>Each job goes to one worker.</dd></div>
           <div data-at="3" data-lit="3 16 18"><dt>01-decisions-and-dead-ends.md</dt><dd>SKIP LOCKED is in. LISTEN/NOTIFY is out.</dd></div>
-          <div data-at="4" data-lit="4"><dt>02-working-state.md</dt><dd>Tested: when a worker crashes, another takes over.</dd></div>
+          <div data-at="4" data-lit="4"><dt>02-working-state.md</dt><dd>Tested: 8 workers, 6,000 jobs, each job to one worker.</dd></div>
           <div data-at="5" data-lit="5 17 19"><dt>03-next-steps.md</dt><dd>Does the queue share the orders database?</dd></div>
-          <div data-at="6" data-lit="6 20"><dt>artifacts/</dt><dd><b>jobs.sql</b> takes one job off the queue.</dd><dd><b>crash-test.sh</b> kills a worker halfway.</dd></div>
+          <div data-at="6" data-lit="6 20"><dt>artifacts/</dt><dd><b>queue-comparison.md</b> is the table for your team.</dd></div>
         </dl>
       </div>
     </div>
@@ -125,36 +136,19 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
 
 <section class="container return">
   <div class="return__text">
-    <h2>One key back into the work</h2>
-    <p class="lead">On the board, select a project and press <kbd>enter</kbd> to resume it. You don’t have to remember which tab it was in, or if you even closed it.</p>
+    <h2>You’re always one key away</h2>
+    <p class="lead">Whatever you’re looking at on the board, the next step is one key.</p>
     <dl class="cases">
-      <div><dt><button type="button" data-case="open" aria-pressed="true">Its session is open</button></dt><dd>You go right to its tab, on the question it asked you.</dd></div>
-      <div><dt><button type="button" data-case="closed" aria-pressed="false">You closed it</button></dt><dd>The same Claude Code session comes back in a new tab, with the whole chat. If Claude Code has already deleted it, a new one starts.</dd></div>
-      <div><dt><button type="button" data-case="none" aria-pressed="false">It never had one</button></dt><dd>Its first Claude Code session starts, in your project’s own folder.</dd></div>
+      <div><dt><button type="button" aria-pressed="false">Press <kbd>p</kbd> to switch sides</button></dt><dd>Go from a project to its own session, and back to its card.</dd></div>
+      <div><dt><button type="button" aria-pressed="false">Press <kbd>P</kbd> to make a project</button></dt><dd>A session that turned into real work becomes one, with its name filled in.</dd></div>
+      <div><dt><button type="button" aria-pressed="false">Press <kbd>n</kbd> for what needs you</button></dt><dd>Go from one session that is waiting for you to the next.</dd></div>
     </dl>
   </div>
   <div class="trip">
-    <button class="btn btn--quiet onward ready" type="button">Play: session open</button>
-    <figure class="rex session" role="group" aria-label="Example of a project on the board, and of the Claude Code session that enter leads to">
-    <div class="tabs" aria-hidden="true"><div class="strip"><span class="home">rex-proj board</span><span class="here" data-scene="open">Postgres as a queue</span><span>Passkey recovery</span><span>API versions</span><span class="here" data-scene="closed none" hidden>Postgres as a queue</span></div></div>
-    <div class="claude"><svg viewBox="0 0 18 12" aria-hidden="true" shape-rendering="crispEdges"><path id="mascot" fill="currentColor" d="M3 0h13v2h-13zM3 2h2v2h-2zM6 2h7v2h-7zM14 2h2v2h-2zM1 4h17v2h-17zM3 6h13v2h-13zM3 8h1v2h-1zM5 8h1v2h-1zM13 8h1v2h-1zM15 8h1v2h-1z"/></svg><p><b>Claude Code</b><br><span class="dim"><span data-scene="open closed">~/code/pgqueue</span><span data-scene="none" hidden>~/…/<mark>P-001 Postgres as a queue</mark></span></span></p></div>
-    <div class="scenes">
-      <div data-scene="open">
-        <p class="you">Which one can lose a job, Postgres or Kafka? Our orders are in Postgres already, so that is where I would put the queue.</p>
-        <p class="says-so">Kafka can, and so can a separate Postgres. I killed the service 1,000 times during checkout: a queue outside the orders database left 7 orders without their job, and one inside it none.</p>
-        <p class="says-so"><mark>May an order exist without its job? If not, the queue has to live in the orders database, and it moves when orders move.</mark></p>
-        <div class="input" aria-hidden="true"><span></span></div><p class="hint" aria-hidden="true">? for shortcuts</p>
-      </div>
-      <div data-scene="closed" hidden>
-        <p class="you">Compare the two ways to give each job to one worker.</p>
-        <p class="says-so">Both are written. I recommend SKIP LOCKED: a worker locks the job that it takes, and when it crashes, the lock goes with it.</p>
-        <div class="input" aria-hidden="true"><span></span></div><p class="hint" aria-hidden="true">? for shortcuts</p>
-      </div>
-      <div data-scene="none" hidden>
-        <div class="input" aria-hidden="true"><span></span></div><p class="hint" aria-hidden="true">? for shortcuts</p>
-      </div>
-    </div>
-    <div class="shut"><div data-scene="open"><picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow.png" width="828" height="1015"><img src="images/card-open.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order may exist without its job."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow-light.png" width="828" height="1015"><img src="images/card-open-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order may exist without its job."></picture></div><div data-scene="closed" hidden><picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-closed-narrow.png" width="828" height="1015"><img src="images/card-closed.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session is closed."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-closed-narrow-light.png" width="828" height="1015"><img src="images/card-closed-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session is closed."></picture></div><div data-scene="none" hidden><picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-none-narrow.png" width="828" height="1015"><img src="images/card-none.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. It has no session."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-none-narrow-light.png" width="828" height="1015"><img src="images/card-none-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. It has no session."></picture></div><i></i><kbd>enter</kbd></div>
+    <div class="teller"><button class="btn btn--quiet onward ready" type="button">Play: p to switch sides</button></div>
+    <figure class="board rex" role="group" aria-label="The board, with projects and sessions that are all made up. It plays the part that you pick.">
+    <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span>Postgres as a queue</span><span>Passkey recovery</span></div></div>
+    <picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow.png" width="828" height="1015"><img src="images/card-open.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order can exist without its job."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow-light.png" width="828" height="1015"><img src="images/card-open-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order can exist without its job."></picture>
     </figure>
   </div>
 </section>
@@ -165,14 +159,14 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
     <p class="lead">With rex-proj, hit <kbd>n</kbd> for what’s next, <kbd>enter</kbd> to jump in, decide.</p>
   </div>
   <figure class="board rex" data-board="sessions">
-    <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span class="dot" data-place="A1">Refund API</span><span data-place="B1">Schema drift</span><span data-place="C1">Image upload</span><span data-place="D1">HTTP caching</span><span data-place="E1">Notes search</span><span data-place="F1">Error codes</span></div></div>
+    <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span class="dot" data-place="A1">Double rollouts</span><span data-place="B1">Schema drift in staging</span><span data-place="C1">Artifact bucket cleanup</span><span data-place="D1">CDN cache headers</span><span data-place="E1">CI cache restore</span><span data-place="F1">Actionable error codes</span></div></div>
     <picture class="on-dark">
       <source media="(max-width: 40rem)" srcset="images/sessions-narrow.png" width="828" height="1256">
-      <img src="images/sessions.png" width="2604" height="1573" loading="lazy" alt="The board's sessions list. Four of the 23 sessions need you: two ask a question about a design, one has a commit ready, and one failed. Below are four at work, three of them with several workers, one unread session, and the first of 14 idle ones, with a line that says how many more there are. Beside the list is the selected session, Refund API, with the keys that act on it, its question, its goal, its next step, its worker, and its last message: what it tried, a table of three ways out, and what would solve it. In the top right corner are the usage limits of Claude.">
+      <img src="images/sessions.png" width="2604" height="1573" loading="lazy" alt="The board's sessions list. Four of the 23 sessions need you: two ask a question about a design, one has a commit ready, and one failed. Below are four at work, three of them with several workers, one unread session, and the first of 14 idle ones, with a line that says how many more there are. Beside the list is the selected session, Double rollouts, with the keys that act on it, its question, its goal, its next step, its worker, and its last message: what it tried, a table of three ways out, and what would solve it. In the top right corner are the usage limits of Claude.">
     </picture>
     <picture class="on-light">
       <source media="(max-width: 40rem)" srcset="images/sessions-narrow-light.png" width="828" height="1256">
-      <img src="images/sessions-light.png" width="2604" height="1573" loading="lazy" alt="The board's sessions list. Four of the 23 sessions need you: two ask a question about a design, one has a commit ready, and one failed. Below are four at work, three of them with several workers, one unread session, and the first of 14 idle ones, with a line that says how many more there are. Beside the list is the selected session, Refund API, with the keys that act on it, its question, its goal, its next step, its worker, and its last message: what it tried, a table of three ways out, and what would solve it. In the top right corner are the usage limits of Claude.">
+      <img src="images/sessions-light.png" width="2604" height="1573" loading="lazy" alt="The board's sessions list. Four of the 23 sessions need you: two ask a question about a design, one has a commit ready, and one failed. Below are four at work, three of them with several workers, one unread session, and the first of 14 idle ones, with a line that says how many more there are. Beside the list is the selected session, Double rollouts, with the keys that act on it, its question, its goal, its next step, its worker, and its last message: what it tried, a table of three ways out, and what would solve it. In the top right corner are the usage limits of Claude.">
     </picture>
   </figure>
   <div class="states">
@@ -203,11 +197,11 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
     <p class="lead">Give the board a key in Rex, and it floats over the tab you’re in. See who needs you, press the key again, and you’re back in what you were doing. The board comes back just as you left it.</p>
     <p class="keys" hidden><button type="button" data-float aria-pressed="true" aria-label="cmd+B: show the floating board">cmd+B</button> Try it on this one.</p>
     <p>It takes a few lines of Lua in Rex’s config. Copy them from <a href="#floating-board">Float the board over your work</a>.</p>
-    <p>Or keep it in view all the time: run <code>proj board</code> in a tab of its own, on a second monitor if you have one.</p>
+    <p>Or keep it in view all the time: run the CLI command <code>proj board</code> in a tab of its own, on a second monitor if you have one.</p>
   </div>
   <figure class="rex session" role="group" aria-label="Example of the board floating over a shell and an editor">
-    <div class="tabs" aria-hidden="true"><div class="strip"><span class="here shell">passkeys</span><span class="dot">Postgres as a queue</span><span>API versions</span></div></div>
-    <div class="panes" aria-hidden="true"><div class="pane-shell"><pre><code><i class="t">~/code/passkeys</i> on <i class="o">main</i>
+    <div class="tabs" aria-hidden="true"><div class="strip"><span class="here shell">latchkey</span><span class="dot">Postgres as a queue</span><span>API versioning policy</span></div></div>
+    <div class="panes" aria-hidden="true"><div class="pane-shell"><pre><code><i class="t">~/code/latchkey</i> on <i class="o">main</i>
 <i class="o">$</i> ls -l
 <span class="dim">drwxr-xr-x</span>  <i class="v">cmd/</i>
 <span class="dim">drwxr-xr-x</span>  <i class="v">docs/</i>
@@ -218,15 +212,15 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
 <span class="dim">-rw-r--r--</span>  go.mod
 <span class="dim">-rw-r--r--</span>  go.sum
 
-<i class="t">~/code/passkeys</i> on <i class="o">main</i>
+<i class="t">~/code/latchkey</i> on <i class="o">main</i>
 <i class="o">$</i> go test ./...
-<i class="t">ok</i>  passkeys/cmd/server
-<i class="t">ok</i>  passkeys/internal/codes
-<i class="t">ok</i>  passkeys/internal/recovery
-<i class="t">ok</i>  passkeys/internal/session
-<i class="t">ok</i>  passkeys/internal/store
+<i class="t">ok</i>  latchkey/cmd/server
+<i class="t">ok</i>  latchkey/internal/codes
+<i class="t">ok</i>  latchkey/internal/recovery
+<i class="t">ok</i>  latchkey/internal/session
+<i class="t">ok</i>  latchkey/internal/store
 
-<i class="t">~/code/passkeys</i> on <i class="o">main</i>
+<i class="t">~/code/latchkey</i> on <i class="o">main</i>
 <i class="o">$</i> git log --oneline
 <i class="v">a929314</i> Offer a printed code
 <i class="v">06c5b76</i> Ask for a second passkey
@@ -237,7 +231,7 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
 <i class="v">7d20b9e</i> Limit tries for each account
 <i class="v">e41c6a5</i> Start the recovery page
 
-<i class="t">~/code/passkeys</i> on <i class="o">main</i>
+<i class="t">~/code/latchkey</i> on <i class="o">main</i>
 <i class="o">$</i> <span class="caret"></span></code></pre></div><div class="pane-editor"><pre><span class="dim"> 1</span>  <b># Recovery</b>
 <span class="dim"> 2</span>  
 <span class="dim"> 3</span>  Synced passkeys survive a lost
@@ -267,7 +261,7 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
 <span class="dim">27</span>  - Who may cancel a recovery?
 <span class="dim">28</span>  - How long does a code last?
 <span class="dim">29</span>  - What does support get to see?</pre><p><b>NORMAL</b><span>docs/recovery.md</span></p></div></div>
-    <div class="float"><picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow.png" width="828" height="1015"><img src="images/card-open.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order may exist without its job."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow-light.png" width="828" height="1015"><img src="images/card-open-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order may exist without its job."></picture></div>
+    <div class="float"><picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow.png" width="828" height="1015"><img src="images/card-open.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order can exist without its job."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow-light.png" width="828" height="1015"><img src="images/card-open-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order can exist without its job."></picture></div>
   </figure>
 </section>
 
@@ -281,7 +275,7 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
   <figure class="phone" role="group" aria-label="Example of the alerts on a phone">
     <p class="phone__day" aria-hidden="true">Tuesday, December 29</p>
     <p class="phone__time" aria-hidden="true">4:12</p>
-    <ul><li><img src="images/ntfy.png" width="120" height="120" alt="" loading="lazy"><p><b>Postgres as a queue</b>needs you: May an order exist without its job? If not, the queue has to live in the orders database, and it moves when orders move.</p><time>now</time></li><li><img src="images/ntfy.png" width="120" height="120" alt="" loading="lazy"><p><b>WASM plugins</b>commit ready: Add cold start numbers</p><time>2m</time></li><li><img src="images/ntfy.png" width="120" height="120" alt="" loading="lazy"><p><b>Permissions</b>needs you: May 5 people lose access that they have today? If not, each gets a rule of their own, and four rules become nine.</p><time>14m</time></li></ul>
+    <ul><li><img src="images/ntfy.png" width="120" height="120" alt="" loading="lazy"><p><b>Postgres as a queue</b>needs you: Can an order ever exist without its job? If not, the queue has to live in the orders database, and it moves when orders move.</p><time>now</time></li><li><img src="images/ntfy.png" width="120" height="120" alt="" loading="lazy"><p><b>WASM sandbox</b>commit ready: Add cold start benchmarks</p><time>2m</time></li><li><img src="images/ntfy.png" width="120" height="120" alt="" loading="lazy"><p><b>pgvector for search</b>failed: API Error: 529 Overloaded</p><time>14m</time></li></ul>
   </figure>
 </section>
 
@@ -296,7 +290,7 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
     </dl>
     <p>The steps are in <a href="#phone-board">Open the board on your phone</a>.</p>
   </div>
-  <figure class="phone phone--board"><img class="on-dark" src="images/projects-narrow.png" width="828" height="1256" loading="lazy" alt="The same board, as narrow as a phone. Postgres as a queue is selected, and its session asks whether an order may exist without its job."><img class="on-light" src="images/projects-narrow-light.png" width="828" height="1256" loading="lazy" alt="The same board, as narrow as a phone. Postgres as a queue is selected, and its session asks whether an order may exist without its job."></figure>
+  <figure class="phone phone--board"><img class="on-dark" src="images/projects-narrow.png" width="828" height="1256" loading="lazy" alt="The same board, as narrow as a phone. Postgres as a queue is selected, and its session asks whether an order can exist without its job."><img class="on-light" src="images/projects-narrow-light.png" width="828" height="1256" loading="lazy" alt="The same board, as narrow as a phone. Postgres as a queue is selected, and its session asks whether an order can exist without its job."></figure>
 </section>
 </div>
 
@@ -308,16 +302,16 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
   <div class="limits__body">
     <figure>
       <picture class="on-dark">
-        <source media="(max-width: 40rem)" srcset="images/limits-narrow.png" width="860" height="168">
+        <source media="(max-width: 40rem)" srcset="images/limits-narrow.png" width="920" height="168">
         <img src="images/limits.png" width="1248" height="632" loading="lazy" alt="The top right corner of the board, with the limits of Claude. 5h: 38% used, tight until 4:20 PM, in yellow. Week: 70% used, runs out Thursday at 6 AM, in red. Fable: 22% used, resets Friday at 1 PM.">
       </picture>
       <picture class="on-light">
-        <source media="(max-width: 40rem)" srcset="images/limits-narrow-light.png" width="860" height="168">
+        <source media="(max-width: 40rem)" srcset="images/limits-narrow-light.png" width="920" height="168">
         <img src="images/limits-light.png" width="1248" height="632" loading="lazy" alt="The top right corner of the board, with the limits of Claude. 5h: 38% used, tight until 4:20 PM, in yellow. Week: 70% used, runs out Thursday at 6 AM, in red. Fable: 22% used, resets Friday at 1 PM.">
       </picture>
     </figure>
     <div>
-      <p>Use Codex or Amp too? Press <kbd>u</kbd> to switch. If Claude is about to run out while you’re looking at Codex, <code>! Claude</code> shows up beside it.</p>
+      <p>Use more than one provider? Press <kbd>u</kbd> to switch between them. Each one shows up once its command is installed and you’re signed in.<a class="star" href="#providers" aria-label="Note: which providers are supported today." title="Which providers are supported today">*</a> If Claude is close to its limit while you’re looking at Codex, <code class="whole">! Claude</code> shows up under it. <code class="whole">! Claude +1</code> means one more provider is close too, and names the one to worry about most.</p>
       <p>Checking doesn’t use up any of your limits. The board needs to be at least 92 columns wide to show them, so a phone doesn’t.</p>
     </div>
   </div>
@@ -327,7 +321,7 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
   <div class="folders__text">
     <h2>Your work, your storage</h2>
     <p class="lead">Every project is yours to keep: plain files, stored where you choose, with no account and no database. Open them in any editor, hand them to any agent. Stop using <code>rex-proj</code>, and your files stay put.</p>
-    <p><code>proj</code> writes a few properties at the top of each project’s <code>README.md</code> and leaves the rest alone. Claude writes the checkpoint when you type <code>/proj</code>, and is told to keep the sections you added. Your code stays in its own repo. <a href="#your-files">What does it change in my files?</a></p>
+    <p>A project is a piece of work, not a repo. Its files are in your workspace, and it remembers the folder its session runs in. When that is a repo, rex-proj writes nothing in it, so one repo can have several projects, in different categories too. And a project needs no repo: its session can run in your notes, or in the project folder itself. <a href="#your-files">What does it change in my files?</a></p>
   </div>
   <div class="folders__code">
     <figure><figcaption>Your workspace</figcaption><pre role="group" aria-label="Example of a workspace"><code>~/projects/
@@ -337,13 +331,12 @@ system.addEventListener('change', () => { if (!picked) setTheme(system.matches ?
     02-working-state.md
     03-next-steps.md
     artifacts/
-      jobs.sql
-      crash-test.sh
-  P-002 WASM plugins/</code></pre></figure>
-    <figure><figcaption>README.md: proj writes the bold properties</figcaption><pre role="group" aria-label="Example of a project’s README.md, with the properties that proj writes"><code>---
+      queue-comparison.md
+  P-002 WASM sandbox/</code></pre></figure>
+    <figure><figcaption>README.md: rex-proj writes the bold properties</figcaption><pre role="group" aria-label="Example of a project’s README.md, with the properties that rex-proj writes"><code>---
 <b>status</b>: active
 <b>claude_session</b>: made-up-session-1
-<b>claude_cwd</b>: /Users/you/code/pgqueue
+<b>claude_cwd</b>: /Users/you/code/till
 <b>checkpoint</b>: .
 ---
 # Postgres as a queue
@@ -354,9 +347,9 @@ Each job goes to one worker.</code></pre></figure>
 <section class="container install" id="install">
   <div class="install__head">
     <h2>Install rex-proj</h2>
-    <p class="lead">You need a Mac with the Rex terminal and Claude Code. Open a tab in Rex, and run the commands there.</p>
-    <p>Where a command depends on your shell, you can pick it. The rest work in bash, fish and zsh.</p>
-    <p class="get-rex"><button class="btn" type="button" data-share hidden>Send this page to your Mac</button><a class="btn btn--quiet" href="https://www.superlogical.com/rex/download" target="_blank" rel="noopener">Download Rex</a><a class="btn btn--quiet" href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">Get Claude Code</a></p>
+    <p class="lead">See <a href="#requirements">what you need</a>. Then open a tab in Rex, and run the commands there.</p>
+    <p>Where a command depends on your shell, you can pick it. The rest work in zsh, fish and bash.</p>
+    <p class="get-rex"><button class="btn" type="button" data-share hidden>Send this page to your Mac</button></p>
   </div>
   <div class="setup">
   <ol class="steps">
@@ -385,31 +378,31 @@ Each job goes to one worker.</code></pre></figure>
     <li id="find-proj"><div><h3>Let your shell find it</h3><p>Pick your shell. On a Mac that’s zsh, unless you changed it. The command prints the version again. If it says <code>command not found</code>, pick the shell you are in and run that command.</p></div>
       <fieldset class="choice" id="shell">
         <legend class="visually-hidden">Your shell</legend>
-        <label><input type="radio" name="shell" value="bash" checked><span>bash</span></label>
+        <label><input type="radio" name="shell" value="zsh" checked><span>zsh</span></label>
         <label><input type="radio" name="shell" value="fish"><span>fish</span></label>
-        <label><input type="radio" name="shell" value="zsh"><span>zsh</span></label>
+        <label><input type="radio" name="shell" value="bash"><span>bash</span></label>
       </fieldset>
-      <div class="command" data-shell="bash"><pre role="group" aria-label="Path command for bash"><code class="prompt">echo <span class="whole">'export PATH="$HOME/go/bin:$PATH"'</span> \
-  &gt;&gt; ~/.bash_profile &amp;&amp; source ~/.bash_profile; proj --version</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> path command for bash</span></button></div>
-      <div class="command" data-shell="fish"><pre role="group" aria-label="Path command for fish"><code class="prompt">fish_add_path ~/go/bin; proj --version</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> path command for fish</span></button></div>
       <div class="command" data-shell="zsh"><pre role="group" aria-label="Path command for zsh"><code class="prompt">echo <span class="whole">'export PATH="$HOME/go/bin:$PATH"'</span> \
   &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc; proj --version</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> path command for zsh</span></button></div>
+      <div class="command" data-shell="fish"><pre role="group" aria-label="Path command for fish"><code class="prompt">fish_add_path ~/go/bin; proj --version</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> path command for fish</span></button></div>
+      <div class="command" data-shell="bash"><pre role="group" aria-label="Path command for bash"><code class="prompt">echo <span class="whole">'export PATH="$HOME/go/bin:$PATH"'</span> \
+  &gt;&gt; ~/.bash_profile &amp;&amp; source ~/.bash_profile; proj --version</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> path command for bash</span></button></div>
     </li>
-    <li id="workspace"><div><h3>Choose your workspace</h3><p>That is the folder that holds your projects, apart from your git repos. The command makes <code>~/projects</code> and prints where it is. For a folder you already have, such as one in your notes, change <mark>projects</mark> to where it is in your home folder. Keep it for projects alone: any other folder there becomes a category.</p></div>
+    <li id="workspace"><div><h3>Choose your workspace</h3><p>That is the folder that holds your projects, apart from any git repos. The command makes <code>~/projects</code> and prints where it is. For a folder you already have, such as one in your notes, change <mark>projects</mark> to where it is in your home folder. Keep it for projects alone: any other folder there becomes a category.</p></div>
       <div data-shell-choice></div>
-      <div class="command" data-shell="bash"><pre role="group" aria-label="Workspace command for bash"><code class="prompt">echo <span class="whole">'export REXPROJ="$HOME/<mark>projects</mark>"'</span> \
-  &gt;&gt; ~/.bash_profile &amp;&amp; source ~/.bash_profile; \
-  mkdir -p "$REXPROJ" &amp;&amp; echo "$REXPROJ"</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> workspace command for bash</span></button></div>
-      <div class="command" data-shell="fish"><pre role="group" aria-label="Workspace command for fish"><code class="prompt">set -Ux REXPROJ "$HOME/<mark>projects</mark>"; \
-  mkdir -p "$REXPROJ" &amp;&amp; echo "$REXPROJ"</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> workspace command for fish</span></button></div>
       <div class="command" data-shell="zsh"><pre role="group" aria-label="Workspace command for zsh"><code class="prompt">echo <span class="whole">'export REXPROJ="$HOME/<mark>projects</mark>"'</span> \
   &gt;&gt; ~/.zshrc &amp;&amp; source ~/.zshrc; \
   mkdir -p "$REXPROJ" &amp;&amp; echo "$REXPROJ"</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> workspace command for zsh</span></button></div>
+      <div class="command" data-shell="fish"><pre role="group" aria-label="Workspace command for fish"><code class="prompt">set -Ux REXPROJ "$HOME/<mark>projects</mark>"; \
+  mkdir -p "$REXPROJ" &amp;&amp; echo "$REXPROJ"</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> workspace command for fish</span></button></div>
+      <div class="command" data-shell="bash"><pre role="group" aria-label="Workspace command for bash"><code class="prompt">echo <span class="whole">'export REXPROJ="$HOME/<mark>projects</mark>"'</span> \
+  &gt;&gt; ~/.bash_profile &amp;&amp; source ~/.bash_profile; \
+  mkdir -p "$REXPROJ" &amp;&amp; echo "$REXPROJ"</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> workspace command for bash</span></button></div>
     </li>
     <li id="add-skill"><div><h3>Add the <code>/proj</code> skill</h3><p>It gives Claude Code the <code>/proj</code> command, which saves where your work stands.</p></div>
       <div class="command"><pre role="group" aria-label="Skill command"><code class="prompt">proj skill setup</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> skill command</span></button></div>
     </li>
-    <li id="first-project"><div><h3>Start your first project</h3><p>Change <mark>My first project</mark> to a title of your own. The project opens in a new tab, with Claude Code running in it. If the work is already open in a session, type <code>/proj</code> there instead, and it becomes a project.</p></div>
+    <li id="first-project"><div><h3>Start your first project</h3><p>Change <mark>My first project</mark> to a title of your own. The project opens in a new tab, with its session running in it. If the work is already open in a session, type <code>/proj</code> there instead, and it becomes a project.</p></div>
       <div class="command"><pre role="group" aria-label="Command that starts a project"><code class="prompt">proj new <mark>My first project</mark> --open</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> command that starts a project</span></button></div>
     </li>
   </ol>
@@ -434,22 +427,22 @@ Each job goes to one worker.</code></pre></figure>
         <p><a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> is a free app that works well for this. Subscribe to a topic in it, then run the command below.</p>
         <p>Change <mark>&lt;your-topic&gt;</mark> to the name of your topic. Anyone who knows that name can read your alerts, so pick one that nobody could guess.</p>
         <div data-shell-choice></div>
-        <div class="command" data-shell="bash"><pre role="group" aria-label="Alerts command for bash"><code class="prompt">cat &gt;&gt; ~/.bash_profile &lt;&lt;'EOF'
-export PROJ_NOTIFY='curl -fsS \
-  -H "Title: $PROJ_NOTIFY_NAME" \
-  -d "$PROJ_NOTIFY_STATE: $PROJ_NOTIFY_TEXT" \
-  https://ntfy.sh/<mark>&lt;your-topic&gt;</mark>'
-EOF</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> alerts command for bash</span></button></div>
-        <div class="command" data-shell="fish"><pre role="group" aria-label="Alerts command for fish"><code class="prompt">set -Ux PROJ_NOTIFY 'curl -fsS \
-  -H "Title: $PROJ_NOTIFY_NAME" \
-  -d "$PROJ_NOTIFY_STATE: $PROJ_NOTIFY_TEXT" \
-  https://ntfy.sh/<mark>&lt;your-topic&gt;</mark>'</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> alerts command for fish</span></button></div>
         <div class="command" data-shell="zsh"><pre role="group" aria-label="Alerts command for zsh"><code class="prompt">cat &gt;&gt; ~/.zshrc &lt;&lt;'EOF'
 export PROJ_NOTIFY='curl -fsS \
   -H "Title: $PROJ_NOTIFY_NAME" \
   -d "$PROJ_NOTIFY_STATE: $PROJ_NOTIFY_TEXT" \
   https://ntfy.sh/<mark>&lt;your-topic&gt;</mark>'
 EOF</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> alerts command for zsh</span></button></div>
+        <div class="command" data-shell="fish"><pre role="group" aria-label="Alerts command for fish"><code class="prompt">set -Ux PROJ_NOTIFY 'curl -fsS \
+  -H "Title: $PROJ_NOTIFY_NAME" \
+  -d "$PROJ_NOTIFY_STATE: $PROJ_NOTIFY_TEXT" \
+  https://ntfy.sh/<mark>&lt;your-topic&gt;</mark>'</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> alerts command for fish</span></button></div>
+        <div class="command" data-shell="bash"><pre role="group" aria-label="Alerts command for bash"><code class="prompt">cat &gt;&gt; ~/.bash_profile &lt;&lt;'EOF'
+export PROJ_NOTIFY='curl -fsS \
+  -H "Title: $PROJ_NOTIFY_NAME" \
+  -d "$PROJ_NOTIFY_STATE: $PROJ_NOTIFY_TEXT" \
+  https://ntfy.sh/<mark>&lt;your-topic&gt;</mark>'
+EOF</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> alerts command for bash</span></button></div>
         <p>A board that you open in a new tab then sends the alerts, for as long as it runs. Any other command works in place of ntfy’s.</p>
       </div>
     </details>
@@ -530,19 +523,19 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
       </div>
     </details>
     <details name="extras" id="upgrade">
-      <summary><h4>Update or remove rex-proj</h4></summary>
+      <summary><h4>Update or uninstall rex-proj</h4></summary>
       <div>
         <p>This gets you the latest release, and the <code>/proj</code> skill that comes with it:</p>
         <div class="command"><pre role="group" aria-label="Update command"><code class="prompt">proj update</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> update command</span></button></div>
         <p>If it says <code>unknown command</code>, your version is older than that command: run the one of <a href="#get-proj">Get the program</a> once more, then <code>proj update</code>.</p>
-        <p>To remove rex-proj, close the board and run this. It shows you what goes and what stays, and asks first:</p>
+        <p>To uninstall rex-proj, close the board and run this. It shows you what goes and what stays, and asks first:</p>
         <div class="command"><pre role="group" aria-label="Uninstall command"><code class="prompt">proj uninstall</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> uninstall command</span></button></div>
         <p>Your projects and your sessions stay where they are.</p>
         <div data-shell-choice></div>
-        <p data-shell="bash">Then take the lines with <code>REXPROJ</code> and <code>PROJ_NOTIFY</code> out of <code>~/.bash_profile</code>.</p>
         <p data-shell="zsh">Then take the lines with <code>REXPROJ</code> and <code>PROJ_NOTIFY</code> out of <code>~/.zshrc</code>.</p>
         <p data-shell="fish">Then clear the settings that you made for it:</p>
         <div class="command" data-shell="fish"><pre role="group" aria-label="Command that clears the settings in fish"><code class="prompt">set -eU REXPROJ PROJ_NOTIFY</code></pre><button class="btn btn--quiet" type="button" data-copy><span>Copy</span><span class="visually-hidden"> command that clears the settings in fish</span></button></div>
+        <p data-shell="bash">Then take the lines with <code>REXPROJ</code> and <code>PROJ_NOTIFY</code> out of <code>~/.bash_profile</code>.</p>
       </div>
     </details>
   </div>
@@ -555,7 +548,7 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
       <h2>Three parts, one project folder</h2>
       <p class="lead">Each part has its own job over the same local folders: create and open projects with the <code>proj</code> command, write checkpoints and save <code>artifacts/</code> with <code>/proj</code>, and see what needs you on the board.</p>
     </div>
-    <figure><figcaption><b>proj</b> makes it and writes the properties of README.md, <b>/proj</b> writes the files in bold, and the board shows it</figcaption><pre role="group" aria-label="Example of a project’s folder"><code>P-001 Postgres as a queue/
+    <figure><figcaption>The <b>proj</b> command makes it and writes the properties of README.md, <b>/proj</b> writes the files in bold, and the board shows it</figcaption><pre role="group" aria-label="Example of a project’s folder"><code>P-001 Postgres as a queue/
   README.md
   <b>01-decisions-and-dead-ends.md</b>
   <b>02-working-state.md</b>
@@ -597,7 +590,7 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
       </ul>
     </div>
   </div>
-  <p class="more">Every command and key is in the <a href="https://github.com/carlisia/rex-proj#readme" target="_blank" rel="noopener">README on GitHub<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+  <p class="more">Every command and key is in the <a href="https://github.com/carlisia/rex-proj#readme" target="_blank" rel="noopener">README on GitHub</a>.</p>
 </section>
 
 <section class="container faq" id="faq">
@@ -605,21 +598,21 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
   <div class="faq__group">
     <h3>Before you install</h3>
     <div>
-      <details name="faq" open>
-        <summary><h4>Do I need Rex?</h4></summary>
-        <div><p>Yes, on a Mac: that is the one setup supported today. Rex is where the list of open sessions, jumping straight to a session’s tab, phone alerts and usage limits come from. Parts of rex-proj run in other terminals too, but <a href="#limitations">without support</a>. You can <a href="https://www.superlogical.com/rex/download" target="_blank" rel="noopener">download Rex</a> from its own site.</p></div>
+      <details name="faq" id="requirements" open>
+        <summary><h4>What do I need to run rex-proj?</h4></summary>
+        <div><ul><li>A Mac. No other system is supported.</li><li>The <a href="https://www.superlogical.com/rex/download" target="_blank" rel="noopener">Rex terminal</a>. The list of open sessions, jumping to a tab, alerts and usage limits come from it.</li><li><a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">Claude Code</a>. Its sessions are the ones that rex-proj opens, resumes and lists today. Others are <a href="#after-v1">planned for after v1</a>.</li></ul><p>What you work on is up to you: code, a book, a course, a talk.</p></div>
       </details>
       <details name="faq">
-        <summary><h4>Do my code repos go inside my workspace?</h4></summary>
-        <div><p>No, keep your git repos wherever they already live, such as <code>~/code</code>. Your workspace is a separate folder for your project notes and checkpoints, the one that <code>REXPROJ</code> names, like <code>~/projects</code> or a folder in your notes vault. Each project remembers which repo folder its session ran in, and opens back there automatically.</p></div>
+        <summary><h4>Can one git repo have several projects?</h4></summary>
+        <div><p>Yes, in different categories too. rex-proj writes nothing in the repo: checkpoints and <code>artifacts/</code> are in your workspace, the folder that <code>REXPROJ</code> names, and your repos stay wherever they already live, such as <code>~/code</code>. Each project remembers the folder its session runs in, and its session resumes there. To make one, start a session in the repo and type <code>/proj</code>.</p></div>
+      </details>
+      <details name="faq">
+        <summary><h4>Is it only for work in a git repo?</h4></summary>
+        <div><p>No. A session runs wherever you start it: your notes, a folder of logs, any folder. Type <code>/proj</code> there, and the project remembers that folder. Or make the project first with the CLI command <code>proj new --open</code>: then its session runs in the project folder, in your workspace.</p></div>
       </details>
       <details name="faq">
         <summary><h4>Can I use it from my iPhone or iPad?</h4></summary>
         <div><p>Yes, through <a href="https://apps.apple.com/app/id6813649254" target="_blank" rel="noopener">Rex’s own app</a>. Your phone shows the board that’s running on your Mac, and Rex connects the two with Tailscale or by pairing. Nothing of <code>rex-proj</code> is installed on the phone. <a href="#phone-board">Here’s how to connect it.</a></p></div>
-      </details>
-      <details name="faq">
-        <summary><h4>Does it run on Windows?</h4></summary>
-        <div><p>Sorry, no. Only a Mac with Rex is <a href="#limitations">supported today</a>.</p></div>
       </details>
     </div>
   </div>
@@ -632,15 +625,11 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
       </details>
       <details name="faq">
         <summary><h4>Doesn’t my agent already have memory and resume?</h4></summary>
-        <div><p>Standing memory files (like <code>CLAUDE.md</code>) hold repo-wide habits, while resuming a session replays the whole chat transcript, every wrong turn and dead end included, until old transcripts expire. rex-proj keeps per-project decisions, killed ideas, working state and <code>artifacts/</code> on disk, so you can either resume a recent chat or start fresh without re-deciding anything.</p></div>
-      </details>
-      <details name="faq">
-        <summary><h4>Does it work with Codex, Amp or other coding agents?</h4></summary>
-        <div><p>Today, opening and resuming linked sessions, and the <code>/proj</code> checkpoint skill, work with Claude Code. Native session linking and skill support for Codex, Amp and other coding agents are on the way (each agent stores and resumes sessions in its own format, so support is rolling out provider by provider).</p><p>Even today, the project folders hold plain Markdown (<code>README.md</code> and the <code>01</code> to <code>03</code> checkpoint files) plus normal files in <code>artifacts/</code>, so you can point any coding agent at a project’s <code>README.md</code> to carry on. And in Rex, the board already shows usage limits for Codex and Amp alongside Claude when their commands are installed.</p></div>
+        <div><p>Standing memory files (like <code>CLAUDE.md</code>) hold folder-wide habits, while resuming a session replays the whole chat transcript, every wrong turn and dead end included, until old transcripts expire. rex-proj keeps per-project decisions, killed ideas, working state and <code>artifacts/</code> on disk, so you can either resume a recent chat or start fresh without re-deciding anything.</p></div>
       </details>
       <details name="faq">
         <summary><h4>Which models does it work with?</h4></summary>
-        <div><p>Any model your coding agent supports. <code>proj</code> never picks one for you: you choose it in the agent as usual, and the board shows which model each open session runs on.</p></div>
+        <div><p>Any model your agent supports. rex-proj never picks one for you: you choose it in the agent as usual, and the board shows which model each open session runs on.</p></div>
       </details>
     </div>
   </div>
@@ -649,11 +638,19 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
     <div>
       <details name="faq">
         <summary><h4>Should I resume a session or start fresh?</h4></summary>
-        <div><p>Press <kbd>enter</kbd> to resume when you want the whole conversation back. When it has gotten too long or wandered off, type <code>/proj</code> in it, then press <kbd>R</kbd> on the board: a new session starts in the repo from what was settled, without the old noise.</p><p>Write the checkpoint before you press <kbd>R</kbd>. Without one, the new session has no idea the old one ever happened. The old conversation isn’t deleted: run <code>claude --resume</code> in the folder it ran in to find it.</p></div>
+        <div><p>Press <kbd>enter</kbd> to resume when you want the whole conversation back. When it has gotten too long or wandered off, type <code>/proj</code> in it, then press <kbd>R</kbd> on the board: a new session starts in the same folder, from what was settled, without the old noise.</p><p>Write the checkpoint before you press <kbd>R</kbd>. Without one, the new session has no idea the old one ever happened. The old conversation isn’t deleted: run <code>claude --resume</code> in the folder it ran in to find it.</p></div>
+      </details>
+      <details name="faq" id="older-done">
+        <summary><h4>Where are the done projects that I don’t see on the board?</h4></summary>
+        <div><p>The Done column shows the 20 that you finished last, and its heading counts them all, as in <code>DONE 20/37</code>. To find an older one, press <kbd>/</kbd> and type part of its title. To see every project, run the CLI command <code>proj list</code>, or <code>proj list --category work</code> for one category. It also has your inactive projects, which the board leaves out.</p></div>
+      </details>
+      <details name="faq" id="reactivate">
+        <summary><h4>How do I make an inactive project active again?</h4></summary>
+        <div><p>Making a project inactive only moves its folder, and making it active again moves it back. You can move it yourself, without rex-proj. Or have the CLI do it: run <code>proj list --inactive</code> to see which ones you have, then <code>proj activate</code> with the project’s number or part of its title, such as <code>proj activate work/26</code>. It comes back to the board with its status, session and checkpoint as they were.</p></div>
       </details>
       <details name="faq">
         <summary><h4>What if my old session was cleaned up?</h4></summary>
-        <div><p>Claude Code deletes conversations after 30 days by default, unless you set <code>cleanupPeriodDays</code> to keep them longer. After that, opening the project starts a fresh session in the repo folder, picking up from your checkpoint and <code>artifacts/</code> if you saved one.</p></div>
+        <div><p>Claude Code deletes conversations after 30 days by default, unless you set <code>cleanupPeriodDays</code> to keep them longer. After that, opening the project starts a fresh session in the folder the old one ran in, picking up from your checkpoint and <code>artifacts/</code> if you saved one.</p></div>
       </details>
     </div>
   </div>
@@ -662,11 +659,19 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
     <div>
       <details name="faq" id="your-files">
         <summary><h4>What does it change in my files?</h4></summary>
-        <div><p>Nothing in your code repo. Inside your workspace, <code>proj</code> keeps a few properties at the top of each project’s <code>README.md</code>: status, rank, the linked session, the folder it ran in, and where the checkpoint lives. The rest of that file it leaves alone. It moves a project folder only when you file it under another category, which is a folder you name yourself, or shelve it in <code>x_inActive/</code>.</p><p>When you run <code>/proj</code>, the skill writes <code>README.md</code>, the three numbered checkpoint files, and any files in <code>artifacts/</code> (or only <code>README.md</code> with <code>/proj 26 minimal</code>). If the folder already had your own files and no checkpoint yet, it leaves them untouched and puts the checkpoint in a timestamped subfolder.</p></div>
+        <div><p>Nothing in any git repo. Inside your workspace, rex-proj keeps a few properties at the top of each project’s <code>README.md</code>: status, rank, the linked session, the folder it ran in, and where the checkpoint lives. The rest of that file it leaves alone. It moves a project folder only when you file it under another category, which is a folder you name yourself, or shelve it in <code>x_inActive/</code>.</p><p>When you run <code>/proj</code>, the skill writes <code>README.md</code>, the three numbered checkpoint files, and any files in <code>artifacts/</code> (or only <code>README.md</code> with <code>/proj 26 minimal</code>). If the folder already had your own files and no checkpoint yet, it leaves them untouched and puts the checkpoint in a timestamped subfolder.</p><p>All of it is plain Markdown, plus normal files in <code>artifacts/</code>, so you can point any agent at a project’s <code>README.md</code> to carry on.</p></div>
+      </details>
+      <details name="faq" id="commits">
+        <summary><h4>Does rex-proj make commits for me?</h4></summary>
+        <div><p>No. When a session has a commit ready, the board shows <code>$ commit ready</code>, and <code>enter Commit</code> takes you to that session. You decide there whether to make it. rex-proj only reads your Git log, to see when the commit has been made.</p></div>
       </details>
       <details name="faq">
         <summary><h4>Does it send my data anywhere?</h4></summary>
-        <div><p><code>proj</code> makes no network requests of its own. To show usage limits in Rex, it runs the <code>claude</code>, <code>codex</code> and <code>amp</code> commands you already have, with their own sign-ins. Alerts are off until you give it a command to run. What you say in a session goes to your coding agent, as usual.</p></div>
+        <div><p>rex-proj makes no network requests of its own. To show usage limits in Rex, it runs the <code>amp</code>, <code>claude</code>, <code>codex</code>, <code>copilot</code> and <code>grok</code> commands you already have, with their own sign-ins. Alerts are off until you give it a command to run. What you say in a session goes to your agent, as usual.</p></div>
+      </details>
+      <details name="faq" id="providers">
+        <summary><h4>Which providers’ usage limits can it show?</h4></summary>
+        <div><p>Today, Amp, Claude, Codex, GitHub Copilot and Grok, each through its own command: <code>amp</code>, <code>claude</code>, <code>codex</code>, <code>copilot</code> and <code>grok</code>. Install the command and sign in to it, and its limits show up on a board that is open in Rex. A provider you aren’t signed in to is left out.</p><p>Codex needs a sign-in with a ChatGPT plan, since an API key has no plan limits to show. For Amp, you see the credit you have left. Copilot and Grok don’t say how long a limit lasts, so they get no forecast of when it runs out.</p><p><strong>Why not Google Antigravity?</strong> You can run its command, <code>agy</code>, to see your usage, and rex-proj could technically run it for you. What isn’t clear is whether Google lets another app do that. Its <a href="https://antigravity.google/terms" target="_blank" rel="noopener">terms</a> let other tools run <code>agy</code>, but a <a href="https://discuss.ai.google.dev/t/is-read-only-usage-quota-checking-allowed-for-third-party-apps-cli-usage-vs-oauth-token/203779" target="_blank" rel="noopener">reply on Google’s developer forum</a> says that an app checking your usage this way isn’t supported on consumer plans. Google can suspend Antigravity access for breaking its terms, and that access would be yours, so rex-proj leaves it out until Google makes this clear.</p></div>
       </details>
       <details name="faq">
         <summary><h4>Does it use up my usage limits?</h4></summary>
@@ -678,20 +683,20 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
     <h3>Limitations</h3>
     <div>
       <details name="faq">
-        <summary><h4>What is supported today?</h4></summary>
-        <div><p>One setup: <strong>the Rex terminal, on one Mac, with Claude Code</strong>. An iPhone or iPad can show the board of that Mac, through Rex. Parts of rex-proj run elsewhere, as the next answers say, but nothing else is supported today: it may be missing features, and it can break without notice.</p></div>
-      </details>
-      <details name="faq">
         <summary><h4>What happens in a terminal other than Rex?</h4></summary>
-        <div><p>Not supported. What runs is the project half: creating, searching and moving projects, the board of project cards, and opening a project, which takes over the terminal you are in. What you don’t get:</p><ul><li>The list of open sessions, and their state on the project cards.</li><li>Alerts, usage limits and the floating board.</li><li>A check for a session that is already open, so opening a project twice puts one conversation in two terminals.</li></ul><p>It is the terminal that the board runs in that counts. With Rex open beside it, a board in another terminal still shows no sessions.</p></div>
+        <div><p>Not supported: it can break without notice. What runs is the project half: creating, searching and moving projects, the board of project cards, and opening a project, which takes over the terminal you are in. What you don’t get:</p><ul><li>The list of open sessions, and their state on the project cards.</li><li>Alerts, usage limits and the floating board.</li><li>A check for a session that is already open, so opening a project twice puts one conversation in two terminals.</li></ul><p>It is the terminal that the board runs in that counts. With Rex open beside it, a board in another terminal still shows no sessions.</p></div>
       </details>
       <details name="faq">
         <summary><h4>Can one board cover several machines?</h4></summary>
-        <div><p>No. A board shows the sessions and projects of the machine it runs on, even when Rex is connected to others. A board on each machine would be separate from the rest, and that is not supported either.</p></div>
+        <div><p>No. A board shows the sessions and projects of the machine it runs on, even when Rex is connected to others. A board on each machine would be separate from the rest, and that is not supported either. Support for several machines is <a href="#after-v1">planned for after v1</a>.</p></div>
+      </details>
+      <details name="faq" id="after-v1">
+        <summary><h4>Can I use several accounts, machines or providers?</h4></summary>
+        <div><p>Not fully yet. Support for all three is planned for after v1. Until then:</p><ul><li><strong>Several accounts:</strong> use one Claude account at a time. You can sign out and in to another, and your sessions stay on the board. If you keep a separate Claude Code folder for each account, with <code>CLAUDE_CONFIG_DIR</code>, the board reads only one of them, and a project can open under the wrong account.</li><li><strong>Several machines:</strong> each machine has its own board and its own conversations. If you sync your workspace, your projects and checkpoints go along, but the conversations stay where they ran.</li><li><strong>Several providers:</strong> only Claude Code sessions are listed and resumed. Others come one agent at a time, since each stores and resumes sessions in its own format. The board already shows <a href="#providers">usage limits for other providers</a>.</li></ul></div>
       </details>
       <details name="faq">
         <summary><h4>What else should I know?</h4></summary>
-        <div><ul><li>Only Claude Code sessions are listed. Codex and Amp show their usage limits, and nothing more.</li><li>A board reads one workspace, the one in <code>REXPROJ</code>.</li><li>Alerts need a board that is running, shown or hidden.</li><li>A commit is recognized by its title. If a git hook rewrites that, the session can go on saying <code>commit ready</code> until its next turn.</li><li>If another program saves a project’s <code>README.md</code> at the very moment <code>proj</code> does, that change can be lost.</li></ul></div>
+        <div><ul><li>A board reads one workspace, the one in <code>REXPROJ</code>.</li><li>Alerts need a board that is running, shown or hidden.</li><li>Only English is supported for spotting a question that a session asks without a menu. In another language it can show as <code>unread</code>, and you get no alert for it.</li><li>A commit is recognized by its title. If a git hook rewrites that, the session can go on saying <code>commit ready</code> until its next turn.</li><li>If another program saves a project’s <code>README.md</code> at the very moment rex-proj does, that change can be lost.</li></ul></div>
       </details>
     </div>
   </div>
@@ -710,6 +715,7 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
     <ul>
       <li><a href="https://github.com/carlisia/rex-proj/releases" target="_blank" rel="noopener">Releases</a></li>
       <li><a href="licenses.txt" target="_blank" rel="noopener">Third-party licenses</a></li>
+      <li><a href="#faq">FAQ</a></li>
       <li><a class="github" href="https://github.com/carlisia/rex-proj" aria-label="rex-proj on GitHub (opens in a new tab)" title="GitHub" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#github"/></svg></a></li>
       <li><a href="#top">Back to top<svg class="up" viewBox="0 0 16 16" aria-hidden="true"><use href="#up"/></svg></a></li>
     </ul>

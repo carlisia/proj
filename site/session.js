@@ -30,7 +30,7 @@ const parts = (text) => text.split('\n\n').map((part) => {
 export function drawSession({ dir, you, steps = [], error }, name) {
   const logo = document.querySelector('.claude svg').cloneNode(true);
   logo.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-  const talk = make('div', { className: 'talk', tabIndex: 0, role: 'group', ariaLabel: `The session ${name} in Claude Code, all made up. Escape leads back to the board.` },
+  const talk = make('div', { className: 'talk', tabIndex: 0, role: 'group', ariaLabel: `The session ${name}, all made up. Escape leads back to the board.` },
     make('div', { className: 'claude' }, logo, make('p', {}, make('b', { textContent: 'Claude Code' }), make('br'), make('span', { className: 'dim', textContent: dir }))));
   if (you) talk.append(make('p', { className: 'you', textContent: you }));
   for (const { says, tool, on, result } of steps) {

@@ -5,10 +5,13 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall/js"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/integrations/agents/amp"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
 	"github.com/carlisia/rex-proj/internal/integrations/agents/codex"
+	"github.com/carlisia/rex-proj/internal/integrations/terminal/rex"
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/sessions"
 	"github.com/carlisia/rex-proj/internal/usage"
@@ -64,6 +68,7 @@ func play(on js.Value) any {
 			defer mu.Unlock()
 			found := map[string]sessions.OpenSession{}
 			for _, s := range w.open {
+				s.Beside = w.beside(s)
 				found[s.Claude] = s
 			}
 			return found, nil
@@ -93,6 +98,41 @@ func play(on js.Value) any {
 			return "", nil
 		},
 		Create: func(n board.New) (project.Project, string, error) { return w.create(n) },
+		CloseTab: func(s sessions.OpenSession) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			t := w.talks[s.Claude]
+			at, _ := t.place()
+			if !w.close(s) {
+				return "", rex.ErrClosed
+			}
+			next, name, needs := "", "", false
+			for i, pane := range w.beside(s) {
+				other := w.talks[strings.TrimPrefix(pane, "pane-")]
+				if i == 0 {
+					next, name = other.place()
+				}
+				needs = needs || other.state == "done" || other.state == "error"
+			}
+			on.Call("closed", at, next, name, needs)
+			id := sha256.Sum256([]byte(s.Claude)) // looks as those of Claude Code do
+			return fmt.Sprintf("cd ~/code/%s && claude --resume %x-%x-%x-%x-%x", t.dir, id[:4], id[4:6], id[6:8], id[8:10], id[10:16]), nil
+		},
+		Unsaved: func(s sessions.OpenSession, _ project.Project) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return !w.saved[s.Claude], nil
+		},
+		Save: func(ctx context.Context, s sessions.OpenSession, p project.Project) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(3 * time.Second): // about as long as it takes to read what the board says
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return w.save(s, p)
+		},
 		Providers: []board.Provider{
 			{Name: "Claude", Read: func(old Age) usage.Limits { return fresh(func() usage.Limits { return claude.ReadLimits(old) }) }},
 			{Name: "Codex", Read: func(old Age) usage.Limits { return fresh(func() usage.Limits { return codex.ReadLimits(old) }) }},
@@ -153,19 +193,25 @@ func play(on js.Value) any {
 			p.Send(size())
 		}),
 		"stop": do(func([]js.Value) { p.Stop() }),
-		"hold": do(func(args []js.Value) { p.Hold(args[0].Bool()) }),
+		// A script that a browser kept from before it had the second value gives the first alone.
+		"hold": do(func(args []js.Value) { p.Hold(args[0].Bool(), len(args) > 1 && args[1].Bool()) }),
 		// back has the board look at the sessions at once, since the user has been in one.
 		"back": do(func([]js.Value) { p.Look() }),
 		// tab opens the session of a place, as a press on its tab does.
 		"tab": do(func(args []js.Value) {
-			mu.Lock()
-			defer mu.Unlock()
-			for id, t := range w.talks {
-				if at, _ := t.place(); at == args[0].String() {
-					on.Call("open", w.tab(project.Project{Session: id}, false))
-					return
+			place := args[0].String()
+			// A call from the page cannot wait for the lock: what holds it may be writing a file, and
+			// that ends only once the call has returned.
+			go func() {
+				mu.Lock()
+				defer mu.Unlock()
+				for id, t := range w.talks {
+					if at, _ := t.place(); at == place {
+						on.Call("open", w.tab(project.Project{Session: id}, false))
+						return
+					}
 				}
-			}
+			}()
 		}),
 		// ask has a session at work start to wait for the user.
 		"ask": do(func([]js.Value) {
