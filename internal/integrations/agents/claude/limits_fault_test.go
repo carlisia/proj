@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 // limitsWorld gives the test a home and a config folder of its own, and a claude command that
@@ -158,7 +160,8 @@ func failure(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
-	return filepath.Join(folder, "claude.json")
+	store, _ := limitsFiles()
+	return filepath.Join(folder, store.Name+".json")
 }
 
 // failedAt keeps a look that failed at a time, as another board does.
@@ -298,9 +301,107 @@ func TestAFailureThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// One folder has signed out. The boards on two others still need their own new limits.
+func TestRefreshLimitsPerFolder(t *testing.T) {
+	_, _, called := limitsWorld(t, `echo "$CLAUDE_CONFIG_DIR" >> "$BIN/folders"
+if [ "$CLAUDE_CONFIG_DIR" = "$OUT" ]; then echo "Not logged in"; exit 1; fi
+`+lookWell)
+	out := os.Getenv("CLAUDE_CONFIG_DIR")
+	t.Setenv("OUT", out)
+	if RefreshLimits(t.Context()) == nil {
+		t.Fatal("no error when signed out")
+	}
+	want := out + "\n"
+	for _, age := range []time.Duration{6 * time.Minute, 11 * time.Minute} {
+		dir := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", dir)
+		at := time.Now().Add(-age).UnixMilli()
+		state := fmt.Sprintf(`{"cachedUsageUtilization":{"fetchedAtMs":%d,"utilization":%s}}`, at, week22)
+		if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(state), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadLimits(10 * time.Minute); got.Unknown != "" || got.Looked.UnixMilli() != at {
+			t.Errorf("limits %s old: %+v", age, got)
+		}
+		for range 2 {
+			if err := RefreshLimits(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := ReadLimits(10 * time.Minute); got.Unknown != "" || used(got) != "All models 44" {
+			t.Errorf("after asking: %+v", got)
+		}
+		want += dir + "\n"
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(out, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", link)
+	if got := ReadLimits(0); got.Unknown != "signed out" {
+		t.Errorf("through the link: %+v", got)
+	}
+	if err := RefreshLimits(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(os.Getenv("BIN"), "folders")); err != nil || string(got) != want {
+		t.Errorf("asked %d times in %q, want %q: %v", called(), got, want, err)
+	}
+}
+
+// A board on the default folder can be asking while one on another folder asks.
+func TestRefreshLimitsWhileTheDefaultFolderHasItsTurn(t *testing.T) {
+	_, _, called := limitsWorld(t, "echo 'Not logged in'\n")
+	turn, err := lock.Named("limits")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turn.Close()
+	if err := RefreshLimits(t.Context()); err != nil || called() != 1 {
+		t.Errorf("the other folder: asked %d times, %v", called(), err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := RefreshLimits(t.Context()); err != nil || called() != 1 {
+		t.Errorf("the default folder: asked %d times, %v", called(), err)
+	}
+	if got := ReadLimits(0); got.Unknown != "" {
+		t.Errorf("the default folder has another's failure: %+v", got)
+	}
+}
+
+func TestDefaultLimitsKeepTheOldName(t *testing.T) {
+	limitsWorld(t, "echo 'Not logged in'\n")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dir := filepath.Join(os.Getenv("HOME"), ".claude")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RefreshLimits(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cache, "proj", "claude.json")); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, link} {
+		t.Setenv("CLAUDE_CONFIG_DIR", path)
+		if got := ReadLimits(0); got.Unknown != "signed out" {
+			t.Errorf("the default folder at %s: %+v", path, got)
+		}
+	}
+}
+
 // A reason that cannot be written is shown by the board that asked.
 func TestAFailureThatCannotBeKeptIsShown(t *testing.T) {
 	limitsWorld(t, "[ -e \"$BIN/well\" ] || exit 1\n"+lookWell)
+	store, _ := limitsFiles()
 	t.Cleanup(func() { store.Unkept.Store(nil) })
 	folder := filepath.Dir(failure(t))
 	if err := os.Chmod(folder, 0o555); err != nil {
@@ -312,6 +413,12 @@ func TestAFailureThatCannotBeKeptIsShown(t *testing.T) {
 	if got := ReadLimits(10 * time.Minute); got.Unknown != "Claude Code gave an error" || time.Since(got.Looked) > time.Minute {
 		t.Fatalf("limits are %+v", got)
 	}
+	t.Run("another folder", func(t *testing.T) {
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		if got := ReadLimits(0); got.Unknown != "" || !got.Looked.IsZero() {
+			t.Errorf("it has the failure of another folder: %+v", got)
+		}
+	})
 	// Once the folder can be written the file counts again.
 	if err := os.Chmod(folder, 0o755); err != nil {
 		t.Fatal(err)
@@ -354,6 +461,7 @@ func TestACancelledRefreshKeepsNothing(t *testing.T) {
 		if after, err := os.ReadFile(failure(t)); err != nil || string(after) != before {
 			t.Errorf("it kept %s, %v", after, err)
 		}
+		store, _ := limitsFiles()
 		if store.Unkept.Load() != nil {
 			t.Errorf("it holds %+v", store.Unkept.Load())
 			store.Unkept.Store(nil)

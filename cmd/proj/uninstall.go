@@ -282,7 +282,7 @@ type keptFiles struct {
 // also those that a write that was stopped leaves. The names of 64 digits are the locks, and
 // tasks is a folder of workers too.
 var ownNames = map[string]*regexp.Regexp{
-	".":       regexp.MustCompile(`^([0-9a-f]{64}|(seen|notices|claude|codex|amp|copilot|grok)\.json(\.tmp)?|provider|category|view|from|\.(provider|category|view)-\d+)$`),
+	".":       regexp.MustCompile(`^([0-9a-f]{64}|(seen|notices|claude(-[0-9a-f]{16})?|codex|amp|copilot|grok)\.json(\.tmp)?|provider|category|view|from|\.(provider|category|view)-\d+)$`),
 	"workers": regexp.MustCompile(`^([0-9a-f]{32}\.json|\.put-\d+)$`),
 	"tasks":   regexp.MustCompile(`^([0-9a-f]{32}\.json|\.put-\d+)$`),
 

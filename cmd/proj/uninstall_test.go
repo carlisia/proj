@@ -79,6 +79,7 @@ func uninstallWorld(t *testing.T) *installed {
 	must(store.Put(worker.Worker{ID: "over", Until: time.Now().Add(-time.Hour)}))
 	for _, name := range []string{
 		"seen.json", "seen.json.tmp", "notices.json.tmp", "claude.json", "claude.json.tmp", "codex.json", "amp.json", "copilot.json", "copilot.json.tmp", "grok.json",
+		"claude-0123456789abcdef.json", "claude-fedcba9876543210.json.tmp",
 		"provider", "category", "view", "from", ".provider-123", ".category-4567", ".view-89", "workers/.put-89", "tasks/" + strings.Repeat("0a", 16) + ".json",
 	} {
 		if _, err := os.Stat(filepath.Join(w.cache, name)); err != nil {
@@ -335,6 +336,7 @@ func TestUninstallLeavesWhatProjDidNotMake(t *testing.T) {
 	file := filepath.Join(w.skillDir, "SKILL.md")
 	put(t, file, ownSkill)
 	mine := []string{filepath.Join(w.cache, "mine.json"), filepath.Join(w.cache, "workers", "mine"), filepath.Join(w.cache, "category.d", "x")}
+	mine = append(mine, filepath.Join(w.cache, "claude-work.json"), filepath.Join(w.cache, "claude-0123456789abcde.json"))
 	for _, path := range mine {
 		put(t, path, "mine")
 	}

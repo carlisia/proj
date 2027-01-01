@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -36,6 +38,7 @@ type (
 // are returned instead if they are newer. When the last look failed, Unknown is why.
 func ReadLimits(old time.Duration) Limits {
 	limits := lastLimits(old)
+	store, _ := limitsFiles()
 	if last := store.Last(); last.Looked.After(limits.Looked) {
 		limits.Looked, limits.Unknown = last.Looked, last.Unknown
 	}
@@ -188,8 +191,9 @@ var refreshLimit = 30 * time.Second
 // at once: what that one learns is for all of them. One whose context ends asks Claude Code to
 // end, so that a file that it is writing is not left in part, and keeps nothing.
 func RefreshLimits(ctx context.Context) error {
+	store, name := limitsFiles()
 	// A lock that cannot be had for another reason is no reason to go without new limits.
-	if turn, err := lock.Try("limits"); err == nil {
+	if turn, err := lock.Try(name); err == nil {
 		if turn == nil {
 			return nil
 		}
@@ -209,9 +213,35 @@ func RefreshLimits(ctx context.Context) error {
 	return errors.Join(err, store.Keep(last))
 }
 
-// store has why the last look failed, and when that was. It has no limits, since Claude Code
-// keeps those, and is zero after a look that succeeded.
-var store = usage.Store{Name: "claude"}
+// A board shares the last look and the turn to ask with the boards on the same Claude Code
+// folder. Keep the old names for the default folder, also when reached through a link.
+func limitsFiles() (*usage.Store, string) {
+	var suffix string
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		home, err := os.UserHomeDir()
+		dir = limitsPath(dir)
+		if err != nil || dir != limitsPath(filepath.Join(home, ".claude")) {
+			sum := sha256.Sum256([]byte(dir))
+			suffix = fmt.Sprintf("-%x", sum[:8])
+		}
+	}
+	store, _ := limitStores.LoadOrStore(suffix, &usage.Store{Name: "claude" + suffix})
+	return store.(*usage.Store), "limits" + suffix
+}
+
+func limitsPath(dir string) string {
+	if path, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = path
+	}
+	if path, err := filepath.Abs(dir); err == nil {
+		return path
+	}
+	return dir
+}
+
+// Keep a store per folder so a failure that could not be written stays with that folder too.
+// Only the time and the reason for a failure are kept. Claude Code keeps the limits.
+var limitStores sync.Map
 
 // signedOut finds what `claude -p` is documented to print when it has no sign-in, or one that
 // has ended.
