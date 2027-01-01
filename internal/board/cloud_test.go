@@ -255,10 +255,12 @@ func TestAMoveOfAProjectInICloud(t *testing.T) {
 		project.Cloud = was
 		project.WaitForCloud(true)
 	})
-	project.Cloud.Missing = func(file string) bool { return strings.HasSuffix(filepath.Dir(file), " a") }
+	// The download can go on after the test, so what it calls does not read project.Cloud.
+	missing := func(file string) bool { return strings.HasSuffix(filepath.Dir(file), " a") }
+	project.Cloud.Missing = missing
 	project.Cloud.Ask = func(ctx context.Context, _ string) error { return errors.New("no network") }
 	project.Cloud.Read = func(file string) ([]byte, error) {
-		if project.Cloud.Missing(file) {
+		if missing(file) {
 			return nil, errors.New("no network")
 		}
 		return os.ReadFile(file)
