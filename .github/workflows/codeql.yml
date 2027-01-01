@@ -42,3 +42,19 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
+
+  # The scan passes whatever it finds, and GitHub mails only about a run that fails. The log is
+  # public, so it has the count alone.
+  findings:
+    needs: analyze
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh api --method GET "repos/$GITHUB_REPOSITORY/code-scanning/alerts" -f state=open -f tool_name=CodeQL -f ref="$GITHUB_REF" --jq length)
+          echo "Open findings: $open"
+          [ "$open" -eq 0 ] || { echo "::error::CodeQL has open findings: see Security > Code scanning"; exit 1; }
