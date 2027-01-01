@@ -114,11 +114,17 @@ func branchName(recorded string) string {
 
 var modelID = regexp.MustCompile(`^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-|$)`)
 
-// modelName turns "claude-opus-5-6" into "Opus 5.6". It is empty for other names.
+// modelName is the name of a model as the board shows it, from the name that Claude Code saves.
+// It turns "claude-opus-5-6" into "Opus 5.6". Any other name is kept as it was saved, made plain
+// for the screen. It is empty for "<synthetic>", which Claude Code saves for a message that it
+// makes up itself.
 func modelName(id string) string {
+	if id == "<synthetic>" {
+		return ""
+	}
 	parts := modelID.FindStringSubmatch(id)
 	if parts == nil {
-		return ""
+		return printable(id)
 	}
 	name := strings.ToUpper(parts[1][:1]) + parts[1][1:] + " " + parts[2]
 	if parts[3] != "" {
