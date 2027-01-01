@@ -4,8 +4,9 @@ name: version
 # the lowest version with an open milestone. An issue with no milestone can go into any version.
 
 # With "pull_request", someone's first one would wait for an approval before they see the answer.
-# This trigger has the repository's own token, so the job only reads, and never checks out or runs
-# anything from the pull request.
+# This trigger runs at once, from the file on main and with the repository's own token. So never
+# check out, build or run anything from the pull request here: it would run with that token.
+# GitHub blocks the trigger in public repositories. An Actions policy allows it for this file alone.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
