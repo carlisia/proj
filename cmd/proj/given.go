@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -22,16 +21,11 @@ type notices map[string]given
 // ask for it, which it does at each look.
 const keepGiven = 24 * time.Hour
 
-func noticesFile() (string, error) {
-	cache, err := os.UserCacheDir()
-	return filepath.Join(cache, "proj", "notices.json"), err
-}
-
 // givenNotices reads the record. One that cannot be read counts as empty: a notice that comes
 // twice is better than one that never does.
 func givenNotices() notices {
 	all := notices{}
-	if file, err := noticesFile(); err == nil {
+	if file, err := cacheFile("notices.json"); err == nil {
 		if text, err := os.ReadFile(file); err == nil && json.Unmarshal(text, &all) != nil || all == nil {
 			return notices{}
 		}
@@ -43,7 +37,7 @@ func givenNotices() notices {
 // comes twice.
 func (n notices) keep() {
 	maps.DeleteFunc(n, func(_ string, one given) bool { return time.Since(one.At) > keepGiven })
-	file, err := noticesFile()
+	file, err := cacheFile("notices.json")
 	if err != nil {
 		return
 	}

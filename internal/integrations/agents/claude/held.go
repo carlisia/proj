@@ -32,17 +32,14 @@ func HolderOf(session string) (Holder, bool) {
 	}
 	files, _ := os.ReadDir(filepath.Join(config, "sessions"))
 	for _, file := range files {
-		var record struct {
-			PID     int    `json:"pid"`
-			Session string `json:"sessionId"`
-			Dir     string `json:"cwd"`
-			Began   string `json:"procStart"`
-		}
+		var record running
 		text, err := os.ReadFile(filepath.Join(config, "sessions", file.Name()))
 		if err != nil || json.Unmarshal(text, &record) != nil || record.Session != session || file.Name() != strconv.Itoa(record.PID)+".json" {
 			continue
 		}
-		said, err := time.Parse(heldSince, record.Began)
+		// Unlike runningAs, this wants a record that says when its process began.
+		wrote, _ := record.Began.(string)
+		said, err := time.Parse(heldSince, wrote)
 		began, terminal, stopped, alive := liveProcess(record.PID)
 		if err == nil && alive && began == said.Unix() {
 			return Holder{PID: record.PID, Dir: record.Dir, Stopped: stopped, terminal: terminal}, true

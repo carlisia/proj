@@ -16,17 +16,11 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// categoryFile is where the board notes the category that it showed last, or project.All.
-func categoryFile() (string, error) {
-	cache, err := os.UserCacheDir()
-	return filepath.Join(cache, "proj", "category"), err
-}
-
 // lastCategory returns the one of these categories that the board showed last, or project.All
 // when it showed all of them, which it does with two or more. When it showed none of them, that
 // is the first, which is also where the board then comes up.
 func lastCategory(categories []string) string {
-	if path, err := categoryFile(); err == nil {
+	if path, err := cacheFile("category"); err == nil {
 		last, err := os.ReadFile(path)
 		known := slices.Contains(categories, string(last)) || string(last) == project.All && len(categories) > 1
 		if err == nil && known {
@@ -145,7 +139,7 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	categories = slices.DeleteFunc(categories, func(c string) bool { return c == "" })
+	categories = named(categories)
 	list := strings.Join(categories, ", ")
 	switch {
 	case name != "":

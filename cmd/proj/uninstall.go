@@ -291,11 +291,11 @@ var ownNames = map[string]*regexp.Regexp{
 }
 
 func findKept() (keptFiles, error) {
-	cache, err := os.UserCacheDir()
+	dir, err := cacheFile("")
 	if err != nil {
 		return keptFiles{}, err
 	}
-	k := keptFiles{dir: filepath.Join(cache, "proj")}
+	k := keptFiles{dir: dir}
 	// Opening the store can move the records of workers, so it comes before the files are read.
 	if store, err := worker.Open(); err == nil {
 		running, err := store.List()

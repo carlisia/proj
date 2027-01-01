@@ -121,10 +121,8 @@ func completeList(cmd *cobra.Command, args []string, typed string) ([]string, co
 	}
 	var names []string
 	categories, _ := project.Categories(root)
-	for _, name := range categories {
-		if name != "" {
-			names = append(names, name+"/")
-		}
+	for _, name := range named(categories) {
+		names = append(names, name+"/")
 	}
 	return append(names, offers...), how
 }

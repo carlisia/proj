@@ -50,18 +50,25 @@ func MainFolder(repo string) string {
 	if git == "" || !filepath.IsAbs(repo) {
 		return ""
 	}
-	shared, err := os.ReadFile(filepath.Join(git, "commondir"))
+	common, err := shared(git)
 	if errors.Is(err, fs.ErrNotExist) {
 		return repo
-	}
-	common := strings.TrimSpace(string(shared))
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(git, common)
 	}
 	if err != nil || filepath.Base(common) != ".git" {
 		return ""
 	}
 	return filepath.Dir(common)
+}
+
+// shared returns the git folder that a linked worktree shares with its repository, by the git
+// folder of the worktree. The error is that of reading the file which names it, commondir.
+func shared(git string) (string, error) {
+	named, err := os.ReadFile(filepath.Join(git, "commondir"))
+	common := strings.TrimSpace(string(named))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(git, common)
+	}
+	return common, err
 }
 
 // folder returns the folder where git keeps what is checked out in a repository, and is
@@ -102,11 +109,7 @@ func HeadLog(repo string) fs.FileInfo {
 	if err != nil {
 		return nil
 	}
-	if shared, err := os.ReadFile(filepath.Join(git, "commondir")); err == nil {
-		common := strings.TrimSpace(string(shared))
-		if !filepath.IsAbs(common) {
-			common = filepath.Join(git, common)
-		}
+	if common, err := shared(git); err == nil {
 		if of, err := os.Stat(filepath.Join(common, tables)); err == nil && of.ModTime().After(list.ModTime()) {
 			list = of
 		}

@@ -73,7 +73,7 @@ func boardCmd() *cobra.Command {
 				Categories: func() ([]string, error) { return project.Categories(root) },
 				Once:       once,
 			}
-			if file, err := categoryFile(); err == nil {
+			if file, err := cacheFile("category"); err == nil {
 				opts.CategoryFile = file
 			}
 			var late error
@@ -109,8 +109,8 @@ func boardCmd() *cobra.Command {
 				if floating {
 					opts.Hide = func() error { return rex.Hide(floatLabel) }
 					opts.From = takeFrom
-					if cache, err := os.UserCacheDir(); err == nil {
-						opts.ViewFile = filepath.Join(cache, "proj", "view")
+					if file, err := cacheFile("view"); err == nil {
+						opts.ViewFile = file
 					}
 				}
 				opts.Activity = new(claude.Reader).Activity
@@ -121,9 +121,9 @@ func boardCmd() *cobra.Command {
 				if notify != "" {
 					opts.Notify = oneNotifier(func(n board.Notice) error { return runNotify(notify, n) })
 				}
-				if cache, err := os.UserCacheDir(); err == nil {
-					opts.SeenFile = filepath.Join(cache, "proj", "seen.json")
-					opts.ProviderFile = filepath.Join(cache, "proj", "provider")
+				if file, err := cacheFile("seen.json"); err == nil {
+					opts.SeenFile = file
+					opts.ProviderFile, _ = cacheFile("provider")
 				}
 				opts.Open = func(p project.Project, fresh bool) (string, error) {
 					var out strings.Builder
@@ -155,17 +155,18 @@ func boardCmd() *cobra.Command {
 	return cmd
 }
 
-// fromFile is where --float leaves the pane that the user pressed its key in, for the board that
-// it brings up.
-func fromFile() (string, error) {
+// cacheFile returns where rex-proj keeps one of its files of state, by the name of the file. They
+// are in one folder, which "proj uninstall" removes, see findKept.
+func cacheFile(name string) (string, error) {
 	cache, err := os.UserCacheDir()
-	return filepath.Join(cache, "proj", "from"), err
+	return filepath.Join(cache, "proj", name), err
 }
 
-// noteFrom leaves the pane that this command runs for. Without it the board comes up as it does
+// noteFrom leaves the pane that this command runs for, which is the one that the user pressed the
+// key of --float in, for the board that it brings up. Without it the board comes up as it does
 // from a pane that has no session, so a file that cannot be written is not worth an error.
 func noteFrom() {
-	file, err := fromFile()
+	file, err := cacheFile("from")
 	if err != nil || os.MkdirAll(filepath.Dir(file), 0o755) != nil {
 		return
 	}
@@ -174,7 +175,7 @@ func noteFrom() {
 
 // takeFrom returns the pane that noteFrom left, once.
 func takeFrom() string {
-	file, err := fromFile()
+	file, err := cacheFile("from")
 	if err != nil {
 		return ""
 	}

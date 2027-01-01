@@ -31,7 +31,7 @@ func (w *world) filed(last string, folders ...string) string {
 // showed has the board show a category last.
 func (w *world) showed(category string) {
 	w.t.Helper()
-	path, err := categoryFile()
+	path, err := cacheFile("category")
 	if err != nil {
 		w.t.Fatal(err)
 	}

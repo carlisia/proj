@@ -114,7 +114,12 @@ func there(path string) error {
 	if len(categories) == 0 {
 		return fmt.Errorf("there is no file or folder %q, and %w", path, noCategory(root))
 	}
-	return fmt.Errorf("there is no file or folder %q, and no category %q; there is %s", path, first, strings.TrimPrefix(strings.Join(categories, ", "), ", "))
+	return fmt.Errorf("there is no file or folder %q, and no category %q; there is %s", path, first, strings.Join(named(categories), ", "))
+}
+
+// named returns the categories that have a name: all but the empty one, of the projects in none.
+func named(categories []string) []string {
+	return slices.DeleteFunc(slices.Clone(categories), func(c string) bool { return c == "" })
 }
 
 // isCategory reports whether a word is the name of a category.

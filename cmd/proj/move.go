@@ -45,7 +45,7 @@ func moveCmd() *cobra.Command {
 			name := strings.TrimSuffix(args[last], "/")
 			to, known := spelled(root, categories, name)
 			if !known || to == "" {
-				return fmt.Errorf("there is no category %q; there is %s", name, strings.TrimPrefix(strings.Join(categories, ", "), ", "))
+				return fmt.Errorf("there is no category %q; there is %s", name, strings.Join(named(categories), ", "))
 			}
 			p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args[:last])
 			if err != nil {
@@ -90,11 +90,7 @@ func completeMove(cmd *cobra.Command, args []string, typed string) ([]string, co
 	var offers []string
 	if root, err := project.Root(); err == nil {
 		categories, _ := project.Categories(root)
-		for _, category := range categories {
-			if category != "" {
-				offers = append(offers, category)
-			}
-		}
+		offers = named(categories)
 	}
 	return offers, cobra.ShellCompDirectiveNoFileComp
 }

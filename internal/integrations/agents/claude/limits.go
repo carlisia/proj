@@ -119,7 +119,7 @@ func keptLimits() (limits Limits, others bool) {
 		if share, ok := used.(float64); ok {
 			text, _ := resets.(string)
 			at, _ := time.Parse(time.RFC3339, text)
-			limits.Each = append(limits.Each, Limit{Name: name, Used: percent(share), Resets: at, Window: length})
+			limits.Each = append(limits.Each, Limit{Name: name, Used: usage.Percent(share), Resets: at, Window: length})
 		}
 	}
 	add("5h", told.FiveHour.Used, told.FiveHour.Resets, fiveHours)
@@ -164,7 +164,7 @@ func savedLimits() Limits {
 	limits := Limits{At: info.ModTime()}
 	add := func(name string, w window, length time.Duration) {
 		if w.Used != nil {
-			l := Limit{Name: name, Used: percent(*w.Used), Window: length}
+			l := Limit{Name: name, Used: usage.Percent(*w.Used), Window: length}
 			// One past the year 5000 is no count of seconds.
 			if w.Resets > 0 && w.Resets < 1e11 {
 				l.Resets = time.Unix(int64(w.Resets), 0)
@@ -176,8 +176,6 @@ func savedLimits() Limits {
 	add(usage.AllModels, saved.SevenDay, week)
 	return limits
 }
-
-func percent(v float64) int { return int(min(100, max(0, v))) }
 
 // refreshLimit is how long Claude Code may take to look at the limits.
 var refreshLimit = 30 * time.Second

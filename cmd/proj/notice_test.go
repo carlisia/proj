@@ -182,7 +182,7 @@ func TestTheNextBoardGivesWhatIsLeft(t *testing.T) {
 func TestAFailedNoticeWhoseRecordCouldNotBeWritten(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", "")
-	file, err := noticesFile()
+	file, err := cacheFile("notices.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestAFailedNoticeWhoseRecordCouldNotBeWritten(t *testing.T) {
 func TestTheRecordOfNotices(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", "")
-	file, err := noticesFile()
+	file, err := cacheFile("notices.json")
 	if err != nil {
 		t.Fatal(err)
 	}
