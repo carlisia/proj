@@ -525,7 +525,7 @@ func (m model) usageTable(room func(height int) int) [][]span {
 	warned := false
 	var side []span
 	if len(providers) > 1 {
-		name, under = span{providers[at].Name, normal}, span{usageKey + " next", m.muted()}
+		name, under = span{providers[at].Name, normal}, span{nextHint, m.muted()}
 		if other, h, _ := warningBeside(providers, at, now); h != green {
 			warned, under = true, span{warnMark + other, normal.Foreground(m.strong(h))}
 		}
@@ -578,6 +578,25 @@ func (m model) usageTable(room func(height int) int) [][]span {
 
 // warnMark goes before the name of a provider that warns while another one is up.
 const warnMark = "! "
+
+// nextHint is under the name of the provider that is up while no other one warns.
+const nextHint = usageKey + " next"
+
+// onNextHint tells whether a point of the screen is on nextHint, which ends a line of the usage table.
+// The categories have a line to themselves, so that a name among them is never taken for it. A header
+// of one line or of none has no usage table.
+func (m model) onNextHint(x, y int) bool {
+	if m.short() || y < 0 || y >= m.headerHeight() {
+		return false
+	}
+	lines := strings.Split(ansi.Strip(m.header()), "\n")
+	if names, _, at := m.categoryLine(); y >= len(lines) || names != nil && y == at {
+		return false
+	}
+	line := strings.TrimRight(lines[y], " ")
+	from := lipgloss.Width(line) - len(nextHint)
+	return strings.HasSuffix(line, " "+nextHint) && x >= from && x < from+len(nextHint)
+}
 
 // warningBeside finds the provider that warns the most among those that are not up, its color, which is
 // green when none does, and how many more of them warn.

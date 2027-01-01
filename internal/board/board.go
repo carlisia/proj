@@ -851,6 +851,10 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	shown := m // what is under the pointer, before the footer gives up the lines of its message
 	m.hush()
 	m.held.key, m.held.x, m.held.y, m.aimed = "", x, y, aim{}
+	if shown.onNextHint(x, y) {
+		m.nextProvider()
+		return m, nil
+	}
 	onViews := m.onNames(y, viewRow)
 	if onViews && m.clickViews(x) {
 		return m, nil
