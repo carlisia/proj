@@ -1,10 +1,11 @@
 name: site
 
-# Publishes the page: Netlify builds the branch "site" each time it moves.
+# Publishes the page with the board of this commit: Netlify builds the branch "site" each time it moves.
 on:
   push:
     branches: [main]
-    paths: [site/**, netlify.toml, .github/workflows/site.yml]
+    # What the page is made of, the code of its board included.
+    paths: [site/**, internal/**, go.mod, go.sum, scripts/notices.sh, netlify.toml, .github/workflows/site.yml]
   workflow_dispatch:
 
 permissions:
@@ -16,12 +17,25 @@ concurrency:
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Git has to see that the branch only moves forward.
+          # Brings the branch "site" too, which the last step compares with.
           fetch-depth: 0
-      - run: git push origin HEAD:refs/heads/site
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: sh site/play/build.sh
+      # The branch is main and, when the board on main is older than the code, one commit with the
+      # new one. That commit is made anew each time, so the branch is replaced and not added to.
+      - run: |
+          git add site
+          if git diff --cached --quiet origin/site -- site netlify.toml; then
+            echo "The page is up to date."
+            exit 0
+          fi
+          git diff --cached --quiet || git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build the board of the page'
+          git push --force origin HEAD:refs/heads/site
