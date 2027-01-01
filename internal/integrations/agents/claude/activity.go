@@ -221,7 +221,7 @@ func (r *Reader) Activity(session string) Activity {
 
 // readActivity reads a transcript from its end, because transcripts grow to tens of
 // megabytes. It goes back until it has a message and all that goes with it, and gives up
-// on the older steps, but not on the message, after maxTail.
+// on the older steps, but not on the message, after maxTail: see saidBefore.
 //
 // The newest recap can be further back than any of that: what a session writes after one
 // can be of any size. So a transcript whose end holds no recap is searched for one, and
@@ -259,8 +259,11 @@ func readActivity(f io.ReaderAt, size int64, before searched) (activity Activity
 		// A message from before the last read is known already. It is not the last step, so it asks
 		// and offers nothing, only where there is a step since.
 		known := start <= before.to && len(activity.Steps) > 0
-		if start > 0 && (activity.Text == "" && !known || !reached && length < maxTail) {
+		if start > 0 && length < maxTail && (activity.Text == "" && !known || !reached) {
 			continue
+		}
+		if start > 0 && activity.Text == "" && !known {
+			activity.saidBefore(far, before.to, start)
 		}
 		if now.newest == (recap{}) {
 			// What it says is next may be done by now, as for one from before the steps.
@@ -284,6 +287,26 @@ func readActivity(f io.ReaderAt, size int64, before searched) (activity Activity
 		now.title = activity.Title
 		return activity, now, true
 	}
+}
+
+// entryMark is in each line of a transcript that readEntry reads.
+var entryMark = []byte(`"type":"assistant"`)
+
+// saidBefore takes into an activity what Claude said last in the bytes of a transcript from
+// start to end, where end is the start of a line, and the steps that it took after that. It
+// reads one line at a time, so that a message far back costs no more memory than a near one.
+//
+// shortcut: a message this far back asks and offers nothing, as one that is not the last step;
+// parse would have to go on from one line to the next to know that it is the last.
+func (a *Activity) saidBefore(f io.ReaderAt, start, end int64) {
+	last := func(text []byte) int { return lastIndex(text, entryMark) }
+	searchBack(f, start, end, len(entryMark), last, func(line []byte) bool {
+		older, _, _ := parse(line)
+		a.Steps = append(older.Steps[max(0, len(older.Steps)+len(a.Steps)-maxSteps):], a.Steps...)
+		a.Model, a.Dir, a.Branch = cmp.Or(a.Model, older.Model), cmp.Or(a.Dir, older.Dir), cmp.Or(a.Branch, older.Branch)
+		a.Text, a.SaidAt, a.Said, a.Earlier = older.Text, older.SaidAt, older.Said, older.Earlier
+		return a.Text != ""
+	})
 }
 
 // parse reads the end of a transcript, and reports whether it goes back maxSteps, and to

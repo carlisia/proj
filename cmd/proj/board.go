@@ -66,8 +66,10 @@ func boardCmd() *cobra.Command {
 			project.WaitForCloud(false)
 			defer project.WaitForCloud(true)
 
+			// What the notes gave is kept for this board alone.
+			notes := new(project.Notes)
 			opts := board.Options{
-				Load:       func() ([]project.Project, error) { return project.Current(root) },
+				Load:       func() ([]project.Project, error) { return notes.Current(root) },
 				Categories: func() ([]string, error) { return project.Categories(root) },
 				Once:       once,
 			}

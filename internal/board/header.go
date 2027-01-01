@@ -341,7 +341,7 @@ func (m model) layRow(cut headCut) (row headRow) {
 		}
 		name, count, chips := "SESSIONS", len(m.sessions), []chip(nil)
 		if v == projectsView {
-			name, count = "PROJECTS", m.count(everything)
+			name, count = "PROJECTS", len(m.all)
 		}
 		if cut < cutNames {
 			row.names = append(row.names, viewName{v, x, m.pad(fmt.Sprintf("%s %d", name, count))})
@@ -903,8 +903,14 @@ func zoneNow() *time.Location {
 	return zone
 }
 
-// now is the time, in the zone that the last look found the computer in.
-func (m model) now() time.Time { return time.Now().In(cmp.Or(m.zone, time.Local)) }
+// now is the time that the board is drawn for, in the zone that the last look found the computer in.
+func (m model) now() time.Time {
+	at := m.clock
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return at.In(cmp.Or(m.zone, time.Local))
+}
 
 // clock is a time from now on. Beyond today it is a whole hour, with its weekday, and it
 // is a date beyond a week. It is in the time zone of now.

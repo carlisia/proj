@@ -23,11 +23,17 @@ func BenchmarkCurrent(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	b.ReportAllocs()
-	for b.Loop() {
-		if all, err := Current(root); err != nil || len(all) != projects {
-			b.Fatalf("%d projects, %v", len(all), err)
-		}
+	// "kept" is each look of a board after its first, with no README.md written since.
+	notes := new(Notes)
+	for name, current := range map[string]func(string) ([]Project, error){"read": Current, "kept": notes.Current} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if all, err := current(root); err != nil || len(all) != projects {
+					b.Fatalf("%d projects, %v", len(all), err)
+				}
+			}
+		})
 	}
 }
 

@@ -61,11 +61,16 @@ func (m model) countHere(f filter) int {
 
 // counts returns what count does for every filter, with one look at the session of each project.
 func (m model) counts() (each [filters]int) {
+	each[everything] = len(m.all)
+	// As sessionAt finds them, and once for all projects: the header counts at each drawing.
+	open := make(map[string]int, len(m.sessions))
+	for i := len(m.sessions) - 1; i >= 0; i-- {
+		open[key(m.sessions[i].target)] = i
+	}
 	for _, p := range m.all {
-		each[everything]++
-		if s, isOpen := m.session(p); isOpen {
+		if i, isOpen := open[key(p)]; isOpen {
 			for f := needsYou; f < filters; f++ {
-				if s.passes(f) {
+				if m.sessions[i].passes(f) {
 					each[f]++
 				}
 			}

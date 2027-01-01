@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -325,7 +324,7 @@ func (m model) rowLines(s session, width int, cols widths, picked bool) []string
 	end := width - 1 - cols.age // where the time starts
 	since := ""
 	if at := s.stateSince(); !at.IsZero() {
-		since = age(time.Since(at))
+		since = age(m.now().Sub(at))
 	}
 	right := []span{{fmt.Sprintf("%*s ", cols.age, since), muted}}
 
@@ -437,7 +436,7 @@ func (m model) widths(width int) widths {
 		place = max(place, lipgloss.Width(s.location(s.title)))
 		tab = max(tab, lipgloss.Width(s.tab))
 		if at := s.stateSince(); !at.IsZero() {
-			c.age = max(c.age, len(age(time.Since(at))))
+			c.age = max(c.age, len(age(m.now().Sub(at))))
 		}
 	}
 	end := width - 1 - c.age - timeGap

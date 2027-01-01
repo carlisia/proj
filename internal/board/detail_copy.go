@@ -117,7 +117,7 @@ func (m model) sinceShown(t time.Time) time.Duration {
 	if m.copying != nil {
 		return m.copying.at.Sub(t)
 	}
-	return time.Since(t)
+	return m.now().Sub(t)
 }
 
 // grab begins a selection where the button is pressed, and reports whether that is in the detail.

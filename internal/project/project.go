@@ -474,7 +474,10 @@ var afterReading = func(dir string) {}
 // Current returns the projects in root and in its categories, without the inactive ones. The
 // error names what cannot be read, and the projects that can be are returned all the same.
 // One whose README.md is off the disk or has a git conflict is among them, with Away.
-func Current(root string) ([]Project, error) {
+func Current(root string) ([]Project, error) { return current(root, folder.load) }
+
+// current is Current with the function that loads the project of a folder.
+func current(root string, load func(folder) (Project, error)) ([]Project, error) {
 	// The inactive projects can be on a disk that is seldom connected, and none of them is missed.
 	places := slices.DeleteFunc(homes(root), func(home folder) bool {
 		return home.inactive && (away(home.dir) != nil || Cloud.Missing(home.dir))
@@ -489,7 +492,7 @@ func Current(root string) ([]Project, error) {
 		if f.inactive {
 			continue
 		}
-		if p, err := f.load(); err == nil {
+		if p, err := load(f); err == nil {
 			found = append(found, p)
 		} else if p = f.unread(err); p.Away != nil {
 			found = append(found, p)
@@ -631,6 +634,14 @@ func Load(dir string) (Project, error) {
 }
 
 func (f folder) load() (Project, error) {
+	p, cwd, err := f.read()
+	p.Cwd = p.Where(cwd)
+	return p, err
+}
+
+// read is load without Cwd. It returns the directory that the README.md names for the session
+// in its place, which Where looks for on the disk and the README.md does not decide alone.
+func (f folder) read() (_ Project, cwd string, _ error) {
 	dir := f.dir
 	p := Project{Name: f.name(), Dir: dir, Category: f.category}
 	p.folder, _ = os.Stat(dir)
@@ -639,15 +650,15 @@ func (f folder) load() (Project, error) {
 	data, err := ReadNote(readme)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := cmp.Or(away(dir), away(readme)); err != nil {
-			return Project{}, err
+			return Project{}, "", err
 		}
-		return p, nil
+		return p, "", nil
 	}
 	if err != nil {
-		return Project{}, err
+		return Project{}, "", err
 	}
 	if conflicted(string(data)) {
-		return Project{}, Conflict{readme}
+		return Project{}, "", Conflict{readme}
 	}
 
 	p.Changed = changed(readme)
@@ -662,14 +673,13 @@ func (f folder) load() (Project, error) {
 		p.Rank = rank
 	}
 	p.Session = recorded(lines, body)
-	p.Cwd = p.Where(getField(lines, keyCwd))
 	p.Previous = getField(lines, keyPrevious)
 	if sub := getField(lines, keyCheckpoint); sub != "" && sub != "." {
 		p.Checkpoint = filepath.Join(dir, sub, readmeName)
 	} else if strings.TrimSpace(body) != "" {
 		p.Checkpoint = readme
 	}
-	return p, nil
+	return p, getField(lines, keyCwd), nil
 }
 
 // Record notes in a project's README.md which session wrote the checkpoint in dir, and the

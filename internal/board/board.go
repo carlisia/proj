@@ -233,6 +233,9 @@ type model struct {
 
 	zone *time.Location // of the computer at the last look, or nil before it, see now
 
+	// clock is the time that the board is drawn for, see draw. The zero one is the time that it is.
+	clock time.Time
+
 	categories []string          // as in Options.Categories
 	category   string            // the one that the projects view shows, or project.All
 	picks      map[string]string // the picked of each category that was left

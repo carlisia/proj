@@ -73,3 +73,47 @@ func TestSearchAfterAReadThatFailed(t *testing.T) {
 		t.Errorf("once it can: read %v, goal %q, sent %v, failed %v", read, got.Goal, got.Sent, found.failed)
 	}
 }
+
+// largest is a transcript that knows the largest part that was read of it at once.
+type largest struct {
+	*strings.Reader
+	read *int
+}
+
+func (f largest) ReadAt(to []byte, at int64) (int, error) {
+	*f.read = max(*f.read, len(to))
+	return f.Reader.ReadAt(to, at)
+}
+
+// A message that is further back than the end that is read whole is found all the same, with the
+// steps since, and the transcript is never in memory whole for it.
+func TestAMessageFarBackIsReadALineAtATime(t *testing.T) {
+	result := `{"type":"user","message":{"content":[{"type":"tool_result","content":"` + strings.Repeat("a line of a file ", 500) + `"}]}}`
+	read := strings.Replace(bash, "Run tests", "Read the plan", 1)
+	for name, tt := range map[string]struct {
+		near  int // the steps in the end that is read whole
+		steps int
+		first Step
+	}{
+		"few steps since":  {2, 5, Step{Said: true, Text: "Done. See the log"}},
+		"many steps since": {maxSteps - 2, maxSteps, Step{Command: true, Note: "Read the plan", Text: "x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := strings.Join([]string{bash, hello, read, bash, strings.Repeat(result+"\n", 2200) + strings.Repeat(bash+"\n", tt.near)}, "\n")
+			biggest := 0
+			got, found, ok := readActivity(largest{strings.NewReader(text), &biggest}, int64(len(text)), searched{})
+			if !ok || got.Text != "Done. See the log" || len(got.Said) == 0 || got.Asks || len(got.Steps) != tt.steps || got.Steps[0] != tt.first {
+				t.Errorf("read %v, text %q, %d lines, asks %v, steps %v; want the message and %d steps from %v on", ok, got.Text, len(got.Said), got.Asks, got.Steps, tt.steps, tt.first)
+			}
+			if biggest > 2*maxTail {
+				t.Errorf("%d bytes of %d were read at once, want no more than %d", biggest, len(text), 2*maxTail)
+			}
+			// The next look has the message already.
+			biggest = 0
+			again, _, ok := readActivity(largest{strings.NewReader(text), &biggest}, int64(len(text)), found)
+			if !ok || again.Text != got.Text || biggest > 2*maxTail {
+				t.Errorf("the next look: read %v, text %q, %d bytes at once", ok, again.Text, biggest)
+			}
+		})
+	}
+}

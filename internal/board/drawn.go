@@ -1,5 +1,7 @@
 package board
 
+import "time"
+
 // drawn is the board as it was last drawn. While a session works, the spinner turns several
 // times a second and nothing else changes, so a turn puts its next character where it is and
 // leaves the rest of the text as it is.
@@ -10,6 +12,9 @@ type drawn struct {
 	known bool   // whether spots have been found, by comparing two frames
 	tried bool   // whether they were looked for in text
 	laid  laid   // which the board keeps when it changes
+
+	// at is when text was drawn: the ages in it are of that time.
+	at time.Time
 
 	// margin is the scroll bar in the margin at the right of the board, over the lines of text.
 	margin bar
@@ -29,9 +34,11 @@ func (m model) draw() string {
 		return d.text
 	}
 	if d.text != "" && !d.tried {
-		// The spinner is where the board differs from itself at the next turn.
+		// The spinner is where the board differs from itself at the next turn. Both are of one
+		// time, or an age that went on to its next second would differ as well.
 		then, later := m, m
 		then.frame, later.frame = d.frame, d.frame+1
+		later.clock = d.at
 		d.spots, d.known = turned(d.text, later.render(), then.mark(), later.mark())
 		d.tried = true
 	}
@@ -43,8 +50,9 @@ func (m model) draw() string {
 		d.text, d.frame = string(text), m.frame
 		return d.text
 	}
+	m.clock = time.Now()
 	text := m.render() // which can lay a message out
-	*d = drawn{text: text, frame: m.frame, laid: d.laid, margin: d.margin}
+	*d = drawn{text: text, at: m.clock, frame: m.frame, laid: d.laid, margin: d.margin}
 	return d.text
 }
 

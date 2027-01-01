@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/integrations/agents/claude"
+	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/sessions"
 )
 
@@ -420,5 +421,36 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 				t.Errorf("%dx%d: a click on a filter misses it", width, height)
 			}
 		}
+	}
+}
+
+// The counts of the header are those of the session that each project leads to, which is the
+// first of two sessions for one project.
+func TestCountsAreOfTheSessionThatAProjectLeadsTo(t *testing.T) {
+	at := func(dir string) project.Project { return project.Project{Dir: dir} }
+	m := model{
+		all: []project.Project{at("/a"), at("/b"), at("/c"), {Session: "alone"}},
+		sessions: []session{
+			{target: at("/a"), state: stateWorking},
+			{target: at("/a"), state: stateIdle},
+			{target: at("/b"), state: stateIdle},
+			{target: project.Project{Session: "alone"}, state: stateUnread},
+			{target: at("/elsewhere"), state: stateUnread},
+		},
+	}
+	got := m.counts()
+	for f := everything; f < filters; f++ {
+		want := 0
+		for _, p := range m.all {
+			if m.passes(p, f) {
+				want++
+			}
+		}
+		if got[f] != want {
+			t.Errorf("filter %d: %d projects, want %d", f, got[f], want)
+		}
+	}
+	if got[everything] != 4 || got[working] != 1 || got[idle] != 1 || got[unread] != 1 {
+		t.Errorf("the counts are %v", got)
 	}
 }
