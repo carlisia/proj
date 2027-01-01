@@ -187,14 +187,14 @@ func TestDoneHasTheProjectsThatWereDoneLast(t *testing.T) {
 		}
 		return found
 	}
-	if len(lines) != m.height || counts("3 done earlier") != 1 || counts("DONE 10") != 1 {
+	if len(lines) != m.height || counts("DONE 10/13") != 1 {
 		t.Errorf("the board, %d lines of %d, does not count them once:\n%s", len(lines), m.height, strings.Join(lines, "\n"))
 	}
-	// Where the cards do not all fit, both counts are under them.
+	// Where the cards do not all fit, those that are out of view are counted under them.
 	short := update(m, tea.WindowSizeMsg{Width: 130, Height: 16})
 	short.settle()
 	lines = strings.Split(ansi.Strip(short.render()), "\n")
-	if len(lines) != short.height || counts("more below") != 1 || counts("3 done earlier") != 1 {
+	if len(lines) != short.height || counts("more below") != 1 || counts("DONE 10/13") != 1 {
 		t.Errorf("the short board, %d lines of %d, does not count them once:\n%s", len(lines), short.height, strings.Join(lines, "\n"))
 	}
 	if m = press(m, "J"); m.failed || m.message != "Done is sorted by when its projects were done; HL move a card" {
@@ -203,8 +203,8 @@ func TestDoneHasTheProjectsThatWereDoneLast(t *testing.T) {
 
 	// A search finds the earlier ones as well.
 	found := typed(m, "/P-0")
-	if found.column = done; order(found) != "k j i h g f e d c b a l m" || found.older != 0 {
-		t.Errorf("the search has %q and %d more in done", order(found), found.older)
+	if found.column = done; order(found) != "k j i h g f e d c b a l m" || found.older != 0 || !strings.HasSuffix(ansi.Strip(found.heading(done)), "DONE 13") {
+		t.Errorf("the search has %q and %d more under %q", order(found), found.older, ansi.Strip(found.heading(done)))
 	}
 
 	// A card that is moved to Done is its first one, and its README.md has the time of that.

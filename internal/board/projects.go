@@ -127,6 +127,7 @@ func (m *model) place(projects []project.Project) {
 		c := columnOf(p.Status)
 		m.cards[c] = append(m.cards[c], p)
 	}
+	m.older = 0
 	// The cards of a single category are equal in this.
 	byCategory := func(a, b project.Project) int {
 		return cmp.Or(cmp.Compare(slices.Index(m.categories, a.Category), slices.Index(m.categories, b.Category)), cmp.Compare(a.Category, b.Category))
@@ -146,22 +147,13 @@ func (m *model) place(projects []project.Project) {
 		// A project that does not say when it was done comes after those that do. The rank
 		// orders the cards of one time, and none of them otherwise.
 		slices.SortFunc(cards, func(a, b project.Project) int {
-			return cmp.Or(byCategory(a, b), b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
+			return cmp.Or(b.Finished.Compare(a.Finished), at[key(b)].Compare(at[key(a)]), byRank(a, b))
 		})
-	}
-	// The cards that are done are those of the projects that were done last. One that is
-	// selected or has an open session is a card too, and so is every one that a search finds.
-	m.older = 0
-	if searching := m.view == projectsView && len(strings.Fields(m.query)) > 0; !searching {
-		each := map[string]int{} // by category
-		m.cards[done] = slices.DeleteFunc(m.cards[done], func(p project.Project) bool {
-			each[p.Category]++
-			if _, isOpen := m.session(p); each[p.Category] <= maxDone || isOpen || key(p) == m.picked {
-				return false
-			}
-			m.older++
-			return true
-		})
+		if c == done {
+			cards = m.lastDone(cards)
+			m.cards[c] = cards
+		}
+		slices.SortStableFunc(cards, byCategory)
 	}
 	if !m.loaded {
 		m.loaded = true
@@ -212,9 +204,27 @@ func columnOf(status string) int {
 // which is their rank.
 var sorted = map[int]string{active: "by activity", waiting: "by activity", done: "by when its projects were done"}
 
-// maxDone is how many cards a category has in the Done column: those that were done last.
-// The other projects that are done are counted under them.
+// maxDone is how many cards the Done column has: those of the projects that were done last.
+// Its heading counts them all.
 const maxDone = 10
+
+// lastDone returns the cards of the projects that were done last, of cards that have the latest
+// first, and counts the others in older. One that is selected or has an open session is a card
+// too, and so is every one that a search finds.
+func (m *model) lastDone(cards []project.Project) []project.Project {
+	if m.view == projectsView && len(strings.Fields(m.query)) > 0 {
+		return cards
+	}
+	n := 0
+	return slices.DeleteFunc(cards, func(p project.Project) bool {
+		n++
+		if _, isOpen := m.session(p); n <= maxDone || isOpen || key(p) == m.picked {
+			return false
+		}
+		m.older++
+		return true
+	})
+}
 
 // byActivity reports whether a project's card is in the order of what activity returns.
 func byActivity(p project.Project) bool {
@@ -508,7 +518,11 @@ func (m model) heading(c int) string {
 	if len(m.cards[c]) == 0 {
 		style = m.muted()
 	}
-	return style.Render(title) + m.muted().Render(fmt.Sprintf(" %d", len(m.cards[c])))
+	count := fmt.Sprintf(" %d", len(m.cards[c]))
+	if c == done && m.older > 0 {
+		count += fmt.Sprintf("/%d", len(m.cards[c])+m.older)
+	}
+	return style.Render(title) + m.muted().Render(count)
 }
 
 // leads returns how many lines a card has over it for the heading of its category: an empty one
@@ -578,9 +592,6 @@ func (m model) visibleWith(l lane, picked int) (cards []string, from, to int) {
 		cards = append(cards, card)
 	}
 	height := m.bodyHeight()
-	if m.earlier(l) != "" {
-		height--
-	}
 	// The cards have the lines of the counts of hidden ones for themselves when there are none.
 	for folds := 0; ; {
 		from, to = window(cards, leads, m.first[l.column], picked, height-m.overCards(l.column, 0)-folds)
@@ -599,15 +610,6 @@ func (m model) visibleWith(l lane, picked int) (cards []string, from, to int) {
 		}
 	}
 	return cards, from, to
-}
-
-// earlier is the line under the cards of a lane that counts the projects which were done
-// before those of the cards. It is empty for a lane that has all its cards.
-func (m model) earlier(l lane) string {
-	if l.column != done || m.older == 0 {
-		return ""
-	}
-	return m.muted().Render(fmt.Sprintf("%s%d done earlier", edgeGap, m.older))
 }
 
 func (m model) renderLane(l lane) string {
@@ -632,9 +634,6 @@ func (m model) renderLane(l lane) string {
 	lines = append(lines, cards[from:to]...)
 	if to < len(cards) {
 		lines = append(lines, m.muted().Render(fmt.Sprintf("%s%d more below", edgeGap, len(cards)-to)))
-	}
-	if earlier := m.earlier(l); earlier != "" {
-		lines = append(lines, earlier)
 	}
 	all, shown, first := 0, 0, 0
 	for i, card := range cards {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -84,16 +85,18 @@ func TestAllHasTheColumnsOfEveryCategory(t *testing.T) {
 	if m.count(everything) != 35 {
 		t.Errorf("the filter counts %d", m.count(everything))
 	}
-	each, older := make([][]string, len(columns)), 0
+	each := make([][]string, len(columns))
 	for _, category := range m.categories {
 		one := m
 		one.goToCategory(category)
-		older += one.older
 		for c := range columns {
 			each[c] = append(each[c], fullOrder(one, c)...)
 		}
 	}
 	for c := range columns {
+		if c == done {
+			continue
+		}
 		if got := fullOrder(m, c); !slices.Equal(got, each[c]) {
 			t.Errorf("column %d has %q, want %q", c, got, each[c])
 		}
@@ -101,8 +104,39 @@ func TestAllHasTheColumnsOfEveryCategory(t *testing.T) {
 			t.Errorf("%d cards are under %q", len(each[c]), heading)
 		}
 	}
-	if m.older != older || older != 6 {
-		t.Errorf("%d done earlier, want %d", m.older, older)
+}
+
+// The Done column has the ten that were done last of all categories, each under its own.
+func TestAllHasTheLastTenThatWereDone(t *testing.T) {
+	statuses := map[string]string{}
+	name := func(i int) string { return fmt.Sprintf("%s/P-%03d x", []string{"career", "research"}[i%2], i) }
+	for i := 1; i <= 24; i++ {
+		statuses[name(i)] = "done"
+	}
+	m, root := allBoard(t, Options{}, statuses)
+	for i := 1; i <= 24; i++ {
+		// The even ones are of career. Its last one was done after twelve of research.
+		day := i
+		if i%2 == 0 && i < 24 {
+			day = i - 20
+		}
+		finished := time.Date(2026, 3, day, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
+		note(t, root, name(i), "status: done\nfinished: "+finished+"\n", time.Now())
+	}
+	m = update(m, m.loadProjects()())
+	want := []string{name(24)}
+	for i := 23; i > 5; i -= 2 {
+		want = append(want, name(i))
+	}
+	if got := fullOrder(m, done); !slices.Equal(got, want) {
+		t.Errorf("done has %q, want %q", got, want)
+	}
+	if got := ansi.Strip(m.heading(done)); got != "DONE 10/24" {
+		t.Errorf("the heading is %q", got)
+	}
+	m.goToCategory("career")
+	if got := ansi.Strip(m.heading(done)); len(m.cards[done]) != 10 || got != "DONE 10/12" {
+		t.Errorf("career has %d cards under %q", len(m.cards[done]), got)
 	}
 }
 

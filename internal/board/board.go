@@ -224,7 +224,7 @@ type model struct {
 	all    []project.Project // those of every category
 	filter filter
 	cards  [][]project.Project // those of the category that the filter lets through, one slice per column
-	older  int                 // how many more are done, and not among the cards, see maxDone
+	older  int                 // how many more are done, and not among the cards, see lastDone
 
 	providers []provider // as in Options.Providers
 	refreshes *refreshes // of their limits
