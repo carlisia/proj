@@ -24,6 +24,10 @@ import (
 	"time"
 	"unicode"
 
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/carlisia/rex-proj/internal/lock"
 )
 
@@ -132,6 +136,13 @@ func absent(workspace string) error {
 	if target, err := os.Readlink(filepath.Clean(workspace)); err == nil {
 		return fmt.Errorf("REXPROJ names %s, a link to a folder that is not there: %s", workspace, target)
 	}
+	// A disk of a Mac is a folder in /Volumes for as long as it is connected.
+	if rest, on := strings.CutPrefix(filepath.Clean(workspace), "/Volumes/"); on {
+		disk, _, _ := strings.Cut(rest, "/")
+		if _, err := os.Stat("/Volumes/" + disk); errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the folder that REXPROJ names is on a disk that is not connected: %s; connect the disk, or name another folder", workspace)
+		}
+	}
 	return fmt.Errorf("the folder that REXPROJ names is not there: %s; make it, or name another", workspace)
 }
 
@@ -143,14 +154,14 @@ func Titled(root, wanted, but string) (string, error) {
 	for _, f := range all {
 		has := title(f.name())
 		as := strings.TrimSuffix(f.dir, has) + strings.TrimSpace(wanted)
-		if f.dir != but && (strings.EqualFold(strings.TrimSpace(has), strings.TrimSpace(wanted)) || Same(as, f.dir)) {
+		if !Same(f.dir, but) && (strings.EqualFold(strings.TrimSpace(has), strings.TrimSpace(wanted)) || Same(as, f.dir)) {
 			return Project{Name: f.name(), Category: f.category}.FullName(), nil
 		}
 	}
 	return "", err
 }
 
-// Categories returns the names of the categories in root, in the order of the alphabet. When
+// Categories returns the names of the categories in root, in the order of a dictionary. When
 // root itself has projects too, "" comes before them, for those. The result is empty for a
 // root without a category.
 func Categories(root string) ([]string, error) {
@@ -214,7 +225,9 @@ func categories(root string) (names []string, loose bool, err error) {
 			loose = true
 		}
 	}
-	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	// A dictionary has a letter with an accent beside the plain one, in either letter case.
+	order := collate.New(language.Und)
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Or(order.CompareString(a, b), cmp.Compare(a, b)) })
 	return names, loose, err
 }
 
@@ -530,7 +543,8 @@ func Search(root string, terms []string) ([]Project, error) {
 // Named reports whether a term is the whole name of the project, with its category or without. A
 // bare number such as "P-026" can be a whole name too, and still means each project with that number.
 func (p Project) Named(term string) bool {
-	return title(p.Name) != "" && (strings.EqualFold(term, p.Name) || strings.EqualFold(term, p.FullName()))
+	term = norm.NFC.String(term)
+	return title(p.Name) != "" && (strings.EqualFold(term, norm.NFC.String(p.Name)) || strings.EqualFold(term, norm.NFC.String(p.FullName())))
 }
 
 // FullName returns the project's name with its category before it, as in "work/P-026 Gaps
@@ -990,6 +1004,7 @@ func folders(root string) ([]folder, error) { return foldersIn(root, homes(root)
 func foldersIn(root string, places []folder) ([]folder, error) {
 	var all []folder
 	var unreadable []error
+	closed := "" // the folder of the last category that could not be read
 	for _, home := range places {
 		entries, err := readDir(home.dir)
 		if err != nil && home.dir == root {
@@ -999,9 +1014,10 @@ func foldersIn(root string, places []folder) ([]folder, error) {
 			err = away(home.dir)
 		}
 		if err != nil && !home.inactive {
-			err = Unread{home.category, err}
+			err, closed = Unread{home.category, err}, home.dir
 		}
-		if err != nil {
+		// The inactive folder of a category that cannot be read has nothing to add to that.
+		if err != nil && filepath.Dir(home.dir) != closed {
 			unreadable = append(unreadable, err)
 		}
 		for _, e := range entries {
@@ -1045,8 +1061,12 @@ func title(name string) string {
 	return strings.TrimLeft(strings.TrimPrefix(name, numberPattern.FindString(name)), " -")
 }
 
+// matches compares names with each accented letter as one character, as a keyboard types it. A disk
+// can list a name with the accent as a character of its own.
 func matches(category, name string, terms []string) bool {
+	category, name = norm.NFC.String(category), norm.NFC.String(name)
 	for _, term := range terms {
+		term = norm.NFC.String(term)
 		if in, rest, filed := strings.Cut(term, "/"); filed && in != "" {
 			if !strings.EqualFold(in, category) {
 				return false

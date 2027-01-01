@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"text/tabwriter"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -23,8 +23,9 @@ func categoriesCmd() *cobra.Command {
 			"showed all. When it has shown none of them, that is the first. Projects beside\n" +
 			"the categories are \"in no category\". A folder whose name starts with a dot or an\n" +
 			"underscore is no category.",
-		Example: "  proj categories\n" +
-			"  proj categories | awk -F '  +' 'NR > 1 { print $1 }'    # the names alone",
+		Example: "  proj categories\n\n" +
+			"  # the names alone\n" +
+			"  proj categories | awk -F '  +' 'NR > 1 { print $1 }'",
 		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -50,16 +51,15 @@ func categoriesCmd() *cobra.Command {
 				return err
 			}
 			last := lastCategory(names)
-			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(table, "CATEGORY\tPROJECTS\tINACTIVE\tSEEN")
+			rows := [][]string{{"CATEGORY", "PROJECTS", "INACTIVE", "SEEN"}}
 			for _, t := range tallies {
 				seen := "-"
 				if t.Category == last || last == project.All && slices.Contains(names, t.Category) {
 					seen = "last"
 				}
-				fmt.Fprintf(table, "%s\t%d\t%d\t%s\n", cmp.Or(t.Category, "in no category"), t.Projects, t.Inactive, seen)
+				rows = append(rows, []string{cmp.Or(t.Category, "in no category"), strconv.Itoa(t.Projects), strconv.Itoa(t.Inactive), seen})
 			}
-			return table.Flush()
+			return columns(cmd.OutOrStdout(), rows)
 		},
 	}
 }

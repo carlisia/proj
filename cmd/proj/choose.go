@@ -54,7 +54,14 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	if len(args) == 0 {
 		found, _ := project.Current(root)
 		_, elsewhere, _, _ := find(root, nil)
+		// A shell offers only what starts as it was typed, so a category that is typed in another
+		// letter case or spelling of its accents than its folder has is offered as typed.
+		in, _, _ := strings.Cut(typed, "/")
+		named, _ := categoryOf(root, typed)
 		offer := func(p project.Project) string {
+			if named != "" && p.Category == named {
+				return in + "/" + p.Name
+			}
 			if strings.Contains(typed, "/") || slices.ContainsFunc(elsewhere, func(e project.Project) bool { return e.Dir == p.Dir }) {
 				return p.FullName()
 			}
@@ -88,6 +95,13 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 // category, so the error then names the ones there are.
 func there(path string) error {
 	_, err := os.Stat(path)
+	if _, link := os.Lstat(path); err != nil && link == nil {
+		// A link is there whatever it leads to, and Load says where one leads that cannot
+		// be followed.
+		if _, away := project.Load(path); away != nil {
+			return away
+		}
+	}
 	first, _, _ := strings.Cut(path, "/")
 	if !errors.Is(err, fs.ErrNotExist) || first == "" || strings.ContainsAny(first[:1], ".~") {
 		return err
@@ -106,7 +120,7 @@ func there(path string) error {
 // isCategory reports whether a word is the name of a category.
 func isCategory(root, word string) bool {
 	categories, _ := project.Categories(root)
-	name, known := spelled(categories, word)
+	name, known := spelled(root, categories, word)
 	return known && name != ""
 }
 

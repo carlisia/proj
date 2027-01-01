@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -252,12 +251,11 @@ func workerListCmd() *cobra.Command {
 				}
 				return unread
 			}
-			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			fmt.Fprintln(table, "ID\tSTATE\tTITLE\tNOTE\tENDS\tPARENT")
+			rows := [][]string{{"ID", "STATE", "TITLE", "NOTE", "ENDS", "PARENT"}}
 			for _, w := range workers {
-				fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", w.ID, w.State, w.Title, w.Note, ends(w), w.Parent)
+				rows = append(rows, []string{w.ID, w.State, w.Title, w.Note, ends(w), w.Parent.String()})
 			}
-			return errors.Join(table.Flush(), unread)
+			return errors.Join(columns(cmd.OutOrStdout(), rows), unread)
 		},
 	}
 }

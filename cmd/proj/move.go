@@ -43,7 +43,7 @@ func moveCmd() *cobra.Command {
 			}
 			last := len(args) - 1
 			name := strings.TrimSuffix(args[last], "/")
-			to, known := spelled(categories, name)
+			to, known := spelled(root, categories, name)
 			if !known || to == "" {
 				return fmt.Errorf("there is no category %q; there is %s", name, strings.TrimPrefix(strings.Join(categories, ", "), ", "))
 			}

@@ -57,3 +57,7 @@ func (h Holder) SharesTerminal(pid int) bool {
 	_, terminal, _, alive := liveProcess(pid)
 	return alive && h.terminal > 0 && terminal == h.terminal
 }
+
+// HasTerminal reports whether the holder runs in a terminal. One that an editor or an app started
+// has none.
+func (h Holder) HasTerminal() bool { return h.terminal > 0 }

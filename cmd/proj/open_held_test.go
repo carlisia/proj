@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -126,12 +127,10 @@ func TestOpenSwitchesToTheTabOfASessionThatRexDoesNotList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			shown, hidden := inOneTerminal(t)
-			how := "."
 			if stopped {
 				if err := syscall.Kill(hidden, syscall.SIGSTOP); err != nil {
 					t.Fatal(err)
 				}
-				how = ", and it is stopped, as after ctrl+z: \"fg\" in the shell of that tab brings it back."
 			}
 			w.held(hidden, old, 0)
 			look := func() (map[string]sessions.OpenSession, error) {
@@ -142,17 +141,12 @@ func TestOpenSwitchesToTheTabOfASessionThatRexDoesNotList(t *testing.T) {
 				}
 				return all, err
 			}
-			want := fmt.Sprintf("P-001 x is already running in a tab that shows another session; switched to that tab\nIts process is %d%s\n", hidden, how)
+			// Both get what to do with the process, since the tab in front shows another session.
+			want := fmt.Sprintf("P-001 x runs behind another session; switched to that tab\n"+
+				"Its process is %d: \"fg\" in that tab brings it back when it is stopped, and \"kill %d\" ends it.\n", hidden, hidden)
 			var out strings.Builder
-			// A process takes a moment to stop.
-			for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
-				out.Reset()
-				if err := open(&out, look, w.p, false); err != nil {
-					t.Fatal(err)
-				}
-				if out.String() == want || !stopped || time.Since(began) > 10*time.Second {
-					break
-				}
+			if err := open(&out, look, w.p, false); err != nil {
+				t.Fatal(err)
 			}
 			if out.String() != want {
 				t.Errorf("out = %q, want %q", out.String(), want)
@@ -187,16 +181,29 @@ func TestOpenSwitchesToTheTabThatRexListsUnderAnotherSession(t *testing.T) {
 	}
 }
 
-// A session that runs where Rex cannot tell is not started a second time, and the error says where
-// its process is.
+// A session that runs where Rex cannot tell is not started a second time. The error says what to
+// do, and then where its process is: the board shows the start of an error that is too long for
+// it. The holder of the test has no terminal, as a Claude Code that an editor or an app started.
 func TestOpenSaysWhereASessionRunsThatHasNoTab(t *testing.T) {
+	silent := func() look {
+		looks := 0
+		// The first two looks are the ones that find the session not open.
+		return func() (map[string]sessions.OpenSession, error) {
+			if looks++; looks > 2 {
+				return nil, errors.New("no answer")
+			}
+			return sessions.OpenSessions()
+		}
+	}
 	for name, tt := range map[string]struct {
 		pane, tab, where string
+		look             look
 	}{
-		"in Rex":                            {"here", "", ", and Rex lists no tab for it"},
-		"in Rex, and its tab has closed":    {"here", "gone", ", and Rex lists no tab for it"},
-		"in Rex, and its command has ended": {"here", "/bin/zsh", ", and Rex lists no tab for it"},
-		"outside Rex":                       {"", "", ""},
+		"in Rex":                            {pane: "here", where: ", and Rex lists no tab for it"},
+		"in Rex, and its tab has closed":    {pane: "here", tab: "gone", where: ", and Rex lists no tab for it"},
+		"in Rex, and its command has ended": {pane: "here", tab: "/bin/zsh", where: ", and Rex lists no tab for it"},
+		"outside Rex":                       {},
+		"in Rex, which does not answer":     {pane: "here", where: ", and Rex did not answer, so one of your tabs may have it", look: silent()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -217,16 +224,32 @@ func TestOpenSaysWhereASessionRunsThatHasNoTab(t *testing.T) {
 			t.Setenv("REX_BLOCK", tt.pane)
 			pid := w.holder()
 			w.held(pid, old, 0)
-			want := fmt.Sprintf("P-001 x is already running: process %d has its session open in %s%s; go to the terminal of that process, "+
-				"or end it with \"kill %d\" and open the project again", pid, w.cwd, tt.where, pid)
+			want := fmt.Sprintf("P-001 x is already running%s: process %d has no terminal, as one that an editor or an app started, "+
+				"so end it there, or with \"kill %d\", and open the project again. Its session is open in %s", tt.where, pid, pid, w.cwd)
+			if tt.look == nil {
+				tt.look = sessions.OpenSessions
+			}
 			var out strings.Builder
-			if err := open(&out, sessions.OpenSessions, w.load(w.p.Dir), false); err == nil || err.Error() != want || out.Len() > 0 {
+			if err := open(&out, tt.look, w.load(w.p.Dir), false); err == nil || err.Error() != want || out.Len() > 0 {
 				t.Errorf("err = %v, out = %q\nwant %s", err, out.String(), want)
 			}
 			if tabs := w.tabs(); len(tabs) != before {
 				t.Errorf("tabs = %q, want the %d from before", tabs, before)
 			}
 		})
+	}
+}
+
+// A holder in a terminal that is not a tab of Rex is one to go to.
+func TestOpenSendsToTheTerminalOfASessionThatHasNoTab(t *testing.T) {
+	w := newWorld(t)
+	_, pid := inOneTerminal(t)
+	w.held(pid, old, 0)
+	want := fmt.Sprintf("P-001 x is already running, and Rex lists no tab for it: go to the terminal of process %d, "+
+		"or end it with \"kill %d\" and open the project again. Its session is open in %s", pid, pid, w.cwd)
+	var out strings.Builder
+	if err := open(&out, sessions.OpenSessions, w.load(w.p.Dir), false); err == nil || err.Error() != want || out.Len() > 0 {
+		t.Errorf("err = %v, out = %q\nwant %s", err, out.String(), want)
 	}
 }
 

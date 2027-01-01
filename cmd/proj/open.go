@@ -16,6 +16,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
@@ -39,11 +40,15 @@ func openCmd() *cobra.Command {
 			"writes about where the work stands. When the transcript of the session is gone,\n" +
 			"the session before it is resumed. A numbered project that has neither starts\n" +
 			"fresh by itself.",
-		Example: "  proj open 26\n" +
-			"  proj open 21 nvim       # number plus part of the title\n" +
-			"  proj open work/26       # in a category that the board did not show last\n" +
-			"  proj open 26 --fresh    # fresh session that reads the checkpoint first\n" +
-			"  proj open               # pick from the list",
+		Example: "  proj open 26\n\n" +
+			"  # number plus part of the title\n" +
+			"  proj open 21 nvim\n\n" +
+			"  # in a category that the board did not show last\n" +
+			"  proj open work/26\n\n" +
+			"  # fresh session that reads the checkpoint first\n" +
+			"  proj open 26 --fresh\n\n" +
+			"  # pick from the list\n" +
+			"  proj open",
 		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args)
@@ -163,7 +168,8 @@ func resume(out io.Writer, look look, p project.Project) error {
 		err = startFresh(out, p, "Starting fresh: "+noConversation(p))
 	}
 	if errors.Is(err, claude.ErrNoTranscript) {
-		return lostError{p, fmt.Errorf("%s: the transcript of session %s is gone", p.FullName(), p.Session), ""}
+		// The ID goes last: it is of no use on the board, which shows the start of a long error.
+		return lostError{p, fmt.Errorf("%s: the transcript of its session is gone", p.FullName()), " (session " + p.Session + ")"}
 	}
 	return err
 }
@@ -212,9 +218,7 @@ func resumeSession(out io.Writer, look look, p project.Project, session, note st
 		}
 		if open && err == nil {
 			fmt.Fprintf(out, "%s is already open; switched to its tab\n", p.FullName())
-			if note != "" {
-				fmt.Fprintln(out, note)
-			}
+			sayNote(out, note)
 			return nil
 		}
 		// A tab that closed since Rex listed it leaves the session as one that is not open.
@@ -240,19 +244,21 @@ func resumeSession(out io.Writer, look look, p project.Project, session, note st
 // It switches to the tab of that process where Rex tells which one that is: the tab of a listed
 // session whose process is the holder or has its terminal, as after ctrl+z and another "claude" in
 // one pane, or the tab that "proj open" made for the session, while its command runs and Rex
-// lists no session there. Otherwise the error says where the holder runs.
+// lists no session there. Otherwise the error says what to do, and then where the holder runs:
+// the board shows the start of an error that is too long for it.
 func showHolder(out io.Writer, look look, p project.Project, session, note string, holder claude.Holder) error {
 	said := func(line string) error {
 		fmt.Fprintln(out, line)
-		if note != "" {
-			fmt.Fprintln(out, note)
-		}
+		sayNote(out, note)
 		return nil
 	}
-	where := "in " + holder.Dir
+	tab := ""
 	if rex.Available() {
-		where += ", and Rex lists no tab for it"
-		all, _ := look()
+		tab = ", and Rex lists no tab for it"
+		all, err := look()
+		if err != nil {
+			tab = ", and Rex did not answer, so one of your tabs may have it"
+		}
 		listed := func() (map[string]sessions.OpenSession, error) { return all, nil }
 		made, _ := lock.Claimed("open "+session, math.MaxInt64)
 		made = strings.TrimPrefix(made, freshNote)
@@ -269,12 +275,9 @@ func showHolder(out io.Writer, look look, p project.Project, session, note strin
 			if open.PID == holder.PID {
 				return said(p.FullName() + " is already open; switched to its tab")
 			}
-			how := ""
-			if holder.Stopped {
-				how = ", and it is stopped, as after ctrl+z: \"fg\" in the shell of that tab brings it back"
-			}
-			return said(fmt.Sprintf("%s is already running in a tab that shows another session; switched to that tab\nIts process is %d%s.",
-				p.FullName(), holder.PID, how))
+			return said(fmt.Sprintf("%s runs behind another session; switched to that tab\n"+
+				"Its process is %d: \"fg\" in that tab brings it back when it is stopped, and \"kill %d\" ends it.",
+				p.FullName(), holder.PID, holder.PID))
 		}
 		if made != "" {
 			if shown, err := rex.FocusRunning(made); shown && err == nil {
@@ -282,11 +285,59 @@ func showHolder(out io.Writer, look look, p project.Project, session, note strin
 			}
 		}
 	}
-	how := fmt.Sprintf("go to the terminal of that process, or end it with \"kill %d\" and open the project again", holder.PID)
-	if holder.SharesTerminal(os.Getpid()) {
-		where, how = "in this terminal", "\"fg\" brings it back when it is stopped, as after ctrl+z"
+	how := fmt.Sprintf("go to the terminal of process %d, or end it with \"kill %d\" and open the project again", holder.PID, holder.PID)
+	switch {
+	case holder.SharesTerminal(os.Getpid()):
+		return fmt.Errorf("%s is already running: process %d has its session open in this terminal; "+
+			"\"fg\" brings it back when it is stopped, as after ctrl+z", p.FullName(), holder.PID)
+	case !holder.HasTerminal():
+		how = fmt.Sprintf("process %d has no terminal, as one that an editor or an app started, so end it there, "+
+			"or with \"kill %d\", and open the project again", holder.PID, holder.PID)
 	}
-	return fmt.Errorf("%s is already running: process %d has its session open %s; %s", p.FullName(), holder.PID, where, how)
+	return fmt.Errorf("%s is already running%s: %s. Its session is open in %s", p.FullName(), tab, how, holder.Dir)
+}
+
+// sayNote prints the note of an open, if there is one. On a terminal its sentences break between
+// words, where the terminal itself would break them inside one. A line that is a command to
+// paste stays whole.
+func sayNote(out io.Writer, note string) {
+	if note == "" {
+		return
+	}
+	width := termWidth(out)
+	for line := range strings.SplitSeq(note, "\n") {
+		if width > 0 && !strings.HasPrefix(line, "proj ") {
+			line = betweenWords(line, width)
+		}
+		fmt.Fprintln(out, line)
+	}
+}
+
+// betweenWords breaks a line at its spaces, so that no part is wider than width unless one word is.
+func betweenWords(line string, width int) string {
+	var parts []string
+	part := ""
+	for word := range strings.FieldsSeq(line) {
+		switch {
+		case part == "":
+			part = word
+		case ansi.StringWidth(part)+1+ansi.StringWidth(word) > width:
+			parts, part = append(parts, part), word
+		default:
+			part += " " + word
+		}
+	}
+	return strings.Join(append(parts, part), "\n")
+}
+
+// termWidth returns how many columns a terminal has that out writes to, and 0 for anything else.
+var termWidth = func(out io.Writer) int {
+	if file, is := out.(*os.File); is {
+		if width, _, err := term.GetSize(int(file.Fd())); err == nil {
+			return width
+		}
+	}
+	return 0
 }
 
 // lostError is the error for a recorded session that cannot be resumed. How to go on without it is a
@@ -316,7 +367,8 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 	}
 	if p.Checkpoint != "" {
 		if _, err := os.Stat(p.Checkpoint); err != nil {
-			return fmt.Errorf("the checkpoint is not usable: %w; set another with \"proj record PATH\"", err)
+			// The path goes last: the board shows the start of an error that is too long for it.
+			return fmt.Errorf("the checkpoint is not usable; set another with \"proj record PATH\": %w", err)
 		}
 	}
 	cwd := p.Cwd
@@ -393,7 +445,7 @@ func launch(out io.Writer, p project.Project, cwd, note, session string, command
 		if errors.Is(err, fs.ErrNotExist) {
 			return lostError{p, errors.New("its session ran in a folder that is gone"), " (" + cwd + ")"}
 		}
-		return lostError{p, fmt.Errorf("the session's directory is not usable: %w", err), ""}
+		return lostError{p, errors.New("the session's directory is not usable"), ": " + err.Error()}
 	} else if !info.IsDir() {
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}
@@ -429,9 +481,7 @@ func launch(out io.Writer, p project.Project, cwd, note, session string, command
 			return fmt.Errorf("opened %s in a new tab; %w", p.FullName(), err)
 		}
 		fmt.Fprintf(out, "opened %s in a new tab\n", p.FullName())
-		if note != "" {
-			fmt.Fprintln(out, note)
-		}
+		sayNote(out, note)
 		return nil
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -450,7 +500,7 @@ func launch(out io.Writer, p project.Project, cwd, note, session string, command
 		}
 	}
 	if note != "" {
-		fmt.Fprintf(out, "%s\n\n", note)
+		sayNote(out, note+"\n")
 	}
 	return become(path, command)
 }

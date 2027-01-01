@@ -172,9 +172,10 @@ func describe(out io.Writer, root, dir string) {
 		}
 	}
 	if p.Previous != "" && p.Previous != p.Session && resumable(p.Previous) {
-		fmt.Fprintf(out, "to go back to the session before it: proj record %s --session %s\n", quoted(name), p.Previous)
+		// The command is on a line of its own, as after "proj open --fresh", to copy it whole.
+		fmt.Fprintf(out, "to go back to the session before it:\nproj record %s --session %s\n", quoted(name), p.Previous)
 	} else if p.Previous == "" {
-		fmt.Fprintf(out, "to unlink it: proj record %s --session none\n", quoted(name))
+		fmt.Fprintf(out, "to unlink it:\nproj record %s --session none\n", quoted(name))
 	}
 }
 

@@ -47,15 +47,22 @@ func categoryOf(root, arg string) (string, bool) {
 		return "", false
 	}
 	categories, _ := project.Categories(root)
-	return spelled(categories, name)
+	return spelled(root, categories, name)
 }
 
 // spelled finds a category by its name, in any letter case when none has it as typed.
-func spelled(categories []string, name string) (string, bool) {
+// A name that neither finds means the category whose folder the disk has under it: Finder and
+// some disks keep a letter and its accent as two characters, where a keyboard types one.
+func spelled(root string, categories []string, name string) (string, bool) {
 	if slices.Contains(categories, name) {
 		return name, true
 	}
 	i := slices.IndexFunc(categories, func(c string) bool { return strings.EqualFold(c, name) })
+	if i < 0 && name != "" && !strings.ContainsRune(name, filepath.Separator) {
+		i = slices.IndexFunc(categories, func(c string) bool {
+			return c != "" && project.Same(filepath.Join(root, name), filepath.Join(root, c))
+		})
+	}
 	if i < 0 {
 		return "", false
 	}
@@ -69,6 +76,14 @@ func spelled(categories []string, name string) (string, bool) {
 // unread is a category that the terms look in and that cannot be read, or nil. With one, another
 // project than those found can be the one that is meant.
 func find(root string, terms []string) (found, elsewhere []project.Project, unread *project.Unread, err error) {
+	// A category is looked for as its folder spells it, see spelled.
+	terms = slices.Clone(terms)
+	for i, term := range terms {
+		if category, known := categoryOf(root, term); known {
+			_, rest, _ := strings.Cut(term, "/")
+			terms[i] = category + "/" + rest
+		}
+	}
 	all, missed := project.Search(root, terms)
 	if len(all) == 0 && missed != nil {
 		return nil, nil, nil, missed
@@ -134,7 +149,7 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	list := strings.Join(categories, ", ")
 	switch {
 	case name != "":
-		category, known := spelled(categories, strings.TrimSuffix(name, "/"))
+		category, known := spelled(root, categories, strings.TrimSuffix(name, "/"))
 		if !known && list == "" {
 			return "", noneOf(root, name)
 		}
@@ -174,7 +189,7 @@ func askCategory(in io.Reader, out io.Writer, root string, categories []string) 
 			return categories[n-1], nil
 		}
 		if err != nil || n != len(categories)+1 {
-			if category, known := spelled(categories, answer); known {
+			if category, known := spelled(root, categories, answer); known {
 				return category, nil
 			}
 			continue

@@ -78,6 +78,10 @@ func TestHelpFitsATerminal(t *testing.T) {
 			if line = strings.TrimRight(line, "\n"); len(line) > helpWidth {
 				t.Errorf("proj %s --help has a line of %d columns: %s", strings.Join(command, " "), len(line), line)
 			}
+			// The words of an example are on a line above it, so that its line is the command alone.
+			if before, _, said := strings.Cut(line, "  # "); said && strings.TrimSpace(before) != "" {
+				t.Errorf("proj %s --help has words after a command: %s", strings.Join(command, " "), line)
+			}
 		}
 		_, under, _ := strings.Cut(string(out), "\nAvailable Commands:\n")
 		under, _, _ = strings.Cut(under, "\n\n")

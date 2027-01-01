@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -34,5 +35,29 @@ func TestTheNoteNamesTheSettingOfThisUser(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// On a terminal the note of an open breaks between words, and a command to paste stays whole.
+func TestTheNoteBreaksBetweenWords(t *testing.T) {
+	was := termWidth
+	t.Cleanup(func() { termWidth = was })
+	const (
+		note    = "Starting fresh: the last session has no conversation on this computer. Either it was never used, it's on another computer, or Claude Code deleted it."
+		command = "proj record 'work/P-026 Parser rewrite with a long title' --session 11111111-1111-4111-8111-111111111111"
+	)
+	for width, lines := range map[int]int{0: 2, 40: 5, 80: 3} {
+		termWidth = func(io.Writer) int { return width }
+		var out strings.Builder
+		sayNote(&out, note+"\n"+command)
+		said := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if len(said) != lines || said[len(said)-1] != command || strings.Join(said[:len(said)-1], " ") != note {
+			t.Errorf("at %d columns: %q", width, said)
+		}
+		for _, line := range said[:len(said)-1] {
+			if width > 0 && len(line) > width {
+				t.Errorf("at %d columns, a line of %d: %s", width, len(line), line)
+			}
+		}
 	}
 }

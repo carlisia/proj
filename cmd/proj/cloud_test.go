@@ -87,11 +87,11 @@ func TestCommandsStopAtAProjectOffTheDisk(t *testing.T) {
 	}{
 		"in iCloud": {
 			func(t *testing.T, readme string) { inCloud(t, true, readme) },
-			"in iCloud", "; check that this Mac is online, and try again",
+			"in iCloud", "check that this Mac is online, then try again; ",
 		},
 		"on another drive": {
 			func(t *testing.T, readme string) { onAnotherDrive(t, readme) },
-			"on your cloud drive", "; open its folder in Finder and open README.md there, which downloads it, then try again",
+			"on your cloud drive", "open README.md in its folder in Finder, then try again; ",
 		},
 	} {
 		t.Run(name, func(t *testing.T) { commandsStop(t, tt.take, tt.place, tt.do) })
@@ -124,7 +124,8 @@ func commandsStop(t *testing.T, take func(t *testing.T, readme string), place, d
 			w.write(filepath.Join(w.p.Dir, "README.md"), "") // no project is known to have the session
 		}
 		err := run()
-		if err == nil || !strings.Contains(err.Error(), "work/P-002 y is still "+place) || !strings.HasSuffix(err.Error(), do) {
+		// What to do is said first, where the board shows it, also for a project that could not be made.
+		if err == nil || !strings.HasPrefix(err.Error(), "work/P-002 y is still "+place+": "+do) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

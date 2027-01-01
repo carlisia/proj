@@ -54,6 +54,8 @@ func (e InCloud) Word() string {
 	return "in iCloud"
 }
 
+// Error says what to do before why the download brought nothing: the board shows the start of a
+// line that is too long for it.
 func (e InCloud) Error() string {
 	switch {
 	case e.Folder:
@@ -61,10 +63,10 @@ func (e InCloud) Error() string {
 	case e.Why != "" && e.Elsewhere:
 		// The menus of Finder call a download by another name for each drive, and opening the file is one
 		// on all of them.
-		return fmt.Sprintf("%s is still %s: %s; open its folder in Finder and open %s there, which downloads it, then try again",
-			e.Name, e.Place(), e.Why, e.File)
+		return fmt.Sprintf("%s is still %s: open %s in its folder in Finder, then try again; %s",
+			e.Name, e.Place(), e.File, e.Why)
 	case e.Why != "":
-		return fmt.Sprintf("%s is still %s: %s; check that this Mac is online, and try again", e.Name, e.Place(), e.Why)
+		return fmt.Sprintf("%s is still %s: check that this Mac is online, then try again; %s", e.Name, e.Place(), e.Why)
 	}
 	return fmt.Sprintf("%s is still %s; its README.md is being downloaded, so try again in a moment", e.Name, e.Place())
 }
@@ -144,12 +146,20 @@ func request(path string) *download {
 func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	askers <- struct{}{}
-	err := from.Ask(ctx, path)
-	<-askers
-	downloads.Lock()
-	d.elsewhere = errors.Is(err, icloud.ErrNotInCloud) || err != nil && ctx.Err() != nil
-	downloads.Unlock()
+	// The limit runs while the file waits for its turn, so that nothing waits longer than that.
+	var err error
+	asked := false
+	select {
+	case askers <- struct{}{}:
+		asked = true
+		err = from.Ask(ctx, path)
+		<-askers
+		downloads.Lock()
+		d.elsewhere = errors.Is(err, icloud.ErrNotInCloud) || err != nil && ctx.Err() != nil
+		downloads.Unlock()
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
 	for err == nil && from.Missing(path) {
 		select {
 		case <-ctx.Done():
@@ -181,6 +191,8 @@ func (d *download) run(path string, from CloudDrive, limit time.Duration) {
 	switch {
 	case err == nil:
 		delete(downloads.of, path)
+	case !asked:
+		d.why = "macOS was not asked for its README.md yet"
 	case ctx.Err() != nil:
 		d.why = fmt.Sprintf("its README.md did not arrive in %v", limit)
 	default:

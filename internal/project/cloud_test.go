@@ -187,8 +187,8 @@ func TestADownloadThatBringsNothing(t *testing.T) {
 		err  error
 		says string
 	}{
-		"too slow": {nil, "P-003 a is still in iCloud: its README.md did not arrive in 100ms; check that this Mac is online, and try again"},
-		"refused":  {errors.New("no network"), "P-003 a is still in iCloud: macOS did not download its README.md (no network); check that this Mac is online, and try again"},
+		"too slow": {nil, "P-003 a is still in iCloud: check that this Mac is online, then try again; its README.md did not arrive in 100ms"},
+		"refused":  {errors.New("no network"), "P-003 a is still in iCloud: check that this Mac is online, then try again; macOS did not download its README.md (no network)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "P-003 a")
@@ -218,6 +218,43 @@ func TestADownloadThatBringsNothing(t *testing.T) {
 				t.Errorf("Load = %+v, %v after asking %d times", p, err, len(d.all()))
 			}
 		})
+	}
+}
+
+// macOS is asked for a few files at a time. One whose turn does not come within the limit says
+// that macOS was not asked for it, and not that the file did not arrive.
+func TestADownloadThatWaitsForItsTurn(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "P-003 a")
+	readme := filepath.Join(dir, "README.md")
+	write(t, readme, "---\nstatus: active\n---\n")
+	d := newDrive(t, readme)
+	d.stays, cloudLimit = true, 100*time.Millisecond
+	for range cap(askers) {
+		askers <- struct{}{}
+	}
+	var once sync.Once
+	free := func() {
+		once.Do(func() {
+			for range cap(askers) {
+				<-askers
+			}
+		})
+	}
+	t.Cleanup(free)
+	const says = "P-003 a is still on your cloud drive: open README.md in its folder in Finder, then try again; macOS was not asked for its README.md yet"
+	loaded := make(chan error, 1)
+	go func() {
+		_, err := Load(dir)
+		loaded <- err
+	}()
+	select {
+	case err := <-loaded:
+		if err == nil || err.Error() != says || len(d.all()) != 0 {
+			t.Errorf("Load: %v after asking %d times, want %s", err, len(d.all()), says)
+		}
+	case <-time.After(5 * time.Second):
+		free()
+		t.Fatalf("Load still waits for its turn after 50 limits: %v", <-loaded)
 	}
 }
 
@@ -317,7 +354,7 @@ func TestNoWriteOverANoteThatGoesToICloudMeanwhile(t *testing.T) {
 // error says so and what to do, nothing is written over it, and it is read once it is back.
 func TestAFileOfAnotherCloudDrive(t *testing.T) {
 	const (
-		says = "P-003 a is still on your cloud drive: macOS did not download its README.md; open its folder in Finder and open README.md there, which downloads it, then try again"
+		says = "P-003 a is still on your cloud drive: open README.md in its folder in Finder, then try again; macOS did not download its README.md"
 		text = "---\nstatus: active\n---\n# Mine\n"
 	)
 	dir := filepath.Join(t.TempDir(), "P-003 a")
@@ -377,7 +414,7 @@ func TestACheckpointOnAnotherCloudDrive(t *testing.T) {
 	checkpoint := filepath.Join(t.TempDir(), "P-003 a", "notes", "README.md")
 	write(t, checkpoint, "x")
 	newDrive(t, checkpoint).err = icloud.ErrNotInCloud
-	if _, err := ReadNote(checkpoint); err == nil || !strings.HasPrefix(err.Error(), "P-003 a is still on your") || !strings.Contains(err.Error(), "open notes/README.md there") {
+	if _, err := ReadNote(checkpoint); err == nil || !strings.HasPrefix(err.Error(), "P-003 a is still on your") || !strings.Contains(err.Error(), ": open notes/README.md in its folder in Finder") {
 		t.Errorf("ReadNote: %v", err)
 	}
 }

@@ -38,7 +38,8 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 		return none, "", fmt.Errorf("%s has this session already", has.FullName())
 	}
 	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Away != nil }); i >= 0 {
-		return none, "", fmt.Errorf("a project can have this session already: %w", all[i].Away)
+		// What to do about the project comes first: the board shows the start of a long line.
+		return none, "", fmt.Errorf("%w; it can have this session already", all[i].Away)
 	}
 	cwd, err := claude.SessionDir(n.Session)
 	if errors.Is(err, claude.ErrNoTranscript) {

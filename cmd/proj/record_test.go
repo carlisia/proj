@@ -70,7 +70,7 @@ func TestRecordSaysWhatChanged(t *testing.T) {
 func TestRecordOffersTheWayBack(t *testing.T) {
 	w := newWorld(t)
 	w.session(other)
-	want := fmt.Sprintf("to go back to the session before it: proj record '%s' --session %s\n", w.p.Name, old)
+	want := fmt.Sprintf("to go back to the session before it:\nproj record '%s' --session %s\n", w.p.Name, old)
 	for _, arg := range []string{"1", w.p.Dir, "1"} {
 		if out, err := w.record(other, arg); err != nil || !strings.HasSuffix(out, want) {
 			t.Errorf("record %s: %q, %v", arg, out, err)
@@ -140,7 +140,7 @@ func TestRecordTakesWhatNamesTheFolder(t *testing.T) {
 func TestRecordNoneUnlinks(t *testing.T) {
 	w := newWorld(t)
 	w.write(filepath.Join(w.p.Dir, "README.md"), "# X\n")
-	if out, err := w.record(old, "1"); err != nil || !strings.HasSuffix(out, "to unlink it: proj record 'P-001 x' --session none\n") {
+	if out, err := w.record(old, "1"); err != nil || !strings.HasSuffix(out, "to unlink it:\nproj record 'P-001 x' --session none\n") {
 		t.Errorf("out = %q, %v", out, err)
 	}
 	sub := filepath.Join(w.p.Dir, "c-1", "README.md")

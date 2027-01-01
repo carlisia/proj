@@ -33,11 +33,14 @@ func listCmd() *cobra.Command {
 			"\"cloud drive\" for one that is still on another cloud drive.\n\n" +
 			"With --paths there is one line for each project under PROJECT, with the full\n" +
 			"path of its folder and nothing else, for a program to read.",
-		Example: "  proj list\n" +
-			"  proj list work/         # one category\n" +
-			"  proj list 21 nvim       # number plus part of the title\n" +
-			"  proj list --inactive    # the inactive ones too\n" +
-			"  proj list --paths | while IFS= read -r folder; do du -sh \"$folder\"; done",
+		Example: "  proj list\n\n" +
+			"  # one category\n" +
+			"  proj list work/\n\n" +
+			"  # number plus part of the title\n" +
+			"  proj list 21 nvim\n\n" +
+			"  # the inactive ones too\n" +
+			"  proj list --inactive\n\n" +
+			"  proj list --paths | tr '\\n' '\\0' | xargs -0 du -sh",
 		ValidArgsFunction: completeList,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out, notes := cmd.OutOrStdout(), cmd.ErrOrStderr()
@@ -188,6 +191,29 @@ func table(to io.Writer, found, elsewhere []project.Project) error {
 			line(standing(p), text.Shown(p.FullName()))
 			between = "\n"
 		}
+	}
+	return out.Flush()
+}
+
+// columns prints rows as a table, with two spaces between two columns. A column is as wide as its
+// widest cell is on the screen, where a Chinese character takes two places and an accent that
+// follows its letter takes none.
+func columns(to io.Writer, rows [][]string) error {
+	var widths []int
+	for _, row := range rows {
+		for i, cell := range row {
+			if i == len(widths) {
+				widths = append(widths, 0)
+			}
+			widths[i] = max(widths[i], ansi.StringWidth(cell))
+		}
+	}
+	out := bufio.NewWriter(to)
+	for _, row := range rows {
+		for i, cell := range row[:len(row)-1] {
+			fmt.Fprintf(out, "%s%*s", cell, widths[i]-ansi.StringWidth(cell)+2, "")
+		}
+		fmt.Fprintln(out, row[len(row)-1])
 	}
 	return out.Flush()
 }
