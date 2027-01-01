@@ -320,7 +320,7 @@ func TestYellowIsForWhatNeedsTheUser(t *testing.T) { atHours(t, yellowOnTheProje
 
 func yellowOnTheProjects(t *testing.T) {
 	m, _ := everyState(t)
-	near := ofWindow("5h", 65, 5*time.Hour, time.Hour)
+	near := ofWindow("5h", 78, 5*time.Hour, time.Hour)
 	m.providers = []provider{{Provider: Provider{Name: "Claude"}, given: true, limits: toldNow(near, ofWindow("All models", 20, 7*aDay, 2*aDay))}}
 	for _, background := range []color.Color{nil, color.Black, color.White} {
 		m.background = background
@@ -355,7 +355,7 @@ func yellowOnTheProjects(t *testing.T) {
 				}
 				for ink, want := range map[color.Color][]string{
 					amber: {"!", "!", "! asks", "! asks", "$ commit ready"},
-					soft:  {"65%", "tight until " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 5)},
+					soft:  {"78%", "tight until " + clock(near.Resets, time.Now()), strings.Repeat("\u2501", 6)},
 				} {
 					got := words[inkOf(ink)]
 					if slices.Sort(got); !slices.Equal(got, want) {

@@ -40,6 +40,9 @@ const (
 	// ageGap is between the age of old limits and the first of them.
 	ageGap = "   "
 
+	// high is the percentage used from which the bar and the share of a limit are yellow.
+	high = 75
+
 	// veryHigh is the percentage used from which a limit is red.
 	veryHigh = 90
 
@@ -449,12 +452,13 @@ type usageRow struct {
 // more, those that will run out come first and then those that are close, and the last ones are
 // left out and counted.
 func (m model) usageRows(limits usage.Limits, now time.Time, most int) (rows []usageRow, more int) {
+	read := readAt(limits, now)
 	for _, l := range current(limits, now) {
-		r := usageRow{name: limitName(l), share: fmt.Sprintf("%d%%", l.Used), next: outlook(l, now), used: l.Used, style: normal}
-		if strings.HasPrefix(r.next, runsOut) {
+		r := usageRow{name: limitName(l), share: fmt.Sprintf("%d%%", l.Used), next: outlook(l, read, now), used: l.Used, style: normal}
+		if strings.HasPrefix(r.next, runsOut) || strings.HasPrefix(r.next, outSince) {
 			r.back = ", back " + clock(l.Resets, now)
 		}
-		if h := verdict(l, now); h != green {
+		if h := verdict(l, read); h != green {
 			r.warns, r.style = 1, normal.Foreground(m.strong(h))
 			if h == red {
 				r.warns = 2
@@ -585,7 +589,7 @@ func warningBeside(providers []provider, at int, now time.Time) (name string, mo
 		}
 		warns := false
 		for _, l := range current(p.limits, now) {
-			h := verdict(l, now)
+			h := verdict(l, readAt(p.limits, now))
 			warns = warns || h != green
 			if h == red && most != red || h == straw && most == green {
 				name, most = p.Name, h
@@ -670,12 +674,20 @@ func (m model) usageLines(rows []usageRow, side []span, width, gap int, form usa
 			continue
 		}
 		lines[i] = append(lines[i], span{pad(r.name, names), normal}, between)
+		// The bar and the share go by what is used alone, whatever is to come of the limit.
+		spent := normal
+		switch {
+		case r.used >= veryHigh:
+			spent = normal.Foreground(m.strong(red))
+		case r.used >= high:
+			spent = normal.Foreground(m.strong(straw))
+		}
 		if form <= withBar {
 			used := cellsOf(r.used)
-			lines[i] = append(lines[i], span{strings.Repeat("\u2501", used), r.style},
+			lines[i] = append(lines[i], span{strings.Repeat("\u2501", used), spent},
 				span{strings.Repeat("\u2500", meterWidth-used), normal.Foreground(m.ink(rail))}, span{" ", normal})
 		}
-		lines[i] = append(lines[i], span{fmt.Sprintf("%*s", shares, r.share), r.style}, span{usedWord, m.muted()})
+		lines[i] = append(lines[i], span{fmt.Sprintf("%*s", shares, r.share), spent}, span{usedWord, m.muted()})
 		if r.next != "" && (form <= withNext || form == withWarnings && r.warns > 0) {
 			style := r.style
 			if r.warns == 0 {
@@ -788,10 +800,20 @@ func cellsOf(percent int) int {
 	return min(meterWidth, max((percent*meterWidth+50)/100, min(percent, 1)))
 }
 
-// forecast is the percentage that will be used when a limit resets, if use goes on as it has
-// since the window began. It is zero when that is not known, or too short ago to tell.
-func forecast(l usage.Limit, now time.Time) int {
-	passed := l.Window - l.Resets.Sub(now)
+// readAt is the moment that the figures of limits are of: when the provider gave them, or now
+// where that is not known. A forecast is made as of then, so that old figures do not come to look
+// better by their age alone.
+func readAt(limits usage.Limits, now time.Time) time.Time {
+	if limits.At.IsZero() || limits.At.After(now) {
+		return now
+	}
+	return limits.At
+}
+
+// forecast is the percentage that will be used when a limit resets, if use goes on as it had
+// until it was read. It is zero when that is not known, or too short after its start to tell.
+func forecast(l usage.Limit, read time.Time) int {
+	passed := l.Window - l.Resets.Sub(read)
 	if l.Window <= 0 || l.Resets.IsZero() || passed < l.Window/10 {
 		return 0
 	}
@@ -800,8 +822,8 @@ func forecast(l usage.Limit, now time.Time) int {
 
 // verdict is the color of a limit: green while it will last, straw when that will be close,
 // and red when it will run out before it resets, or nearly has.
-func verdict(l usage.Limit, now time.Time) hue {
-	later := forecast(l, now)
+func verdict(l usage.Limit, read time.Time) hue {
+	later := forecast(l, read)
 	switch {
 	case l.Used >= veryHigh, later >= 100:
 		return red
@@ -811,20 +833,29 @@ func verdict(l usage.Limit, now time.Time) hue {
 	return green
 }
 
-const runsOut = "runs out "
+// runsOut and outSince start what outlook says of a limit that will not last: before the time that
+// the forecast gives, and from then on, when no newer figures say whether it did run out.
+const (
+	runsOut  = "runs out "
+	outSince = "may be out since "
+)
 
 // outlook says in the usage table what is to come of a limit, in words that are others for each
 // color, but for one that is used up. It is empty for one that does not say when it resets.
-func outlook(l usage.Limit, now time.Time) string {
+func outlook(l usage.Limit, read, now time.Time) string {
 	if l.Resets.IsZero() {
 		return ""
 	}
 	resets := clock(l.Resets, now)
-	switch later := forecast(l, now); {
+	switch later := forecast(l, read); {
 	case l.Used >= 100: // nothing is left to run out
 	case later >= 100:
 		began := l.Resets.Add(-l.Window)
-		return runsOut + clock(began.Add(time.Duration(float64(now.Sub(began))*100/float64(l.Used))), now)
+		out := began.Add(time.Duration(float64(read.Sub(began)) * 100 / float64(l.Used)))
+		if !out.After(now) {
+			return outSince + clock(out, now)
+		}
+		return runsOut + clock(out, now)
 	case l.Used >= veryHigh:
 		return fmt.Sprintf("%d%% left until %s", 100-l.Used, resets)
 	case later >= closeCall:

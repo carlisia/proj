@@ -364,11 +364,11 @@ func TestOutlook(t *testing.T) {
 		"not used":          {0, 3 * day, "resets Tue 12 PM", green},
 	} {
 		l := claude.Limit{Used: tt.used, Resets: now.Add(7*day - tt.passed), Window: 7 * day}
-		if got := outlook(l, now); got != tt.words {
+		if got := outlook(l, now, now); got != tt.words {
 			t.Errorf("%s: %q, want %q", name, got, tt.words)
 		}
 		l.Resets = time.Time{}
-		if got := outlook(l, now); got != "" {
+		if got := outlook(l, now, now); got != "" {
 			t.Errorf("%s, without a known reset: %q", name, got)
 		}
 		l.Resets = now.Add(7*day - tt.passed)

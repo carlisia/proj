@@ -30,6 +30,44 @@ func headerText(m model) []string {
 	return strings.Split(ansi.Strip(m.header()), "\n")[:m.headerHeight()]
 }
 
+// The forecast of figures that are not read again stays that of their reading. The time that it gave
+// does not move, and once it has passed the table says that the limit may be used up. The warning of a
+// provider that is not up stays too, until the limit resets.
+func TestAnOldForecastIsOfItsReading(t *testing.T) {
+	atOneMoment(t, func(t *testing.T) {
+		at := time.Now()
+		hours := usage.Limit{Name: "5h", Used: 40, Window: 5 * time.Hour, Resets: at.Add(4 * time.Hour)}
+		limits := usage.Limits{At: at, Looked: at, Each: []usage.Limit{hours}}
+		m := providersBoard(t, "Claude Codex", limits, limits)
+		for _, tt := range []struct {
+			later time.Duration
+			says  string
+		}{
+			{0, "runs out 11:00 AM"},
+			{time.Hour, "runs out 11:00 AM"},
+			{time.Hour, "may be out since 11:00 AM"},
+			{90 * time.Minute, "may be out since 11:00 AM"},
+		} {
+			time.Sleep(tt.later)
+			if header := strings.Join(headerText(m), "\n"); !strings.Contains(header, tt.says) || !strings.Contains(header, warnMark+"Codex") {
+				t.Errorf("%s after the reading the header has no %q, or no warning of Codex:\n%s", time.Since(at), tt.says, header)
+			}
+		}
+		// The words for a time that has passed are longer, and fit the header at every width.
+		for width := 60; width <= 200; width++ {
+			for _, line := range headerText(update(m, tea.WindowSizeMsg{Width: width, Height: 40})) {
+				if ansi.StringWidth(line) > width {
+					t.Fatalf("at %d columns a line of the header has %d:\n%s", width, ansi.StringWidth(line), line)
+				}
+			}
+		}
+		time.Sleep(time.Hour)
+		if header := strings.Join(headerText(m), "\n"); strings.Contains(header, "may be out since") || strings.Contains(header, warnMark+"Codex") {
+			t.Errorf("once the limit has reset the header still warns:\n%s", header)
+		}
+	})
+}
+
 // ofWindow returns a limit of a window of this length, of which this much is left.
 func ofWindow(name string, used int, window, left time.Duration) usage.Limit {
 	return usage.Limit{Name: name, Used: used, Resets: time.Now().Add(left + 30*time.Second), Window: window}
@@ -236,7 +274,7 @@ func providersTakeTurns(t *testing.T) {
 
 // The usage table is one table in both views: every column of it starts at one place, its last one
 // ends at the right end, and what a limit is about to do has the color of the limit. The shares line
-// up on the right, each with a muted word after it.
+// up on the right, each with a muted word after it, and have the color of what is used, as the bar has.
 func TestTheUsageTable(t *testing.T) { atHours(t, usageTable, widestHours...) }
 
 func usageTable(t *testing.T) {
@@ -246,7 +284,7 @@ func usageTable(t *testing.T) {
 	early := ofWindow("Large", 0, 30*aDay, 29*aDay)
 	spent := ofWindow("All models", 100, 7*aDay, 3*aDay)
 	soon := ofWindow("Spark", 90, 5*time.Hour, 3*time.Hour)
-	runs := outlook(soon, now)
+	runs := outlook(soon, now, now)
 	if !strings.HasPrefix(runs, runsOut) {
 		t.Fatalf("the limit that runs out says %q", runs)
 	}
@@ -255,24 +293,25 @@ func usageTable(t *testing.T) {
 		what   string
 		limits usage.Limits
 		want   []string // the lines, up to the column of the name
-		warns  []hue
+		warns  []hue    // of what is to come of each limit
+		spent  []hue    // of the bar and the share of each limit
 	}{
 		{"as drawn", toldNow(hours, week, fable), []string{
 			"5h     " + usageBar(3) + " 38% used\u2502tight until " + short(hours),
 			"Week   " + usageBar(3) + " 41% used\u2502resets " + short(week),
 			"Fable  " + usageBar(1) + "  5% used\u2502resets " + short(fable),
-		}, []hue{straw, green, green}},
+		}, []hue{straw, green, green}, []hue{green, green, green}},
 		{"the rest that it can say", toldNow(early, spent, soon), []string{
 			"Large 30d  " + usageBar(0) + "   0% used\u2502resets " + short(early),
 			"Week       " + usageBar(8) + " 100% used\u2502resets " + short(spent),
 			"Spark 5h   " + usageBar(7) + "  90% used\u2502" + runs + ", back " + short(soon),
-		}, []hue{green, red, red}},
+		}, []hue{green, red, red}, []hue{green, red, red}},
 		{"those that warn come first of too many", toldNow(week, fable, early, soon, hours), []string{
 			"Spark 5h  " + usageBar(7) + " 90% used\u2502" + runs + ", back " + short(soon),
 			"5h        " + usageBar(3) + " 38% used\u2502tight until " + short(hours),
 			"Week      " + usageBar(3) + " 41% used\u2502resets " + short(week),
 			"Fable     " + usageBar(1) + "  5% used\u2502resets " + short(fable),
-		}, []hue{red, straw, green, green}},
+		}, []hue{red, straw, green, green}, []hue{red, green, green, green}},
 	} {
 		const width = 190
 		board := update(providersBoard(t, "Claude Codex", tt.limits, codex), tea.WindowSizeMsg{Width: width, Height: 40})
@@ -302,8 +341,11 @@ func usageTable(t *testing.T) {
 				bar := usageGap + strings.IndexAny(want, "\u2501\u2500")
 				share := usageGap + ansi.StringWidth(want[:strings.Index(want, "%")])
 				ink, next := "", inkOf(slate.dark)
+				if h := tt.spent[i]; h != green {
+					ink = inkOf(h.dark)
+				}
 				if h := tt.warns[i]; h != green {
-					ink, next = inkOf(h.dark), inkOf(h.dark)
+					next = inkOf(h.dark)
 				}
 				if strings.Contains(want, ", back ") {
 					next = inkOf(slate.dark)
@@ -1172,6 +1214,44 @@ func TestTheUsageTableStartsBesideTheNames(t *testing.T) {
 				t.Errorf("%s, %d limits: more than the table changes:\n%s\nwas\n%s", tt.what, n, rest, other)
 			}
 			was[m.headerHeight()] = rest
+		}
+	}
+}
+
+// The bar and the share of a limit go by what is used alone, on a dark terminal and on a light one:
+// plain up to 74%, the yellow of a limit that is tight from 75%, and red from 90%, whether the limit will
+// run out, be tight or last. The words after the rule have the color of what is to come.
+func TestTheBarAndTheShareGoByWhatIsUsed(t *testing.T) {
+	for _, background := range []color.Color{color.Black, color.White} {
+		for used, spent := range map[int]hue{24: green, 25: green, 74: green, 75: straw, 80: straw, 89: straw, 90: red, 92: red} {
+			for _, left := range []time.Duration{4 * time.Hour, 216 * time.Minute, 6 * time.Minute} {
+				l := ofWindow("5h", used, 5*time.Hour, left)
+				m := providersBoard(t, "Claude", toldNow(l))
+				m.background = background
+				want, next := "", inkOf(m.strong(slate))
+				if spent != green {
+					want = inkOf(m.strong(spent))
+				}
+				if h := verdict(l, time.Now()); h != green {
+					next = inkOf(m.strong(h))
+				}
+				var line []cell
+				for _, cells := range screenCells(m.render())[:m.headerHeight()] {
+					if at := slices.IndexFunc(cells, func(c cell) bool { return c.text == "%" }); at > 0 {
+						line = cells
+					}
+				}
+				bar := slices.IndexFunc(line, func(c cell) bool { return c.text == "\u2501" })
+				share := slices.IndexFunc(line, func(c cell) bool { return c.text == "%" })
+				rule := share + slices.IndexFunc(line[max(share, 0):], func(c cell) bool { return c.text == thenMark })
+				if bar < 0 || share < 0 || rule < share {
+					t.Fatalf("%d%% used, %v left: the table has no bar, share or rule:\n%s", used, left, ansi.Strip(m.header()))
+				}
+				if line[bar].ink != want || line[share-1].ink != want || line[share].ink != want || line[rule+1].ink != next {
+					t.Errorf("on %v, %d%% used, %v left: the bar is in %q and the share in %q, want %q; what is to come is in %q, want %q",
+						background, used, left, line[bar].ink, line[share].ink, want, line[rule+1].ink, next)
+				}
+			}
 		}
 	}
 }
