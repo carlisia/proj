@@ -16,7 +16,7 @@ The two documents are written from the notes once the changes are put together, 
 1. Check that every note since the last release has reached `CHANGELOG.md` and `README.md`, and write in any that has not.
 2. In `CHANGELOG.md`, rename `## Unreleased` to the version and date, such as `## v0.2.0 - 2027-01-15`, and add an empty `## Unreleased` above it.
 3. Read the notes as they will appear: `scripts/release-notes.sh v0.2.0`.
-4. Run `go list -m -u all`, and look at the seven pins of the workflows: four actions by SHA, and golangci-lint, GoReleaser and govulncheck by version.
+4. Run `go list -m -u all`, and look at the eight pins of the workflows: five actions by SHA, and golangci-lint, GoReleaser and govulncheck by version.
 5. Commit, push `main`, and wait for its checks to pass.
 6. On a machine with `rex`, run `go test ./...` on that commit. The checks run where there is no `rex` and skip every test of a real Rex server, so this is the only run of those tests before the release.
 7. Tag it:
@@ -41,5 +41,6 @@ Never make the release on GitHub by hand, with "Draft a new release" or `gh rele
 - **The checks:** they fail when `go mod tidy` would change `go.mod` or `go.sum`: run `go mod tidy` and commit what it writes. They warn, and do not fail, when `site/board/board.wasm.gz` is older than the code, since the page is committed apart from the code: run `site/play/build.sh`, and commit what it writes in a commit of its own.
 - **GoReleaser:** the `check` and `release` workflows name the same exact version, so a release is built by what the checks ran. Raise it in both at once, after `goreleaser check` and a build of the archives with that version.
 - **Dependencies with a known hole:** the `vulnerabilities` workflow looks for one with `govulncheck` every Monday, whenever you start it by hand, and before every release, which it holds back; it fails when rex-proj calls code that has one. It changes nothing: raise the dependency, or the Go version in `go.mod`, by hand.
+- **Mistakes in our own code:** the `codeql` workflow looks for security mistakes on every push to `main`, in every pull request and every Monday. What it finds is under Security > Code scanning on GitHub, for maintainers alone, and holds no release back. It reads the Go code on macOS, since a scan on Linux passes without the files that build only there. Leave GitHub's own default setup of CodeQL off: the two cannot run together.
 
 To build the archives in `dist/` without publishing: `goreleaser release --snapshot --clean`.
