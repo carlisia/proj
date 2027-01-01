@@ -1,0 +1,74 @@
+name: Bug report
+description: Report a problem with proj or the board.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.**
+        Replace project titles, paths, and conversation text with made-up examples, including in screenshots.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+      description: Describe the problem in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Start with the command you ran and include any keys you pressed.
+    validations:
+      required: true
+  - type: input
+    id: proj-version
+    attributes:
+      label: proj version
+      description: Run `proj --version` and paste the result.
+    validations:
+      required: true
+  - type: input
+    id: rex-version
+    attributes:
+      label: Rex version
+      description: |
+        Run `osascript -e 'version of application "Rex"'` or check About Rex. If you don't use Rex, enter "not installed".
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      description: Run `sw_vers -productVersion`.
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and version
+  - type: input
+    id: terminal-size
+    attributes:
+      label: Terminal size
+      description: Run `stty size` in the affected terminal for rows and columns.
+  - type: dropdown
+    id: floating
+    attributes:
+      label: Was the board floating?
+      options:
+        - "Yes"
+        - "No"
+        - Unsure
+  - type: textarea
+    id: output
+    attributes:
+      label: Screen or message as text
+      description: Paste only the relevant lines after replacing private details.
+      render: text
