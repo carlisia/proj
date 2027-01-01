@@ -1,6 +1,6 @@
 # rex-proj
 
-rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or removed. `proj` is only what somebody types, as in `proj open` and the skill `/proj`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
+rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or uninstalled (_Avoid_: removed, for that). `proj` is only what somebody types, as in `proj open` and the skill `/proj`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
 
 ## Language
 
@@ -55,6 +55,14 @@ _Avoid_: reopen, restart, continue
 The notes about where a project's work stands, which `/proj` writes for a fresh session to read. Any text in the project's `README.md` counts as one.
 It is up to date until something more is said in the session that saved it.
 _Avoid_: summary, handoff, recap (Claude Code's own, of one session)
+
+**Entry**:
+One list item of a checkpoint that a rewrite has to keep: every item of `01-decisions-and-dead-ends.md`, and every item under Standing Instructions in the checkpoint's `README.md`, with the lines indented under it.
+_Avoid_: decision (an entry can be a dead end, a constraint or an instruction), item, line
+
+**Copy**:
+The entries of a checkpoint as they were at `proj checkpoint begin`, which rex-proj keeps in the cache folder and `proj record` compares the checkpoint with.
+_Avoid_: snapshot, backup (it cannot put a file back), baseline
 
 **Fresh**:
 Said of a session that starts as another conversation for the same project. It reads the checkpoint first if there is one, and the session before it can still be resumed.
