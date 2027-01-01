@@ -368,7 +368,7 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 	if p.Checkpoint != "" {
 		if _, err := os.Stat(p.Checkpoint); err != nil {
 			// The path goes last: the board shows the start of an error that is too long for it.
-			return fmt.Errorf("the checkpoint is not usable; set another with \"proj record PATH\": %w", err)
+			return fmt.Errorf("the checkpoint is not usable; set another with the CLI command \"proj record PATH\": %w", err)
 		}
 	}
 	cwd := p.Cwd

@@ -211,7 +211,7 @@ func TestCloseWithAProjectThatIsNotMade(t *testing.T) {
 
 	// A folder without the link has its command in the footer, and a question over that would hide it
 	// and offer a second project.
-	const command = `to link it: proj record "P-050" --session s3`
+	const command = `to link it, run this CLI command: proj record "P-050" --session s3`
 	m, r, _ = closeNewBoard(t, func(New) (project.Project, string, error) {
 		return project.Project{Name: "P-050 Kiln", Dir: "/w/P-050 Kiln"}, "P-050 Kiln is made, without its session: full\n" + command, full
 	})

@@ -33,7 +33,7 @@ func TestWhatToDoComesBeforeThePath(t *testing.T) {
 		if err := os.RemoveAll(sub); err != nil {
 			t.Fatal(err)
 		}
-		before(t, w.open(w.load(w.p.Dir), true), `set another with "proj record PATH"`, sub)
+		before(t, w.open(w.load(w.p.Dir), true), `set another with the CLI command "proj record PATH"`, sub)
 	})
 	t.Run("a transcript that is gone", func(t *testing.T) {
 		w := newWorld(t)

@@ -472,7 +472,7 @@ func (m *model) moveTo(aimed aim) {
 	name := text.Shown(was.FullName())
 	said := name + " is now " + text.Shown(now.FullName())
 	if now.Inactive() {
-		said = name + " is inactive now; \"proj open\" still finds it"
+		said = name + " is inactive now; the CLI command \"proj open\" still finds it"
 	}
 	if _, isOpen := m.session(was); isOpen {
 		said += "; its open session still has the old folder"

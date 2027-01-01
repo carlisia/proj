@@ -202,7 +202,7 @@ func TestAProjectThatIsNotMade(t *testing.T) {
 		t.Errorf("tried %d times", len(*made))
 	}
 
-	const command = `to link it: proj record "P-050" --session s5`
+	const command = `to link it, run this CLI command: proj record "P-050" --session s5`
 	m, _ = newProjects(t, func(New) (project.Project, string, error) {
 		return project.Project{Name: "P-050 tax forms", Dir: "/w/P-050 tax forms"}, "P-050 tax forms is made, without its session: full\n" + command, no
 	})

@@ -12,7 +12,7 @@ func TestTheListSaysThatOnlyProjectsMove(t *testing.T) {
 	m, _ := listBoard(t)
 	for tab, want := range map[string]string{
 		"B1": "only projects move, on their own view; p shows it",
-		"A1": "only projects move; ask Claude in that session to run \"proj record NUMBER\"",
+		"A1": "only projects move; ask Claude in that session to run the CLI command \"proj record NUMBER\"",
 	} {
 		if on := press(onTab(t, m, tab), moveToKey); saysNow(on) != want || on.input() != viewInput {
 			t.Errorf("on %s the board says %q", tab, saysNow(on))

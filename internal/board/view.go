@@ -61,9 +61,9 @@ func (m model) render() string {
 	if p := m.selected(); p != nil {
 		name = m.name(*p)
 	} else if m.countHere(everything) == 0 && m.view == projectsView && m.showsAll() {
-		name = "no projects yet; \"proj new TITLE\" makes one"
+		name = "no projects yet; the CLI command \"proj new TITLE\" makes one"
 	} else if m.countHere(everything) == 0 && m.view == projectsView {
-		name = "no projects" + m.in(m.category) + " yet; \"proj new TITLE\" makes one"
+		name = "no projects" + m.in(m.category) + " yet; the CLI command \"proj new TITLE\" makes one"
 	}
 	// The terminal leaves out the last lines of a board that is higher than it is. The first ones go
 	// here in their place, so that the keys are in the last row.

@@ -211,7 +211,7 @@ func (m *model) listKey(key string) bool {
 		m.showIdle()
 	case moveLeftKey, moveRightKey, moveToKey:
 		if s, isUp := m.chosenRow(); isUp && isNoProject(s.project) {
-			m.report("only projects move; ask Claude in that session to run \"proj record NUMBER\"", nil)
+			m.report("only projects move; ask Claude in that session to run the CLI command \"proj record NUMBER\"", nil)
 			break
 		}
 		m.report("only projects move, on their own view; "+viewKey+" shows it", nil)
