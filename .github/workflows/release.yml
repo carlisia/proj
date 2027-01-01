@@ -10,8 +10,10 @@ permissions:
 jobs:
   check:
     uses: ./.github/workflows/check.yml
+  vulnerabilities:
+    uses: ./.github/workflows/vulnerabilities.yml
   release:
-    needs: check
+    needs: [check, vulnerabilities]
     runs-on: ubuntu-latest
     permissions:
       contents: write

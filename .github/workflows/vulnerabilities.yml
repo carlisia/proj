@@ -3,6 +3,8 @@ name: vulnerabilities
 on:
   schedule:
     - cron: "23 14 * * 1"
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

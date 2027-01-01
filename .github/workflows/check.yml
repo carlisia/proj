@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Fails, and prints the difference, when "go mod tidy" would change go.mod or go.sum.
+      - run: go mod tidy -diff
       - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
@@ -24,6 +26,10 @@ jobs:
       # The site has the real board, driven through names that internal/board does not export.
       - if: hashFiles('site/play/build.sh') != ''
         run: sh site/play/build.sh
+      # Warns alone, since the page is committed apart from the code.
+      - if: hashFiles('site/play/build.sh') != ''
+        run: |
+          [ "$(git show HEAD:site/board/board.wasm.gz | gunzip | shasum)" = "$(gunzip <site/board/board.wasm.gz | shasum)" ] || echo "::warning::site/board/board.wasm.gz is older than the code: run site/play/build.sh"
       # What the release job would publish, for the test that "proj update" can install it.
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
