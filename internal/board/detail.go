@@ -39,8 +39,9 @@ const (
 	// saidHeadRows is how many rows the heading of the message takes, with an empty one on each side.
 	saidHeadRows = 3
 
-	maxWorkerRows  = 2  // rows that a worker takes at most, with its note
-	maxWorkerModel = 20 // columns that the name of a worker's model takes at most
+	maxWorkerRows = 2  // rows that a worker takes at most, with its note
+	maxModel      = 20 // columns that the name of a model takes at most
+	minCutModel   = 8  // columns that a cut name keeps at least where the start stays beside it
 
 	maxDoingRows = 4 // rows that the latest step takes at most
 
@@ -569,7 +570,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 			times[i] = age(m.sinceShown(since))
 			column = max(column, lipgloss.Width(times[i]))
 		}
-		models[i] = ansi.Truncate(modelText(worker.Model), maxWorkerModel, "...")
+		models[i] = ansi.Truncate(modelText(worker.Model), maxModel, "...")
 		if worker.Shell {
 			models[i] = shellNote
 		}
@@ -743,15 +744,28 @@ func (m model) drawDetail(width, height int) detailDrawing {
 		state = append(state, span{"  for " + lasting(m.sinceShown(since)), muted})
 	}
 	// The model is at the right end, as those of the workers are. The start goes before it does.
+	// A name that Claude Code saves can be longer than maxModel columns: it is cut to the room
+	// that the line has for it, so that the state and the start stay in view.
 	start, model, room := m.startOf(s), modelText(s.did.Model), text-spanWidth(state)
-	if model != "" {
-		room -= apart(lipgloss.Width(model))
-	}
-	if lipgloss.Width(start) <= room {
-		state = append(state, span{start, muted})
-	}
-	if model != "" && room >= 0 {
-		state = append(state, atRight(state, model, text), span{model, m.modelStyle()})
+	if lipgloss.Width(model) > maxModel {
+		cut := min(room-2, maxModel)
+		if w := lipgloss.Width(start); w > 0 && room-w-2 >= minCutModel {
+			state = append(state, span{start, muted})
+			cut = min(room-w-2, maxModel)
+		}
+		if model = ansi.Truncate(model, cut, "..."); model != "" {
+			state = append(state, atRight(state, model, text), span{model, m.modelStyle()})
+		}
+	} else {
+		if model != "" {
+			room -= apart(lipgloss.Width(model))
+		}
+		if lipgloss.Width(start) <= room {
+			state = append(state, span{start, muted})
+		}
+		if model != "" && room >= 0 {
+			state = append(state, atRight(state, model, text), span{model, m.modelStyle()})
+		}
 	}
 	add(state...)
 	add()
