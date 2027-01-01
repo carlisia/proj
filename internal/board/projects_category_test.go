@@ -339,6 +339,60 @@ func TestASearchStaysInTheCategory(t *testing.T) {
 	}
 }
 
+// searchLine returns the line of the footer that a search is typed in.
+func searchLine(t *testing.T, m model) string {
+	t.Helper()
+	for line := range strings.SplitSeq(ansi.Strip(m.render()), "\n") {
+		if strings.Contains(line, "search: ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	t.Fatalf("the board has no search:\n%s", ansi.Strip(m.render()))
+	return ""
+}
+
+// A search that finds nothing in the category that is up says how many projects the others have that
+// it names, and where nothing anywhere does, only that nothing matches.
+func TestASearchCountsWhatOtherCategoriesHave(t *testing.T) {
+	m, _ := filedBoard(t, Options{}, "personal/P-001 shed", "work/P-001 shed plan", "work/P-002 api", "P-003 api notes")
+	for _, tt := range []struct{ category, query, want string }{
+		{"personal", "api", "search: api_   no match in personal, 2 in other categories"},
+		{"personal", "plan", "search: plan_   no match in personal, 1 in other categories"},
+		{"personal", "roof", "search: roof_   no match"},
+		{"", "shed", "search: shed_   no match here, 2 in other categories"},
+		{project.All, "roof", "search: roof_   no match"},
+	} {
+		on := m
+		for on.category != tt.category {
+			on = press(on, categoryKey)
+		}
+		if got := searchLine(t, typed(press(on, findKey), tt.query)); got != tt.want {
+			t.Errorf("in %q the footer says %q, want %q", tt.category, got, tt.want)
+		}
+	}
+}
+
+// The end of a query that is longer than the terminal is wide stays in the footer, with the cursor
+// and with what the search found.
+func TestALongSearchKeepsItsEndInView(t *testing.T) {
+	m, _ := filedBoard(t, Options{}, "personal/P-001 shed")
+	m = update(m, tea.WindowSizeMsg{Width: 60, Height: 30})
+	const query = "the shed at the end of the garden with the year it was bought"
+	m = typed(press(m, findKey), query)
+	if got, want := searchLine(t, m), "search: ..."+query[len(query)-37:]+"_   no match"; got != want || len(got) != 60 {
+		t.Errorf("the footer says\n%q, want\n%q", got, want)
+	}
+	for _, line := range strings.Split(m.render(), "\n") {
+		if ansi.StringWidth(line) > 60 {
+			t.Errorf("a line is %d columns wide: %q", ansi.StringWidth(line), ansi.Strip(line))
+		}
+	}
+	// A short one is whole.
+	if got := searchLine(t, typed(press(m, escKey, findKey), "roof")); got != "search: roof_   no match" {
+		t.Errorf("the footer says %q", got)
+	}
+}
+
 func TestMoveToAnotherCategory(t *testing.T) {
 	m, root := filedBoard(t, openIn("a"), "personal/P-001 a", "personal/P-002 b", "side/x", "work/P-007 c")
 	m = onProjects(update(m, m.loadSessions()()))
@@ -474,7 +528,8 @@ func TestAQuestionFitsANarrowTerminal(t *testing.T) {
 		{"P-001 a", 40, 30, "move P-001 a to side projects? Its session is open: close it first. It gets the next number there."},
 		{long, 80, 30, "move " + long + " to side projects? Its session is open: close it first. It gets the next number there."},
 		{long, 60, 30, "move P-001 a shed for the garden with two doors and a green ro... to side projects? Its session is open: close it first. It gets the next number there."},
-		{long, 40, 30, "move P-001 a shed for the garden with two ... to side projects? Its session is open: close it first. It gets the nex..."},
+		{long, 40, 30, "move P-001 a shed for the garden with two ... to side projects? Its session is open: close it first. It gets the next number there."},
+		{long, 40, 11, "move P-001 a shed for the garden with two ... to side projects? Its session is open: close it first. It gets the nex..."},
 		{"P-001 a", 80, 8, "move P-001 a to side projects? Its session is open: close it first. It gets t..."},
 	} {
 		m, _ := filedBoard(t, openIn("a"), "personal/"+tt.title, "side projects")

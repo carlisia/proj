@@ -583,9 +583,27 @@ const warnMark = "! "
 const nextHint = usageKey + " next"
 
 // onNextHint tells whether a point of the screen is on nextHint, which ends a line of the usage table.
+func (m model) onNextHint(x, y int) bool { return m.onTableEnd(x, y, nextHint) }
+
+// warnedAt returns the provider that warns beside the one that is up, when a point of the screen is on
+// its name: that ends a line of the usage table after warnMark, with how many more warn where the
+// table has room for that. It is empty for any other point.
+func (m model) warnedAt(x, y int) string {
+	providers, at := m.cycle()
+	name, warns, rest := warningBeside(providers, at, m.now())
+	if warns == green {
+		return ""
+	}
+	if m.onTableEnd(x, y, warnMark+name) || rest > 0 && m.onTableEnd(x, y, warnMark+name+moreProviders(rest)) {
+		return name
+	}
+	return ""
+}
+
+// onTableEnd tells whether a point of the screen is on a text that ends a line of the usage table.
 // The categories have a line to themselves, so that a name among them is never taken for it. A header
 // of one line or of none has no usage table.
-func (m model) onNextHint(x, y int) bool {
+func (m model) onTableEnd(x, y int, text string) bool {
 	if m.short() || y < 0 || y >= m.headerHeight() {
 		return false
 	}
@@ -594,8 +612,8 @@ func (m model) onNextHint(x, y int) bool {
 		return false
 	}
 	line := strings.TrimRight(lines[y], " ")
-	from := lipgloss.Width(line) - len(nextHint)
-	return strings.HasSuffix(line, " "+nextHint) && x >= from && x < from+len(nextHint)
+	from := lipgloss.Width(line) - lipgloss.Width(text)
+	return strings.HasSuffix(line, " "+text) && x >= from && x < from+lipgloss.Width(text)
 }
 
 // warningBeside finds the provider that warns the most among those that are not up, its color, which is

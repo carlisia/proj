@@ -186,9 +186,14 @@ func TestAFailedLookKeepsTheCards(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, hidden), 0o755) })
 		m = reload(m)
-		if m.category != "work" || m.card() == nil || m.card().Name != "P-002 c" || cards(m) != "P-001 b, P-002 c, P-003 d, P-004 e" || !m.failed {
-			t.Errorf("without %s, %q has %q with %v selected, and failed is %v", what, m.category, cards(m), m.card(), m.failed)
+		if m.category != "work" || m.card() == nil || m.card().Name != "P-002 c" || cards(m) != "P-001 b, P-002 c, P-003 d, P-004 e" {
+			t.Errorf("without %s, %q has %q with %v selected", what, m.category, cards(m), m.card())
 			continue
+		}
+		// A category that stays closed says so beside the selection, which the footer goes on naming.
+		said := strings.TrimSpace(strings.Split(lastLines(m), "\n")[1])
+		if closed := hidden == "work"; closed && said != "P-002 c   session closed, enter resumes it   work cannot be read: permission denied" || m.failed == closed {
+			t.Errorf("without %s the footer says %q, and failed is %v", what, said, m.failed)
 		}
 		m = press(m, moveRightKey)
 		for _, p := range m.all {
@@ -210,6 +215,34 @@ func TestAFailedLookKeepsTheCards(t *testing.T) {
 		if m = press(reload(m), categoryKey); m.failed || m.card().Name != "P-002 c" || cards(m) != "P-001 b, P-002 c, P-003 d, P-004 e" {
 			t.Errorf("with %s again, failed is %v, and work has %q with %v selected", what, m.failed, cards(m), m.card())
 		}
+	}
+}
+
+// Two categories that cannot be read have one line, and an error beside them is still shown as one.
+func TestCategoriesThatCannotBeRead(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "home/P-001 a", "side/P-001 b", "work/P-001 c")
+	shut := func(mode os.FileMode, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := os.Chmod(filepath.Join(root, name), mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(func() { shut(0o755, "home", "work") })
+	shut(0, "home", "work")
+	if m = reload(m); m.failed || m.cloud != "2 categories cannot be read" {
+		t.Errorf("failed = %v, message = %q beside %q", m.failed, m.message, m.cloud)
+	}
+	shut(0o755, "work")
+	shut(0, "side/P-001 b/README.md")
+	if m = reload(m); !m.failed || !strings.Contains(m.message, "README.md") || m.cloud != "home cannot be read: permission denied" {
+		t.Errorf("failed = %v, message = %q beside %q", m.failed, m.message, m.cloud)
+	}
+	shut(0o755, "home")
+	shut(0o644, "side/P-001 b/README.md")
+	if m = reload(m); m.failed || m.message != "" || m.cloud != "" {
+		t.Errorf("once all can be read: failed = %v, message = %q beside %q", m.failed, m.message, m.cloud)
 	}
 }
 

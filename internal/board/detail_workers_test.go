@@ -66,6 +66,27 @@ func TestManyIdleWorkersLeaveTheMessageItsRoom(t *testing.T) {
 	}
 }
 
+// The idle workers come last, so a detail with no room for all can leave out every one that idleKey
+// reveals. The row that counts what is left out then says how many of those are idle.
+func TestTheCutCountsTheIdleWorkersThatItHides(t *testing.T) {
+	var names []string
+	for i := range 40 {
+		names = append(names, fmt.Sprintf("lane %d", i+1))
+	}
+	m := crewBoard(t, append(idleWorkers(3), atWork(names...)...), 60)
+	last := func(m model) string {
+		rows := under(panel(m), workersLabel)
+		return strings.TrimSpace(rows[len(rows)-1])
+	}
+	hidden, more := 0, last(m)
+	if _, err := fmt.Sscanf(more, "%d more", &hidden); err != nil || more != fmt.Sprintf("%d more", hidden) {
+		t.Fatalf("without the idle ones the last row is %q", more)
+	}
+	if got, want := last(press(m, idleKey)), fmt.Sprintf("%d more, 3 of them idle", hidden+3); got != want {
+		t.Errorf("with %s the last row is %q, want %q", idleKey, got, want)
+	}
+}
+
 // What waits and what works has its line whether the idle ones have theirs or not.
 func TestIdleWorkersBesideTheOthers(t *testing.T) {
 	waits, works := sessions.Worker{Name: "sort", State: "blocked", Note: "approve Bash: mv"}, sessions.Worker{Name: "bind", State: "working"}

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,6 +107,30 @@ func (m *model) search(query string) {
 	}
 	m.column = m.firstFull()
 	m.selectCard(0)
+}
+
+// noMatch is what a search says that found nothing.
+const noMatch = "no match"
+
+// unmatched says that a search found nothing. Among the projects it looks through the category that
+// is up, so it says how many the other categories have that the query names.
+func (m model) unmatched() string {
+	elsewhere := 0
+	if m.view == projectsView {
+		for _, p := range m.all {
+			if s, _ := m.session(p); !m.here(p) && m.found(p, s) {
+				elsewhere++
+			}
+		}
+	}
+	if elsewhere == 0 {
+		return noMatch
+	}
+	in := m.in(m.category)
+	if m.category == "" {
+		in = " here"
+	}
+	return fmt.Sprintf("%s%s, %d in other categories", noMatch, in, elsewhere)
 }
 
 // unfind selects what was selected before the search, for one that found nothing.

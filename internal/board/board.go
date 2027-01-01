@@ -2,6 +2,7 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"image/color"
@@ -344,6 +345,8 @@ type model struct {
 	// The last error of reading the projects, and of a look. It leaves the status bar when the
 	// next one of its kind succeeds.
 	loadError, sessionsError string
+	// When the look at the projects and the one at the sessions began that have no answer yet.
+	loading, looking time.Time
 
 	// cloud says what the last reading of the projects found to be off the disk, or is empty.
 	cloud string
@@ -404,12 +407,15 @@ type (
 	unmarkedMsg struct{ err error } // an error of Options.Mark that the user has yet to see
 	// notifiedMsg is the end of Options.Notify.
 	notifiedMsg struct {
-		key string // of the notice, as in needing
-		of  *attempt
-		err error
+		key  string // of the notice, as in needing
+		of   *attempt
+		err  error
+		name string // of the session, as its notice has it
 	}
 	pullMsg struct{} // scrolls the message while the pointer is held past an end of it
 	spinMsg struct{}
+	// slowMsg comes every slowLook/3, and has the board drawn while no look answers.
+	slowMsg struct{}
 )
 
 func newModel(opts Options) model {
@@ -422,7 +428,28 @@ func newModel(opts Options) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor, m.awaitShow())
+	return tea.Batch(m.loadProjects(), m.loadSessions(), tea.RequestBackgroundColor, m.awaitShow(), watchLooks())
+}
+
+// slowLook is how long a look can go without an answer before the footer says so.
+const slowLook = 30 * time.Second
+
+func watchLooks() tea.Cmd {
+	return tea.Tick(slowLook/3, func(time.Time) tea.Msg { return slowMsg{} })
+}
+
+// unanswered says in one line which look has had no answer for slowLook or longer, and for how long:
+// what the board shows of that is from before it. It is empty while the looks answer.
+func (m model) unanswered() string {
+	for _, look := range []struct {
+		of    string
+		began time.Time
+	}{{"projects", m.loading}, {"sessions", m.looking}} {
+		if waited := time.Since(look.began); !look.began.IsZero() && waited >= slowLook {
+			return look.of + " not read for " + age(waited)
+		}
+	}
+	return ""
 }
 
 func (m model) loadProjects() tea.Cmd {
@@ -611,8 +638,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A turn of the spinner moves no column and changes nothing that the board reports.
 		cmd = tea.Batch(cmd, next.notify())
 		return next, cmd
-	case loadProjectsMsg, loadSessionsMsg:
-		// These start a look, and leave what the board shows as it is.
+	case loadProjectsMsg, loadSessionsMsg, slowMsg:
+		// These start a look or wait for one, and leave what the board shows as it is.
 	default:
 		if next.drawn != nil {
 			next.drawn.changed()
@@ -636,13 +663,20 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.background = msg.Color
 	case loadProjectsMsg:
+		m.loading = time.Now()
 		return m, m.loadProjects()
 	case loadSessionsMsg:
+		m.looking = time.Now()
 		return m, m.loadSessions()
+	case slowMsg:
+		return m, watchLooks()
 	case projectsMsg:
+		m.loading = time.Time{}
 		folders, err := foldersAway(msg.err)
+		closed, err := closedCategories(err)
 		m.outcome(&m.loadError, err)
-		m.cloud = m.inCloud(msg.projects, folders)
+		// shortcut: a category that cannot be read has this line to itself; say both once that is met.
+		m.cloud = cmp.Or(closed, m.inCloud(msg.projects, folders))
 		if len(msg.said) > 0 {
 			said := make(map[string]time.Time, len(m.said)+len(msg.said))
 			maps.Copy(said, m.said)
@@ -655,6 +689,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		}
 		return m, after(loadProjectsMsg{})
 	case sessionsMsg:
+		m.looking = time.Time{}
 		maps.DeleteFunc(msg.sessions, func(_ string, open sessions.OpenSession) bool { return m.gone[open.Tab] || m.gone[open.Pane] })
 		m.outcome(&m.sessionsError, msg.err)
 		m.learn(msg.limits)
@@ -688,9 +723,8 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case refreshedMsg:
 		m.refreshed(msg)
 	case notifiedMsg:
-		m.notified(msg)
-		if msg.err != nil && !errors.Is(msg.err, ErrNotGiven) {
-			m.cover(msg.err)
+		if again, in := m.notified(msg); msg.err != nil && !errors.Is(msg.err, ErrNotGiven) {
+			m.cover(unalerted(msg, again, in))
 		}
 	case unmarkedMsg:
 		m.cover(msg.err)
@@ -856,6 +890,10 @@ func (m model) click(x, y int) (model, tea.Cmd) {
 	m.held.key, m.held.x, m.held.y, m.aimed = "", x, y, aim{}
 	if shown.onNextHint(x, y) {
 		m.nextProvider()
+		return m, nil
+	}
+	if name := shown.warnedAt(x, y); name != "" {
+		m.showProvider(name)
 		return m, nil
 	}
 	onViews := m.onNames(y, viewRow)

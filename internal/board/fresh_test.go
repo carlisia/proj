@@ -233,7 +233,8 @@ func TestTheWayBackIsWhole(t *testing.T) {
 		{"work/P-001", 78, 24, []string{"opened " + long[:68] + "...", "to go back to the session before it:", "proj record \"work/P-001\" --session " + id}},
 		{"P-001", 80, 10, []string{"to go back to the session before it:", "proj record \"P-001\" --session " + id}},
 		{"P-001", 80, 9, []string{"proj record \"P-001\" --session " + id}},
-		{"a long name for a category/P-001", 80, 24, []string{"to go back to the session before it:", "proj record \"a long name for a category/P-001\" --session", id}},
+		{"a long name for a category/P-001", 80, 24, []string{"opened " + long[:70] + "...", "to go back to the session before it:", "proj record \"a long name for a category/P-001\" --session", id}},
+		{"a long name for a category/P-001", 80, 11, []string{"to go back to the session before it:", "proj record \"a long name for a category/P-001\" --session", id}},
 	} {
 		m := update(board, tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
 		m = update(m, openedMsg{text: "opened " + long + " in a new tab\n" + fmt.Sprintf(wayBack, tt.arg)})

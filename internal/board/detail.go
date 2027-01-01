@@ -603,7 +603,12 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 		}
 		// The last row says how many are left out, unless those are idle and this one is not.
 		if left == 1 && rest > 1 && (workerState(worker) == stateIdle || workerState(workers[i+1]) != stateIdle) {
-			lines = append(lines, led(span{" ", normal}, "", "", [][]span{{{fmt.Sprintf("%d more", rest), muted}}})...)
+			more := fmt.Sprintf("%d more", rest)
+			// The idle ones come last, so those that the user revealed can all be past this row.
+			if first := slices.IndexFunc(workers, func(w sessions.Worker) bool { return workerState(w) == stateIdle }); first > i {
+				more += fmt.Sprintf(", %d of them idle", len(workers)-first)
+			}
+			lines = append(lines, led(span{" ", normal}, "", "", [][]span{{{more, muted}}})...)
 			break
 		}
 		badge := workerState(worker).traits()

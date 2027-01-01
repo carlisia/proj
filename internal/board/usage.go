@@ -128,7 +128,12 @@ func (m *model) nextProvider() {
 		return
 	}
 	providers, at := m.cycle()
-	m.shown = providers[(at+1)%len(providers)].Name
+	m.showProvider(providers[(at+1)%len(providers)].Name)
+}
+
+// showProvider shows the limits of a provider, and notes it for the next board.
+func (m *model) showProvider(name string) {
+	m.shown = name
 	keepChoice(m.opts.ProviderFile, m.shown)
 }
 

@@ -3,9 +3,12 @@ package board
 import (
 	"cmp"
 	"errors"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // Notice says that a session started to need the user.
@@ -119,7 +122,7 @@ func (m *model) notify() tea.Cmd {
 		if due {
 			again.flying = true
 			give := m.opts.Notify
-			cmds = append(cmds, func() tea.Msg { return notifiedMsg{key, again, give(notice)} })
+			cmds = append(cmds, func() tea.Msg { return notifiedMsg{key, again, give(notice), notice.Name} })
 		}
 	}
 	return tea.Batch(cmds...)
@@ -128,19 +131,34 @@ func (m *model) notify() tea.Cmd {
 // notified takes the answer of a notice's command. One that failed is due again later. One that is
 // for another board to give is due at the next look, for as long as it takes: that board can close
 // before it has given it. An answer that comes once the session needs the user for something else says nothing of that notice.
-func (m *model) notified(msg notifiedMsg) {
-	again := m.retries[msg.key]
-	if again == nil || again != msg.of {
-		return
+//
+// It returns whether a command that failed runs again, and how long it is until then.
+func (m *model) notified(msg notifiedMsg) (again bool, in time.Duration) {
+	try := m.retries[msg.key]
+	if try == nil || try != msg.of {
+		return false, 0
 	}
 	if msg.err == nil {
 		delete(m.retries, msg.key)
-		return
+		return false, 0
 	}
 	if errors.Is(msg.err, ErrNotGiven) {
-		again.flying, again.due = false, time.Now().Add(lookEvery/2)
-		return
+		try.flying, try.due = false, time.Now().Add(lookEvery/2)
+		return false, 0
 	}
-	again.tries++
-	again.flying, again.due = false, time.Now().Add(retryAfter<<(again.tries-1))
+	try.tries++
+	in = retryAfter << (try.tries - 1)
+	try.flying, try.due = false, time.Now().Add(in)
+	return try.tries < notifyTries, in
+}
+
+// unalerted says that the command of a notice failed: for which session, why, and when it runs again.
+func unalerted(msg notifiedMsg, again bool, in time.Duration) error {
+	tries := "not tried again"
+	if again {
+		tries = "next try in " + age(in)
+	}
+	// The command names its option before what went wrong, which these words stand for.
+	why := strings.TrimPrefix(msg.err.Error(), "notify: ")
+	return errors.New("no alert for " + text.Shown(msg.name) + ": " + why + " (" + tries + ")")
 }

@@ -222,19 +222,7 @@ func (n naming) lines(m model) []string {
 	}
 	asks = ansi.Truncate(asks+": ", max(1, width-2), "")
 	room := max(1, width-ansi.StringWidth(asks)-1)
-	title := n.title
-	if over := ansi.StringWidth(title) - room; over > 0 {
-		cut := cutMark
-		if room <= len(cut) {
-			cut = ""
-		}
-		// A wide character that is half over the edge is not cut, and goes with the next column.
-		title = ansi.TruncateLeft(n.title, over+len(cut), cut)
-		if ansi.StringWidth(title) > room {
-			title = ansi.TruncateLeft(n.title, over+len(cut)+1, cut)
-		}
-	}
-	lines := []string{bold.Render(asks+title) + "_"}
+	lines := []string{bold.Render(asks+endOf(n.title, room)) + "_"}
 	if n.refused == "" {
 		return lines
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	maxMessageLines = 3
+	maxMessageLines = 4
 
 	// rule is the line between the list of the sessions and the detail of the selected one.
 	// It runs down the whole body of the board, in a column of its own between them.
@@ -109,12 +109,16 @@ func (m model) litStyle(g group) lipgloss.Style {
 // the name of what is selected, it has the first and the last of those lines alone.
 func (m model) footer(name string) string {
 	if m.finding {
-		asked := bold.Render("search: "+m.query) + "_" + keyGap
+		// The end of a long query stays in view, which is where typing goes on, with room after it
+		// to say that nothing matches.
+		const asks = "search: "
+		query := endOf(m.query, max(1, m.width-len(asks+"_"+keyGap+noMatch)))
+		asked := bold.Render(asks+query) + "_" + keyGap
 		var found string
 		if strings.TrimSpace(m.query) == "" {
 			found = findPrompts[m.view]
 		} else if m.selected() == nil {
-			found = "no match"
+			found = m.unmatched()
 		} else {
 			found = m.withClosedNote(name, m.width-lipgloss.Width(asked))
 		}
@@ -130,8 +134,10 @@ func (m model) footer(name string) string {
 		if m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   %s (%s)", m.filterInWords(), stateKey)
 		}
-		if m.cloud != "" {
-			note += keyGap + m.cloud
+		for _, lasting := range []string{m.cloud, m.unanswered()} {
+			if lasting != "" {
+				note += keyGap + lasting
+			}
 		}
 		room := max(0, m.width-lipgloss.Width(note))
 		name = ansi.Truncate(m.withClosedNote(name+dim.Render(m.selectedIn()), room), room, cutMark)
@@ -410,6 +416,25 @@ func rankThatFits(keys []shortcut, width int) int {
 // cutMark ends a line of the footer that the terminal is too narrow for.
 const cutMark = "..."
 
+// endOf returns a text that the user types as it fits in so many columns: all of it, or its end
+// after cutMark.
+func endOf(typed string, room int) string {
+	over := ansi.StringWidth(typed) - room
+	if over <= 0 {
+		return typed
+	}
+	cut := cutMark
+	if room <= len(cut) {
+		cut = ""
+	}
+	// A wide character that is half over the edge is not cut, and goes with the next column.
+	end := ansi.TruncateLeft(typed, over+len(cut), cut)
+	if ansi.StringWidth(end) > room {
+		end = ansi.TruncateLeft(typed, over+len(cut)+1, cut)
+	}
+	return end
+}
+
 func (m model) clip(text string) string {
 	lines := strings.Split(text, "\n")
 	for i := range lines {
@@ -427,7 +452,7 @@ const quietFooter = 2
 // those over it, but for a footer beside the detail that has nothing else to say.
 func (m model) footerHeight() int {
 	lines := len(m.footerLines())
-	if lines == 0 && !m.finding && m.cloud == "" && m.view == sessionsView && m.detailWidth() > 0 {
+	if lines == 0 && !m.finding && m.cloud == "" && m.unanswered() == "" && m.view == sessionsView && m.detailWidth() > 0 {
 		return quietFooter
 	}
 	return 3 + max(1, lines)

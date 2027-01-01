@@ -9,7 +9,8 @@ import (
 )
 
 // A click on the key under the name of the provider that is up goes to the next one, as the key does.
-// Another provider that warns has its name there, and that takes no click.
+// Another provider that warns has its name there, and a click on that goes to it, however many others
+// come before it.
 func TestAClickOnTheNextProvider(t *testing.T) {
 	at := func(m model, text string) (x, y int) {
 		t.Helper()
@@ -35,7 +36,10 @@ func TestAClickOnTheNextProvider(t *testing.T) {
 		}
 		m = tell(m, weekOf("Week", 99), weekOf("Week", 30))
 		x, y = at(m, warnMark+"Claude")
-		if on := clickedAt(m, x, y); on.provider().Name != "Codex" {
+		if on := clickedAt(m, x-3, y); on.provider().Name != "Codex" {
+			t.Errorf("view %d: a click before the provider that warns goes to %s", v, on.provider().Name)
+		}
+		if on := clickedAt(m, x, y); on.provider().Name != "Claude" || on.shown != "Claude" {
 			t.Errorf("view %d: a click on the provider that warns goes to %s", v, on.provider().Name)
 		}
 		// A terminal that is too low for a header has nothing there to click.
@@ -44,6 +48,15 @@ func TestAClickOnTheNextProvider(t *testing.T) {
 			if on := clickedAt(low, x, 0); on.provider().Name != "Codex" {
 				t.Errorf("view %d, %d rows: a click goes to %s", v, height, on.provider().Name)
 			}
+		}
+	}
+	// With Amp up, Grok warns and so does Claude: the name is Grok's, with a count after it, and Codex
+	// is between the two in the order of usageKey.
+	m := providersBoard(t, "Amp Claude Codex Grok", weekOf("Week", 20), weekOf("Week", 45), weekOf("Week", 30), weekOf("Week", 99))
+	for _, text := range []string{warnMark + "Grok", moreProviders(1)} {
+		x, y := at(m, text)
+		if on := clickedAt(m, x, y); on.provider().Name != "Grok" {
+			t.Errorf("a click on %q goes to %s:\n%s", text, on.provider().Name, ansi.Strip(m.header()))
 		}
 	}
 }

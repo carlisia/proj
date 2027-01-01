@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -29,6 +30,35 @@ func TestFailedLookKeepsSessions(t *testing.T) {
 	if m.failed || m.message != "" {
 		t.Errorf("%q still shows after the next look succeeded", m.message)
 	}
+}
+
+// A look that has had no answer for half a minute has a line in the footer, after what is selected,
+// with how long it is. The line goes when the look answers.
+func TestTheFooterSaysThatALookDoesNotAnswer(t *testing.T) {
+	atOneMoment(t, func(t *testing.T) {
+		board, _ := listBoard(t)
+		board = update(board, tea.WindowSizeMsg{Width: 160, Height: 40})
+		for what, look := range map[string]struct{ starts, answers tea.Msg }{
+			"projects": {loadProjectsMsg{}, projectsMsg{projects: board.all, edits: board.edits}},
+			"sessions": {loadSessionsMsg{}, listLook()},
+		} {
+			m := update(board, look.starts)
+			time.Sleep(29 * time.Second)
+			if said := footerSays(m); said != nil {
+				t.Errorf("%s: after 29s the footer says %q", what, said)
+			}
+			for _, waited := range []string{"30s", "1m"} {
+				time.Sleep(time.Second)
+				if said := footerSays(m); len(said) != 1 || !strings.HasSuffix(said[0], "   "+what+" not read for "+waited) || !strings.HasPrefix(said[0], m.name(*m.selected())) {
+					t.Errorf("%s: the footer says %q, want that it was not read for %s", what, said, waited)
+				}
+				time.Sleep(29 * time.Second)
+			}
+			if said := footerSays(update(m, look.answers)); said != nil {
+				t.Errorf("%s: after the answer the footer says %q", what, said)
+			}
+		}
+	})
 }
 
 func TestRecoveredLookKeepsOtherErrors(t *testing.T) {

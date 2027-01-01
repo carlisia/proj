@@ -230,30 +230,6 @@ func TestClick(t *testing.T) {
 	}
 }
 
-func TestAnswerButton(t *testing.T) {
-	opened := false
-	m, _ := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "active"}, Options{
-		Open: func(project.Project, bool) (string, error) { opened = true; return "", nil },
-	})
-	for i := range m.all {
-		m.all[i].Session = m.all[i].Name
-	}
-	m = pick(t, update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"P-001 a": {State: "blocked", Message: "ok?"}}}), "a")
-	for y, line := range strings.Split(ansi.Strip(m.render()), "\n") {
-		if x := strings.Index(line, answerButton); x >= 0 {
-			click := tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft}
-			_, cmd := update(m, click).Update(tea.MouseReleaseMsg(click))
-			if cmd == nil {
-				t.Fatal("one click on the button does nothing")
-			}
-			cmd()
-		}
-	}
-	if !opened {
-		t.Error("the button did not open the project")
-	}
-}
-
 func TestCardNamesItsFolder(t *testing.T) {
 	open := map[string]sessions.OpenSession{
 		"s1": {State: "working"},

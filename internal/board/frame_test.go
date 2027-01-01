@@ -1421,7 +1421,7 @@ func TestNothingNeedsYouIsTakenDown(t *testing.T) {
 	if got := update(failed, asks); got.message != "" {
 		t.Errorf("once a session asks after an error the board says %q", got.message)
 	}
-	if got := update(update(m, notifiedMsg{err: errors.New("no notice")}), asks); got.message != "no notice" || got.covered != "" {
+	if got := update(update(m, notifiedMsg{name: "B1", err: errors.New("no notice")}), asks); got.message != "no alert for B1: no notice (not tried again)" || got.covered != "" {
 		t.Errorf("under another error the board keeps %q", got.covered)
 	}
 }

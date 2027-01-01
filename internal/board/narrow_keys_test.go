@@ -20,6 +20,20 @@ func TestTheListSaysThatOnlyProjectsMove(t *testing.T) {
 	}
 }
 
+// inactiveKey says in the list why it does nothing there, in a workspace where it makes a project
+// inactive. In one without categories it does nothing on the projects either, and says nothing.
+func TestTheListSaysThatOnlyProjectsBecomeInactive(t *testing.T) {
+	m, _ := listBoard(t)
+	if on := press(m, inactiveKey); on.message != "" {
+		t.Errorf("without categories the board says %q", on.message)
+	}
+	m.categories = []string{"", "work"}
+	const want = "only projects become inactive, on their own view; p shows it"
+	if on := press(m, inactiveKey); saysNow(on) != want || on.input() != viewInput || chosenTab(on) != "B1" {
+		t.Errorf("the board says %q, with %s selected", saysNow(on), chosenTab(on))
+	}
+}
+
 // The keys of the detail say where that is on a board that is too narrow for it.
 func TestTheKeysOfTheDetailOnANarrowBoard(t *testing.T) {
 	const needs = "in the detail, which needs 120 columns"

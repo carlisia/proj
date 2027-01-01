@@ -215,6 +215,11 @@ func (m *model) listKey(key string) bool {
 			break
 		}
 		m.report("only projects move, on their own view; "+viewKey+" shows it", nil)
+	case inactiveKey:
+		if len(m.categories) == 0 {
+			return false // the key does nothing on the projects of such a workspace either
+		}
+		m.report("only projects become inactive, on their own view; "+viewKey+" shows it", nil)
 	default:
 		return false
 	}

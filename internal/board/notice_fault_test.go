@@ -117,6 +117,30 @@ func TestAFailedNoticeOutlastsALookThatMissesIt(t *testing.T) {
 	}
 }
 
+// The footer says for which session the command of a notice failed and when it runs again, and after
+// the last try that it does not.
+func TestTheFooterSaysWhichAlertFailed(t *testing.T) {
+	const why = "no alert for P-001 a: exit status 3: the sink is down"
+	at := time.Now().Add(-time.Hour)
+	b := newNoticeBoard(t, Options{})
+	b.look(only("working", at.Add(-time.Minute)))
+	b.fails = errors.New("notify: exit status 3: the sink is down")
+	for try, want := range []string{"next try in 10s", "next try in 20s", "next try in 40s", "next try in 1m", "next try in 2m", "next try in 5m", "next try in 10m", "not tried again"} {
+		for _, again := range b.m.retries {
+			again.due = time.Time{}
+		}
+		if b.look(only("blocked", at)); b.m.message != why+" ("+want+")" || !b.m.failed {
+			t.Errorf("after try %d the footer says %q, want %q", try+1, b.m.message, why+" ("+want+")")
+		}
+	}
+	for _, again := range b.m.retries {
+		again.due = time.Time{}
+	}
+	if b.look(only("blocked", at)); b.given != notifyTries {
+		t.Errorf("the command ran %d times, want %d", b.given, notifyTries)
+	}
+}
+
 // The command of a notice can answer after the session needs the user for something else. That
 // answer does not stand for the next notice, which is given again when it fails.
 func TestALateAnswerIsOfItsOwnNotice(t *testing.T) {
