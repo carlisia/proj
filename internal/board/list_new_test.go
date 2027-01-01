@@ -215,7 +215,8 @@ func TestAProjectThatIsNotMade(t *testing.T) {
 	}
 }
 
-// A session that ends, or that gets a project, while the question is up makes none.
+// A session that ends, that gives way to another in its tab, or that gets a project, while the question
+// is up makes none, and the footer says which of these it was.
 func TestTheSessionChangesDuringTheQuestion(t *testing.T) {
 	m, made := newProjects(t, nil)
 	m = press(onTab(t, m, "A1"), newKey)
@@ -223,11 +224,23 @@ func TestTheSessionChangesDuringTheQuestion(t *testing.T) {
 	delete(closed.sessions, "s5")
 	linked := m
 	linked.place(append(slices.Clone(m.all), project.Project{Name: "P-060 Taxes", Dir: "/w/P-060 Taxes", Session: "s5", Status: project.Active}))
-	for name, on := range map[string]model{"closed": update(m, closed), "linked": linked} {
+	// Claude Code starts another session in the tab, as after /clear.
+	other := listLook()
+	other.sessions["s9"] = other.sessions["s5"]
+	delete(other.sessions, "s5")
+	for name, tt := range map[string]struct {
+		on   model
+		says string
+	}{
+		"closed":          {update(m, closed), "tax forms is not in that tab any more, so nothing was made"},
+		"another session": {update(m, other), "tax forms is not in that tab any more, so nothing was made"},
+		"linked":          {linked, "this session belongs to P-060 Taxes now, so nothing was made"},
+	} {
+		on := tt.on
 		if !strings.HasPrefix(saidBelow(on), "new project: tax forms_") {
 			t.Errorf("%s: the question is gone: %q", name, saidBelow(on))
 		}
-		if _, on = enter(on); len(*made) != 0 || on.naming.key != "" || !strings.Contains(saidBelow(on), "nothing was made") {
+		if _, on = enter(on); len(*made) != 0 || on.naming.key != "" || !strings.HasPrefix(saidBelow(on), tt.says) {
 			t.Errorf("%s: made %d, and the footer has %q", name, len(*made), saidBelow(on))
 		}
 	}

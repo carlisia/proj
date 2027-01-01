@@ -183,7 +183,7 @@ func (m model) footerLines() []string {
 		return asked
 	}
 	if m.aimed.key != "" {
-		return wrapWhole(m.aimed.missed(), max(1, m.width), m.mostLines())
+		return wrapWhole(m.missed(m.aimed), max(1, m.width), m.mostLines())
 	}
 	rows := m.messageRows()
 	d := detailDrawing{lines: make([]string, len(rows)), over: rows, buttons: -1}

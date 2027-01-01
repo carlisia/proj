@@ -288,7 +288,7 @@ func (m *model) aim(after string) {
 		m.report("", refused)
 		return
 	}
-	m.aimed.key, m.aimed.to = key(*p), to[(slices.Index(to, after)+1)%len(to)]
+	m.aimed = aim{key: key(*p), name: text.Shown(p.FullName()), to: to[(slices.Index(to, after)+1)%len(to)]}
 }
 
 // aimInactive asks the user whether to make the selected project inactive, or says why the
@@ -302,7 +302,7 @@ func (m *model) aimInactive() {
 		m.report("", unmoved(*p, err))
 		return
 	}
-	m.aimed.key = key(*p)
+	m.aimed = aim{key: key(*p), name: text.Shown(p.FullName())}
 }
 
 // asking returns the lines that ask the user about aimed. It is nil while nothing is asked,
@@ -400,21 +400,31 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 // It is zero for no question.
 type aim struct {
 	key   string // of the project
+	name  string // what the project goes by with its category, for a move or a fresh start
 	to    string // the category, empty to make the project inactive
 	fresh bool   // whether it is a fresh start, and no move
 
 	tab *closing // what is asked about the tab of its session, or nil for one of the others
 }
 
-// missed says why nothing comes of the question: what it is about is not what is selected any more.
-func (a aim) missed() string {
+// missed says why nothing comes of a question: what it is about has gone from the board, or is not
+// what is selected any more.
+func (m model) missed(a aim) string {
+	what, did := "card", "moved"
 	switch {
 	case a.tab != nil:
-		return "another session is selected now, so nothing was closed"
+		there := func(s session) bool { return s.pane == a.tab.was.pane && s.claude == a.tab.was.claude }
+		if !slices.ContainsFunc(m.sessions, there) {
+			return a.tab.name + " is not in that tab any more, so nothing was closed"
+		}
+		what, did = "session", "closed"
 	case a.fresh:
-		return "another project is selected now, so nothing was started"
+		what, did = "project", "started"
 	}
-	return "another card is selected now, so nothing was moved"
+	if a.tab == nil && !slices.ContainsFunc(m.all, func(p project.Project) bool { return key(p) == a.key }) {
+		return a.name + " is not there any more, so nothing was " + did
+	}
+	return "another " + what + " is selected now, so nothing was " + did
 }
 
 // startAsked starts a project fresh once the user has said yes, as long as it is still the one
@@ -422,7 +432,7 @@ func (a aim) missed() string {
 func (m model) startAsked(aimed aim) (model, tea.Cmd) {
 	p := m.starts()
 	if p == nil || key(*p) != aimed.key {
-		m.report(aimed.missed(), nil)
+		m.report(m.missed(aimed), nil)
 		return m, nil
 	}
 	return m.start(*p, true)
@@ -442,7 +452,7 @@ func unmoved(p project.Project, err error) error {
 func (m *model) moveTo(aimed aim) {
 	p := m.card()
 	if p == nil || key(*p) != aimed.key {
-		m.report(aimed.missed(), nil)
+		m.report(m.missed(aimed), nil)
 		return
 	}
 	was := *p

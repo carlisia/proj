@@ -67,12 +67,16 @@ func (m model) group(card int) (from, to int) {
 // the same project, following it when its status changed. With all categories shown, each
 // column has the cards of one after those of another, in the order of the header.
 func (m *model) place(projects []project.Project) {
-	// A project whose folder was renamed stays selected, in either view.
+	// A project whose folder was renamed stays selected, in either view. A name that differs in its
+	// letter case alone still leads to the folder, so the folder is looked for among the new ones.
 	for _, selected := range []*string{&m.picked, &m.chosen} {
 		is := func(p project.Project) bool { return key(p) == *selected }
 		if i := slices.IndexFunc(m.all, is); i >= 0 && !slices.ContainsFunc(projects, is) {
-			if now, ok := m.all[i].Renamed(); ok {
+			was := m.all[i]
+			if now, ok := was.Renamed(); ok {
 				*selected = key(now)
+			} else if j := slices.IndexFunc(projects, func(p project.Project) bool { return was.Dir != "" && project.Same(was.Dir, p.Dir) }); j >= 0 {
+				*selected = key(projects[j])
 			}
 		}
 	}
@@ -179,13 +183,10 @@ func (m *model) place(projects []project.Project) {
 }
 
 // followPane keeps the selection on the pane of the selected row, which is at a place in the list,
-// when the session there goes by another key now: one that Claude Code just gave its ID, or that a
-// project was linked to.
+// when the session there goes by another key now: one that Claude Code just gave its ID, that a
+// project was linked to, or that another session took its key from.
 func (m *model) followPane(at int) {
 	if at >= len(m.rows) || key(m.rows[at].target) != m.chosen || m.rows[at].pane == "" {
-		return
-	}
-	if _, isOpen := m.sessionAt(m.chosen); isOpen {
 		return
 	}
 	pane := m.rows[at].pane

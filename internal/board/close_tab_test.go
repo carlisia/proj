@@ -727,11 +727,11 @@ func TestNoQuestionForASessionThatIsStopped(t *testing.T) {
 	}
 }
 
-// Another session takes the project of a tab while its question is up. The card resumes that one from
-// then on, so what the board says after closing the tab has the command for the session that was in it.
+// Another session takes the project of a tab while its question is up. The question was about the tab
+// of that project, so it goes, and its key closes nothing.
 func TestCloseAfterAnotherSessionTookTheProject(t *testing.T) {
 	m, r := closeBoard(t)
-	r.fresh, r.resume = true, "claude --resume s2"
+	r.fresh = true
 	m = press(onTab(t, m, "A1"), closeKey)
 	linked := slices.Clone(m.all)
 	for i := range linked {
@@ -739,12 +739,11 @@ func TestCloseAfterAnotherSessionTookTheProject(t *testing.T) {
 			linked[i].Session = "s3"
 		}
 	}
-	next, cmd := update(m, projectsMsg{projects: linked, edits: m.edits}).press(openKey)
-	if cmd == nil {
-		t.Fatalf("the tab does not close, and the board says %q", next.message)
+	m = update(m, projectsMsg{projects: linked, edits: m.edits})
+	if asks := m.asking(); len(asks) > 0 {
+		t.Errorf("the board still asks %q", asks)
 	}
-	next = update(next, cmd())
-	if !slices.Equal(r.closed, []string{"a1"}) || !strings.HasSuffix(next.message, "to resume its session:\n"+r.resume) {
-		t.Errorf("closed %v, and the board says %q", r.closed, next.message)
+	if next, cmd := m.press(openKey); cmd != nil || len(r.closed) > 0 || chosenTab(next) != "A1" {
+		t.Errorf("closed %v with %s selected, and the board says %q", r.closed, chosenTab(next), next.message)
 	}
 }

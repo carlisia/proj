@@ -108,7 +108,7 @@ func TestQuittingWaitsForAProjectThatIsMade(t *testing.T) {
 			Create:   func(New) (project.Project, string, error) { return answer.p, answer.said, answer.err },
 		})
 		m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s9": {Label: "loose", State: "idle"}}})
-		m.naming = naming{key: key(m.sessions[0].target), from: "loose", title: "x"}
+		m.naming = naming{key: key(m.sessions[0].target), claude: m.sessions[0].claude, from: "loose", title: "x"}
 		m, create := m.nameKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 		if create == nil {
 			t.Fatal("enter makes nothing")

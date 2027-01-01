@@ -1032,6 +1032,16 @@ func TestTheSelectionStaysOnItsPane(t *testing.T) {
 	if got := update(m, projectsMsg{projects: linked, edits: m.edits}); chosenTab(got) != "A1" || got.selected().Name != "P-003 Bike" {
 		t.Errorf("with a project %s is selected", chosenTab(got))
 	}
+	m = onTab(t, m, "A2") // P-002 Bread, which the session in A1 takes
+	taken := slices.Clone(m.all)
+	for i := range taken {
+		if taken[i].Name == "P-002 Bread" {
+			taken[i].Session = "s5"
+		}
+	}
+	if got := update(m, projectsMsg{projects: taken, edits: m.edits}); chosenTab(got) != "A2" {
+		t.Errorf("once another session took the project %s is selected", chosenTab(got))
+	}
 }
 
 // What a session says changes while the user looks at what a search found. The selected row or card

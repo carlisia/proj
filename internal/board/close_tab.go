@@ -354,7 +354,7 @@ func (c closing) gainsText(unsent func(sessions.OpenSession) (string, error)) st
 func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 	asked := aimed.tab
 	if p := m.selected(); p == nil || key(*p) != aimed.key {
-		m.report(aimed.missed(), nil)
+		m.report(m.missed(aimed), nil)
 		return m, nil
 	}
 	was, tab := asked.was, &tabClosing{name: asked.name, what: asked.was.place()}
@@ -364,11 +364,6 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 		m.report(asked.name+" saves a checkpoint, and then its "+tab.what+" closes; "+closeKey+" calls that off", nil)
 	} else {
 		m.report("closing the "+tab.what+" of "+asked.name+"...", nil)
-		// Another session can have taken the project while the question was up, and its card resumes
-		// that one.
-		if i := slices.IndexFunc(m.sessions, func(s session) bool { return s.pane == was.pane }); i >= 0 {
-			was.project = m.sessions[i].project
-		}
 	}
 	m.closings = maps.Clone(m.closings)
 	if m.closings == nil {

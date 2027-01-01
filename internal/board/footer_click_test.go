@@ -99,10 +99,16 @@ func TestAQuestionGoesWithItsKeys(t *testing.T) {
 			}
 		}
 		m = update(m, m.loadSessions()())
-		check(t, m, "another session is selected now, so nothing was closed", "close the tab   ")
+		check(t, m, "P-001 Garden shed is not in that tab any more, so nothing was closed", "close the tab   ")
 		if m = pressed(t, m, openKey); len(r.closed) != 0 || m.input() != viewInput {
 			t.Errorf("enter closed %q", r.closed)
 		}
+	})
+	t.Run("another session is selected", func(t *testing.T) {
+		m, _ := closeBoard(t)
+		m = pressed(t, onTab(t, m, "B1"), closeKey)
+		m.choose(m.row() + 1)
+		check(t, m, "another session is selected now, so nothing was closed", "close the tab   ")
 	})
 	t.Run("the card has gone", func(t *testing.T) {
 		m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
@@ -110,7 +116,21 @@ func TestAQuestionGoesWithItsKeys(t *testing.T) {
 		if err := os.RemoveAll(filepath.Join(root, "personal", m.card().Name)); err != nil {
 			t.Fatal(err)
 		}
-		check(t, reload(m), "another card is selected now, so nothing was moved", "make it inactive")
+		check(t, reload(m), "personal/P-002 b is not there any more, so nothing was moved", "make it inactive")
+	})
+	t.Run("the project to start fresh has gone", func(t *testing.T) {
+		m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
+		m = press(m, freshKey)
+		if err := os.RemoveAll(filepath.Join(root, "personal", m.card().Name)); err != nil {
+			t.Fatal(err)
+		}
+		check(t, reload(m), "personal/P-002 b is not there any more, so nothing was started", "start fresh")
+	})
+	t.Run("another card is selected", func(t *testing.T) {
+		m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
+		m = press(m, inactiveKey)
+		m.selectCard(m.index() + 1)
+		check(t, m, "another card is selected now, so nothing was moved", "make it inactive")
 	})
 }
 

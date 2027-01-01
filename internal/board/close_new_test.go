@@ -375,3 +375,46 @@ func TestTheCloseQuestionKeepsToItsTab(t *testing.T) {
 		t.Errorf("open are %q", open)
 	}
 }
+
+// The second tab of a session goes by another key once the first one closes or is cleared. A title
+// that was asked for in it still makes the project of that session. Where another session is in the
+// pane by then, nothing is made for it.
+func TestANewProjectForATabWhoseKeyChanged(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(*rexTabs)
+		makes  bool
+	}{
+		"the first tab closes": {func(r *rexTabs) {
+			s := r.open["b3"]
+			delete(r.open, "b3")
+			r.open["s3"] = s
+		}, true},
+		"the first tab is cleared": {func(r *rexTabs) {
+			first, s := r.open["s3"], r.open["b3"]
+			first.Claude = "s9"
+			delete(r.open, "b3")
+			r.open["s3"], r.open["s9"] = s, first
+		}, true},
+		"another session is in the pane": {func(r *rexTabs) {
+			first, s := r.open["s3"], r.open["b3"]
+			first.Claude, s.Claude = "s9", "s9"
+			delete(r.open, "s3")
+			r.open["s9"], r.open["b3"] = first, s
+		}, false},
+	} {
+		m, r, made := closeNewBoard(t, nil)
+		m = press(onTab(t, m, "C2"), newKey)
+		if m.input() != namingInput {
+			t.Fatalf("%s: the board asks for no title: %q", name, m.message)
+		}
+		tt.change(r)
+		m = update(m, m.loadSessions()())
+		next, create := m.create()
+		if create != nil {
+			next = update(next, create())
+		}
+		if linked := len(*made) == 1 && (*made)[0].Session == "s3"; linked != tt.makes || !tt.makes && len(*made) > 0 {
+			t.Errorf("%s: made %+v, and the board says %q", name, *made, next.message)
+		}
+	}
+}

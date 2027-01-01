@@ -820,6 +820,9 @@ func (m *model) clickViews(x int) bool {
 			m.goToGroup(c.group)
 			return true
 		}
+		if c.count == 0 {
+			return true // no card has it, so place would put another filter on in its place
+		}
 		if from == sessionsView && len(m.stops()) > 1 && !m.showsAll() {
 			picked := m.picked
 			m.showCategory(project.All)
@@ -1109,7 +1112,7 @@ func (m model) open(fresh bool) (model, tea.Cmd) {
 		}
 	}
 	if fresh && p.Session != "" && p.Checkpoint == "" {
-		m.aimed = aim{key: key(*p), fresh: true}
+		m.aimed = aim{key: key(*p), name: text.Shown(p.FullName()), fresh: true}
 		return m, nil
 	}
 	return m.start(*p, fresh)

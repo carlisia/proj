@@ -494,6 +494,39 @@ func TestSelectionFollowsARenamedFolder(t *testing.T) {
 	}
 }
 
+// A folder whose name changes in its letter case alone is still found by the name it had, where the
+// disk takes no notice of the case. The selection follows it all the same, and so does the category
+// that is up, so the next key is for the project that was selected.
+func TestSelectionFollowsAChangeOfLetterCase(t *testing.T) {
+	for name, rename := range map[string][2]string{
+		"the project":  {"work/P-002 two b", "work/P-002 Two b"},
+		"its category": {"work", "Work"},
+	} {
+		m, root := filedBoard(t, Options{}, "home/P-001 one a", "work/P-001 first d", "work/P-002 two b", "work/P-003 three c")
+		m.goToCategory("work")
+		for range 3 {
+			if m.selected().Name == "P-002 two b" {
+				break
+			}
+			m = press(m, "j")
+		}
+		if m.selected().Name != "P-002 two b" {
+			t.Fatalf("%s: selected %s", name, m.selected().Name)
+		}
+		if err := os.Rename(filepath.Join(root, rename[0]), filepath.Join(root, rename[1])); err != nil {
+			t.Fatal(err)
+		}
+		m = press(reload(m), moveRightKey)
+		want := filepath.Join(root, rename[1])
+		if name == "its category" {
+			want = filepath.Join(want, "P-002 two b")
+		}
+		if p, err := project.Load(want); err != nil || p.Status != project.Waiting || !strings.HasSuffix(m.selected().Name, "wo b") {
+			t.Errorf("%s: %s is selected in %q, and its status is %q, %v; the board says %q", name, m.selected().Name, m.category, p.Status, err, m.message)
+		}
+	}
+}
+
 func TestComingBackAfterAMoveSelectsTheNextCard(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{
 		"P-005 e": "", "P-004 d": "", "P-003 c": "", "P-002 b": "", "P-001 a": "backlog",

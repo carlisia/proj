@@ -26,6 +26,8 @@ type New struct {
 // while nothing is asked. While it is up, every key goes into it.
 type naming struct {
 	key     string // of the session of no project that it is about, empty for no question
+	pane    string // that the session is in
+	claude  string // the Claude Code session, by its ID
 	from    string // what that session goes by
 	title   string
 	to      string // the category, or "" in a workspace without any
@@ -56,7 +58,7 @@ func (m *model) ask() {
 		m.held.key = ""
 		// A folder's name has no slash.
 		title := strings.TrimSpace(text.Shown(strings.ReplaceAll(s.name, "/", "-")))
-		m.naming = naming{key: key(s.target), from: s.name, title: title}
+		m.naming = naming{key: key(s.target), pane: s.pane, claude: s.claude, from: s.name, title: title}
 		if to := m.newIn(); len(to) > 0 {
 			m.naming.to = to[0]
 			if m.category != "" && !m.showsAll() {
@@ -109,13 +111,20 @@ func (m model) nameKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 }
 
 // create makes the project that the user named, as long as its session is still open and still of no
-// project.
+// project. A second tab of a session goes by another key once the first one closes or is cleared, so
+// the pane finds the session too. What is there must be the Claude Code session that was asked about.
 func (m model) create() (model, tea.Cmd) {
 	asked := m.naming
-	s, isOpen := m.sessionAt(asked.key)
+	at := slices.IndexFunc(m.sessions, func(s session) bool {
+		return s.claude == asked.claude && (s.pane == asked.pane || key(s.target) == asked.key)
+	})
+	var s session
+	if at >= 0 {
+		s = m.sessions[at]
+	}
 	switch {
-	case !isOpen:
-		return m.named(asked.from+" is closed or belongs to a project now, so nothing was made", nil)
+	case at < 0:
+		return m.named(asked.from+" is not in that tab any more, so nothing was made", nil)
 	case !isNoProject(s.project):
 		return m.named("this session belongs to "+text.Shown(s.project.FullName())+" now, so nothing was made", nil)
 	case strings.TrimSpace(asked.title) == "":
