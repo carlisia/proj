@@ -1,0 +1,51 @@
+name: version
+
+# Fails a pull request that closes an issue planned for another version than the next one, which is
+# the lowest version with an open milestone. An issue with no milestone can go into any version.
+
+# With "pull_request", someone's first one would wait for an approval before they see the answer.
+# This trigger has the repository's own token, so the job only reads, and never checks out or runs
+# anything from the pull request.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          next=$(gh api --paginate "repos/$REPO/milestones?state=open" --jq '.[].title' |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | head -n 1)
+          if [ -z "$next" ]; then
+            echo "No version has an open milestone, so there is nothing to compare with."
+            exit 0
+          fi
+          sleep 10 # GitHub links the issues a moment after the pull request is opened.
+          # shellcheck disable=SC2016 # The names with a $ are GraphQL's.
+          planned=$(gh api graphql -F pr="$PR" -f owner="${REPO%/*}" -f name="${REPO#*/}" -f query='
+            query($owner: String!, $name: String!, $pr: Int!) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $pr) {
+                  closingIssuesReferences(first: 50) { nodes { number milestone { title } } }
+                }
+              }
+            }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[]
+              | select(.milestone) | "\(.number) \(.milestone.title)"')
+          later=0
+          while read -r issue version; do
+            if [ -n "$issue" ] && [ "$version" != "$next" ]; then
+              echo "::error title=Planned for another version::#$issue is planned for $version, and the next version is $next. Nothing is wrong with your change: it can stay open until $version is next."
+              later=1
+            fi
+          done <<< "$planned"
+          [ "$later" = 0 ] && echo "Everything this closes can go into $next."
+          exit "$later"

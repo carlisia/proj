@@ -26,6 +26,8 @@ The two documents are written from the notes once the changes are put together, 
    git push origin v0.2.0
    ```
 
+8. Once the release is out, close its milestone on GitHub. The `version` workflow takes the lowest version with an open milestone for the next one.
+
 The `release` workflow runs the checks and the vulnerability scan on the tag, then [GoReleaser](https://goreleaser.com) builds rex-proj for macOS (amd64 and arm64) and publishes a GitHub release with the archives, their checksums, and that section of the changelog. If a check or the scan fails, or the version has no section, nothing is published.
 
 The release is a draft while its files go up, and is published last, so `proj update` and the download links lead to the release before it until the new one is whole. A job that stops halfway leaves a draft, which nobody sees: run the job again, and delete the draft.
@@ -40,6 +42,7 @@ Never make the release on GitHub by hand, with "Draft a new release" or `gh rele
 - **Licenses:** each archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt`, which `scripts/notices.sh` writes from the modules in the build. A module without a license file stops the release.
 - **The checks:** they fail when `go mod tidy` would change `go.mod` or `go.sum`: run `go mod tidy` and commit what it writes. They also build the board of the page, and fail when the code no longer fits it.
 - **The page:** the `site` workflow builds its board from the code on each push to `main` that changes either, and publishes it. The copy in `site/board/` is for a look at the page on your own machine: `site/play/build.sh` renews it. The pictures of the board are taken by hand, with `site/play/shots.mjs`.
+- **Pull requests for another version:** the `version` workflow fails a pull request that closes an issue planned for another version than the next one. To take it anyway, move the issue to the next version's milestone and run the job again.
 - **GoReleaser:** the `check` and `release` workflows name the same exact version, so a release is built by what the checks ran. Raise it in both at once, after `goreleaser check` and a build of the archives with that version.
 - **Dependencies with a known hole:** the `vulnerabilities` workflow looks for one with `govulncheck` every Monday, whenever you start it by hand, and before every release, which it holds back; it fails when rex-proj calls code that has one. It changes nothing: raise the dependency, or the Go version in `go.mod`, by hand.
 - **Mistakes in our own code:** the `codeql` workflow looks for security mistakes on every push to `main`, in every pull request and every Monday. What it finds is under Security > Code scanning on GitHub, for maintainers alone. The workflow fails until each one is fixed or dismissed there, and holds no release back. It reads the Go code on macOS, since a scan on Linux passes without the files that build only there. Leave GitHub's own default setup of CodeQL off: the two cannot run together.
