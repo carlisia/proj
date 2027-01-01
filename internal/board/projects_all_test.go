@@ -79,10 +79,10 @@ func TestAllHasTheColumnsOfEveryCategory(t *testing.T) {
 	}
 	statuses["personal/P-030 one"] = "done"
 	m, _ := allBoard(t, Options{}, statuses, "empty")
-	if got, want := categoryLine(m)+"  ", roomy("All 35  career 16  empty 0  personal 2  research 17"); got != want {
+	if got, want := categoryLine(m)+"  ", roomy("All 55  career 26  empty 0  personal 2  research 27"); got != want {
 		t.Errorf("the header has %q, want %q", got, want)
 	}
-	if m.count(everything) != 35 {
+	if m.count(everything) != 55 {
 		t.Errorf("the filter counts %d", m.count(everything))
 	}
 	each := make([][]string, len(columns))
@@ -106,36 +106,36 @@ func TestAllHasTheColumnsOfEveryCategory(t *testing.T) {
 	}
 }
 
-// The Done column has the ten that were done last of all categories, each under its own.
-func TestAllHasTheLastTenThatWereDone(t *testing.T) {
+// The Done column has the twenty that were done last of all categories, each under its own.
+func TestAllHasTheLastTwentyThatWereDone(t *testing.T) {
 	statuses := map[string]string{}
 	name := func(i int) string { return fmt.Sprintf("%s/P-%03d x", []string{"career", "research"}[i%2], i) }
-	for i := 1; i <= 24; i++ {
+	for i := 1; i <= 44; i++ {
 		statuses[name(i)] = "done"
 	}
 	m, root := allBoard(t, Options{}, statuses)
-	for i := 1; i <= 24; i++ {
-		// The even ones are of career. Its last one was done after twelve of research.
+	for i := 1; i <= 44; i++ {
+		// The even ones are of career. Its last one was done after all of research.
 		day := i
-		if i%2 == 0 && i < 24 {
-			day = i - 20
+		if i%2 == 0 && i < 44 {
+			day = i - 40
 		}
 		finished := time.Date(2026, 3, day, 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
 		note(t, root, name(i), "status: done\nfinished: "+finished+"\n", time.Now())
 	}
 	m = update(m, m.loadProjects()())
-	want := []string{name(24)}
-	for i := 23; i > 5; i -= 2 {
+	want := []string{name(44)}
+	for i := 43; i > 5; i -= 2 {
 		want = append(want, name(i))
 	}
 	if got := fullOrder(m, done); !slices.Equal(got, want) {
 		t.Errorf("done has %q, want %q", got, want)
 	}
-	if got := ansi.Strip(m.heading(done)); got != "DONE 10/24" {
+	if got := ansi.Strip(m.heading(done)); got != "DONE 20/44" {
 		t.Errorf("the heading is %q", got)
 	}
 	m.goToCategory("career")
-	if got := ansi.Strip(m.heading(done)); len(m.cards[done]) != 10 || got != "DONE 10/12" {
+	if got := ansi.Strip(m.heading(done)); len(m.cards[done]) != 20 || got != "DONE 20/22" {
 		t.Errorf("career has %d cards under %q", len(m.cards[done]), got)
 	}
 }

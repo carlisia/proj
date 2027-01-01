@@ -206,7 +206,7 @@ var sorted = map[int]string{active: "by activity", waiting: "by activity", done:
 
 // maxDone is how many cards the Done column has: those of the projects that were done last.
 // Its heading counts them all.
-const maxDone = 10
+const maxDone = 20
 
 // lastDone returns the cards of the projects that were done last, of cards that have the latest
 // first, and counts the others in older. One that is selected or has an open session is a card
