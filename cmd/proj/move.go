@@ -19,8 +19,8 @@ func moveCmd() *cobra.Command {
 		Long: "File a project under another category.\n\n" +
 			"The project takes the next free number there, and its folder is renamed. It\n" +
 			"keeps its title, status, session and checkpoint. PROJECT is what \"proj open\"\n" +
-			"takes. One in no category is not moved: drag its folder into a category, where\n" +
-			"it keeps its number.\n\n" +
+			"takes. One in no category is not moved: put its folder into a category yourself,\n" +
+			"where it keeps its number.\n\n" +
 			"The links to its notes are not rewritten, so a link that spells out the old\n" +
 			"folder breaks. An open session of the project still has the old folder: tell\n" +
 			"it the new one. In Rex the command first says when the session is open, and\n" +

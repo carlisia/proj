@@ -153,14 +153,14 @@ func TestCreateFromTwoBoards(t *testing.T) {
 	}
 }
 
-// The board leaves out an inactive project, so the refusal says where its folder is.
+// The board leaves out an inactive project, so the refusal says how to have it back.
 func TestCreateFromNamesAnInactiveProject(t *testing.T) {
 	w := newWorld(t)
 	root := filepath.Dir(w.p.Dir)
 	if _, err := w.p.Deactivate(); err != nil {
 		t.Fatal(err)
 	}
-	const want = "P-001 x has this session already and is inactive; drag its folder out of x_inActive to have it on the board again"
+	const want = `P-001 x has this session already and is inactive; move its folder out of x_inActive, or use the CLI command "proj activate NAME"`
 	if _, said, err := createFrom(root, board.New{Title: "y", Session: old}); said != "" || err == nil || err.Error() != want {
 		t.Errorf("%q, %v", said, err)
 	}

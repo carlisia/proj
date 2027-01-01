@@ -217,8 +217,20 @@ func TestDeactivate(t *testing.T) {
 		if again, err := now.Deactivate(); err == nil {
 			t.Errorf("%s, again: %+v", dir, again)
 		}
+		back, err := now.Activate()
+		if err != nil || back.Dir != p.Dir || back.Inactive() || back.Category != p.Category || isFolder(now.Dir) {
+			t.Errorf("%s, back: %+v, %v", dir, back, err)
+		}
+		if again, err := back.Activate(); err == nil {
+			t.Errorf("%s, back again: %+v", dir, again)
+		}
 	}
 	// It never goes over another folder, and is about projects alone.
+	if p, err := Load(filepath.Join(root, "work", "x_inActive", "P-001 g")); err != nil {
+		t.Fatal(err)
+	} else if now, err := p.Activate(); err == nil || !isFolder(p.Dir) {
+		t.Errorf("back over another: %+v, %v", now, err)
+	}
 	for _, dir := range []string{"work/P-001 g", "personal/notes"} {
 		p, err := Load(filepath.Join(root, dir))
 		if err != nil {
@@ -352,7 +364,7 @@ func TestMoveToHoldsTheCategoryWhileItPicksANumber(t *testing.T) {
 func TestMoveToRefuses(t *testing.T) {
 	root := filed(t, "P-001 a", "personal/P-001 b", "personal/notes", "work/sub")
 	for _, test := range []struct{ dir, to, want string }{
-		{"P-001 a", "work", "drag its folder"},
+		{"P-001 a", "work", "move its folder"},
 		{"personal/P-001 b", "personal", "personal/P-001 b is in personal already"},
 		{"personal/P-001 b", All, "no category"},
 		{"personal/P-001 b", "none", "no category"},
@@ -371,7 +383,7 @@ func TestMoveToRefuses(t *testing.T) {
 	}
 }
 
-// A project that the user drags into a category is known there, though another one with its
+// A project that the user moves into a category is known there, though another one with its
 // number stays behind.
 func TestRenamedFollowsADraggedProject(t *testing.T) {
 	root := half(t)

@@ -297,7 +297,7 @@ func nextName(root, title string) (string, error) {
 
 // MoveTo files the project under another category, and returns it as it is there: with the next
 // free number of that category, and inactive if it was. A project in no category yet is left
-// for the user to drag into one, which keeps its number.
+// for the user to move into one, which keeps its number.
 func (p Project) MoveTo(category string) (Project, error) {
 	if err := p.CanMoveTo(category); err != nil {
 		return p, err
@@ -331,7 +331,7 @@ func (p Project) CanMoveTo(category string) error {
 	case !p.Numbered():
 		return fmt.Errorf("%s is not a numbered project", p.FullName())
 	case p.Category == "":
-		return fmt.Errorf("%s is in no category yet; drag its folder into one, which keeps its number (in a notes app that updates links, the links to its notes keep working too)", p.FullName())
+		return fmt.Errorf("%s is in no category yet; move its folder into one yourself, which keeps its number (in a notes app that updates links, the links to its notes keep working too)", p.FullName())
 	case isCategory(category) && filepath.Dir(to) == p.root() && gone != nil:
 		return gone
 	case !isCategory(category) || filepath.Dir(to) != p.root() || !isFolder(to):
@@ -380,7 +380,33 @@ func (p Project) CanDeactivate() error {
 	if err := away(filepath.Join(p.sequence(), inactiveDir)); err != nil {
 		return err
 	}
-	// A link with a relative path would lead elsewhere from the inactive folder, one level down.
+	return p.isNoLink()
+}
+
+// Activate moves an inactive project back beside the other projects of its category, and returns
+// it as it is there, with the number that it has.
+func (p Project) Activate() (Project, error) {
+	if err := p.CanActivate(); err != nil {
+		return p, err
+	}
+	return p.moved(filepath.Join(p.sequence(), p.Name), p.Category)
+}
+
+// CanActivate returns the error with which Activate refuses the project as it lies on the disk,
+// as CanMoveTo does for MoveTo.
+func (p Project) CanActivate() error {
+	switch {
+	case !p.Numbered():
+		return fmt.Errorf("%s is not a numbered project", p.FullName())
+	case !p.Inactive():
+		return fmt.Errorf("%s is not inactive", p.FullName())
+	}
+	return p.isNoLink()
+}
+
+// isNoLink returns an error for a project that is a link: one with a relative path would lead
+// elsewhere from a folder one level up or down.
+func (p Project) isNoLink() error {
 	if info, err := os.Lstat(p.Dir); err != nil {
 		return err
 	} else if info.Mode()&fs.ModeSymlink != 0 {

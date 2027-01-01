@@ -32,8 +32,7 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Session == n.Session }); i >= 0 {
 		has := all[i]
 		if has.Inactive() {
-			return none, "", fmt.Errorf("%s has this session already and is inactive; drag its folder out of %s to have it on the board again",
-				has.FullName(), filepath.Base(filepath.Dir(has.Dir)))
+			return none, "", fmt.Errorf("%s has this session already and is inactive; move its folder out of x_inActive, or use the CLI command \"proj activate NAME\"", has.FullName())
 		}
 		return none, "", fmt.Errorf("%s has this session already", has.FullName())
 	}

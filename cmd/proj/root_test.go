@@ -54,6 +54,7 @@ func TestNoCommandMakesTheWorkspace(t *testing.T) {
 		"record 1":   {recordCmd(), []string{"1", "--session", old}},
 		"categories": {categoriesCmd(), nil},
 		"move 1 a":   {moveCmd(), []string{"1", "a"}},
+		"activate 1": {activateCmd(), []string{"1"}},
 	} {
 		if _, _, err := ran(test.cmd, test.args...); err == nil || !strings.Contains(err.Error(), "is not there: "+missing+"; make it, or name another") {
 			t.Errorf("proj %s: %v", name, err)

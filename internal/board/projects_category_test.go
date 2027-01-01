@@ -211,7 +211,7 @@ func TestAHalfMovedWorkspaceOnTheBoard(t *testing.T) {
 	if m := press(m, categoryKey); m.category != "personal" || cards(m) != "P-003 c" {
 		t.Errorf("%q has %q", m.category, cards(m))
 	}
-	if m := press(m, moveToKey); m.aimed.to != "" || !strings.Contains(m.message, "drag its folder") {
+	if m := press(m, moveToKey); m.aimed.to != "" || !strings.Contains(m.message, "move its folder") {
 		t.Errorf("a project in no category can go to %q: %q", m.aimed.to, m.message)
 	}
 	for _, name := range []string{"P-002 b", "P-001 a"} {
@@ -565,7 +565,7 @@ func TestMakeInactive(t *testing.T) {
 		t.Errorf("esc leaves %+v", left.aimed)
 	}
 	m = press(m, openKey)
-	if _, err := os.Stat(filepath.Join(root, "personal", "x_inActive", name)); err != nil || m.message != "personal/"+name+" is inactive now; the CLI command \"proj open NAME\" still opens it" {
+	if _, err := os.Stat(filepath.Join(root, "personal", "x_inActive", name)); err != nil || m.message != "personal/"+name+" is inactive now; the CLI command \"proj activate NAME\" brings it back" {
 		t.Errorf("%q, %v", m.message, err)
 	}
 	if m.count(everything) != 1 || m.card() == nil || m.card().Name == name || cards(reload(m)) != cards(m) {

@@ -274,7 +274,7 @@ func (m *model) aim(after string) {
 		return
 	}
 	if p.Category == "" {
-		m.report(m.name(*p)+" is in no category yet; drag its folder into one, which keeps its number", nil)
+		m.report(m.name(*p)+" is in no category yet; move its folder into one yourself, which keeps its number", nil)
 		return
 	}
 	to := m.aims(*p)
@@ -472,7 +472,7 @@ func (m *model) moveTo(aimed aim) {
 	name := text.Shown(was.FullName())
 	said := name + " is now " + text.Shown(now.FullName())
 	if now.Inactive() {
-		said = name + " is inactive now; the CLI command \"proj open NAME\" still opens it"
+		said = name + " is inactive now; the CLI command \"proj activate NAME\" brings it back"
 	}
 	if _, isOpen := m.session(was); isOpen {
 		said += "; its open session still has the old folder"

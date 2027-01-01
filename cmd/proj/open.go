@@ -66,7 +66,7 @@ func openCmd() *cobra.Command {
 			}
 			// Outside Rex this is never reached, and the board has no such session.
 			if home, err := project.Containing(p); err == nil && home.Inactive() {
-				fmt.Fprintln(cmd.OutOrStdout(), "It is inactive, so the board shows its session without the project. To have it on the board, drag its folder out of x_inActive.")
+				fmt.Fprintf(cmd.OutOrStdout(), "It is inactive, so the board shows its session without the project. To have it on the board, move its folder out of x_inActive, or run: proj activate %s\n", quoted(home.FullName()))
 			}
 			return nil
 		},

@@ -30,7 +30,7 @@ func main() {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
 	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), ".FlagUsages", fmt.Sprintf(".FlagUsagesWrapped %d", helpWidth)))
-	root.AddCommand(newCmd(), recordCmd(), checkpointCmd(), openCmd(), listCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
+	root.AddCommand(newCmd(), recordCmd(), checkpointCmd(), openCmd(), listCmd(), moveCmd(), activateCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
 	root.InitDefaultCompletionCmd()
 	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
@@ -116,7 +116,7 @@ Environment:
 Files:
   $REXPROJ/                         Folders named "P-<number> <title>"
   $REXPROJ/x_inActive/              Inactive ones: not on the board, but
-                                    "proj open" finds them
+                                    "proj activate" brings one back
   $REXPROJ/<category>/              Any other folder, for projects of one
                                     kind: with numbers and an x_inActive of
                                     its own. A name that starts with "." or

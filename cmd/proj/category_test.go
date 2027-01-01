@@ -311,7 +311,7 @@ func TestMoveCommand(t *testing.T) {
 	for want, args := range map[string][]string{
 		"no category":                     {"work/5", "home"},
 		"already":                         {"work/5", "work/"},
-		"drag":                            {"1", "work"},
+		"move its folder":                 {"1", "work"},
 		"no project mat":                  {"32", "work"},
 		`"wrok"; there is personal, work`: {"wrok/5", "personal"},
 		"move PROJECT CATEGORY":           {"work/5"},
@@ -390,7 +390,7 @@ func TestMoveSaysFirstThatTheSessionIsOpen(t *testing.T) {
 func TestARefusedMoveSaysNothingOfTheSession(t *testing.T) {
 	for name, test := range map[string]struct{ at, target, to, want string }{
 		"in that category already": {at: "personal/P-032 shed", to: "personal", want: "already"},
-		"in no category":           {at: "P-032 shed", to: "work", want: "drag its folder"},
+		"in no category":           {at: "P-032 shed", to: "work", want: "move its folder"},
 		"a link that would break":  {at: "personal/P-032 shed", target: "real", to: "work", want: "move it by hand"},
 		"an inactive one, to a category without the folder for those": {
 			at: "personal/x_inActive/P-032 shed", target: "../real", to: "work", want: "move it by hand",

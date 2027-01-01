@@ -28,7 +28,7 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(filepath.Dir(w.p.Dir), "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.p.CanMoveTo("work"); err == nil || !strings.Contains(err.Error(), "drag its folder") {
+	if err := w.p.CanMoveTo("work"); err == nil || !strings.Contains(err.Error(), "move its folder") {
 		t.Errorf("a project in no category: %v", err)
 	}
 
