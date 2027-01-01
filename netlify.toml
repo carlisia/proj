@@ -1,0 +1,5 @@
+# Netlify builds the branch "site", which .github/workflows/site.yml moves. The page is committed
+# ready to serve, its board included: all but site/play, the source of that board, is published.
+[build]
+  command = "mkdir -p dist/site && tar -C site --exclude=./play -cf - . | tar -C dist/site -xf -"
+  publish = "dist/site"
