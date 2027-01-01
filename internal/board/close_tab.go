@@ -361,7 +361,7 @@ func (m model) closeAsked(aimed aim, first bool) (model, tea.Cmd) {
 	ctx := context.Background()
 	if first {
 		ctx, tab.cancel = context.WithCancel(m.refreshes.ctx)
-		m.report(asked.name+" saves a checkpoint, and then its "+tab.what+" closes; "+closeKey+" calls that off", nil)
+		m.report("", nil) // savingLine says it, for as long as it lasts
 	} else {
 		m.report("closing the "+tab.what+" of "+asked.name+"...", nil)
 	}
@@ -512,6 +512,36 @@ func (m *model) closed(msg closedMsg) {
 func (m *model) forget(pane string) {
 	m.closings = maps.Clone(m.closings)
 	delete(m.closings, pane)
+}
+
+// saving returns the closings that wait for a checkpoint.
+func (m model) saving() (all []*tabClosing) {
+	for _, tab := range m.closings {
+		if tab.cancel != nil {
+			all = append(all, tab)
+		}
+	}
+	return all
+}
+
+// savingLine is the line of the footer about the sessions that save a checkpoint before their tab
+// closes. It stays until the last one is done, whatever else the footer says. It is empty while there
+// is none, and where the footer has no room for it. The name is cut first.
+func (m model) savingLine() string {
+	saving := m.saving()
+	if len(saving) == 0 || max(1, len(m.footerLines())) >= m.mostLines() {
+		return ""
+	}
+	start, name := "saving a checkpoint of ", saving[0].name
+	end := "... then its " + saving[0].what + " closes; " + closeKey + " on it keeps it"
+	if n := len(saving); n > 1 {
+		start, name = fmt.Sprintf("saving %d checkpoints", n), ""
+		end = "... then each tab or pane closes; " + closeKey + " on one keeps it"
+	}
+	const least = 12 // columns that the name keeps
+	start = spinner[m.frame%len(spinner)] + " " + start
+	name = ansi.Truncate(name, max(least, m.width-len(start)-len(end)), cutMark)
+	return ansi.Truncate(start+name+end, m.width, cutMark)
 }
 
 // saves reports whether the tab of a session closes once the session has saved a checkpoint.

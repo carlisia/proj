@@ -105,8 +105,8 @@ func (m model) litStyle(g group) lipgloss.Style {
 }
 
 // footer is a line that closes the columns off, a line for the selection, or the footerLines
-// in its place, and, after an empty line, a line of keys. Beside the detail, which starts with
-// the name of what is selected, it has the first and the last of those lines alone.
+// in its place, the savingLine, and, after an empty line, a line of keys. Beside the detail, which
+// starts with the name of what is selected, it has the first and the last of those lines alone.
 func (m model) footer(name string) string {
 	if m.finding {
 		// The end of a long query stays in view, which is where typing goes on, with room after it
@@ -129,7 +129,7 @@ func (m model) footer(name string) string {
 		return m.floorLine() + "\n" + asked + found + "\n\n" + dim.Render(strings.Join(help, findKeyGap))
 	}
 	lines := m.footerLines()
-	if len(lines) == 0 {
+	if len(lines) == 0 && !m.isQuiet() {
 		note := ""
 		if m.filter != everything && m.view == projectsView {
 			note = fmt.Sprintf("   %s (%s)", m.filterInWords(), stateKey)
@@ -150,6 +150,9 @@ func (m model) footer(name string) string {
 	}
 	if m.footerHeight() == 2 {
 		return m.floorLine() + "\n" + help
+	}
+	if saving := m.savingLine(); saving != "" {
+		lines = append(lines, saving)
 	}
 	// An empty line keeps the keys apart from what is above them.
 	lines = append([]string{m.floorLine()}, lines...)
@@ -451,11 +454,22 @@ const quietFooter = 2
 // footerHeight is how many lines the footer has: the floor and the keys, and an empty line and
 // those over it, but for a footer beside the detail that has nothing else to say.
 func (m model) footerHeight() int {
-	lines := len(m.footerLines())
-	if lines == 0 && !m.finding && m.cloud == "" && m.unanswered() == "" && m.view == sessionsView && m.detailWidth() > 0 {
+	lines := max(1, len(m.footerLines()))
+	if m.isQuiet() {
+		lines = 0
+	}
+	if !m.finding && m.savingLine() != "" {
+		lines++
+	}
+	if lines == 0 {
 		return quietFooter
 	}
-	return 3 + max(1, lines)
+	return 3 + lines
+}
+
+// isQuiet reports whether the footer is one beside the detail that says nothing of what is selected.
+func (m model) isQuiet() bool {
+	return len(m.footerLines()) == 0 && !m.finding && m.cloud == "" && m.unanswered() == "" && m.view == sessionsView && m.detailWidth() > 0
 }
 
 // settle keeps each view scrolled to where it is shown.

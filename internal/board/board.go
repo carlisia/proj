@@ -617,8 +617,12 @@ func spin() tea.Cmd {
 	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
 }
 
-// moves reports whether a mark of the board moves: the spinner of a session at work.
+// moves reports whether a mark of the board moves: the spinner of a session at work, or of one that
+// saves a checkpoint before its tab closes.
 func (m model) moves() bool {
+	if len(m.saving()) > 0 {
+		return true
+	}
 	for _, s := range m.looked {
 		if m.loaded && s.state == stateWorking {
 			return true
@@ -644,6 +648,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if next.drawn != nil {
 			next.drawn.changed()
 		}
+	}
+	if !next.spinning && len(next.saving()) > 0 { // which does not wait for the next look
+		next.spinning = true
+		cmd = tea.Batch(cmd, spin())
 	}
 	next.settle()
 	next.noteView()

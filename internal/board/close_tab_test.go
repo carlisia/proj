@@ -498,7 +498,8 @@ func TestCloseAfterACheckpoint(t *testing.T) {
 	t.Run("saved", func(t *testing.T) {
 		m, r := ask(t)
 		m, cmd := update(m, tea.WindowSizeMsg{Width: 200, Height: 30}).press(saveKey)
-		if said := overKeys(t, m); said != "P-002 Bread saves a checkpoint, and then its tab closes; d calls that off" {
+		const says = "| saving a checkpoint of P-002 Bread... then its tab closes; d on it keeps it"
+		if said := overKeys(t, m); said != says {
 			t.Errorf("the board says %q", said)
 		}
 		if screen := m.render(); !strings.Contains(screen, savesNote) || !strings.Contains(screen, "Keep the tab") || strings.Contains(screen, "Close the tab") {
@@ -507,8 +508,23 @@ func TestCloseAfterACheckpoint(t *testing.T) {
 		if on := onProjects(m); !strings.Contains(on.render(), closesNote+"  ") {
 			t.Error("the card does not say that it waits")
 		}
+		if at, _ := m.Update(nil); !at.(model).spinning {
+			t.Error("the spinner waits for the next look")
+		}
+		// It stays while the user goes on, beside what else there is to say, and turns.
 		m = press(m, downKey, upKey)
-		if m = carriedOut(m, cmd); !slices.Equal(r.saved, []string{"a1"}) || !slices.Equal(r.closed, []string{"a1"}) || !strings.HasPrefix(m.message, "closed the tab of P-002 Bread;") {
+		m.report("a word", nil)
+		m.frame++
+		if said := overKeys(t, m); said != "a word /"+says[1:] {
+			t.Errorf("after two keys the board says %q", said)
+		}
+		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 60, Height: 24}, {Width: 42, Height: 9}, {Width: 42, Height: 14}} {
+			overKeys(t, onProjects(update(m, size))) // fails where the board is not as large as the terminal
+			if said := overKeys(t, update(m, size)); size.Width == 80 && !strings.HasSuffix(said, "keeps it") {
+				t.Errorf("80 columns cut the line to %q", said)
+			}
+		}
+		if m = carriedOut(m, cmd); strings.Contains(m.render(), "saving a checkpoint") || !slices.Equal(r.saved, []string{"a1"}) || !slices.Equal(r.closed, []string{"a1"}) || !strings.HasPrefix(m.message, "closed the tab of P-002 Bread;") {
 			t.Errorf("saved %q, closed %q, and the board says %q", r.saved, r.closed, m.message)
 		}
 	})
