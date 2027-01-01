@@ -233,6 +233,10 @@ func writeFieldsUnder(take func(dir string) (*os.File, error), path string, chan
 		return err
 	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		// A note that is a link is a note elsewhere, so it is written only where it leads to one.
+		if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 && !strings.EqualFold(filepath.Ext(resolved), ".md") {
+			return fmt.Errorf("%s is a link to %s, and a link is written through only to a file whose name ends in .md; nothing was written", path, resolved)
+		}
 		path = resolved
 	} else if info, linked := os.Lstat(path); linked == nil && info.Mode()&fs.ModeSymlink != 0 {
 		// Writing here would put a file in the place of the link, and cut the note off.
