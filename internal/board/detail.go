@@ -411,7 +411,7 @@ func (m model) detailKey(x, y int) string {
 	return ""
 }
 
-// showIdle hides the workers that are idle in the detail, or shows them again. It stays as it is on a
+// showIdle reveals the workers that are idle in the detail, or hides them. It stays as it is on a
 // session that has none, where neither would show.
 func (m *model) showIdle() {
 	s, isUp := m.chosenRow()
@@ -422,7 +422,7 @@ func (m *model) showIdle() {
 		m.report("this session has no idle workers", nil)
 		return
 	}
-	m.hidesIdle = !m.hidesIdle
+	m.revealsIdle = !m.revealsIdle
 }
 
 // stateSince is when the time beside the state of a session counts from, on its row, on its
@@ -503,7 +503,7 @@ func workerSince(worker sessions.Worker) time.Time {
 }
 
 // workerCount says how many workers of a session are at work, wait and are idle. Those that are
-// idle have the key beside them that takes them away, or shows them again.
+// idle have the key beside them that reveals them, or hides them.
 func (m model) workerCount(s session) []span {
 	muted := m.muted()
 	var count []span
@@ -530,8 +530,8 @@ func (m model) workerCount(s session) []span {
 	}
 	switch {
 	case s.idle() == 0:
-	case m.hidesIdle:
-		count = append(count, span{keyGap + idleKey + " Show", muted})
+	case !m.revealsIdle:
+		count = append(count, span{keyGap + idleKey + " Reveal", muted})
 	default:
 		count = append(count, span{keyGap + idleKey + " Hide", muted})
 	}
@@ -557,7 +557,7 @@ func (m model) workerDetail(s session, width, most int) [][]span {
 	}
 	muted, calls := m.muted(), normal.Foreground(m.strong(yellow))
 	workers := slices.Clone(s.workers)
-	if m.hidesIdle {
+	if !m.revealsIdle {
 		workers = slices.DeleteFunc(workers, func(w sessions.Worker) bool { return workerState(w) == stateIdle })
 	}
 	slices.SortStableFunc(workers, byState)

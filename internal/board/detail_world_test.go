@@ -52,6 +52,12 @@ func detailLook() sessionsMsg {
 	}
 }
 
+// idleRevealed returns the board with the idle workers revealed, as idleKey leaves them.
+func idleRevealed(m model) model {
+	m.revealsIdle = true
+	return m
+}
+
 // detailBoard returns the detail's world: a board of four projects with the sessions of
 // detailLook open, and the one in tab B1 selected, which asks a question.
 func detailBoard(t *testing.T) model {

@@ -29,7 +29,7 @@ const (
 	moveUpKey    = "K"
 	moveRightKey = "L"
 
-	idleKey = "w" // takes the idle workers of the sessions out of the detail, or shows them
+	idleKey = "r" // reveals the idle workers of the sessions in the detail, or hides them
 	copyKey = "y" // copies the last message of the selected session, all of it
 
 	stateKey     = "tab"            // the next filter of the projects, or group of the list
@@ -299,7 +299,7 @@ var explained = []struct {
 	}},
 	{"View", []explainer{
 		{keys: []string{viewKey}, sessions: "the projects, at the card of this session", projects: "the sessions, at the session of this card"},
-		{keys: []string{idleKey}, sessions: "idle workers in the detail, or not"},
+		{keys: []string{idleKey}, sessions: "reveal the idle workers, or hide them"},
 		{keys: []string{usageKey}, does: "next provider's limits, if there are several"},
 		{keys: []string{escKey}, floating: true, does: "hide the board as it is; its key brings it back"},
 	}},

@@ -900,7 +900,8 @@ func TestFolderHasNothingForATerminal(t *testing.T) {
 }
 
 // A capital R starts a project fresh in both views, also in a terminal that reports it as
-// shift with the small letter. The small letter opens nothing, nor does an f.
+// shift with the small letter. The small letter opens nothing, nor does an f. It is idleKey, and
+// the capital one leaves the idle workers hidden.
 func TestFreshKeyIsACapital(t *testing.T) {
 	for _, onto := range []func(model) model{func(m model) model { return m }, onProjects} {
 		m, opened := listBoard(t)
@@ -916,9 +917,15 @@ func TestFreshKeyIsACapital(t *testing.T) {
 			if cmd(); (*opened)[len(*opened)-1] != m.selected().Name+", fresh" {
 				t.Errorf("%s on view %d opens %q", key, m.view, *opened)
 			}
+			if next.(model).revealsIdle {
+				t.Errorf("%s on view %d reveals the idle workers", key, m.view)
+			}
+		}
+		small, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+		if after := small.(model); cmd != nil || after.opening != "" || after.aimed.key != "" || after.current() != m.current() || len(*opened) != 2 {
+			t.Errorf("r on view %d opens %q and asks about %q", m.view, after.opening, after.aimed.key)
 		}
 		for _, key := range []tea.KeyPressMsg{
-			{Code: 'r', Text: "r"},
 			{Code: 'f', Text: "f"},
 			{Code: 'f', Text: "F", ShiftedCode: 'F', Mod: tea.ModShift},
 			{Code: 'f', Mod: tea.ModShift},
