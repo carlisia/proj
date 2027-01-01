@@ -604,7 +604,7 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
     <div>
       <details name="faq" id="requirements" open>
         <summary><h4>What do I need to run rex-proj?</h4></summary>
-        <div><ul><li>A Mac. No other system is supported.</li><li>The <a href="https://www.superlogical.com/rex/download" target="_blank" rel="noopener">Rex terminal</a>. The list of open sessions, jumping to a tab, alerts and usage limits come from it.</li><li><a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">Claude Code</a>. Its sessions are the ones that rex-proj opens, resumes and lists today. Others are <a href="#after-v1">planned for after v1</a>.</li></ul><p>What you work on is up to you: code, a book, a course, a talk.</p></div>
+        <div><ul><li>A Mac. No other system is supported.</li><li>The <a href="https://www.superlogical.com/rex/download" target="_blank" rel="noopener">Rex terminal</a>. The list of open sessions, jumping to a tab, alerts and usage limits come from it.</li><li><a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">Claude Code</a>. Its sessions are the ones that rex-proj opens, resumes and lists today. Others are <a href="#planned">planned before v1</a>.</li></ul><p>What you work on is up to you: code, a book, a course, a talk.</p></div>
       </details>
       <details name="faq">
         <summary><h4>Can one git repo have several projects?</h4></summary>
@@ -692,11 +692,11 @@ rex.bind("<mark>cmd+b</mark>", "proj_board")</code></pre><button class="btn btn-
       </details>
       <details name="faq">
         <summary><h4>Can one board cover several machines?</h4></summary>
-        <div><p>No. A board shows the sessions and projects of the machine it runs on, even when Rex is connected to others. A board on each machine would be separate from the rest, and that is not supported either. Support for several machines is <a href="#after-v1">planned for after v1</a>.</p></div>
+        <div><p>No. A board shows the sessions and projects of the machine it runs on, even when Rex is connected to others. A board on each machine would be separate from the rest, and that is not supported either. Support for several machines is <a href="#planned">planned before v1</a>.</p></div>
       </details>
-      <details name="faq" id="after-v1">
+      <details name="faq" id="planned">
         <summary><h4>Can I use several accounts, machines or providers?</h4></summary>
-        <div><p>Not fully yet. Support for all three is planned for after v1. Until then:</p><ul><li><strong>Several accounts:</strong> use one Claude account at a time. You can sign out and in to another, and your sessions stay on the board. If you keep a separate Claude Code folder for each account, with <code>CLAUDE_CONFIG_DIR</code>, the board reads only one of them, and a project can open under the wrong account.</li><li><strong>Several machines:</strong> each machine has its own board and its own conversations. If you sync your workspace, your projects and checkpoints go along, but the conversations stay where they ran.</li><li><strong>Several providers:</strong> only Claude Code sessions are listed and resumed. Others come one agent at a time, since each stores and resumes sessions in its own format. The board already shows <a href="#providers">usage limits for other providers</a>.</li></ul></div>
+        <div><p>Not fully yet. Support for all three is planned before v1. Until then:</p><ul><li><strong>Several accounts:</strong> use one Claude account at a time. You can sign out and in to another, and your sessions stay on the board. If you keep a separate Claude Code folder for each account, with <code>CLAUDE_CONFIG_DIR</code>, the board reads only one of them, and a project can open under the wrong account.</li><li><strong>Several machines:</strong> each machine has its own board and its own conversations. If you sync your workspace, your projects and checkpoints go along, but the conversations stay where they ran.</li><li><strong>Several providers:</strong> only Claude Code sessions are listed and resumed. Others come one agent at a time, since each stores and resumes sessions in its own format. The board already shows <a href="#providers">usage limits for other providers</a>.</li></ul></div>
       </details>
       <details name="faq">
         <summary><h4>What else should I know?</h4></summary>
