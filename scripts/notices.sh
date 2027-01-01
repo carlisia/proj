@@ -35,6 +35,9 @@ license=$(go env GOROOT)/LICENSE
 [ -f "$license" ] || license=$(go env GOROOT)/../LICENSE
 add "Go $(go env GOVERSION)" "$license"
 
+# Parts of asks.go and recap.go beside it follow rex-wip.
+add rex-wip internal/integrations/agents/claude/LICENSE.rex-wip
+
 while IFS='|' read -r name dir; do
   add "$name" "$dir"/LICEN[CS]E* "$dir"/COPYING* "$dir"/NOTICE* "$dir"/PATENTS*
 done <<END

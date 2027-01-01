@@ -74,13 +74,14 @@ esac
 func TestNoticesHaveTheModulesOfEveryBinary(t *testing.T) {
 	for _, target := range []string{"darwin/amd64", "darwin/arm64"} {
 		files := func() map[string]string {
-			return map[string]string{"bin/go": goCommand, "target": target, "goroot/LICENSE": "go\n", "both/LICENSE": "both\n"}
+			return map[string]string{"bin/go": goCommand, "target": target, "goroot/LICENSE": "go\n", "both/LICENSE": "both\n",
+				"internal/integrations/agents/claude/LICENSE.rex-wip": "wip\n"}
 		}
 		with := files()
 		with["one/LICENSE"] = "one\n"
 		out, dir, err := run(t, "notices.sh", with)
 		text, _ := os.ReadFile(filepath.Join(dir, "THIRD_PARTY_NOTICES.txt"))
-		if err != nil || strings.Count(string(text), "==== one v1: LICENSE ====\n\none\n") != 1 || strings.Count(string(text), "==== both v1") != 1 {
+		if err != nil || strings.Count(string(text), "==== one v1: LICENSE ====\n\none\n") != 1 || strings.Count(string(text), "==== both v1") != 1 || !strings.Contains(string(text), "LICENSE.rex-wip ====\n\nwip\n") {
 			t.Errorf("%s: %q, %v; the notices are:\n%s", target, out, err, text)
 		}
 		empty := files()
