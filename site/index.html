@@ -71,10 +71,12 @@ addEventListener('error', (e) => { if (e.target.matches?.('script[src="demos.js"
     <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span class="dot" data-place="A1">Postgres as a queue</span><span data-place="B1">Passkey recovery</span><span data-place="C1">API versioning policy</span><span data-place="D3">Terraform state split</span><span data-place="E3">Service boundary audit</span><span data-place="F4">Go HTTP blog series</span><span data-place="G2">Homelab: k3s or not</span></div></div>
     <picture class="on-dark">
       <source media="(max-width: 40rem)" srcset="images/projects-narrow.png" width="828" height="1256">
+      <source media="(max-width: 62.5rem)" srcset="images/projects-medium.png" width="1748" height="1268">
       <img src="images/projects.png" width="2604" height="1573" loading="lazy" alt="The board's projects in the category research, with the Active column selected. Its first card, Postgres as a queue, is selected and asks: Can an order ever exist without its job? Below it are WASM sandbox, which has a commit ready, and Order history CDC, which is at work with a worker. The cards in Waiting show the goal of each session and its next step. In the top right corner are the usage limits of Claude.">
     </picture>
     <picture class="on-light">
       <source media="(max-width: 40rem)" srcset="images/projects-narrow-light.png" width="828" height="1256">
+      <source media="(max-width: 62.5rem)" srcset="images/projects-medium-light.png" width="1748" height="1268">
       <img src="images/projects-light.png" width="2604" height="1573" loading="lazy" alt="The board's projects in the category research, with the Active column selected. Its first card, Postgres as a queue, is selected and asks: Can an order ever exist without its job? Below it are WASM sandbox, which has a commit ready, and Order history CDC, which is at work with a worker. The cards in Waiting show the goal of each session and its next step. In the top right corner are the usage limits of Claude.">
     </picture>
   </figure>
@@ -90,7 +92,7 @@ addEventListener('error', (e) => { if (e.target.matches?.('script[src="demos.js"
       <li><button type="button" data-story="3">Press <kbd>R</kbd> to start fresh</button><p>A new session opens, without the old chat in its context. It reads your project’s files first, so it knows what’s settled and what’s next.</p></li>
     </ul>
     <div class="relay">
-      <div class="teller"><button class="btn btn--quiet onward ready" type="button">Play: /proj to save</button><button class="btn btn--quiet onestep" type="button" title="Show one step">Step</button></div>
+      <div class="teller"><button class="btn btn--quiet onward ready" type="button">Play: /proj to save</button><button class="btn btn--quiet oneback" type="button" title="Show the step before">Back</button><button class="btn btn--quiet onestep" type="button" title="Show one step">Step</button></div>
       <figure class="rex session" role="group" aria-label="Example of a session before the checkpoint, and of the new one after it">
         <div class="tabs" aria-hidden="true"><div class="strip"><span class="home">rex-proj board</span><span>Passkey recovery</span><span>API versioning policy</span><span class="here">Postgres as a queue</span></div></div>
         <div class="claude"><svg viewBox="0 0 18 12" aria-hidden="true" shape-rendering="crispEdges"><path id="mascot" fill="currentColor" d="M3 0h13v2h-13zM3 2h2v2h-2zM6 2h7v2h-7zM14 2h2v2h-2zM1 4h17v2h-17zM3 6h13v2h-13zM3 8h1v2h-1zM5 8h1v2h-1zM13 8h1v2h-1zM15 8h1v2h-1z"/></svg><p><b>Claude Code</b><br><span class="dim">~/code/pgqueue</span></p></div>
@@ -145,7 +147,7 @@ addEventListener('error', (e) => { if (e.target.matches?.('script[src="demos.js"
     </dl>
   </div>
   <div class="trip">
-    <div class="teller"><button class="btn btn--quiet onward ready" type="button">Play: p to switch sides</button></div>
+    <div class="teller"><button class="btn btn--quiet onward ready" type="button">Play: p to switch sides</button><button class="btn btn--quiet oneback" type="button" title="Show the step before" disabled>Back</button><button class="btn btn--quiet onestep" type="button" title="Show one step" disabled>Step</button></div>
     <figure class="board rex" role="group" aria-label="The board, with projects and sessions that are all made up. It plays the part that you pick.">
     <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span>Postgres as a queue</span><span>Passkey recovery</span></div></div>
     <picture class="on-dark"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow.png" width="828" height="1015"><img src="images/card-open.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order can exist without its job."></picture><picture class="on-light"><source media="(max-width: 40rem), (min-width: 60.01rem) and (max-width: 75rem)" srcset="images/card-open-narrow-light.png" width="828" height="1015"><img src="images/card-open-light.png" width="1432" height="1077" loading="lazy" alt="The board, with the project Postgres as a queue selected. Its session asks whether an order can exist without its job."></picture>
@@ -162,10 +164,12 @@ addEventListener('error', (e) => { if (e.target.matches?.('script[src="demos.js"
     <div class="tabs" aria-hidden="true"><div class="strip"><span class="home here">rex-proj board</span><span class="dot" data-place="A1">Double rollouts</span><span data-place="B1">Schema drift in staging</span><span data-place="C1">Artifact bucket cleanup</span><span data-place="D1">CDN cache headers</span><span data-place="E1">CI cache restore</span><span data-place="F1">Actionable error codes</span></div></div>
     <picture class="on-dark">
       <source media="(max-width: 40rem)" srcset="images/sessions-narrow.png" width="828" height="1256">
+      <source media="(max-width: 62.5rem)" srcset="images/sessions-medium.png" width="1748" height="1268">
       <img src="images/sessions.png" width="2604" height="1573" loading="lazy" alt="The board's sessions list. Four of the 23 sessions need you: two ask a question about a design, one has a commit ready, and one failed. Below are four at work, three of them with several workers, one unread session, and the first of 14 idle ones, with a line that says how many more there are. Beside the list is the selected session, Double rollouts, with the keys that act on it, its question, its goal, its next step, its worker, and its last message: what it tried, a table of three ways out, and what would solve it. In the top right corner are the usage limits of Claude.">
     </picture>
     <picture class="on-light">
       <source media="(max-width: 40rem)" srcset="images/sessions-narrow-light.png" width="828" height="1256">
+      <source media="(max-width: 62.5rem)" srcset="images/sessions-medium-light.png" width="1748" height="1268">
       <img src="images/sessions-light.png" width="2604" height="1573" loading="lazy" alt="The board's sessions list. Four of the 23 sessions need you: two ask a question about a design, one has a commit ready, and one failed. Below are four at work, three of them with several workers, one unread session, and the first of 14 idle ones, with a line that says how many more there are. Beside the list is the selected session, Double rollouts, with the keys that act on it, its question, its goal, its next step, its worker, and its last message: what it tried, a table of three ways out, and what would solve it. In the top right corner are the usage limits of Claude.">
     </picture>
   </figure>

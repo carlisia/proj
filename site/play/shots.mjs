@@ -22,6 +22,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const every = ['', '-light'].flatMap((light) => [
   ...['projects', 'sessions'].flatMap((view) => [
     { name: `${view}${light}`, scene: 'open', view, width: 1302, height: 786.5, cols: 150, rows: 40, light },
+    { name: `${view}-medium${light}`, scene: 'open', view, width: 874, height: 634, cols: 100, rows: 32, light },
     { name: `${view}-narrow${light}`, scene: 'open', view, width: 414, height: 628, cols: 42, rows: 30, light },
   ]),
   ...['open', 'closed'].flatMap((scene) => [

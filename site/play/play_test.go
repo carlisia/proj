@@ -156,6 +156,7 @@ func TestABuildThatStopsLeavesTheSiteAsItWas(t *testing.T) {
 		"the disk is full":         {map[string]string{"bin/gzip": "printf pro; echo 'no space' >&2; exit 1"}, "no space", true},
 		"killed":                   {map[string]string{"bin/gzip": "printf pro; kill -9 $PPID"}, "", true},
 		"a license is missing":     {map[string]string{"scripts/notices.sh": `echo some >"$1"; echo 'no license' >&2; exit 1`}, "no license", true},
+		"the order is not there":   {map[string]string{"internal/project/project.go": "order := other.New()"}, "project.go has no", true},
 		"a line to replace is not": {map[string]string{"internal/integrations/agents/claude/activity.go": "path := last.file"}, "activity.go has no line", true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -168,6 +169,7 @@ func TestABuildThatStopsLeavesTheSiteAsItWas(t *testing.T) {
 				"site/play/build.sh": string(script), "site/play/ntfy-LICENSE": "ntfy\n", "tmp/x": "",
 				"internal/lock/lock.go": "", "internal/integrations/agents/amp/amp.go": "", "internal/integrations/agents/codex/codex.go": "", "internal/integrations/agents/claude/limits.go": "",
 				"internal/integrations/agents/claude/activity.go": "\tpath := last.path\n", "internal/board/board.go": "",
+				"internal/project/project.go":  "\torder := collate.New(language.Und)\n",
 				"goroot/lib/wasm/wasm_exec.js": "exec", "scripts/notices.sh": `echo licenses >"$1"`,
 				"bin/go":   `if [ "$1" = env ]; then echo "$TOP/goroot"; exit; fi; while [ "$1" != -o ]; do shift; done; printf program >"$2"`,
 				"bin/gzip": `for f; do :; done; cat "$f"`, "bin/trash": "",

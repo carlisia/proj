@@ -5,6 +5,7 @@ import { drawSession } from './session.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const narrow = matchMedia('(max-width: 40rem)');
+const medium = matchMedia('(max-width: 62.5rem)'); // where the letters of the full board would be too small to read
 const touch = matchMedia('(pointer: coarse)');
 // On a phone, or where data is to be saved, the program loads when it is asked for.
 const sparing = () => (touch.matches && narrow.matches) || navigator.connection?.saveData;
@@ -143,9 +144,18 @@ const program = () => started ??= (async () => {
   const came = () => { clearTimeout(late); late = setTimeout(() => wait.abort(new Error('board.wasm.gz: no byte for 15 seconds')), 15000); };
   came();
   await Promise.race([import('./board/wasm_exec.js'), new Promise((_, fail) => { wait.signal.onabort = () => fail(wait.signal.reason); })]);
-  const got = await fetch('board/board.wasm.gz', { cache: 'no-cache', signal: wait.signal }); // the program has to match this script
+  // The program has to match this script. A host that packs it with brotli on the way sends the least.
+  const ask = (name) => fetch(`board/${name}`, { cache: 'no-cache', signal: wait.signal });
+  let got = await ask('board.wasm').catch(() => null);
+  const packed = got?.ok && got.headers.get('content-encoding') === 'br';
+  if (!packed) {
+    wait.signal.throwIfAborted();
+    got?.body?.cancel();
+    got = await ask('board.wasm.gz');
+  }
   if (!got.ok) throw new Error(`board.wasm.gz: ${got.status}`);
-  const size = Number(got.headers.get('content-length')), parts = [], from = got.body.getReader();
+  // What comes is counted unpacked, and then no header has its size: it is about this much.
+  const size = packed ? 10.3e6 : Number(got.headers.get('content-length')), parts = [], from = got.body.getReader();
   for (let have = 0; ;) {
     const { done, value } = await from.read();
     if (done) break;
@@ -256,7 +266,7 @@ async function board(figure) {
     quit() { say('On your machine, q closes the board.'); },
   };
   const fit = () => {
-    [on.cols, on.rows] = narrow.matches ? [42, 30] : [150, 40];
+    [on.cols, on.rows] = narrow.matches ? [42, 30] : medium.matches ? [100, 32] : [150, 40];
     on.ground = getComputedStyle(figure).getPropertyValue('--color-paper').trim();
     figure.style.setProperty('--cols', on.cols);
     lines = [];
@@ -322,7 +332,7 @@ async function board(figure) {
   const fitKeys = () => keys.querySelectorAll('[data-key]').forEach((btn) => {
     const works = view in buttons.find(([key]) => key === btn.dataset.key)[3];
     btn.hidden = !works && !'hl'.includes(btn.dataset.key);
-    btn.disabled = Boolean(inside) || !works;
+    btn.disabled = !play || Boolean(inside) || !works;
   });
   const enter = (session) => {
     if (!inside) from = document.activeElement;
@@ -363,12 +373,30 @@ async function board(figure) {
     if (inside && e.key === 'Escape' && (e.target === document.body || figure.contains(e.target) || bar.contains(e.target))) { e.preventDefault(); leave(); }
   });
 
+  for (const [key, textContent, ariaLabel] of buttons) {
+    const btn = make('button', { type: 'button', textContent, ariaLabel });
+    btn.dataset.key = key;
+    btn.addEventListener('click', () => byHand(key));
+    keys.append(btn);
+  }
+  const step = make('button', { type: 'button', textContent: 'Step', title: 'Play one step' });
+  const reset = make('button', { type: 'button', textContent: 'Reset' });
+  const controls = [button, step, reset];
+  button.textContent = 'Play';
+  demo.append(status, ...controls);
+
   let asked;
   if (sparing()) {
     asked = make('button', { type: 'button', className: 'btn btn--quiet', textContent: 'Play with the board' });
     bar.append(asked);
     await new Promise((go) => asked.addEventListener('click', go, { once: true }));
     loading(asked);
+  } else {
+    // The keys are there from the start, and work once the board does.
+    fitKeys();
+    controls.forEach((it) => { it.disabled = true; });
+    loading(status);
+    bar.append(keys, said, demo);
   }
   try {
     await program();
@@ -382,12 +410,6 @@ async function board(figure) {
   }
   const byKey = asked && document.activeElement === asked; // the board takes the focus of the button that goes
   asked?.remove();
-  for (const [key, textContent, ariaLabel] of buttons) {
-    const btn = make('button', { type: 'button', textContent, ariaLabel });
-    btn.dataset.key = key;
-    btn.addEventListener('click', () => byHand(key));
-    keys.append(btn);
-  }
   const rewind = () => {
     leave();
     layTabs();
@@ -415,11 +437,9 @@ async function board(figure) {
     }
     seen = true;
   };
-  const step = make('button', { type: 'button', textContent: 'Step', title: 'Play one step' });
   step.addEventListener('click', async () => { ready(); await advance(); turn('paused'); });
-  const reset = make('button', { type: 'button', textContent: 'Reset' });
   reset.addEventListener('click', () => { rewind(); turn('stopped'); });
-  demo.append(status, button, step, reset);
+  controls.forEach((it) => { it.disabled = false; });
   turn(state);
   fitKeys();
   tabs.removeAttribute('aria-hidden');
@@ -516,7 +536,7 @@ async function board(figure) {
   document.addEventListener('visibilitychange', hold);
   const again = () => { fit(); play?.look(); };
   document.addEventListener('themechange', again);
-  narrow.addEventListener('change', again);
+  for (const size of [narrow, medium]) size.addEventListener('change', again);
 }
 
 // The story of the keys plays on a board of its own, which gets real keys. Each part starts a board
@@ -550,7 +570,7 @@ function boxOf(lines, name, view, cols) {
 }
 
 async function story(section) {
-  const figure = section.querySelector('.board'), button = section.querySelector('.onward'), picks = [...section.querySelectorAll('.cases button')];
+  const figure = section.querySelector('.board'), button = section.querySelector('.onward'), back = section.querySelector('.oneback'), step = section.querySelector('.onestep'), picks = [...section.querySelectorAll('.cases button')];
   // Without the program the section is its text and its picture, with nothing to press.
   const still = (say) => { section.classList.add('no-stories'); if (say) figure.before(make('p', { textContent: lost })); };
   let asked = false, first = 0;
@@ -570,8 +590,13 @@ async function story(section) {
   const spot = make('div', { className: 'spot' }, dim, ring, key);
   const stage = make('div', { className: 'stage' }, make('div', { className: 'screen', ariaHidden: 'true' }, face, spot));
   let play, lines = [], view, cols, draws = 0, part = 0, next = 0, run = 0, paused, goOn, shows = true;
+  // Every step of every part, the one of them that is lit, and the step that the button goes on from.
+  const all = keyStory.flatMap(({ steps }, i) => steps.map((_, n) => [i, n]));
+  let lit = -1, onto = 0;
 
-  const start = async ({ view: from, before }) => {
+  // start brings a board to step n of a part.
+  const start = async ({ view: from, before: first, steps }, n = 0) => {
+    const before = [...first, ...steps.slice(0, n).map(([, press]) => press)];
     play?.stop();
     let drawn, mine = true, shown = !before.length;
     const came = new Promise((done) => { drawn = done; });
@@ -602,6 +627,7 @@ async function story(section) {
     if (mine) play.hold();
     // Another part can have been picked meanwhile, and play is the board of that one then.
     for (const name of before) { board.key(name, false); await sleep(200); }
+    if (mine && n) await settled(-1, steps[n][0]);
     if (!mine) return;
     shown = true;
     face.replaceChildren(...lines.map(painted));
@@ -619,7 +645,7 @@ async function story(section) {
     key.style.cssText = wide ? `right:4%;${low ? `bottom:${(1 - box.y / lines.length) * 100 + 1}%` : `top:calc(${b} + 0.2em)`}` : `${side};bottom:${(1 - (box.y + box.h) / lines.length) * 100}%`;
   };
   // The button pauses a part that plays, and else offers the next one by its title.
-  const rest = (i) => { next = i; button.classList.add('ready'); button.textContent = `Play: ${keyStory[i].title}`; };
+  const rest = (i, n = 0) => { next = i; onto = n; button.classList.add('ready'); button.textContent = `Play: ${keyStory[i].title}`; };
   const plays = () => { paused = null; goOn?.(); button.classList.remove('ready'); button.textContent = 'Pause'; };
   // wait goes on after ms, and after a pause, and says whether another part has taken over. Where
   // nothing may move it does not wait, and the part shows how it ends.
@@ -629,18 +655,20 @@ async function story(section) {
     for (let n = 0, last; n < 40 && (draws === was || draws !== last); n++) { last = draws; await sleep(75); }
     for (let n = 0; n < 40 && !boxOf(lines, name, view, cols); n++) await sleep(75);
   };
-  const tell = async (i) => {
+  const tell = async (i, from = 0) => {
     const mine = ++run;
     part = i;
     picks.forEach((pick, n) => pick.setAttribute('aria-pressed', n === i));
     plays();
     if (calm.matches) rest((i + 1) % keyStory.length);
     spot.className = 'spot';
-    await start(keyStory[i]);
+    await start(keyStory[i], from);
     const { steps } = keyStory[i];
     for (const [n, [name, press]] of steps.entries()) {
+      if (n < from) continue;
       if (await wait(700, mine)) return;
       light(name, press);
+      lit = all.findIndex(([p, s]) => p === i && s === n);
       if (!press) break;
       if (await wait(1500, mine)) return;
       spot.classList.add('key');
@@ -653,6 +681,21 @@ async function story(section) {
     if (await wait(1500, mine)) return;
     rest((i + 1) % keyStory.length);
   };
+  // stepTo stops the story and shows one step of it, on a board that is brought there unseen: a key
+  // has no opposite that would lead back.
+  const stepTo = async (to) => {
+    const mine = ++run, [i, n] = all[lit = (to + all.length) % all.length], [name, press] = keyStory[i].steps[n];
+    paused = null;
+    goOn?.();
+    part = i;
+    picks.forEach((pick, at) => pick.setAttribute('aria-pressed', at === i));
+    if (press) rest(i, n); else rest((i + 1) % keyStory.length);
+    spot.className = 'spot';
+    await start(keyStory[i], n);
+    if (mine !== run) return;
+    light(name, press);
+    if (press) spot.classList.add('key');
+  };
   try {
     await Promise.race([start(keyStory[first]), stopped.then(() => { throw new Error('the program stopped'); })]);
   } catch (err) { console.warn(err); still(asked); return; }
@@ -663,15 +706,18 @@ async function story(section) {
   rest(first);
   picks.forEach((pick, i) => pick.addEventListener('click', () => tell(i)));
   button.addEventListener('click', () => {
-    if (!button.classList.contains('ready')) { paused = new Promise((go) => { goOn = go; }); rest(part); } else if (paused) plays(); else tell(next);
+    if (!button.classList.contains('ready')) { paused = new Promise((go) => { goOn = go; }); rest(part); } else if (paused) plays(); else tell(next, onto);
   });
+  back.addEventListener('click', () => stepTo(lit < 0 ? -1 : lit - 1));
+  step.addEventListener('click', () => stepTo(lit + 1));
+  back.disabled = step.disabled = false;
   if (asked) tell(first);
   stopped.then(() => { run++; stage.replaceWith(...pictures); still(); });
   new IntersectionObserver(([it]) => { shows = it.isIntersecting; play.hold(); }).observe(figure);
   document.addEventListener('visibilitychange', () => play.hold());
   document.addEventListener('themechange', () => play.look());
   // A board of another size starts its part again.
-  small.addEventListener('change', () => { run++; plays(); rest(part); spot.className = 'spot'; start(keyStory[part]); });
+  small.addEventListener('change', () => { run++; lit = -1; plays(); rest(part); spot.className = 'spot'; start(keyStory[part]); });
 }
 
 const starts = (figure, start) => new IntersectionObserver(([it], self) => { if (it.isIntersecting) { self.disconnect(); start(); } }, { rootMargin: '400px' }).observe(figure);

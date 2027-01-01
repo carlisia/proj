@@ -137,6 +137,7 @@ mark { padding: 0.1em 0.3em; border-radius: var(--radius-input); background: var
 
 .btn { flex-shrink: 0; min-width: 6.5rem; min-height: 44px; padding: 0 var(--space-md); border: 1px solid transparent; border-radius: var(--radius-input); font: 600 var(--text-sm)/1 var(--font-body); white-space: nowrap; cursor: pointer; background: var(--color-accent); color: var(--color-accent-ink); transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
 .btn:hover { background: var(--color-accent-hover); }
+.btn:disabled { opacity: 0.4; cursor: default; }
 .btn:active { transform: translateY(1px); }
 .btn--quiet { background: transparent; border-color: var(--color-rule); color: var(--color-ink); }
 .btn--quiet:hover { background: transparent; border-color: var(--color-accent); }
@@ -293,11 +294,12 @@ kbd { display: inline-block; padding: 0.05em 0.45em; border: 1px solid var(--col
 .relay .folder { grid-area: 2 / 2; align-self: start; }
 .relay .onward { --edge: color-mix(in srgb, var(--color-stage-ink) 30%, transparent); --on: var(--color-lit); --on-ink: var(--color-lit-ink); --over: #ffffff; color: #ffffff; }
 .relay .teller { grid-area: 1 / 2; align-self: end; }
-.relay .onestep { border-color: color-mix(in srgb, var(--color-stage-ink) 30%, transparent); color: #ffffff; }
-.relay .onestep:hover { border-color: #ffffff; }
-.teller { display: flex; gap: var(--space-xs); }
+.relay :is(.oneback, .onestep) { border-color: color-mix(in srgb, var(--color-stage-ink) 30%, transparent); color: #ffffff; }
+.relay :is(.oneback, .onestep):hover { border-color: #ffffff; }
+.teller { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 /* As wide as the longest title, so that the button beside it stays in its place. */
-.onward { min-width: 13rem; border-color: var(--edge, var(--color-rule)); }
+.teller :is(.oneback, .onestep) { min-width: 0; padding-inline: 12px; }
+.onward { flex: 1 1 0; min-width: min-content; max-width: 13rem; border-color: var(--edge, var(--color-rule)); }
 .onward:hover { border-color: var(--over, var(--color-accent)); }
 .onward.ready, .relay .onward.ready { border-color: var(--on, var(--color-accent)); background: var(--on, var(--color-accent)); color: var(--on-ink, var(--color-accent-ink)); cursor: pointer; }
 .onward.ready:hover { border-color: var(--over, var(--color-accent-hover)); background: var(--over, var(--color-accent-hover)); }
@@ -503,7 +505,7 @@ body:has(#nl-badge-frame) { position: relative; padding-bottom: 0.5rem; }
   .return, .relay, .story, .folders, .nudge, .over, .needs__head, .steps li, .faq__group, .use__head { grid-template-columns: minmax(0, 1fr); }
   .return, .relay, .folders, .nudge, .over { gap: var(--space-xl); }
   .relay :is(.session, .folder, .teller) { grid-area: auto; }
-  .relay .teller { justify-self: center; }
+  .relay .teller { justify-self: center; width: min(100%, 22rem); }
   .phone { justify-self: center; }
   .needs__head, .faq__group { gap: var(--space-md); }
 }
@@ -580,6 +582,7 @@ body:has(#nl-badge-frame) { position: relative; padding-bottom: 0.5rem; }
 /* The narrowest phones have no room for the FAQ link beside the theme button. The samples are
    smaller there, so that no file name of the tree wraps. */
 @media (max-width: 23rem) {
+  .onward { flex-basis: 100%; max-width: none; }
   :is(.folders, .use) pre:not(.command pre) { padding: var(--space-sm); font-size: var(--text-xs); }
   .command .whole { white-space: normal; }
   .nav li:has([href="#faq"]), .tabs::before { display: none; }

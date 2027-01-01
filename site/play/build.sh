@@ -5,7 +5,9 @@
 # It is the real internal/board. An overlay, which go build alone sees, adds board.go.txt to it to
 # drive it without a terminal, and takes out what a browser has no equal for: file locks,
 # hangups, changes of size, the process groups of commands, which nothing on the page runs, and
-# that a file without a name is not there, which Go calls an invalid argument in a browser.
+# that a file without a name is not there, which Go calls an invalid argument in a browser. It also
+# takes out the order of letters with accents, which no made-up category has: its tables are a sixth
+# of what a visitor would download.
 set -eu
 cd "$(dirname "$0")/../.."
 # The folder is made where TMPDIR says, which mktemp follows on a Mac only when it is told the place.
@@ -19,6 +21,9 @@ for file in amp/amp codex/codex claude/limits; do
 done
 sed 's/path := last\.path$/path := cmp.Or(last.path, "none")/' internal/integrations/agents/claude/activity.go >"$tmp/activity.go"
 grep -q 'cmp.Or(last.path, "none")' "$tmp/activity.go" || { echo "build.sh: internal/integrations/agents/claude/activity.go has no line 'path := last.path' to replace" >&2; exit 1; }
+sed '/"golang.org\/x\/text\/collate"$/d; /"golang.org\/x\/text\/language"$/d; s/collate\.New(language\.Und)/byBytes{}/' internal/project/project.go >"$tmp/project.go"
+grep -q 'byBytes{}' "$tmp/project.go" || { echo "build.sh: internal/project/project.go has no 'collate.New(language.Und)' to replace" >&2; exit 1; }
+printf '\ntype byBytes struct{}\n\nfunc (byBytes) CompareString(a, b string) int { return strings.Compare(a, b) }\n' >>"$tmp/project.go"
 sed -E 's/syscall\.SIG(HUP|WINCH)/syscall.SIGTERM/' internal/board/board.go >"$tmp/board.go"
 cat >"$tmp/overlay.json" <<JSON
 {"Replace": {
@@ -28,6 +33,7 @@ cat >"$tmp/overlay.json" <<JSON
   "$PWD/internal/integrations/agents/codex/codex.go": "$tmp/codex.go",
   "$PWD/internal/integrations/agents/claude/limits.go": "$tmp/limits.go",
   "$PWD/internal/integrations/agents/claude/activity.go": "$tmp/activity.go",
+  "$PWD/internal/project/project.go": "$tmp/project.go",
   "$PWD/internal/board/board.go": "$tmp/board.go",
   "$PWD/internal/board/play_js.go": "$PWD/site/play/board.go.txt"
 }}

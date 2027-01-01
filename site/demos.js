@@ -3,10 +3,10 @@
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // tells plays a story. It has parts, each from a first step to a last one, and picks holds the
 // button of each. The button next to the window pauses a part that plays, and else offers the
-// next one by its title. Where nothing may move a part shows its still. The button beside it
-// stops the story and shows the next step, and the first one again after the last. The other button
+// next one by its title. Where nothing may move a part shows its still. The two buttons beside it
+// stop the story and show the step before or the next one, going round at each end. The other button
 // then plays the rest of the part.
-const tells = ({ button, picks, parts, titles, stills, waits, show }) => {
+const tells = ({ button, back, step, picks, parts, titles, stills, waits, show }) => {
   let timer, now, next; // now: the step that shows, next: the part that the button plays
   const go = (step, playing) => {
     clearTimeout(timer);
@@ -25,7 +25,9 @@ const tells = ({ button, picks, parts, titles, stills, waits, show }) => {
     if (!button.classList.contains('ready')) return go(now);
     now > parts[next][0] && now < parts[next][1] && !calm ? go(now + 1, true) : tell(next);
   });
-  button.nextElementSibling.addEventListener('click', () => go((now + 1) % (parts.at(-1)[1] + 1)));
+  const all = parts.at(-1)[1] + 1;
+  back.addEventListener('click', () => go((now + all - 1) % all));
+  step.addEventListener('click', () => go((now + 1) % all));
   go(0);
 };
 
@@ -56,7 +58,7 @@ const show = (step) => {
   relay.querySelector('.busy').textContent = file ? `Writing ${file.textContent}` : '';
   relay.querySelectorAll('[data-at]').forEach((el) => el.classList.toggle('off', el.dataset.at > step));
 };
-tells({ button: relay.querySelector('.onward'), picks: document.querySelectorAll('[data-story]'), parts, titles, stills, waits, show });
+tells({ button: relay.querySelector('.onward'), back: relay.querySelector('.oneback'), step: relay.querySelector('.onestep'), picks: document.querySelectorAll('[data-story]'), parts, titles, stills, waits, show });
 
 // A part that is picked plays where it can be seen: a story that has less than half of its window
 // on the screen comes up under the bar. The story of the keys, which board.js plays, does so too.
