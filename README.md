@@ -1,10 +1,14 @@
 # rex-proj
 
+<div align="center">
+
 [![Checks](https://github.com/carlisia/rex-proj/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/carlisia/rex-proj/actions/workflows/check.yml)
 [![Vulnerability scan](https://github.com/carlisia/rex-proj/actions/workflows/vulnerabilities.yml/badge.svg?branch=main)](https://github.com/carlisia/rex-proj/actions/workflows/vulnerabilities.yml)
 [![CodeQL](https://github.com/carlisia/rex-proj/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/carlisia/rex-proj/actions/workflows/codeql.yml)
 [![Latest release](https://img.shields.io/github/v/release/carlisia/rex-proj)](https://github.com/carlisia/rex-proj/releases/latest)
 [![License](https://img.shields.io/github/license/carlisia/rex-proj)](https://github.com/carlisia/rex-proj/blob/main/LICENSE)
+
+</div>
 
 rex-proj is a kanban TUI for the Rex terminal that puts two things on one board: your **projects** and every open **Claude Code session**, linked to a project or not. At a glance you can see which sessions need you; pressing `enter` on a session or a project jumps straight to its Rex tab, or resumes or starts the project's session if none is open. The command that you type is `proj`.
 
