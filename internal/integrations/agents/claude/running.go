@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 // running is the file that Claude Code keeps for each of its processes, named after the process.
@@ -12,6 +13,20 @@ type running struct {
 	PID     int    `json:"pid"`
 	Session string `json:"sessionId"`
 	Dir     string `json:"cwd"`
+
+	// Began is when the process began, in the form of heldSince. A file of a Claude Code
+	// that does not write it has none. It is of any type, so that another one is not an error.
+	Began any `json:"procStart"`
+}
+
+// leftBehind reports whether the file is that of a process which ended without taking it away,
+// and whose ID another process has by now: that one began at another time than the file says.
+// Where either time is not known, it is not.
+func (r running) leftBehind() bool {
+	text, _ := r.Began.(string)
+	wrote, err := time.Parse(heldSince, text)
+	began, _, _, known := liveProcess(r.PID)
+	return err == nil && known && wrote.Unix() != began
 }
 
 // runningAs returns what Claude Code keeps for a process, by its ID. It is zero when there is no
@@ -26,7 +41,7 @@ func runningAs(pid int) running {
 		return running{}
 	}
 	var r running
-	if json.Unmarshal(record, &r) != nil || r.PID != pid {
+	if json.Unmarshal(record, &r) != nil || r.PID != pid || r.leftBehind() {
 		return running{}
 	}
 	return r

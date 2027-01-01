@@ -10,10 +10,10 @@ import (
 	"github.com/carlisia/rex-proj/internal/project"
 )
 
-// claimNames are what keeps a project, and the session that is resumed for it, from being opened
+// claimNames are what keeps a project, and the session that is opened for it, from being opened
 // twice. The project goes by the folder that it is in, whatever link or folder inside it led there.
 // The session has a claim of its own, since two projects can have the same one on record. session is
-// empty when none is resumed.
+// empty when the project alone is meant.
 func claimNames(p project.Project, session string) []string {
 	var names []string
 	if p.Dir != "" {

@@ -192,8 +192,8 @@ func deletes(kept claude.Retention) string {
 	return usual + "." + longer
 }
 
-// resumeSession switches to a session's tab, or resumes the session when it has none. The note
-// is for launch.
+// resumeSession switches to a session's tab, or resumes the session when it has none and no
+// process of Claude Code has it open. The note is for launch.
 func resumeSession(out io.Writer, look look, p project.Project, session, note string) error {
 	if rex.Available() {
 		open, err := sessions.Switch(look, session)
@@ -213,6 +213,10 @@ func resumeSession(out io.Writer, look look, p project.Project, session, note st
 			return err
 		}
 	}
+	// A second Claude Code on a session writes the same transcript as the first.
+	if holder, held := claude.HolderOf(session); held {
+		return showHolder(out, look, p, session, note, holder)
+	}
 	cwd, err := claude.SessionDir(session)
 	if err != nil {
 		return err
@@ -221,6 +225,59 @@ func resumeSession(out io.Writer, look look, p project.Project, session, note st
 		cwd = p.Cwd
 	}
 	return launch(out, p, cwd, note, session, []string{"claude", "--resume", session}, nil)
+}
+
+// showHolder is for a session that a live Claude Code has open while no look lists it as open.
+// It switches to the tab of that process where Rex tells which one that is: the tab of a listed
+// session whose process is the holder or has its terminal, as after ctrl+z and another "claude" in
+// one pane, or the tab that "proj open" made for the session, while its command runs and Rex
+// lists no session there. Otherwise the error says where the holder runs.
+func showHolder(out io.Writer, look look, p project.Project, session, note string, holder claude.Holder) error {
+	said := func(line string) error {
+		fmt.Fprintln(out, line)
+		if note != "" {
+			fmt.Fprintln(out, note)
+		}
+		return nil
+	}
+	where := "in " + holder.Dir
+	if rex.Available() {
+		where += ", and Rex lists no tab for it"
+		all, _ := look()
+		listed := func() (map[string]sessions.OpenSession, error) { return all, nil }
+		made, _ := lock.Claimed("open "+session, math.MaxInt64)
+		made = strings.TrimPrefix(made, freshNote)
+		for id, open := range all {
+			if open.Pane == made {
+				made = "" // what runs there by now is another session
+			}
+			if open.PID <= 0 || open.PID != holder.PID && !holder.SharesTerminal(open.PID) {
+				continue
+			}
+			if shown, err := sessions.Switch(listed, id); !shown || err != nil {
+				continue
+			}
+			if open.PID == holder.PID {
+				return said(p.FullName() + " is already open; switched to its tab")
+			}
+			how := ""
+			if holder.Stopped {
+				how = ", and it is stopped, as after ctrl+z: \"fg\" in the shell of that tab brings it back"
+			}
+			return said(fmt.Sprintf("%s is already running in a tab that shows another session; switched to that tab\nIts process is %d%s.",
+				p.FullName(), holder.PID, how))
+		}
+		if made != "" {
+			if shown, err := rex.FocusRunning(made); shown && err == nil {
+				return said(p.FullName() + " is already open; switched to its tab")
+			}
+		}
+	}
+	how := fmt.Sprintf("go to the terminal of that process, or end it with \"kill %d\" and open the project again", holder.PID)
+	if holder.SharesTerminal(os.Getpid()) {
+		where, how = "in this terminal", "\"fg\" brings it back when it is stopped, as after ctrl+z"
+	}
+	return fmt.Errorf("%s is already running: process %d has its session open %s; %s", p.FullName(), holder.PID, where, how)
 }
 
 // lostError is the error for a recorded session that cannot be resumed. How to go on without it is a
@@ -279,7 +336,7 @@ func startFresh(out io.Writer, p project.Project, note string) error {
 		command = append(command, fmt.Sprintf("Continue the work checkpointed in %q. Read that file first, "+
 			"then the files it points to as you need them.", p.Checkpoint))
 	}
-	return launch(out, p, cwd, note, "", command, func() error {
+	return launch(out, p, cwd, note, session, command, func() error {
 		_, err := project.Record(root, start, session, cwd, resumable)
 		return err
 	})
@@ -320,9 +377,9 @@ func argument(root string, p project.Project) string {
 const startup = 15 * time.Second
 
 // launch runs a command for a project in a new Rex tab, or in this terminal outside Rex. It
-// first calls before, which records a fresh session, unless it is nil. resumed is the session that
-// the command resumes, or empty for a fresh one.
-func launch(out io.Writer, p project.Project, cwd, note, resumed string, command []string, before func() error) error {
+// first calls before, which records a fresh session, unless it is nil. session is the one that
+// the command resumes or starts.
+func launch(out io.Writer, p project.Project, cwd, note, session string, command []string, before func() error) error {
 	if info, err := os.Stat(cwd); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return lostError{p, errors.New("its session ran in a folder that is gone"), " (" + cwd + ")"}
@@ -332,7 +389,7 @@ func launch(out io.Writer, p project.Project, cwd, note, resumed string, command
 		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
 	}
 	if rex.Available() {
-		claims, err := claim(claimNames(p, resumed))
+		claims, err := claim(claimNames(p, session))
 		if taken, ok := errors.AsType[lock.Taken](err); ok {
 			return fmt.Errorf("%s was opened %.0f seconds ago and its tab may still be starting; try again in %.0f seconds",
 				p.FullName(), taken.Ago.Seconds(), math.Ceil(min(taken.Left, startup).Seconds()))
