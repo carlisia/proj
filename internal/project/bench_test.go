@@ -30,3 +30,43 @@ func BenchmarkCurrent(b *testing.B) {
 		}
 	}
 }
+
+// What "proj record" compares at the end of a checkpoint that left every entry as it was: 300
+// entries of the decisions file, with four other notes of 60 paragraphs beside it.
+func BenchmarkFinish(b *testing.B) {
+	const entries = 300
+	b.Setenv("HOME", b.TempDir())
+	b.Setenv("XDG_CACHE_HOME", "")
+	dir := b.TempDir()
+	sentence := func(n int) string {
+		words := make([]string, 30)
+		for i := range words {
+			words[i] = fmt.Sprintf("word%d", (n*31+i)*7919%1500)
+		}
+		return strings.Join(words, " ")
+	}
+	notes := map[string]string{decisionsName: "# Decisions and dead ends\n\n## Decisions\n\n"}
+	for i := range entries {
+		notes[decisionsName] += "- " + sentence(i) + "\n"
+	}
+	for note := range 4 {
+		name := fmt.Sprintf("%02d-notes.md", note+2)
+		for i := range 60 {
+			notes[name] += sentence(1000*(note+1)+i) + "\n\n"
+		}
+	}
+	for name, text := range notes {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if _, err := Begin(dir, "s1"); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if found, err := Finish(dir, "s1"); err != nil || found.Entries != entries || len(found.Gone) != 0 {
+			b.Fatalf("%d entries, %d gone, %v", found.Entries, len(found.Gone), err)
+		}
+	}
+}

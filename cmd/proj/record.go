@@ -26,7 +26,9 @@ func recordCmd() *cobra.Command {
 			"The session goes into the frontmatter of the project's README.md. A project\n" +
 			"without a status becomes active. A path also makes the README.md in that\n" +
 			"folder the checkpoint that a fresh session (\"proj open --fresh\") reads first.\n" +
-			"Outside Claude Code a path sets only that.",
+			"Outside Claude Code a path sets only that.\n\n" +
+			"With a path it also names each entry that the checkpoint had at \"proj\n" +
+			"checkpoint begin\" and that no file of the folder has any more.",
 		ValidArgsFunction: completeProject,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := project.Root()
@@ -44,6 +46,7 @@ func recordCmd() *cobra.Command {
 					p, err := project.SetCheckpoint(root, folder(args[0]))
 					if err == nil {
 						fmt.Fprintf(cmd.OutOrStdout(), "%s starts fresh from the checkpoint %s; its session is as it was\n", p.FullName(), p.Checkpoint)
+						compared(cmd.OutOrStdout(), folder(args[0]), "")
 					}
 					return err
 				}
@@ -100,6 +103,9 @@ func recordCmd() *cobra.Command {
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "recorded session %s (%s) in %s\n", session, text.Shown(cwd), readme)
 			describe(cmd.OutOrStdout(), root, filepath.Dir(readme))
+			if len(args) == 1 && isPath(args[0]) {
+				compared(cmd.OutOrStdout(), folder(args[0]), session)
+			}
 			return nil
 		},
 	}

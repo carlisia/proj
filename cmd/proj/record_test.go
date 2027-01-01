@@ -72,7 +72,7 @@ func TestRecordOffersTheWayBack(t *testing.T) {
 	w.session(other)
 	want := fmt.Sprintf("to go back to the session before it:\nproj record '%s' --session %s\n", w.p.Name, old)
 	for _, arg := range []string{"1", w.p.Dir, "1"} {
-		if out, err := w.record(other, arg); err != nil || !strings.HasSuffix(out, want) {
+		if out, err := w.record(other, arg); err != nil || !strings.Contains(out, "\n"+want) {
 			t.Errorf("record %s: %q, %v", arg, out, err)
 		}
 	}

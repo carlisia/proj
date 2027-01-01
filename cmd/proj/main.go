@@ -30,7 +30,7 @@ func main() {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
 	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), ".FlagUsages", fmt.Sprintf(".FlagUsagesWrapped %d", helpWidth)))
-	root.AddCommand(newCmd(), recordCmd(), openCmd(), listCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
+	root.AddCommand(newCmd(), recordCmd(), checkpointCmd(), openCmd(), listCmd(), moveCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
 	root.InitDefaultCompletionCmd()
 	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
@@ -124,7 +124,8 @@ Files:
   <project>/README.md               The only project file rex-proj writes:
                                     status, rank, session, checkpoint, and
                                     when it was done
-  ~/Library/Caches/proj/            What the board remembers, the workers and
+  ~/Library/Caches/proj/            What the board remembers, the workers, a
+                                    copy of each checkpoint's entries and
                                     the usage limits
   ~/.claude/skills/proj/            The /proj skill, once "proj skill setup"
                                     has installed it`

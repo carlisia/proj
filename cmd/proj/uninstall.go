@@ -179,7 +179,7 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 		stays = append(stays, kept.dir+", since it is among your projects")
 	} else {
 		if len(kept.files) > 0 {
-			goes = append(goes, fmt.Sprintf("%s, where rex-proj keeps what its board has to remember: %s", kept.dir, kept.count()))
+			goes = append(goes, fmt.Sprintf("%s, where rex-proj keeps what its board has to remember and a copy of each checkpoint: %s", kept.dir, kept.count()))
 		}
 		for _, other := range kept.others {
 			stays = append(stays, other+", which rex-proj did not make")
@@ -285,6 +285,9 @@ var ownNames = map[string]*regexp.Regexp{
 	".":       regexp.MustCompile(`^([0-9a-f]{64}|(seen|notices|claude|codex|amp|copilot|grok)\.json(\.tmp)?|provider|category|view|from|\.(provider|category|view)-\d+)$`),
 	"workers": regexp.MustCompile(`^([0-9a-f]{32}\.json|\.put-\d+)$`),
 	"tasks":   regexp.MustCompile(`^([0-9a-f]{32}\.json|\.put-\d+)$`),
+
+	// The copies of checkpoints, each named for its folder.
+	"checkpoints": regexp.MustCompile(`^([0-9a-f]{64}\.json|\.put-\d+)$`),
 }
 
 func findKept() (keptFiles, error) {
@@ -340,7 +343,7 @@ func (k keptFiles) remove(out io.Writer) error {
 	if failed != nil {
 		return failed
 	}
-	for _, folder := range []string{"workers", "tasks", "."} {
+	for _, folder := range []string{"workers", "tasks", "checkpoints", "."} {
 		path := filepath.Join(k.dir, folder)
 		// A link is of the user's own making.
 		if info, err := os.Lstat(path); err != nil || !info.IsDir() {

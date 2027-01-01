@@ -19,6 +19,7 @@ var notCommands = []string{
 	"proj", "inspect", "rename", "--category", "recorded session", "checkpoint", "artifacts/",
 	"REXPROJ", `REXPROJ="<path>"`, "REX_BLOCK",
 	"README.md", "CLAUDE.md", "01-decisions-and-dead-ends.md", "02-working-state.md", "03-next-steps.md",
+	"## Standing Instructions", "<<<<<<<", "=======", ">>>>>>>",
 }
 
 var (
