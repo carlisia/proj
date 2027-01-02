@@ -15,8 +15,8 @@ rex-proj is a board for the [Rex](https://www.superlogical.com/rex) terminal. It
 
 <a href="https://rex-proj.grokkingtech.io/">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="site/images/sessions-medium-light.png">
-    <img src="site/images/sessions-medium.png" alt="The sessions on the board. Four need you: two ask a question, one has a commit ready and one failed. Below them are four that are working and one that is unread.">
+    <source media="(prefers-color-scheme: light)" srcset="site/images/projects-medium-light.png">
+    <img src="site/images/projects-medium.png" alt="The projects on the board, in the columns Backlog, Active, Waiting and Done. The selected card, Postgres as a queue, asks a question, and its button says: enter Answer. The other three cards show the goal of their session and its next step.">
   </picture>
 </a>
 
@@ -30,10 +30,9 @@ You need macOS, [Rex](https://www.superlogical.com/rex) and [Claude Code](https:
 
 **[Install rex-proj](https://rex-proj.grokkingtech.io/docs/install/)** takes you from getting the program to your first project. It also says how to [update](https://rex-proj.grokkingtech.io/docs/install/#update) and [uninstall](https://rex-proj.grokkingtech.io/docs/install/#uninstall).
 
-## Good to know first
+## Your files
 
-- [What rex-proj reads, writes and runs](https://rex-proj.grokkingtech.io/docs/files/) on your computer. Your projects are plain folders, and they stay yours with or without it.
-- [What it doesn't do](https://rex-proj.grokkingtech.io/docs/limitations/).
+Your projects are plain folders, and they stay yours with or without rex-proj. The docs say [what it reads, writes and runs](https://rex-proj.grokkingtech.io/docs/files/) on your computer.
 
 ## Contributing
 
