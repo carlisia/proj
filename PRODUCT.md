@@ -45,7 +45,7 @@ A project is a plain numbered folder that remembers its Claude Code session. In 
 ## Evidence on Hand
 
 - Captures of the board: `site/images/sessions.png` and `site/images/projects.png`, each with a `-medium` and a `-narrow` version, and a `-light` one of all three, and the board that the page runs, which `site/play/build.sh` builds from `internal/board`. The `site` workflow builds that board anew from the code on main. The captures are not: `site/play/shots.mjs` takes all of them again when the board changes. For `card-closed` it gives Postgres as a queue a session that ended two days ago, and for `limits`, the top right corner of the board, a week with 70% used, in a copy of `site/play` for the capture alone. Of the two large boards the first starts on its projects and the second on its sessions, and each has made-up work of its own. The board is shown only as the real program or real captures of it, never as a mockup or an invented interface.
-- `docs/guide` describes every command, key and state, `README.md` has the install steps and links to it, and `CHANGELOG.md` describes every release.
+- `docs/guide` describes every command, key and state, `README.md` says what rex-proj is and links to it, and `CHANGELOG.md` describes every release.
 - There are no testimonials, user counts, benchmarks or press in the repository. Do not make any up.
 
 ## Product Principles
@@ -58,8 +58,8 @@ Drawn from the confirmed facts above:
 4. The project folders belong to the user, and rex-proj is a light layer over them. Text says what to do with a project folder or a file in it, such as move it, and never how. Where a `proj` command does the same, it is offered as another way.
 5. **No decision is lost.** What was decided, why, and what was ruled out stays findable, also after a checkpoint is rewritten.
 6. **Less to look at, not more.** rex-proj exists to cut clutter and mental overwhelm. A feature that adds files, rows or words has to earn them.
-7. **Search finds what is true now.** Old versions never show up beside the current one as if they were equal.
-8. **A fresh session loads only what it needs.** Reloading stale context wastes time and tokens, and misleads.
+7. **A project folder has one checkpoint, the current one.** `/proj` rewrites it in place and leaves no dated copies, so a search in the folder finds no older one.
+8. **A fresh session starts from the checkpoint, and not from the old conversation.** It has what was true when it was saved. rex-proj does not check whether that still holds.
 
 When two of these pull apart, the lower number wins.
 
