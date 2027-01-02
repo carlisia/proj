@@ -10,15 +10,16 @@ These all work in zsh, bash and fish.
 
 ## Make a project for each open issue
 
-You have ten open issues on GitHub, and you want a project for each one. In the folder of that repository, run:
+You have ten open issues on GitHub, and you want a project for each one. In the repository, run:
 
 ```sh
-gh issue list --json title \
-  --jq '.[].title | gsub("/"; "-")' \
+gh issue list --json title --jq '.[].title' \
   | tr '\n' '\0' | xargs -0 -n1 proj new --category work --
 ```
 
-This uses [`gh`](https://cli.github.com), GitHub's command, which lists 30 issues unless you add `--limit`. Any other command that prints one title on each line works too. The `gsub` part puts `-` in place of each `/`, because a project's title can't have a `/` in it.
+`proj new` always makes projects in your [workspace](workspace.md), never in the folder you're in. Nothing is added to the repository.
+
+This uses [`gh`](https://cli.github.com), GitHub's command, which lists 30 issues unless you add `--limit`. An issue with a `/` in its title is skipped, with an error.
 
 If you have categories, `proj new` asks which one to use. A script can't answer that, so name the category with `--category`. If you have none, leave that out.
 
@@ -49,7 +50,7 @@ proj list --active --paths \
 
 The `tr` is there because the names of your projects have spaces in them.
 
-## Back up the projects on your board
+## Back up your active projects
 
 ```sh
 proj list --active --paths \
