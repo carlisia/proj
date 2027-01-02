@@ -1,0 +1,25 @@
+/* The 404 page of grokkingtech.io, in the theme of this page: the command types itself out, then each line of its output appears. */
+.missing { max-width: 48rem; margin-inline: auto; padding-block: 3rem; font-family: var(--font-mono); -webkit-font-smoothing: auto; }
+.missing h1 { font-size: 2rem; line-height: 1.2; letter-spacing: normal; }
+.missing p { max-width: none; margin: 1rem 0; line-height: 1.6; }
+.missing a:not(.btn) { padding: 0; background: none; color: var(--color-accent); font-weight: 600; text-decoration: none; }
+.missing a:not(.btn):hover { color: var(--color-accent-hover); }
+
+/* A terminal is dark in both themes. Its first three layers are the window buttons. */
+.terminal {
+  max-width: 44rem; margin: 1.5rem 0; padding: 2.75rem 1.25rem 1.25rem; border: 1px solid #4f4f4f; border-radius: 10px;
+  background:
+    radial-gradient(circle at 1.25rem 1.15rem, #cb6ce6 0.35rem, transparent 0.38rem),
+    radial-gradient(circle at 2.4rem 1.15rem, #825ce5 0.35rem, transparent 0.38rem),
+    radial-gradient(circle at 3.55rem 1.15rem, #5fa8b5 0.35rem, transparent 0.38rem),
+    #1a1a1d;
+  color: #dcdcdc; font-size: 0.95rem; line-height: 1.3; overflow-wrap: anywhere;
+}
+.terminal > div { animation: terminal-appear 0.01s 1.6s both; }
+.terminal > .terminal-command { color: #fff; animation: terminal-type 1.2s steps(30) 0.3s both; }
+.terminal-command::before, .terminal::after { content: "$ "; color: #cb6ce6; }
+.terminal::after { content: "$ \2588"; animation: terminal-blink 1.1s steps(2, jump-none) infinite; }
+@media (prefers-reduced-motion: reduce) { .terminal > div, .terminal > .terminal-command, .terminal::after { animation: none; } }
+@keyframes terminal-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes terminal-appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes terminal-blink { from { opacity: 1; } to { opacity: 0.35; } }
