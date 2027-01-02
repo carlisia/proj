@@ -37,7 +37,7 @@ Read this before you install it. Here "you" are the person who runs the skill; i
 
 **Where it writes:** in the folder of the project, under the folder that `REXPROJ` names, which has to be there. Nowhere else, unless you give a path as PROJECT: then it writes there. It writes text files, with Claude Code's own file tools. `proj record` writes the project's `README.md`, which is outside the folder that `REXPROJ` names when that file is a link to a note elsewhere. It writes through such a link only to a file whose name ends in `.md`, and refuses any other. `proj checkpoint begin` and `proj record` keep one copy of the checkpoint's files for each project, in `Library/Caches/proj` under your home folder.
 
-**What it never does:** it makes no network request, installs nothing, deletes no file, runs no script that it writes, and never writes the value of a credential. It does rewrite an earlier checkpoint of the same work. It takes no entry out of `01-decisions-and-dead-ends.md` and none of your standing instructions out of the checkpoint: one that no longer holds moves, as step 4 says. The two Rex commands talk to the Rex server that your terminal belongs to, and can start a local Rex server when none runs. What Claude reads becomes part of the conversation, as in any session.
+**What it never does:** it makes no network request, installs nothing, deletes no file, runs no script that it writes, and never writes the value of a credential. It does rewrite an earlier checkpoint of the same work. It takes no entry out of `01-decisions-and-dead-ends.md` and none of your standing instructions out of the checkpoint: one that no longer holds moves, as step 4 says. It changes nothing that `log.md` has already. The two Rex commands talk to the Rex server that your terminal belongs to, and can start a local Rex server when none runs. What Claude reads becomes part of the conversation, as in any session.
 
 **What holds it to this:** the steps are instructions to Claude, and no sandbox. The skill gives itself no permissions, so Claude Code asks you before a command whenever your settings say so.
 
@@ -87,7 +87,7 @@ Then look with `ls` at what the folder already holds, including subfolders:
 
 - **An earlier checkpoint of this work:** update it in place. A `README.md` is one only when it has a section headed **Sessions** that lists session IDs, as step 4 writes it, or when `checkpoint` in the frontmatter of the project's `README.md` names its subfolder. A `.` there names none: rex-proj writes that above notes of mine too. Carry forward what is still true, even when this conversation never mentions it, and keep any section I added. A section headed **Resume Prompt** is none of mine: it is the old name of **Fresh Session Prompt**. Move what it holds under the new heading, bring it up to date like the rest, and drop the old heading, so that the checkpoint never has both. When there are several checkpoints, the current one is in the subfolder that `checkpoint` in the frontmatter of the project's `README.md` names.
 - **An earlier checkpoint of other work:** a project has one checkpoint, so this work gets a project of its own. Make it as for "None does" above, write there, and say so in your reply. Only when I said that this work belongs in this project does it become part of that checkpoint: then update it in place, and keep all that it says of the other work.
-- **Only other files, also a `README.md` with any other text:** they are mine. Read them, leave them as they are, but for the frontmatter that `proj record` writes, and write to a new subfolder named `checkpoint`. Make it with `mkdir "<folder>/checkpoint"`. When something of mine has that name already, ask me.
+- **Only other files, also a `README.md` with any other text:** they are mine. Read them, leave them as they are, but for the frontmatter that `proj record` writes, and write to a new subfolder named `checkpoint`. Make it with `mkdir "<folder>/checkpoint"`. When something of mine has that name already, ask me. A `log.md` as step 4 writes it is not mine but the project's: a folder with that alone counts as empty.
 - **Nothing, or a `README.md` with frontmatter alone:** write in the folder itself.
 
 If the project's `README.md` has the lines of a git conflict (`<<<<<<<`, `=======`, `>>>>>>>`) in its frontmatter, write nothing and tell me to resolve it first.
@@ -121,15 +121,15 @@ Done when every status is one you checked, or one you will tag as unchecked.
 
 **Keep exact:** file paths, symbol names, commands, flags and environment variables that worked; error signatures, numbers and benchmarks; caveats and invariants; agreed schemas, interfaces and key text that the project does not already hold; my standing instructions, in my own words.
 
-**Cut:** the order things happened in; superseded drafts, whose failures get one line each under Dead Ends; anything on disk, which you point to by path and symbol name, since line numbers drift; tangents outside the focus.
+**Cut:** the order things happened in, which `log.md` has by day; superseded drafts, whose failures get one line each under Dead Ends; anything on disk, which you point to by path and symbol name, since line numbers drift; tangents outside the focus.
 
 **Never take out:** an entry that an earlier checkpoint has in `01-decisions-and-dead-ends.md`, or one of its Standing Instructions. Keep each one in its own words, and add to it what has changed. A decision or a constraint that no longer holds moves to Dead Ends, with what replaced it and why. A standing instruction that I withdrew moves to Settled Decisions, with what I said. Only I take one out, by hand.
 
 When unsure whether a specific value, path or instruction matters, keep it and cut narrative instead. Label what you could not establish as unknown. For a credential, record where it is stored, never its value, also where it is part of a command, an error or something I said.
 
-Each fact goes in one file, and the others link to it. Omit a section that has nothing to say, except Why.
+Each fact goes in one file, and the others link to it; `log.md` alone may repeat one. Omit a section that has nothing to say, except Why.
 
-**Minimal** writes `README.md` alone: Why, Done When, the items as checklists grouped by who acts next (each with any command or open question it needs), Standing Instructions, Fresh Session Prompt, Sessions. Otherwise write all four files, plus `artifacts/` for standalone scripts, reproducers, payloads or drafts that exist only in this chat.
+**Minimal** writes `log.md`, and a `README.md` with Why, Done When, the items as checklists grouped by who acts next (each with any command or open question it needs), Standing Instructions, Fresh Session Prompt and Sessions. Otherwise write all five files, plus `artifacts/` for standalone scripts, reproducers, payloads or drafts that exist only in this chat.
 
 Once `README.md` is written, run `proj record "<folder that holds it>"` with the folder's full path. It stores this session in the project's frontmatter, so that `proj open` can resume it later. The frontmatter belongs to rex-proj: when you update a `README.md`, keep its frontmatter exactly as it is. Run it also when you could not read the session ID: it knows the session by itself, and prints the ID after `recorded session`, for your line under Sessions. When it says instead that the session is as it was, this session has no ID: record it as unknown.
 
@@ -145,7 +145,7 @@ Open with the project's name and one line stating the focus you used.
 - **Do Next:** the top 2-3 steps, with a link to the full list.
 - **Standing Instructions:** every constraint and preference I gave for this work that is still active (style, tools, scope limits, things to avoid), quoted. Write each one as a list item under the heading `## Standing Instructions`: `proj record` watches them there, and a paragraph is none to it. Rules from my global or project `CLAUDE.md` load in every session, so leave them there.
 - **File Map:** one line per file written.
-- **Sessions:** one line for each session and day, newest last: the date, what got done that day in one sentence, and the session ID in full, as in "- 2027-01-01: Ruled out Redis, and got the first worker running. Session 1b4e28ba-2fa1-41d2-883f-0016d3cca427." Add your line below the earlier ones. An earlier line keeps its date, its sentence and its session ID, and loses the transcript path and the command that it may still have: `proj open` reopens a session.
+- **Sessions:** one line per session that wrote this checkpoint, newest last: the date and the session ID in full. What got done goes in `log.md`. Add your line below the earlier ones. An earlier line keeps its date and its session ID, and loses the transcript path and the command that it may still have: `proj open` reopens a session.
 
 ### `01-decisions-and-dead-ends.md`
 
@@ -166,6 +166,16 @@ Tag each item VERIFIED (tested or observed), UNTESTED (done but not checked), or
 - **Remaining Actions:** an ordered checklist of concrete tasks, with dependencies.
 - **Open Questions & Blockers:** what needs an answer, what is blocking progress, and assumptions still to validate.
 - **Fresh Session Prompt:** a self-contained 5-8 line prompt in a fenced block that I can paste into a fresh session. It sends the agent to `README.md` first, then to the other files as needed.
+
+### `log.md`, what got done by day
+
+It is in the project's folder, beside the project's own `README.md`, also when the checkpoint is in a subfolder. Only add to it: what it has already stays as it is.
+
+The file starts with the title "# Log", with a heading for each year, month and day below it: "## 2027", "### January", "#### 2027-01-01". Each entry is a list item, such as "- **Got the first worker running.** It takes one job at a time from the jobs table (4e1c9a2). Retries are still open."
+
+- **One entry for each result of this session:** what was made, launched, fixed, decided, ruled out, or finished with other people. Small steps towards one result are one entry together, and upkeep, such as a setting or a cleanup, has none. A session that reached no result adds nothing.
+- **The result comes first,** in one bold sentence that can be read alone. After it comes what helps me months later, in two or three sentences: why, the exact commit, file, command or number, and what is still open.
+- **The day is the one the work was done on.** Years, months and days all go newest first, and a session of several days has entries under each. Add a year, a month or a day only where it is missing. Under a day that is there already, add yours below the others, and leave out what one of them says already.
 
 Done when every file is written, and `proj record` ran and named no entry that is gone. It printed `recorded session`, or this session has no ID.
 

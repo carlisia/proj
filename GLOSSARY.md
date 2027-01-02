@@ -56,6 +56,10 @@ The notes about where a project's work stands, which `/rex-proj-checkpoint` writ
 It is up to date until something more is said in the session that saved it.
 _Avoid_: summary, handoff, recap (Claude Code's own, of one session)
 
+**Log**:
+What got done in a project, by day, in `log.md` in its folder. It is only added to, where a checkpoint is rewritten.
+_Avoid_: history, journal, changelog
+
 **Entry**:
 One list item of a checkpoint that a rewrite has to keep: every item of `01-decisions-and-dead-ends.md`, and every item under Standing Instructions in the checkpoint's `README.md`, with the lines indented under it.
 _Avoid_: decision (an entry can be a dead end, a constraint or an instruction), item, line
