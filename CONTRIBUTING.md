@@ -22,7 +22,7 @@ I use AI to build rex-proj too. But I also run manual tests as implementations p
 For contributors, I need to know there's someone on the other end, and I expect that you care:
 
 - **Say that you used it:** which tool, and for how much of the work.
-- **Understand every line.** You can explain what your change does, and how it fits with the rest and with the [principals of the project](PRODUCT.md).
+- **Understand every line.** You can explain what your change does, and how it fits with the rest and with the [principles of the project](PRODUCT.md).
 - **Read and trim what it wrote,** the description included.
 - **Answer the review yourself.**
 

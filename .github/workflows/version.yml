@@ -44,7 +44,7 @@ jobs:
           later=0
           while read -r issue version; do
             if [ -n "$issue" ] && [ "$version" != "$next" ]; then
-              echo "::error title=Planned for another version::#$issue is planned for $version, and the next version is $next. Nothing is wrong with your change: it can stay open until $version is next."
+              echo "::error title=Planned for another version::#$issue is planned for $version, and the next version is $next. Nothing is wrong with your change: it can stay open until $version is next. See https://github.com/$REPO/blob/main/CONTRIBUTING.md"
               later=1
             fi
           done <<< "$planned"
