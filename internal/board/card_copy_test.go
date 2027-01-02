@@ -284,7 +284,7 @@ func TestAPressOnACardEndsTheQuestion(t *testing.T) {
 		m.all[i].Session = "s" + m.all[i].Name[2:5]
 	}
 	m = update(m, sessionsMsg{sessions: map[string]sessions.OpenSession{"s005": {State: "idle"}, "s004": {State: "idle"}}})
-	m = press(clickOn(t, m, "kiln"), inactiveKey)
+	m = press(clickOn(t, m, "kiln"), archiveKey)
 	if m.aimed.key == "" {
 		t.Fatal("nothing is asked")
 	}

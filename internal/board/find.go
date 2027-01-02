@@ -21,9 +21,9 @@ var findPrompts = map[view]string{
 
 const findKeyGap = "  "
 
-// find takes a key while the user names a project.
+// find takes a key while the user names a project. A message that comes meanwhile is not on screen, so
+// it stays, and shows once escKey ends the search.
 func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {
-	m.report("", nil)
 	switch key := msg.String(); key {
 	case stopKey:
 		return m, tea.Quit
@@ -47,7 +47,6 @@ func (m model) find(msg tea.KeyPressMsg) (model, tea.Cmd) {
 
 // paste adds pasted text to the query.
 func (m *model) paste(text string) {
-	m.report("", nil)
 	m.search(pasted(m.query, text))
 }
 

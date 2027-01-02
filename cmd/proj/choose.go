@@ -37,13 +37,19 @@ func isPath(arg string) bool {
 	return !named
 }
 
-// completeProject offers the names of projects, without the inactive ones, or after the first
+// completeProject offers the names of projects, without the archived ones, or after the first
 // argument the words in the titles that are left. The shell narrows them down to what is typed.
-// A project that its name alone does not find, see find, is offered by its full name.
+// A project whose name alone can mean another one too is offered by its full name.
 func completeProject(_ *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
 	if isPath(typed) {
 		return nil, cobra.ShellCompDirectiveDefault
 	}
+	return completeAmong(func(project.Project) bool { return true }, args, typed)
+}
+
+// completeAmong is completeProject for some of the projects, and for a name that is no path. With
+// categories it offers the projects of those alone.
+func completeAmong(wanted func(project.Project) bool, args []string, typed string, categories ...string) ([]string, cobra.ShellCompDirective) {
 	root, err := project.Root()
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
@@ -51,9 +57,9 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 	project.WaitForCloud(false) // names are enough here
 	defer project.WaitForCloud(true)
 	var offers []string
+	all, _ := find(root, args, categories...)
+	found := slices.DeleteFunc(slices.Clone(all), func(p project.Project) bool { return !wanted(p) })
 	if len(args) == 0 {
-		found, _ := project.Current(root)
-		_, elsewhere, _, _ := find(root, nil)
 		// A shell offers only what starts as it was typed, so a category that is typed in another
 		// letter case or spelling of its accents than its folder has is offered as typed.
 		in, _, _ := strings.Cut(typed, "/")
@@ -62,16 +68,18 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 			if named != "" && p.Category == named {
 				return in + "/" + p.Name
 			}
-			if strings.Contains(typed, "/") || slices.ContainsFunc(elsewhere, func(e project.Project) bool { return e.Dir == p.Dir }) {
+			if strings.Contains(typed, "/") || slices.ContainsFunc(all, func(o project.Project) bool {
+				return o.Dir != p.Dir && (o.Named(p.Name) || !p.Named(p.Name) && o.Matches([]string{p.Name}))
+			}) {
 				return p.FullName()
 			}
 			return p.Name
 		}
-		// Inactive projects are offered too once what is typed is in no other name.
-		if !slices.ContainsFunc(found, func(p project.Project) bool {
+		// Archived projects are offered too once what is typed is in no other name.
+		if current := slices.DeleteFunc(slices.Clone(found), project.Project.Archived); slices.ContainsFunc(current, func(p project.Project) bool {
 			return strings.Contains(strings.ToLower(p.FullName()), strings.ToLower(typed))
 		}) {
-			found, _ = project.Find(root, nil)
+			found = current
 		}
 		// Like on the board, the newest comes first unless a rank says otherwise.
 		slices.SortStableFunc(found, func(a, b project.Project) int {
@@ -80,12 +88,10 @@ func completeProject(_ *cobra.Command, args []string, typed string) ([]string, c
 		for _, p := range found {
 			offers = append(offers, offer(p))
 		}
-	} else {
+	} else if len(found) > 1 {
 		// Words from the title help only while they tell projects apart.
-		if found, _, _, _ := find(root, args); len(found) > 1 {
-			for _, p := range found {
-				offers = append(offers, strings.Fields(p.Name)[1:]...)
-			}
+		for _, p := range found {
+			offers = append(offers, strings.Fields(p.Name)[1:]...)
 		}
 	}
 	return offers, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
@@ -134,30 +140,26 @@ func isFolder(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// nothing returns the error for arguments that name no project here, which says how to go on.
-// Projects can match elsewhere, see find.
-func nothing(root string, args []string, elsewhere []project.Project) error {
+// noProjects is the advice for a workspace that has none.
+func noProjects(root string) error {
+	return fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
+}
+
+// nothing returns the error for arguments that name no project, which says how to go on.
+func nothing(root string, args []string) error {
 	project.WaitForCloud(false) // names are enough here
 	defer project.WaitForCloud(true)
-	if len(elsewhere) == 0 {
-		if all, err := project.Find(root, nil); err != nil {
-			return err
-		} else if len(all) == 0 {
-			return fmt.Errorf("no projects in %s; \"proj new TITLE\" makes one", root)
-		}
-	}
-	if len(elsewhere) > 0 {
-		if err := lastAway(root); err != nil {
-			return fmt.Errorf("%w; in another category there is %s", err, someNames(elsewhere))
-		}
+	if all, err := project.Find(root, nil); err != nil {
+		return err
+	} else if len(all) == 0 {
+		return noProjects(root)
 	}
 	switch {
-	case len(elsewhere) > 0 && len(args) == 0:
-		return fmt.Errorf("the category that the board showed last has no projects to pick from; there is %s", someNames(elsewhere))
-	case len(elsewhere) > 0:
-		return fmt.Errorf("no project matches %q in the category that the board showed last; there is %s", strings.Join(args, " "), someNames(elsewhere))
 	case len(args) == 0:
-		return fmt.Errorf("every project in %s is inactive; name one to open it", root)
+		return fmt.Errorf("every project in %s is archived; name one to open it", root)
+	case len(args) == 1 && isFolder(args[0]) && isCategory(root, args[0]):
+		// With the slash alone it is the path of that folder.
+		return fmt.Errorf("no project matches %q; %q is a category, so write %q and a number or a word from the title", args[0], args[0], args[0]+"/")
 	case len(args) == 1 && isFolder(args[0]):
 		return fmt.Errorf("no project matches %q; for the folder of that name here, write %q", args[0], "./"+args[0])
 	}
@@ -168,75 +170,96 @@ func nothing(root string, args []string, elsewhere []project.Project) error {
 	return fmt.Errorf("no project matches %q; \"proj list\" lists them", strings.Join(args, " "))
 }
 
-// lastAway returns the error for a category that the board showed last and that cannot be read, such
-// as one on a disk that is not connected.
-func lastAway(root string) error {
-	categories, _ := project.Categories(root)
-	last := lastCategory(categories)
-	if _, err := os.ReadDir(filepath.Join(root, last)); err == nil {
-		return nil
-	}
-	_, err := project.Find(root, []string{last + "/"})
-	return err
-}
-
-// matchToo is the note on projects that match elsewhere, see find.
-func matchToo(elsewhere []project.Project) string {
-	if len(elsewhere) == 1 {
-		return fmt.Sprintf("note: %s matches too", someNames(elsewhere))
-	}
-	return fmt.Sprintf("note: %s match too", someNames(elsewhere))
-}
-
-// choose finds the project the arguments name, and asks when several match. An empty name, which
-// is what a script passes for a variable that is not set, would match every project, and is refused.
-// A project that is off the disk comes with the error that says so. One that was found while a
-// category that the arguments look in cannot be read is not taken, unless they are its whole name.
-func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
+// meant returns the projects that the arguments name: the one at a path, or else each that matches, and
+// without arguments each that is not archived. None is an error, and so is an empty name, which is what
+// a script passes for a variable that is not set and which would match every project. missed is as in
+// find.
+func meant(args []string) (found []project.Project, missed, err error) {
 	if len(args) == 1 && isPath(args[0]) {
 		if err := there(args[0]); err != nil {
-			return project.Project{}, err
+			return nil, nil, err
 		}
-		return project.Load(args[0])
+		p, err := project.Load(args[0])
+		return []project.Project{p}, nil, err
+	}
+	root, err := project.Root()
+	if err != nil {
+		return nil, nil, err
+	}
+	found, missed = find(root, args)
+	if len(args) == 0 {
+		found = slices.DeleteFunc(found, project.Project.Archived)
+	}
+	switch {
+	case len(args) > 0 && strings.TrimSpace(strings.Join(args, "")) == "":
+		return nil, nil, errors.New("the name of the project is empty; \"proj list\" lists them")
+	case len(found) > 0:
+		return found, missed, nil
+	case missed == nil:
+		return nil, nil, nothing(root, args)
+	case len(args) == 0:
+		return nil, nil, missed
+	}
+	return nil, nil, noMatch(args, missed)
+}
+
+// noMatch is the error for arguments that match nothing where all could not be looked through.
+func noMatch(args []string, missed error) error {
+	return fmt.Errorf("no project matches %q: %w", strings.Join(args, " "), missed)
+}
+
+// unsure returns an error when the arguments can mean another project than those found: one in a category
+// that cannot be read. The whole name of a project means that one.
+func unsure(args []string, found []project.Project, missed error) error {
+	unread, is := errors.AsType[project.Unread](missed)
+	if !is || len(args) == 1 && found[0].Named(args[0]) {
+		return nil
+	}
+	root, err := project.Root()
+	return cmp.Or(err, fmt.Errorf("%q can mean a project in %q, and that category cannot be read: %w; if you mean %s, write %s",
+		strings.Join(args, " "), unread.Category, unread, found[0].FullName(), quoted(argument(root, found[0]))))
+}
+
+// choose finds the project the arguments name, and asks when several match, see meant and one.
+func choose(in io.Reader, out io.Writer, args []string) (project.Project, error) {
+	found, missed, err := meant(args)
+	if err != nil {
+		return project.Project{}, err
+	}
+	return one(in, out, args, found, missed, "")
+}
+
+// one returns the only project of those that the arguments name, or has the user pick one. Where nobody
+// can answer, the error says what to add to the arguments, and or ends it. A project that is off the
+// disk comes with the error that says so.
+func one(in io.Reader, out io.Writer, args []string, found []project.Project, missed error, or string) (project.Project, error) {
+	question := fmt.Sprintf("%d projects match %q:", len(found), strings.Join(args, " "))
+	if len(args) == 0 {
+		question = "Projects:"
+	} else if len(found) == 1 {
+		return found[0], cmp.Or(unsure(args, found, missed), found[0].Away)
 	}
 	root, err := project.Root()
 	if err != nil {
 		return project.Project{}, err
 	}
-	found, elsewhere, unread, err := find(root, args)
-	if err != nil {
-		return project.Project{}, err
-	}
-	if len(args) > 0 && strings.TrimSpace(strings.Join(args, "")) == "" {
-		return project.Project{}, errors.New("the name of the project is empty; \"proj list\" lists them")
-	}
-	question := fmt.Sprintf("%d projects match %q:", len(found), strings.Join(args, " "))
-	if len(args) == 0 {
-		question = "Projects:"
-		found = slices.DeleteFunc(found, project.Project.Inactive)
-		elsewhere = slices.DeleteFunc(elsewhere, project.Project.Inactive)
-	}
-	if len(found) == 0 {
-		return project.Project{}, nothing(root, args, elsewhere)
-	}
-	if len(found) == 1 && len(args) > 0 {
-		if unread != nil && (len(args) > 1 || !found[0].Named(args[0])) {
-			return project.Project{}, fmt.Errorf("%q can mean a project in %q, and that category cannot be read: %w; if you mean %s, write %s",
-				strings.Join(args, " "), unread.Category, *unread, found[0].FullName(), quoted(argument(root, found[0])))
-		}
-		// The board that ran last decides which one is here, so the user can mean another.
-		if len(elsewhere) > 0 {
-			fmt.Fprintln(out, matchToo(elsewhere))
-		}
-		return found[0], found[0].Away
-	}
+	// The ones that the user saw last are the likely ones.
+	categories, _ := project.Categories(root)
+	last := lastCategory(categories)
+	seen := slices.Clone(found)
+	found = append(slices.DeleteFunc(seen, func(p project.Project) bool { return p.Category != last }),
+		slices.DeleteFunc(slices.Clone(found), func(p project.Project) bool { return p.Category == last })...)
 
 	lines := bufio.NewReader(in)
 	for {
 		fmt.Fprintln(out, question)
 		list(out, found)
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return project.Project{}, errors.New("add a word from the title to pick one")
+			add := "a word from the title"
+			if i := slices.IndexFunc(found, func(p project.Project) bool { return p.Category != "" && p.Category != found[0].Category }); i >= 0 {
+				add = fmt.Sprintf("the category, as in %s, or a word from the title", quoted(argument(root, found[i])))
+			}
+			return project.Project{}, fmt.Errorf("to pick one, add %s%s", add, or)
 		}
 		fmt.Fprint(out, "Which one? ")
 		line, err := answered(lines)
@@ -272,8 +295,8 @@ func list(out io.Writer, found []project.Project) {
 		if len(found) <= places {
 			line = fmt.Sprintf("  %d) %s", i+1, p.FullName())
 		}
-		if p.Inactive() {
-			line += " (inactive)"
+		if p.Archived() {
+			line += " (archived)"
 		}
 		fmt.Fprintln(out, line)
 	}

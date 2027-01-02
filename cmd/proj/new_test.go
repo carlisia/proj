@@ -35,7 +35,7 @@ func TestNewTakesATitleWithoutQuotes(t *testing.T) {
 
 func TestNewNamesAProjectWithTheSameTitle(t *testing.T) {
 	newWorld(t)
-	for title, want := range map[string]string{"X": "note: P-001 x has the same title\n", "y": ""} {
+	for title, want := range map[string]string{"X": "note: P-001 x has the same title, so this one is \"X 2\"\n", "y": ""} {
 		cmd := newCmd()
 		var out, notes strings.Builder
 		cmd.SetOut(&out)
@@ -100,6 +100,42 @@ func TestNewThatDoesNotOpenNamesTheProject(t *testing.T) {
 	}
 }
 
+// A title is numbered where its category has it, archived projects included. One in another category
+// changes nothing, and the note names one of the same category first.
+func TestNewNumbersATitleThatIsTaken(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "home/P-001 nvim", "work/x_Archived/P-021 Nvim", "side")
+	for _, step := range []struct{ in, want, notes string }{
+		{"work", "work/P-022 nvim 2", "note: work/P-021 Nvim has the same title, so this one is \"nvim 2\"\n"},
+		{"work", "work/P-023 nvim 3", "note: work/P-021 Nvim has the same title, so this one is \"nvim 3\"\n"},
+		{"side", "side/P-001 nvim", "note: home/P-001 nvim has the same title\n"},
+	} {
+		if out, notes, err := ran(newCmd(), "-c", step.in, "nvim"); err != nil || out != filepath.Join(root, step.want)+"\n" || notes != step.notes {
+			t.Errorf("%s: %q, %q, %v", step.want, out, notes, err)
+		}
+	}
+}
+
+func TestNewReusesAProject(t *testing.T) {
+	w := newWorld(t)
+	root := w.filed("work", "home/P-001 nvim", "work/x_Archived/P-002 kiln", "work/x_Archived/P-003 shed", "work/P-007 Shed", "work/P-008 shed")
+	for _, step := range []struct{ title, want, notes string }{
+		{"nvim", "work/P-009 nvim", "note: home/P-001 nvim has the same title\n"},
+		{"Nvim", "work/P-009 nvim", "note: work/P-009 nvim is there already, so no project was made\n"},
+		{"shed", "work/P-007 Shed", "note: work/P-007 Shed is there already, so no project was made\n"},
+		{"kiln", "work/x_Archived/P-002 kiln", "note: work/P-002 kiln is there already and is archived, so no project was made\n"},
+		{"--help fails", "work/P-010 --help fails", ""},
+		{"--help fails", "work/P-010 --help fails", "note: work/P-010 --help fails is there already, so no project was made\n"},
+	} {
+		if out, notes, err := ran(newCmd(), "--reuse", "-c", "work", "--", step.title); err != nil || out != filepath.Join(root, step.want)+"\n" || notes != step.notes {
+			t.Errorf("%s: %q, %q, %v", step.title, out, notes, err)
+		}
+	}
+	if _, _, err := ran(newCmd(), "--reuse", "--open", "-c", "work", "shed"); err != nil || len(w.tabs()) != 1 || !strings.Contains(w.tabs()[0], "P-007 Shed") {
+		t.Errorf("with --open: %v, tabs %q", err, w.tabs())
+	}
+}
+
 // Of two runs at once with one title, the later one says so.
 func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
 	newWorld(t)
@@ -123,7 +159,7 @@ func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	held.Close()
-	if err := <-done; err != nil || notes.String() != "note: P-002 meanwhile has the same title\n" || !strings.HasSuffix(out.String(), "P-003 Meanwhile\n") {
+	if err := <-done; err != nil || notes.String() != "note: P-002 meanwhile has the same title, so this one is \"Meanwhile 2\"\n" || !strings.HasSuffix(out.String(), "P-003 Meanwhile 2\n") {
 		t.Errorf("out = %q, notes = %q, %v", out.String(), notes.String(), err)
 	}
 }
@@ -133,12 +169,15 @@ func TestNewNotesATitleTakenMeanwhile(t *testing.T) {
 func TestNewTakesNoCategoryInTheTitle(t *testing.T) {
 	w := newWorld(t)
 	root := w.filed("work", "side projects", "work")
+	const refused = "the title must be one non-empty line without '/' or control characters"
 	for title, want := range map[string]string{
 		"side projects/It's on": `a title has no '/'; for a project in side projects: proj new --category 'side projects' 'It'"'"'s on'`,
 		"Work/Foo":              "a title has no '/'; for a project in work: proj new --category 'work' 'Foo'",
-		"and/or":                "the title must be one non-empty line without '/' or control characters",
-		"work/":                 "the title must be one non-empty line without '/' or control characters",
-		"work/a/b":              "the title must be one non-empty line without '/' or control characters",
+		"and/or":                `"and/or": ` + refused,
+		"work/":                 `"work/": ` + refused,
+		"work/a/b":              `"work/a/b": ` + refused,
+		"two\nlines":            `"two\nlines": ` + refused,
+		"":                      `"": ` + refused,
 	} {
 		if out, _, err := ran(newCmd(), title); err == nil || err.Error() != want || out != "" {
 			t.Errorf("%s: out = %q, %v; want %s", title, out, err, want)

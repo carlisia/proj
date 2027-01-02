@@ -13,7 +13,8 @@ import (
 )
 
 func moveCmd() *cobra.Command {
-	return &cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:   "move PROJECT CATEGORY",
 		Short: "File a project under another category",
 		Long: "File a project under another category.\n\n" +
@@ -26,7 +27,9 @@ func moveCmd() *cobra.Command {
 			"it the new one. In Rex the command first says when the session is open, and\n" +
 			"then moves the project all the same.",
 		Example: "  proj move 32 work\n" +
-			"  proj move work/7 personal",
+			"  proj move work/7 personal\n\n" +
+			"  # each project that matches\n" +
+			"  proj move --all kiln personal",
 		Args:              takes(cobra.MinimumNArgs(2)),
 		ValidArgsFunction: completeMove,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -47,25 +50,28 @@ func moveCmd() *cobra.Command {
 			if !known || to == "" {
 				return fmt.Errorf("there is no category %q; there is %s", name, strings.Join(named(categories), ", "))
 			}
-			p, err := choose(cmd.InOrStdin(), cmd.ErrOrStderr(), args[:last])
-			if err != nil {
-				return err
-			}
-			if p, err = project.Containing(p); err != nil {
-				return err
-			}
-			if err := p.CanMoveTo(to); err != nil {
-				return err
-			}
-			warnOpen(cmd.ErrOrStderr(), p)
-			now, err := p.MoveTo(to)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s is now %s, in %s\n", p.FullName(), now.FullName(), now.Dir)
-			return nil
+			there := func(p project.Project) bool { return all && p.Category == to }
+			return each(cmd, args[:last], all, there, "is in "+to+" already", func(p project.Project) error {
+				if err := p.CanMoveTo(to); err != nil {
+					return err
+				}
+				warnOpen(cmd.ErrOrStderr(), p)
+				now, err := p.MoveTo(to)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s is now %s, in %s\n", p.FullName(), now.FullName(), now.Dir)
+				if _, title, _ := strings.Cut(now.Name, " "); title != "" {
+					if twin, _ := project.Titled(root, title, now.Dir); strings.HasPrefix(twin, to+"/") {
+						fmt.Fprintf(cmd.ErrOrStderr(), "note: %s has the same title\n", twin)
+					}
+				}
+				return nil
+			})
 		},
 	}
+	takesAll(cmd, &all)
+	return cmd
 }
 
 // warnOpen says when a project's session is open, because one that writes to the old folder

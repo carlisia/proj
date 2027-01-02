@@ -30,7 +30,23 @@ func main() {
 		return fmt.Errorf("%w\n\n%s takes:\n%s", err, cmd.CommandPath(), strings.TrimRight(cmd.Flags().FlagUsagesWrapped(helpWidth), "\n"))
 	})
 	root.SetUsageTemplate(strings.ReplaceAll(root.UsageTemplate(), ".FlagUsages", fmt.Sprintf(".FlagUsagesWrapped %d", helpWidth)))
-	root.AddCommand(newCmd(), recordCmd(), checkpointCmd(), openCmd(), listCmd(), moveCmd(), activateCmd(), categoriesCmd(), boardCmd(), workerCmd(), skillCmd(), updateCmd(), uninstallCmd())
+	for _, part := range []struct {
+		id, title string
+		commands  []*cobra.Command
+	}{
+		{"projects", "Projects:", []*cobra.Command{newCmd(), openCmd(), listCmd(), moveCmd(), archiveCmd(), unarchiveCmd(), categoriesCmd()}},
+		{"board", "The board:", []*cobra.Command{boardCmd()}},
+		{"agents", "For agents and scripts:", []*cobra.Command{recordCmd(), checkpointCmd(), workerCmd()}},
+		{"itself", "rex-proj itself:", []*cobra.Command{skillCmd(), updateCmd(), uninstallCmd()}},
+	} {
+		root.AddGroup(&cobra.Group{ID: part.id, Title: part.title})
+		for _, cmd := range part.commands {
+			cmd.GroupID = part.id
+			root.AddCommand(cmd)
+		}
+	}
+	root.SetHelpCommandGroupID("itself")
+	root.SetCompletionCommandGroupID("itself")
 	root.InitDefaultCompletionCmd()
 	if bash, _, err := root.Find([]string{"completion", "bash"}); err == nil {
 		// The bash of macOS is 3.2, where source reads nothing from <(...) and says nothing.
@@ -56,12 +72,12 @@ func main() {
 }
 
 // plainText writes what a command says without anything that a terminal obeys but the ends of lines and
-// tabs. The name of a folder, a README.md and the error of another program can each have such.
+// tabs. A NUL, which ends a path for another program, is nothing to a terminal. The name of a folder, a README.md and the error of another program can each have such.
 type plainText struct{ to io.Writer }
 
 func (p plainText) Write(said []byte) (int, error) {
 	_, err := io.WriteString(p.to, strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && text.Shown(string(r)) == "" {
+		if r != '\n' && r != '\t' && r != 0 && text.Shown(string(r)) == "" {
 			return -1
 		}
 		return r
@@ -101,7 +117,7 @@ A project is a plain folder for any type of file. Built for the Rex terminal.
 
 Requirements:
   - macOS
-  - Claude Code, to open projects; other coding agents are not supported
+  - Claude Code, to open projects; no other agent can
 
 Optional:
   - Rex, for open sessions, alerts and usage limits
@@ -115,10 +131,10 @@ Environment:
 
 Files:
   $REXPROJ/                         Folders named "P-<number> <title>"
-  $REXPROJ/x_inActive/              Inactive ones: not on the board, but
-                                    "proj activate" brings one back
+  $REXPROJ/x_Archived/              Archived ones: not on the board, but
+                                    "proj unarchive" brings one back
   $REXPROJ/<category>/              Any other folder, for projects of one
-                                    kind: with numbers and an x_inActive of
+                                    kind: with numbers and an x_Archived of
                                     its own. A name that starts with "." or
                                     "_" makes none
   <project>/README.md               The only project file rex-proj writes:

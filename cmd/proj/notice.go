@@ -24,7 +24,7 @@ import (
 func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 	var (
 		mu      sync.Mutex
-		turn    *os.File
+		turn    *lock.Held
 		running int  // how many commands of this board run now
 		failed  bool // whether one has failed since the turn was last left
 	)
@@ -33,7 +33,7 @@ func oneNotifier(give func(board.Notice) error) func(board.Notice) error {
 		defer mu.Unlock()
 		// The lock is on a file. Once that is gone, as from a cache folder that was emptied,
 		// another board can have the lock on the file that takes its place.
-		if turn != nil && !inPlace(turn) {
+		if turn != nil && !inPlace(turn.File) {
 			turn.Close()
 			turn = nil
 		}

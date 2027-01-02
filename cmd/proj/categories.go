@@ -17,12 +17,12 @@ func categoriesCmd() *cobra.Command {
 		Use:   "categories",
 		Short: "List the categories, with how many projects each has",
 		Long: "List the categories, with how many projects each has.\n\n" +
-			"PROJECTS counts the ones on the board, and INACTIVE those in the category's\n" +
-			"x_inActive. SEEN says \"last\" for the category that the board showed last,\n" +
-			"where a bare number such as 26 is looked for, and for each of them when it\n" +
-			"showed all. When it has shown none of them, that is the first. Projects beside\n" +
-			"the categories are \"in no category\". A folder whose name starts with a dot or an\n" +
-			"underscore is no category.",
+			"PROJECTS counts the ones on the board, and ARCHIVED those in the category's\n" +
+			"x_Archived. SEEN says \"last\" for the category that the board showed last,\n" +
+			"whose projects come first when a command asks which one you mean, and for each\n" +
+			"of them when it showed all. When it has shown none of them, that is the first.\n" +
+			"Projects beside the categories are \"in no category\". A folder whose name starts\n" +
+			"with a dot or an underscore is no category.",
 		Example: "  proj categories\n\n" +
 			"  # the names alone\n" +
 			"  proj categories | awk -F '  +' 'NR > 1 { print $1 }'",
@@ -45,19 +45,19 @@ func categoriesCmd() *cobra.Command {
 				fmt.Fprintln(cmd.ErrOrStderr(), noCategory(root))
 				return nil
 			}
-			// The board has no place for the ones in no category when all of them are inactive.
+			// The board has no place for the ones in no category when all of them are archived.
 			names, err := project.Categories(root)
 			if err != nil {
 				return err
 			}
 			last := lastCategory(names)
-			rows := [][]string{{"CATEGORY", "PROJECTS", "INACTIVE", "SEEN"}}
+			rows := [][]string{{"CATEGORY", "PROJECTS", "ARCHIVED", "SEEN"}}
 			for _, t := range tallies {
 				seen := "-"
 				if t.Category == last || last == project.All && slices.Contains(names, t.Category) {
 					seen = "last"
 				}
-				rows = append(rows, []string{cmp.Or(t.Category, "in no category"), strconv.Itoa(t.Projects), strconv.Itoa(t.Inactive), seen})
+				rows = append(rows, []string{cmp.Or(t.Category, "in no category"), strconv.Itoa(t.Projects), strconv.Itoa(t.Archived), seen})
 			}
 			return columns(cmd.OutOrStdout(), rows)
 		},

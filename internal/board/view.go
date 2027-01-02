@@ -299,7 +299,7 @@ func (m model) hints() []hint {
 		} else if m.aimed.fresh {
 			keys = freshKeys
 		} else if m.aimed.to == "" {
-			keys = inactiveKeys
+			keys = archiveKeys
 		}
 	}
 	hints := make([]hint, 0, len(keys))
@@ -356,7 +356,7 @@ func (m model) shownKeys() []shortcut {
 	if m.view == projectsView && len(m.categories) < 2 {
 		// One category has no other to go to, and a workspace without any has none of these keys.
 		keys = slices.DeleteFunc(slices.Clone(keys), func(k shortcut) bool {
-			return k.press == categoryKey || k.press == moveToKey || k.press == inactiveKey && len(m.categories) == 0
+			return k.press == categoryKey || k.press == moveToKey || k.press == archiveKey && len(m.categories) == 0
 		})
 	}
 	if m.view == projectsView && m.filterBeside(1) == m.filter {
@@ -455,6 +455,9 @@ const quietFooter = 2
 // those over it, but for a footer beside the detail that has nothing else to say.
 func (m model) footerHeight() int {
 	lines := max(1, len(m.footerLines()))
+	if m.finding {
+		lines = 1 // that of the search, which a message waits behind
+	}
 	if m.isQuiet() {
 		lines = 0
 	}

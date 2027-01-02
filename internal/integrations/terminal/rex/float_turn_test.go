@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/carlisia/rex-proj/internal/lock"
 )
 
 // The key of the board works where its lock has no file: in a cache folder that cannot be written
@@ -65,7 +67,7 @@ func TestFloatWaitsForATurnThatIsHeld(t *testing.T) {
 	if err != nil || held == nil {
 		t.Fatalf("the first turn: %v, %v", held, err)
 	}
-	next := make(chan *os.File)
+	next := make(chan *lock.Held)
 	go func() {
 		turn, _ := floatTurn("Projects")
 		next <- turn

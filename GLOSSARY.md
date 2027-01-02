@@ -88,9 +88,9 @@ _Avoid_: loose session
 Said of a session and a project that belong together: the project's notes name the session, and opening the project resumes it. `proj record` makes the link, and takes it away with `--session none`.
 _Avoid_: recorded, attached, and "link" by itself for one on the disk where the two can be confused (say symbolic link)
 
-**Inactive**:
-Said of a project that was put away: its folder is in an `x_inActive`. It is not on the board, and a number or a word still finds it. Its status stays what it was, so inactive is not the opposite of the status `active`.
-_Avoid_: archived, hidden, closed
+**Archived**:
+Said of a project that was put away: its folder is in an `x_Archived`. It is not on the board, and a number or a word still finds it. Its status stays what it was, so an archived project can have the status `active`.
+_Avoid_: inactive, hidden, closed
 
 ### The board
 

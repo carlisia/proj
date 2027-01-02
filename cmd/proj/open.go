@@ -43,7 +43,7 @@ func openCmd() *cobra.Command {
 		Example: "  proj open 26\n\n" +
 			"  # number plus part of the title\n" +
 			"  proj open 21 nvim\n\n" +
-			"  # in a category that the board did not show last\n" +
+			"  # the one in this category, when several have the number\n" +
 			"  proj open work/26\n\n" +
 			"  # fresh session that reads the checkpoint first\n" +
 			"  proj open 26 --fresh\n\n" +
@@ -65,8 +65,8 @@ func openCmd() *cobra.Command {
 				return err
 			}
 			// Outside Rex this is never reached, and the board has no such session.
-			if home, err := project.Containing(p); err == nil && home.Inactive() {
-				fmt.Fprintf(cmd.OutOrStdout(), "It is inactive, so the board shows its session without the project. To have it on the board, move its folder out of x_inActive, or run: proj activate %s\n", quoted(home.FullName()))
+			if home, err := project.Containing(p); err == nil && home.Archived() {
+				fmt.Fprintf(cmd.OutOrStdout(), "It is archived, so the board shows its session without the project. To have it on the board, move its folder out of x_Archived, or run: proj unarchive %s\n", quoted(home.FullName()))
 			}
 			return nil
 		},
@@ -416,19 +416,19 @@ func wayBack(root string, p project.Project) string {
 
 // argument returns what names a project to a command: its number, with its category, where no
 // other project has that, or else its full name. A folder outside the workspace goes by its path, and
-// so does a project without a title while its number can mean one in a category that cannot be read.
+// so does a project without a title whose number can mean another one.
 func argument(root string, p project.Project) string {
 	number, _, _ := strings.Cut(p.Name, " ")
 	number = project.Project{Category: p.Category, Name: number}.FullName()
-	found, elsewhere, unread, _ := find(root, []string{number})
-	all := append(found, elsewhere...)
+	all, missed := find(root, []string{number})
+	_, unread := errors.AsType[project.Unread](missed)
 	switch {
 	case !slices.ContainsFunc(all, func(o project.Project) bool { return project.Same(o.Dir, p.Dir) }):
 		return p.Dir
-	case unread != nil && !p.Named(p.Name):
-		return p.Dir
-	case unread == nil && len(all) == 1:
+	case !unread && len(all) == 1:
 		return number
+	case !p.Named(p.Name):
+		return p.Dir
 	}
 	return p.FullName()
 }

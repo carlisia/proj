@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// A category that cannot be read is named once, and its inactive folder, which lies in it, is not.
+// A category that cannot be read is named once, and its archived folder, which lies in it, is not.
 func TestAnUnreadableCategoryIsNamedOnce(t *testing.T) {
 	root := filed(t, "P-001 a", "locked/P-002 b", "work/P-001 g")
 	locked := filepath.Join(root, "locked")
@@ -19,7 +19,7 @@ func TestAnUnreadableCategoryIsNamedOnce(t *testing.T) {
 	_, search := Search(root, nil)
 	_, tallies := Tallies(root)
 	for name, err := range map[string]error{"Current": current, "Search": search, "Tallies": tallies} {
-		if err == nil || strings.Count(err.Error(), locked) != 1 || strings.Contains(err.Error(), inactiveDir) {
+		if err == nil || strings.Count(err.Error(), locked) != 1 || strings.Contains(err.Error(), archivedDir) {
 			t.Errorf("%s: %v; want %s once", name, err, locked)
 		}
 	}

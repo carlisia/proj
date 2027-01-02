@@ -110,7 +110,8 @@ func recordCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&session, "session", os.Getenv("CLAUDE_CODE_SESSION_ID"),
-		"Claude Code session ID, or \"none\" to unlink the project")
+		"Claude Code session ID, or \"none\" to unlink the project (default $CLAUDE_CODE_SESSION_ID)")
+	cmd.Flags().Lookup("session").DefValue = "" // the help shows no value of the environment
 	// Without this the shell would offer file names.
 	_ = cmd.RegisterFlagCompletionFunc("session", cobra.FixedCompletions(
 		[]string{"none\tunlink the project from its session"}, cobra.ShellCompDirectiveNoFileComp))

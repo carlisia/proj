@@ -189,14 +189,14 @@ func TestTheBoardOpensInTheCategorySeenLast(t *testing.T) {
 // A flat workspace has no category anywhere: not on the board, not in its keys, not on disk.
 func TestAFlatWorkspaceHasNoCategory(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "category")
-	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_inActive/P-003 c")
+	m, _ := filedBoard(t, Options{CategoryFile: file}, "P-001 a", "P-002 b", "x_Archived/P-003 c")
 	was := m.render()
-	for _, key := range []string{categoryKey, backCategoryKey, moveToKey, inactiveKey} {
+	for _, key := range []string{categoryKey, backCategoryKey, moveToKey, archiveKey} {
 		if m = press(m, key); m.render() != was {
 			t.Errorf("%s changes the board to\n%s", key, ansi.Strip(m.render()))
 		}
 	}
-	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS 2" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") || strings.Contains(m.help(), "inactive") {
+	if _, err := os.Stat(file); err == nil || topLine(m) != "PROJECTS 2" || strings.Contains(m.help(), "category") || strings.Contains(m.help(), "move to") || strings.Contains(m.help(), "archived") {
 		t.Errorf("top %q, help %q, the file: %v", topLine(m), m.help(), err)
 	}
 }
@@ -473,7 +473,7 @@ func TestAnErrorDoesNotHideAQuestion(t *testing.T) {
 		"an opening": func(m model) model { return update(m, openedMsg{err: errors.New(strings.Repeat(unread, 9))}) },
 	}
 	for what, fail := range faults {
-		for key, asks := range map[string]string{moveToKey: "move P-002 b to side?", inactiveKey: "make P-002 b inactive?"} {
+		for key, asks := range map[string]string{moveToKey: "move P-002 b to side?", archiveKey: "archive P-002 b?"} {
 			m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "side")
 			m = fail(press(m, key))
 			if said := overKeys(t, m); !strings.HasPrefix(said, asks) || strings.Contains(said, unread) {
@@ -497,8 +497,8 @@ func TestAnErrorDoesNotHideAQuestion(t *testing.T) {
 func TestAQuestionTellsOfAnOpenSession(t *testing.T) {
 	const warning = " Its session is open: close it first."
 	for key, want := range map[string]struct{ asks, does, moved string }{
-		moveToKey:   {"move P-001 a to side?", " It gets the next number there.", "side/P-001 a"},
-		inactiveKey: {"make P-001 a inactive?", " Its folder goes to x_inActive, and it leaves the board.", "personal/x_inActive/P-001 a"},
+		moveToKey:  {"move P-001 a to side?", " It gets the next number there.", "side/P-001 a"},
+		archiveKey: {"archive P-001 a?", " Its folder goes to x_Archived, and it leaves the board.", "personal/x_Archived/P-001 a"},
 	} {
 		m, root := filedBoard(t, openIn("a"), "personal/P-001 a", "side")
 		m = press(onProjects(update(m, m.loadSessions()())), key)
@@ -551,21 +551,41 @@ func TestAQuestionFitsANarrowTerminal(t *testing.T) {
 	}
 }
 
-func TestMakeInactive(t *testing.T) {
+// The folder that v0.2.0 documents for the archived projects is named beside the selection, for as long
+// as it is there, and covers neither that nor a project.
+func TestAnOldArchiveIsNamed(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/x_inActive/P-002 b")
+	m = update(m, tea.WindowSizeMsg{Width: 200, Height: 30})
+	const say = "rex-proj does not read personal/x_inActive: rename it to x_Archived"
+	if said := footerText(m); !strings.Contains(said, say) || m.failed || cards(m) != "P-001 a" {
+		t.Errorf("the footer has %q, and the board %q", said, cards(m))
+	}
+	if said := footerText(reload(m)); !strings.Contains(said, say) {
+		t.Errorf("at the next look the footer has %q", said)
+	}
+	if err := os.Rename(filepath.Join(root, "personal", "x_inActive"), filepath.Join(root, "personal", "x_Archived")); err != nil {
+		t.Fatal(err)
+	}
+	if said := footerText(reload(m)); strings.Contains(said, "x_inActive") {
+		t.Errorf("once it is renamed the footer has %q", said)
+	}
+}
+
+func TestArchive(t *testing.T) {
 	m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b")
-	if !strings.Contains(m.help(), "x inactive") {
+	if !strings.Contains(m.help(), "x archive") {
 		t.Errorf("help %q", m.help())
 	}
 	name := m.card().Name
-	m = press(m, inactiveKey)
-	if said := footerText(m); !strings.Contains(said, "make "+name+" inactive?") || !strings.Contains(said, "enter make it inactive   esc leave it") {
+	m = press(m, archiveKey)
+	if said := footerText(m); !strings.Contains(said, "archive "+name+"?") || !strings.Contains(said, "enter archive it   esc leave it") {
 		t.Fatalf("it asks %q", said)
 	}
 	if left := press(m, escKey); left.count(everything) != 2 || left.aimed.key != "" {
 		t.Errorf("esc leaves %+v", left.aimed)
 	}
 	m = press(m, openKey)
-	if _, err := os.Stat(filepath.Join(root, "personal", "x_inActive", name)); err != nil || m.message != "personal/"+name+" is inactive now; the CLI command \"proj activate NAME\" brings it back" {
+	if _, err := os.Stat(filepath.Join(root, "personal", "x_Archived", name)); err != nil || m.message != "personal/"+name+" is archived now; the CLI command \"proj unarchive NAME\" brings it back" {
 		t.Errorf("%q, %v", m.message, err)
 	}
 	if m.count(everything) != 1 || m.card() == nil || m.card().Name == name || cards(reload(m)) != cards(m) {
@@ -594,7 +614,7 @@ func linkedBoard(t *testing.T, target string, folders ...string) (model, string)
 // asked about it.
 func TestALinkIsRefusedWithoutAQuestion(t *testing.T) {
 	for _, tt := range []struct{ key, target, want string }{
-		{inactiveKey, "../../code/shed", "personal/P-001 a is a link; move it by hand"},
+		{archiveKey, "../../code/shed", "personal/P-001 a is a link; move it by hand"},
 		{moveToKey, "shed", "personal/P-001 a is a link that would not lead to its folder from there; move it by hand"},
 	} {
 		m, root := linkedBoard(t, tt.target, "work")
@@ -628,7 +648,7 @@ func TestALinkIsOfferedTheCategoriesThatKeepIt(t *testing.T) {
 // When the only card of a column leaves the category, the first column that has one gets the
 // selection, so that the next key has a card to act on.
 func TestAColumnThatAMoveEmptiesGivesTheSelectionAway(t *testing.T) {
-	for _, key := range []string{moveToKey, inactiveKey} {
+	for _, key := range []string{moveToKey, archiveKey} {
 		m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "personal/P-003 c", "side")
 		m = press(m, moveRightKey)
 		if m.column != waiting || len(m.cards[waiting]) != 1 {
@@ -697,7 +717,7 @@ func categoryLine(m model) string {
 }
 
 func TestTheHeaderListsTheCategories(t *testing.T) {
-	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "career/x_inActive/P-002 b", "empty", "side projects/P-001 c", "side projects/P-002 d", "P-009 e")
+	m, _ := filedBoard(t, openIn("a", "b"), "career/P-001 a", "career/x_Archived/P-002 b", "empty", "side projects/P-001 c", "side projects/P-002 d", "P-009 e")
 	m = onProjects(update(m, m.loadSessions()()))
 	want := strings.TrimRight(roomy("All 4  in no category 1  career 1  empty 0  side projects 2"), " ")
 	counts := map[string]string{"All": " 4", "in no category": " 1", "career": " 1", "empty": " 0", "side projects": " 2"}
@@ -875,7 +895,7 @@ func TestALowTerminalListsTheCategories(t *testing.T) {
 func TestOneCategoryIsNoList(t *testing.T) {
 	for _, folders := range [][]string{{"personal/P-001 a"}, {"P-001 a"}} {
 		m, _ := filedBoard(t, Options{}, folders...)
-		if under := strings.Split(ansi.Strip(m.render()), "\n")[3]; !strings.HasPrefix(under, "  BACKLOG ") || m.headerHeight() != 3 {
+		if under := strings.Split(ansi.Strip(m.render()), "\n")[3]; !strings.HasPrefix(under, "  UNSORTED 0     BACKLOG ") || m.headerHeight() != 3 {
 			t.Errorf("%q has %q under the filters and a header of %d", folders, under, m.headerHeight())
 		}
 	}

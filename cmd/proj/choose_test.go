@@ -91,7 +91,7 @@ func TestAnEmptyNameIsNoProject(t *testing.T) {
 func TestCompleteProject(t *testing.T) {
 	w := newWorld(t)
 	for _, name := range []string{"P-007 y", "P-007 z"} {
-		if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_inActive", name), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_Archived", name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,9 +125,9 @@ func TestCompleteProjectStartsWithTheNewest(t *testing.T) {
 	}
 }
 
-func TestCompleteProjectFindsAnInactiveOne(t *testing.T) {
+func TestCompleteProjectFindsAnArchivedOne(t *testing.T) {
 	w := newWorld(t)
-	if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_inActive", "P-002 old thing"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(w.p.Dir), "x_Archived", "P-002 old thing"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for typed, want := range map[string]bool{"": false, "0": false, "X": false, "old": true} {
@@ -157,7 +157,7 @@ func TestQuotedIsOneWordInAShell(t *testing.T) {
 func TestCommandsSayPlainText(t *testing.T) {
 	w := newWorld(t)
 	const odd = "\x1b]0;t\a\u009b31m\u202e"
-	w.filed("work", "wo"+odd+"rk/P-003 a"+odd, "home/P-003 b")
+	w.filed("work", "wo"+odd+"rk/P-003 ark"+odd, "home/P-003 b")
 	for _, args := range [][]string{
 		{"open", "3"}, {"open", "a"}, {"categories"}, {"move", "3", "none"}, {"new", "--category", "none", "x"},
 		{"record", "a", "--session", "none"}, {"__complete", "open", ""}, {"__complete", "list", ""},

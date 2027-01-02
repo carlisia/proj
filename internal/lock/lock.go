@@ -14,23 +14,36 @@ import (
 	"time"
 )
 
+// Held is a lock that this process has.
+type Held struct{ *os.File }
+
+// Close releases the lock at once. Closing the file alone does not: a program that is being started
+// at that moment has the file too, until it runs. Without a lock it does nothing.
+func (h *Held) Close() {
+	if h == nil {
+		return
+	}
+	_ = syscall.Flock(int(h.Fd()), syscall.LOCK_UN)
+	_ = h.File.Close()
+}
+
 // On waits for the lock on a file or directory. Closing the result releases it, and so does
 // the end of the process.
-func On(path string) (*os.File, error) {
+func On(path string) (*Held, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f, filepath.Base(path), waitLimit)
+	return held(f, filepath.Base(path), waitLimit)
 }
 
 // Named waits for a lock that is known by a name.
-func Named(name string) (*os.File, error) {
+func Named(name string) (*Held, error) {
 	f, err := named(name)
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f, name, waitLimit)
+	return held(f, name, waitLimit)
 }
 
 // Brief is how long a program waits for a lock while a person waits for the program: long
@@ -38,21 +51,21 @@ func Named(name string) (*os.File, error) {
 const Brief = 250 * time.Millisecond
 
 // OnBriefly is On, for a caller that a person waits for. It gives up after Brief.
-func OnBriefly(path string) (*os.File, error) {
+func OnBriefly(path string) (*Held, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f, filepath.Base(path), Brief)
+	return held(f, filepath.Base(path), Brief)
 }
 
 // NamedBriefly is Named, for a caller that a person waits for. It gives up after Brief.
-func NamedBriefly(name string) (*os.File, error) {
+func NamedBriefly(name string) (*Held, error) {
 	f, err := named(name)
 	if err != nil {
 		return nil, err
 	}
-	return f, wait(f, name, Brief)
+	return held(f, name, Brief)
 }
 
 // named opens the file of a lock that is known by a name.
@@ -71,7 +84,7 @@ func named(name string) (*os.File, error) {
 
 // Try takes the lock that is known by a name when no one has it, and returns nil when someone
 // does. Closing the result releases it, and so does the end of the process.
-func Try(name string) (*os.File, error) {
+func Try(name string) (*Held, error) {
 	f, err := named(name)
 	if err != nil {
 		return nil, err
@@ -83,12 +96,20 @@ func Try(name string) (*os.File, error) {
 		}
 		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
 	}
-	return f, nil
+	return &Held{f}, nil
 }
 
 // waitLimit is how long a lock is waited for. What runs under one takes milliseconds, so a
 // holder that keeps it longer is stuck.
 var waitLimit = 10 * time.Second
+
+// held is wait, with the lock as its result.
+func held(f *os.File, what string, limit time.Duration) (*Held, error) {
+	if err := wait(f, what, limit); err != nil {
+		return nil, err
+	}
+	return &Held{f}, nil
+}
 
 // wait takes the lock on f within limit. what names the lock in the error.
 func wait(f *os.File, what string, limit time.Duration) error {
@@ -125,14 +146,14 @@ func Claim(name string, hold time.Duration) error {
 		return err
 	}
 	defer f.Close()
-	_, ago, err := read(f)
+	_, ago, err := read(f.File)
 	if err != nil {
 		return err
 	}
 	if ago < hold {
 		return Taken{ago, hold - ago}
 	}
-	return write(f, claimed)
+	return write(f.File, claimed)
 }
 
 // Note adds a text to a claim, for Claimed to return.
@@ -142,7 +163,7 @@ func Note(name, text string) error {
 		return err
 	}
 	defer f.Close()
-	return write(f, claimed+text)
+	return write(f.File, claimed+text)
 }
 
 // Claimed returns the note of a claim that was made less than hold ago, or "".
@@ -152,7 +173,7 @@ func Claimed(name string, hold time.Duration) (note string, err error) {
 		return "", err
 	}
 	defer f.Close()
-	note, ago, err := read(f)
+	note, ago, err := read(f.File)
 	if err != nil || ago >= hold {
 		return "", err
 	}
@@ -167,7 +188,7 @@ func Release(name, note string) error {
 		return err
 	}
 	defer f.Close()
-	if now, _, err := read(f); err != nil || now != note {
+	if now, _, err := read(f.File); err != nil || now != note {
 		return err
 	}
 	return f.Truncate(0)

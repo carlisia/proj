@@ -122,7 +122,7 @@ func TestAClickThatMovesTheCardsOpens(t *testing.T) {
 	rows = update(rows, tea.WindowSizeMsg{Width: 100, Height: 16})
 	under := map[string]func(m model, y int) string{ // the key of what is on a line
 		"cards": func(m model, y int) string {
-			if column, card := m.at(5, y); card >= 0 {
+			if column, card := m.at(20, y); card >= 0 {
 				return key(m.cards[column][card])
 			}
 			return ""
@@ -135,11 +135,12 @@ func TestAClickThatMovesTheCardsOpens(t *testing.T) {
 		},
 	}
 	for name, m := range map[string]model{"cards": press(cards, lastKey), "rows": press(rows, lastKey)} {
+		x := map[string]int{"cards": 20, "rows": 5}[name]
 		moved := 0
 		m.report("a message\nof more\nlines\nthan one", nil)
 		m.settle()
 		for y := m.headerHeight(); y < m.headerHeight()+m.bodyHeight(); y++ {
-			at := tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft}
+			at := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
 			on := update(m, at)
 			is := under[name](m, y)
 			if is == "" {
@@ -164,7 +165,7 @@ func TestAClickThatMovesTheCardsOpens(t *testing.T) {
 	}
 }
 
-// Dragging moves no card, to another column or place, and brings no column in.
+// Dragging moves no card, to another column or place.
 func TestADragMovesNoCard(t *testing.T) {
 	m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "backlog", "P-004 d": "active"}, Options{})
 	b := inTerminal(m, 122, 30)
@@ -182,8 +183,8 @@ func TestADragMovesNoCard(t *testing.T) {
 	x, y := seenAt(t, b, "  c ", b.headerHeight())
 	for _, to := range [][2]int{{x, y + 1}, {x, y + 2}, {x + 35, y}, {x + 60, y + 4}, {0, y}, {1, y + 8}, {121, y}} {
 		held := send(b, tea.MouseClickMsg{X: x + 2, Y: y, Button: tea.MouseLeft}, tea.MouseMotionMsg{X: to[0], Y: to[1], Button: tea.MouseLeft})
-		if held.message != "" || strings.Contains(ansi.Strip(held.View().Content), "UNSORTED") {
-			t.Errorf("a card held over %v: the board says %q, or has Unsorted", to, held.message)
+		if held.message != "" || !strings.Contains(ansi.Strip(held.View().Content), "UNSORTED 0") {
+			t.Errorf("a card held over %v: the board says %q, or has a card in Unsorted", to, held.message)
 		}
 		on, _ := pointed(b, [2]int{x + 2, y}, to)
 		if on.selected().Name != "P-003 c" || on.message != "" || !slices.Equal(fullOrder(on.model, backlog), fullOrder(b.model, backlog)) {

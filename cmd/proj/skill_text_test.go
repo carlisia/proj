@@ -206,10 +206,8 @@ func TestSkillReadsTheListAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, heading := range []string{"PROJECT", "IN ANOTHER CATEGORY"} {
-		if !strings.Contains(out, "  "+heading+"\n") || !strings.Contains(skills.Proj, "`"+heading+"`") {
-			t.Errorf("the heading %q is not in both the list and the skill:\n%s", heading, out)
-		}
+	if !strings.Contains(out, "  PROJECT\n") || !strings.Contains(skills.Proj, "`PROJECT`") {
+		t.Errorf("the heading PROJECT is not in both the list and the skill:\n%s", out)
 	}
 	// Each use of the command in the steps, with a name from this workspace, does what it is for.
 	_, steps := securitySection(t, skills.Proj)

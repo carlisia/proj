@@ -38,8 +38,8 @@ const (
 	categoryKey     = "f" // the next category of the projects
 	backCategoryKey = "F" // the one before
 
-	moveToKey   = "m" // moves the selected project to another category, which it asks for
-	inactiveKey = "x" // makes the selected project inactive, once the user has said yes
+	moveToKey  = "m" // moves the selected project to another category, which it asks for
+	archiveKey = "x" // archives the selected project, once the user has said yes
 
 	closeKey = "d" // closes the tab of the selected session, once the user has said yes
 	saveKey  = "s" // has the session save a checkpoint before its tab closes, while closeKey asks
@@ -164,7 +164,7 @@ var projectsKeys = []shortcut{
 	{categoryKey, "category", 4},
 	{moveLeftKey + moveDownKey + moveUpKey + moveRightKey, "move", 5},
 	{moveToKey, "move to", 5},
-	{inactiveKey, "inactive", 6},
+	{archiveKey, "archive", 6},
 	{stateKey, "filter", 3},
 	{viewKey, "sessions", 2},
 	{usageKey, "limits", 7},
@@ -199,9 +199,9 @@ var aimKeys = []shortcut{
 	{escKey, "leave it", 0},
 }
 
-// inactiveKeys is the help line while the board asks whether to make a project inactive.
-var inactiveKeys = []shortcut{
-	{openKey, "make it inactive", 0},
+// archiveKeys is the help line while the board asks whether to archive a project.
+var archiveKeys = []shortcut{
+	{openKey, "archive it", 0},
 	{escKey, "leave it", 0},
 }
 
@@ -290,7 +290,7 @@ var explained = []struct {
 		{keys: []string{copyKey}, shown: "y or drag", sessions: "copy the last message, or some text", projects: "copy text of a card, with a drag alone"},
 		{keys: []string{moveLeftKey, moveRightKey}, shown: "H L shift+arrows", projects: "the card to the column beside it"},
 		{keys: []string{moveDownKey, moveUpKey}, shown: "J K shift+arrows", sessions: "the last message, down or up", projects: "down or up, in Unsorted and Backlog"},
-		{keys: []string{moveToKey, inactiveKey}, projects: "another category, or inactive; asks"},
+		{keys: []string{moveToKey, archiveKey}, projects: "another category, or archive; asks"},
 	}},
 	{"Go to", []explainer{
 		{keys: []string{stateKey, backStateKey}, sessions: "the next group, or the one before", projects: "the next filter, or the one before"},
@@ -338,7 +338,7 @@ var taps = map[string]tea.KeyPressMsg{
 	usageKey:    {Code: rune(usageKey[0]), Text: usageKey},
 	categoryKey: {Code: rune(categoryKey[0]), Text: categoryKey},
 	moveToKey:   {Code: rune(moveToKey[0]), Text: moveToKey},
-	inactiveKey: {Code: rune(inactiveKey[0]), Text: inactiveKey},
+	archiveKey:  {Code: rune(archiveKey[0]), Text: archiveKey},
 	closeKey:    {Code: rune(closeKey[0]), Text: closeKey},
 	copyKey:     {Code: rune(copyKey[0]), Text: copyKey},
 	saveKey:     {Code: rune(saveKey[0]), Text: saveKey},

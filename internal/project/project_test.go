@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -36,7 +37,7 @@ func read(t *testing.T, path string) string {
 
 func TestCreateConcurrently(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "x_inActive", "P-007 old", "a.md"), "")
+	write(t, filepath.Join(root, "x_Archived", "P-007 old", "a.md"), "")
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
@@ -46,11 +47,43 @@ func TestCreateConcurrently(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	all, err := Find(root, []string{"title"})
+	titles := map[string]bool{}
+	for _, p := range all {
+		titles[title(p.Name)] = true
+	}
+	if err != nil || len(titles) != 20 || !titles["same title"] || !titles["same title 20"] {
+		t.Errorf("the titles are %v, %v", titles, err)
+	}
 	for n := 8; n <= 27; n++ {
 		found, err := Find(root, []string{string(rune('0'+n/10)) + string(rune('0'+n%10))})
 		if err != nil || len(found) != 1 {
 			t.Errorf("P-%03d: found %d, err %v", n, len(found), err)
 		}
+	}
+}
+
+// Runs at once that take a project with the title make one between them.
+func TestReuseConcurrently(t *testing.T) {
+	root := t.TempDir()
+	dirs := make([]string, 20)
+	var made atomic.Int32
+	var wg sync.WaitGroup
+	for i := range dirs {
+		wg.Go(func() {
+			dir, found, err := Reuse(root, "one title")
+			if err != nil {
+				t.Error(err)
+			}
+			if !found {
+				made.Add(1)
+			}
+			dirs[i] = dir
+		})
+	}
+	wg.Wait()
+	if slices.Sort(dirs); made.Load() != 1 || dirs[0] != filepath.Join(root, "P-001 one title") || dirs[19] != dirs[0] {
+		t.Errorf("%d are made, in %q", made.Load(), slices.Compact(dirs))
 	}
 }
 
@@ -354,8 +387,8 @@ func TestWhereFollowsTheProjectsFolder(t *testing.T) {
 		filepath.Join(root, "code"):                       filepath.Join(root, "code"),
 		"":                                                "",
 
-		filepath.Join(root, "x_inActive", "P-007 Shed"):           dir,
-		filepath.Join(root, "home", "x_inActive", "P-007 Shed"):   dir,
+		filepath.Join(root, "x_Archived", "P-007 Shed"):           dir,
+		filepath.Join(root, "home", "x_Archived", "P-007 Shed"):   dir,
 		filepath.Join(above, "worktrees", "P-7-fix-login"):        filepath.Join(above, "worktrees", "P-7-fix-login"),
 		filepath.Join(above, "worktrees", "P-007 Garden shed"):    filepath.Join(above, "worktrees", "P-007 Garden shed"),
 		filepath.Join(root, "P-003 Bike", "trees", "P-7-fix-tap"): filepath.Join(root, "P-003 Bike", "trees", "P-7-fix-tap"),
@@ -382,10 +415,10 @@ func TestWhereFollowsTheProjectsFolder(t *testing.T) {
 	}
 }
 
-func TestCurrentLeavesOutInactive(t *testing.T) {
+func TestCurrentLeavesOutArchived(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "P-001 a", "x.md"), "")
-	write(t, filepath.Join(root, "x_inActive", "P-002 b", "x.md"), "")
+	write(t, filepath.Join(root, "x_Archived", "P-002 b", "x.md"), "")
 	got, err := Current(root)
 	if err != nil || len(got) != 1 || got[0].Name != "P-001 a" {
 		t.Errorf("Current = %+v, %v", got, err)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -63,13 +62,9 @@ func spelled(root string, categories []string, name string) (string, bool) {
 	return categories[i], true
 }
 
-// find returns the projects that match every term, as project.Find does. Terms that name no
-// category look in the one that the board showed last, and among the projects in none: what
-// matches in the other categories is elsewhere. When the board showed all of them, nothing is.
-//
-// unread is a category that the terms look in and that cannot be read, or nil. With one, another
-// project than those found can be the one that is meant.
-func find(root string, terms []string) (found, elsewhere []project.Project, unread *project.Unread, err error) {
+// find returns the projects that match every term, as project.Search does, in the whole workspace or in
+// these categories alone. missed is what it could not look through, or nil.
+func find(root string, terms []string, categories ...string) (found []project.Project, missed error) {
 	// A category is looked for as its folder spells it, see spelled.
 	terms = slices.Clone(terms)
 	for i, term := range terms {
@@ -78,43 +73,7 @@ func find(root string, terms []string) (found, elsewhere []project.Project, unre
 			terms[i] = category + "/" + rest
 		}
 	}
-	all, missed := project.Search(root, terms)
-	if len(all) == 0 && missed != nil {
-		return nil, nil, nil, missed
-	}
-	categories, err := project.Categories(root)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	var named []string
-	for _, term := range terms {
-		if name, _, filed := strings.Cut(term, "/"); filed && name != "" {
-			named = append(named, name)
-		}
-	}
-	last := lastCategory(categories)
-	looksIn := func(category string) bool {
-		if len(named) > 0 {
-			return !slices.ContainsFunc(named, func(name string) bool { return !strings.EqualFold(name, category) })
-		}
-		return last == project.All || category == "" || category == last
-	}
-	for _, p := range all {
-		if looksIn(p.Category) {
-			found = append(found, p)
-		} else {
-			elsewhere = append(elsewhere, p)
-		}
-	}
-	if each, ok := missed.(interface{ Unwrap() []error }); ok {
-		for _, err := range each.Unwrap() {
-			if one, is := errors.AsType[project.Unread](err); is && looksIn(one.Category) {
-				unread = &one
-				break
-			}
-		}
-	}
-	return found, elsewhere, unread, nil
+	return project.Search(root, terms, categories...)
 }
 
 // someNames returns the full names of projects for a message, and counts those past the first
@@ -143,14 +102,8 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	list := strings.Join(categories, ", ")
 	switch {
 	case name != "":
-		category, known := spelled(root, categories, strings.TrimSuffix(name, "/"))
-		if !known && list == "" {
-			return "", noneOf(root, name)
-		}
-		if !known {
-			return "", fmt.Errorf("there is no category %q; there is %s", name, list)
-		}
-		return filepath.Join(root, category), nil
+		category, err := existing(root, categories, name)
+		return filepath.Join(root, category), err
 	case len(categories) == 0:
 		return root, nil
 	case !term.IsTerminal(int(os.Stdin.Fd())):
@@ -158,6 +111,18 @@ func newIn(in io.Reader, out io.Writer, root, name string) (string, error) {
 	}
 	category, err := askCategory(in, out, root, categories)
 	return filepath.Join(root, category), err
+}
+
+// existing returns the one of these categories that a name means, or the error that says which there are.
+func existing(root string, categories []string, name string) (string, error) {
+	category, known := spelled(root, categories, strings.TrimSuffix(name, "/"))
+	if !known && len(categories) == 0 {
+		return "", noneOf(root, name)
+	}
+	if !known {
+		return "", fmt.Errorf("there is no category %q; there is %s", name, strings.Join(categories, ", "))
+	}
+	return category, nil
 }
 
 // askCategory has the user pick a category from a numbered list, which ends with a new one.

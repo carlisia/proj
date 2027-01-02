@@ -34,6 +34,7 @@ func foldersAway(err error) (folders []project.InCloud, rest error) {
 // closedCategories takes the categories that cannot be read out of an error of Options.Load, and
 // returns the rest of it. It says of them in one line which it is and why, or how many. That lasts
 // for as long as the folder is closed, so it goes beside the selection, which the footer keeps naming.
+// With none of them it says so of a project.OldArchive, which lasts as well.
 func closedCategories(err error) (said string, rest error) {
 	var closed []project.Unread
 	var take func(error) error
@@ -49,18 +50,22 @@ func closedCategories(err error) (said string, rest error) {
 			closed = append(closed, category)
 			return nil
 		}
+		if old, is := errors.AsType[project.OldArchive](err); is {
+			said = text.Shown(old.Error())
+			return nil
+		}
 		return err
 	}
 	switch rest = take(err); len(closed) {
 	case 0:
-		return "", rest
+		return said, rest
 	case 1:
 		why := closed[0].Unwrap()
 		// The error of the disk has the whole path of the folder, which the name stands for.
 		if at, has := errors.AsType[*fs.PathError](why); has {
 			why = at.Err
 		}
-		return text.Shown(closed[0].Category) + " cannot be read: " + why.Error(), rest
+		return text.Shown(closed[0].Category + " cannot be read: " + why.Error()), rest
 	}
 	return fmt.Sprintf("%d categories cannot be read", len(closed)), rest
 }

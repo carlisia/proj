@@ -46,7 +46,7 @@ func TestACategoryIsFoundHoweverItsAccentIsSpelled(t *testing.T) {
 func TestColumnsAreAsWideAsTheyAreOnTheScreen(t *testing.T) {
 	w := newWorld(t) // with P-001 x in no category
 	w.filed("work", "Cafe\u0301/P-001 menu", "work/P-027 parser", "\u5de5\u4f5c/P-001 report", "\U0001f98a den/P-001 burrow")
-	want := "CATEGORY        PROJECTS  INACTIVE  SEEN\n" +
+	want := "CATEGORY        PROJECTS  ARCHIVED  SEEN\n" +
 		"in no category  1         0         -\n" +
 		"Cafe\u0301            1         0         -\n" +
 		"work            1         0         last\n" +

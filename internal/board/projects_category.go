@@ -291,14 +291,14 @@ func (m *model) aim(after string) {
 	m.aimed = aim{key: key(*p), name: text.Shown(p.FullName()), to: to[(slices.Index(to, after)+1)%len(to)]}
 }
 
-// aimInactive asks the user whether to make the selected project inactive, or says why the
+// aimArchive asks the user whether to archive the selected project, or says why the
 // store would refuse that.
-func (m *model) aimInactive() {
+func (m *model) aimArchive() {
 	p := m.card()
 	if p == nil {
 		return
 	}
-	if err := p.CanDeactivate(); err != nil {
+	if err := p.CanArchive(); err != nil {
 		m.report("", unmoved(*p, err))
 		return
 	}
@@ -353,7 +353,7 @@ func (a aim) question(name string) (asks, does string) {
 		return "No checkpoint: the fresh session will know nothing of this one. Start fresh anyway?", ""
 	}
 	if a.to == "" {
-		return "make " + name + " inactive?", " Its folder goes to x_inActive, and it leaves the board."
+		return "archive " + name + "?", " Its folder goes to x_Archived, and it leaves the board."
 	}
 	return "move " + name + " to " + text.Shown(a.to) + "?", " It gets the next number there."
 }
@@ -371,6 +371,8 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 	switch {
 	case aimed.key == "":
 		return nil, false
+	case aimed.saves && key == openKey:
+		m.aimed = aimed // the tab closes after the checkpoint, and not before it
 	case aimed.tab != nil && (key == openKey || key == saveKey && aimed.tab.offers):
 		*m, cmd = m.closeAsked(aimed, key == saveKey)
 	case aimed.tab != nil && key == newKey && aimed.tab.makes:
@@ -382,7 +384,8 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 			m.naming.title, m.naming.to = tried.Title, tried.Category
 		}
 	case aimed.tab != nil && key == saveKey:
-		m.aimed = aimed // there is no offer, so the question still stands
+		m.aimed = aimed // there is no offer, or none yet, so the question still stands
+		m.aimed.saves = m.opts.Unsaved != nil && !isNoProject(aimed.tab.was.project) && aimed.tab.checkpoint == ""
 	case key == openKey && aimed.fresh:
 		*m, cmd = m.startAsked(aimed)
 	case key == openKey:
@@ -401,10 +404,14 @@ func (m *model) aimKey(key string) (cmd tea.Cmd, took bool) {
 type aim struct {
 	key   string // of the project
 	name  string // what the project goes by with its category, for a move or a fresh start
-	to    string // the category, empty to make the project inactive
+	to    string // the category, empty to archive the project
 	fresh bool   // whether it is a fresh start, and no move
 
 	tab *closing // what is asked about the tab of its session, or nil for one of the others
+
+	// saves is whether the user pressed saveKey before the board knew whether to offer it. It is
+	// carried out, or dropped, once the board does.
+	saves bool
 }
 
 // missed says why nothing comes of a question: what it is about has gone from the board, or is not
@@ -447,7 +454,7 @@ func unmoved(p project.Project, err error) error {
 	return errors.New(p.FullName() + " is not there any more, so nothing was moved")
 }
 
-// moveTo moves the selected project to another category, or makes it inactive. The view stays,
+// moveTo moves the selected project to another category, or archives it. The view stays,
 // with the card beside it selected where it leaves, or else the first card there is.
 func (m *model) moveTo(aimed aim) {
 	p := m.card()
@@ -458,7 +465,7 @@ func (m *model) moveTo(aimed aim) {
 	was := *p
 	move := func() (project.Project, error) { return was.MoveTo(aimed.to) }
 	if aimed.to == "" {
-		move = was.Deactivate
+		move = was.Archive
 	}
 	now, err := move()
 	if err != nil {
@@ -471,14 +478,14 @@ func (m *model) moveTo(aimed aim) {
 	}
 	name := text.Shown(was.FullName())
 	said := name + " is now " + text.Shown(now.FullName())
-	if now.Inactive() {
-		said = name + " is inactive now; the CLI command \"proj activate NAME\" brings it back"
+	if now.Archived() {
+		said = name + " is archived now; the CLI command \"proj unarchive NAME\" brings it back"
 	}
 	if _, isOpen := m.session(was); isOpen {
 		said += "; its open session still has the old folder"
 	}
 	m.picked = m.neighbor()
-	if now.Inactive() {
+	if now.Archived() {
 		m.edits++
 		m.place(slices.DeleteFunc(slices.Clone(m.all), func(p project.Project) bool { return p.Dir == was.Dir }))
 	} else {

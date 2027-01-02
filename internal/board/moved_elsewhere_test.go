@@ -15,7 +15,7 @@ func TestAProjectThatAnotherBoardMovedStaysWhereItIs(t *testing.T) {
 	const says = "personal/P-002 b is not there any more, so nothing was moved"
 	for name, keys := range map[string][]string{
 		"to a category": {moveToKey, openKey},
-		"inactive":      {inactiveKey, openKey},
+		"archived":      {archiveKey, openKey},
 		"to a column":   {moveRightKey},
 		"in its column": {moveUpKey},
 	} {

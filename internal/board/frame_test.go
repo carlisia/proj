@@ -347,7 +347,7 @@ func TestProjectsHaveOnlyProjects(t *testing.T) {
 	}
 	// The columns are those of the statuses, right under the pills of the header.
 	lines := strings.Split(out, "\n")
-	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "  BACKLOG 1") || m.headerHeight() != viewRow+2 {
+	if heads := lines[m.headerHeight()]; !strings.HasPrefix(heads, "  UNSORTED 0     BACKLOG 1") || m.headerHeight() != viewRow+2 {
 		t.Errorf("under the header come %q and %q", lines[m.headerHeight()-1], heads)
 	}
 	if w, h := lipgloss.Size(out); w > m.width || h != m.height {
@@ -756,7 +756,7 @@ func TestHelpLineHasTheKeysOfTheViewOnTheRight(t *testing.T) {
 		{"sessions", 30, "enter open", "q quit   ? keys"},
 		{"sessions", 27, "", "q quit   ? keys"},
 		{"sessions", 14, "", "q quit"},
-		{"projects", 190, "hjkl gG select   enter open   R fresh   / search   n needs you   c clear   f category   HL move   m move to   x inactive", "tab filter   p sessions   q quit   ? keys"},
+		{"projects", 190, "hjkl gG select   enter open   R fresh   / search   n needs you   c clear   f category   HL move   m move to   x archive", "tab filter   p sessions   q quit   ? keys"},
 		{"projects", 129, "hjkl gG select   enter open   R fresh   / search   n needs you   c clear   f category", "tab filter   p sessions   q quit   ? keys"},
 		{"projects", 116, "hjkl gG select   enter open   R fresh   / search   n needs you   c clear", "tab filter   p sessions   q quit   ? keys"},
 		{"projects", 115, "hjkl gG select   enter open   / search   n needs you   c clear", "tab filter   p sessions   q quit   ? keys"},
@@ -829,7 +829,7 @@ func TestTheFirstKeysHaveTheirPlaceInBothViews(t *testing.T) {
 func TestHelpLineTakesClicksWhereItsKeysAre(t *testing.T) {
 	keys := map[string]string{
 		"enter open": openKey, "R fresh": freshKey, "/ search": findKey, "n needs you": needsYouKey, "c clear": clearKey,
-		"f category": categoryKey, "m move to": moveToKey, "x inactive": inactiveKey,
+		"f category": categoryKey, "m move to": moveToKey, "x archive": archiveKey,
 		"tab group": stateKey, "tab filter": stateKey, "p projects": viewKey, "p sessions": viewKey, "q quit": quitKey, "? keys": helpKey,
 	}
 	for view, board := range helpBoards(t) {

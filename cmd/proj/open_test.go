@@ -728,8 +728,8 @@ func TestOpenLooksAgainBeforeItResumes(t *testing.T) {
 	}
 }
 
-// The board has no inactive project, so its session shows there as one of no project.
-func TestOpenSaysThatTheBoardLeavesOutAnInactiveProject(t *testing.T) {
+// The board has no archived project, so its session shows there as one of no project.
+func TestOpenSaysThatTheBoardLeavesOutAnArchivedProject(t *testing.T) {
 	const says = "the board shows its session without the project"
 	w := newWorld(t)
 	w.write(filepath.Join(w.p.Dir, "notes", "README.md"), "# Notes\n")
@@ -737,7 +737,7 @@ func TestOpenSaysThatTheBoardLeavesOutAnInactiveProject(t *testing.T) {
 	if out, _, err := ran(openCmd(), "1"); err != nil || !strings.Contains(out, "already open") || strings.Contains(out, says) {
 		t.Errorf("a project on the board: %v, out = %q", err, out)
 	}
-	put := filepath.Join(os.Getenv("REXPROJ"), "x_inActive", w.p.Name)
+	put := filepath.Join(os.Getenv("REXPROJ"), "x_Archived", w.p.Name)
 	if err := errors.Join(os.Mkdir(filepath.Dir(put), 0o755), os.Rename(w.p.Dir, put)); err != nil {
 		t.Fatal(err)
 	}

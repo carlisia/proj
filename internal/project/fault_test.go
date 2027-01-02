@@ -244,20 +244,20 @@ func TestCreateCountsALinkToNowhere(t *testing.T) {
 	}
 }
 
-// A project that stops being inactive while the next number is looked for keeps its own: it is
+// A project that stops being archived while the next number is looked for keeps its own: it is
 // in neither folder when each is read, the active one first.
 func TestCreateCountsAProjectThatMovesMeanwhile(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "P-001 here", "a.md"), "")
-	inactive, active := filepath.Join(root, "x_inActive", "P-007 back"), filepath.Join(root, "P-007 back")
-	write(t, filepath.Join(inactive, "a.md"), "")
+	archived, active := filepath.Join(root, "x_Archived", "P-007 back"), filepath.Join(root, "P-007 back")
+	write(t, filepath.Join(archived, "a.md"), "")
 	moves := 0
 	afterReading = func(dir string) {
 		if dir != root || moves > 0 {
 			return
 		}
 		moves++
-		if err := os.Rename(inactive, active); err != nil {
+		if err := os.Rename(archived, active); err != nil {
 			t.Error(err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestCreateCountsAProjectThatMovesMeanwhile(t *testing.T) {
 // A folder that changes at every reading does not hold a new project up.
 func TestCreateEndsWhileTheFolderKeepsChanging(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "x_inActive", "P-007 old", "a.md"), "")
+	write(t, filepath.Join(root, "x_Archived", "P-007 old", "a.md"), "")
 	changes := 0
 	afterReading = func(dir string) {
 		changes++
@@ -380,19 +380,19 @@ func TestLoadTakesOnlyARankThatOrders(t *testing.T) {
 	}
 }
 
-// While the inactive folder is a link to a disk that is away, nobody knows which numbers are
+// While the archived folder is a link to a disk that is away, nobody knows which numbers are
 // taken there, so none is given out.
-func TestNoNumberWhileTheInactiveFolderIsAway(t *testing.T) {
+func TestNoNumberWhileTheArchivedFolderIsAway(t *testing.T) {
 	root := filed(t, "personal/P-003 a", "work/P-001 b")
 	away := filepath.Join(t.TempDir(), "archive")
-	if err := os.Symlink(away, filepath.Join(root, "work", "x_inActive")); err != nil {
+	if err := os.Symlink(away, filepath.Join(root, "work", "x_Archived")); err != nil {
 		t.Fatal(err)
 	}
 	p, err := Load(filepath.Join(root, "personal", "P-003 a"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "x_inActive is a link to a folder that is not there"
+	const want = "x_Archived is a link to a folder that is not there"
 	if now, err := p.MoveTo("work"); err == nil || !strings.Contains(err.Error(), want) || !isFolder(p.Dir) {
 		t.Errorf("MoveTo = %+v, %v", now, err)
 	}
@@ -759,10 +759,10 @@ func TestWriteWaitsForAnEmptiedNote(t *testing.T) {
 	}
 }
 
-// A folder of inactive projects that cannot be read hides those alone.
+// A folder of archived projects that cannot be read hides those alone.
 func TestAnUnreadableFolderHidesNoOther(t *testing.T) {
-	root := filed(t, "P-001 a", "x_inActive/P-002 b", "work/P-001 c")
-	closed := filepath.Join(root, "x_inActive")
+	root := filed(t, "P-001 a", "x_Archived/P-002 b", "work/P-001 c")
+	closed := filepath.Join(root, "x_Archived")
 	if err := os.Chmod(closed, 0); err != nil {
 		t.Fatal(err)
 	}

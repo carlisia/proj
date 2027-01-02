@@ -56,7 +56,7 @@ func TestRootIsTheFolderThatREXPROJNames(t *testing.T) {
 	}
 }
 
-// No name of a folder in the workspace is special but those of the projects, the inactive ones,
+// No name of a folder in the workspace is special but those of the projects, the archived ones,
 // and what starts with a dot or an underscore.
 func TestAFolderInTheWorkspaceIsACategoryWhateverItsName(t *testing.T) {
 	root := filed(t, "01 Projects/P-001 a", "01 Projects/personal/P-002 b", "P-003 c")

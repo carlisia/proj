@@ -205,7 +205,7 @@ func TestFrameDetailLabels(t *testing.T) {
 		"and what the mayor said about the bridge that summer."
 	look.did["s1"] = did
 	look.did["s4"] = claude.Activity{Goal: did.Goal, Next: "Run the plan. Awaiting your answer."}
-	if cards := ansi.Strip(press(update(m, look), viewKey).render()); !strings.Contains(cards, nextLabel+": Run the plan. Awaiting your") {
+	if cards := ansi.Strip(press(update(update(m, look), tea.WindowSizeMsg{Width: 150, Height: 40}), viewKey).render()); !strings.Contains(cards, nextLabel+": Run the plan. Awaiting your") {
 		t.Errorf("the card of a session with a recap:\n%s", cards)
 	}
 }

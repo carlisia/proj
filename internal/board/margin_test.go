@@ -56,7 +56,7 @@ func everyBoard(t *testing.T) map[string]model {
 		"keys over the rows":   press(rows, helpKey),
 		"all categories":       sorted,
 		"a question":           press(sorted, moveToKey),
-		"a question to put by": press(sorted, inactiveKey),
+		"a question to put by": press(sorted, archiveKey),
 	}
 	for column := range cards.cards {
 		for i, p := range cards.cards[column] {

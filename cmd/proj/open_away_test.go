@@ -23,8 +23,7 @@ func linkAway(t *testing.T, path string) {
 	}
 }
 
-// While the category that the board showed last is away, a bare number opens no project of another
-// one.
+// While a category is away, a bare number opens no project of another one.
 func TestOpenTakesNoOtherCategoryForOneThatIsAway(t *testing.T) {
 	w := newWorld(t)
 	root := w.filed("home", "home/P-005 a", "work/P-005 b")
@@ -32,10 +31,8 @@ func TestOpenTakesNoOtherCategoryForOneThatIsAway(t *testing.T) {
 	if err := os.RemoveAll(w.p.Dir); err != nil { // the one in no category, to pick from
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"5"}, {}} {
-		if out, _, err := ran(openCmd(), args...); err == nil || len(w.tabs()) != 0 || !strings.Contains(err.Error(), "home is a link to ") || !strings.HasSuffix(err.Error(), "; in another category there is work/P-005 b") {
-			t.Errorf("%q: out = %q, %v; tabs %q", args, out, err, w.tabs())
-		}
+	if out, _, err := ran(openCmd(), "5"); err == nil || len(w.tabs()) != 0 || !strings.Contains(err.Error(), "home is a link to ") || !strings.HasSuffix(err.Error(), "; if you mean work/P-005 b, write 'work/P-005'") {
+		t.Errorf("out = %q, %v; tabs %q", out, err, w.tabs())
 	}
 	if out, _, err := ran(openCmd(), "home/5"); err == nil || !strings.Contains(err.Error(), "home is a link to ") {
 		t.Errorf("out = %q, %v", out, err)
@@ -108,12 +105,13 @@ func TestNoCommandGuessesWhileACategoryIsAway(t *testing.T) {
 		"its whole name":                    {"home", "home", []string{only}, ""},
 		"its whole name, after all":         {project.All, "home", []string{"P-007 b"}, ""},
 		"its category":                      {project.All, "home", []string{"work/7"}, ""},
-		"another category is away":          {"work", "home", []string{"7"}, ""},
-		"only the inactive ones are away":   {"work", "work/x_inActive", []string{"7"}, ""},
+		"after the category of the match":   {"work", "home", []string{"7"}, "'work/P-007'"},
+		"in the category of the match":      {"work", "home", []string{"work/7"}, ""},
+		"only the archived ones are away":   {"work", "work/x_Archived", []string{"7"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			root := w.filed(tt.last, "home/P-001 a", untitled, "work/P-007 b", "work/x_inActive")
+			root := w.filed(tt.last, "home/P-001 a", untitled, "work/P-007 b", "work/x_Archived")
 			linkAway(t, filepath.Join(root, tt.away))
 			p, err := choose(nil, io.Discard, tt.args)
 			if tt.write == "" {
@@ -144,6 +142,7 @@ func TestNoCommandChangesAProjectWhileACategoryIsAway(t *testing.T) {
 		"open":        func() (string, string, error) { return ran(openCmd(), "1") },
 		"open fresh":  func() (string, string, error) { return ran(openCmd(), "1", "--fresh") },
 		"move":        func() (string, string, error) { return ran(moveCmd(), "1", "work") },
+		"archive":     func() (string, string, error) { return ran(archiveCmd(), "1") },
 		"record":      func() (string, string, error) { return ran(recordCmd(), "1", "--session", old) },
 		"record none": func() (string, string, error) { return ran(recordCmd(), "1", "--session", "none") },
 	} {

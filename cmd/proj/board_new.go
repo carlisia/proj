@@ -31,8 +31,8 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 	}
 	if i := slices.IndexFunc(all, func(p project.Project) bool { return p.Session == n.Session }); i >= 0 {
 		has := all[i]
-		if has.Inactive() {
-			return none, "", fmt.Errorf("%s has this session already and is inactive; move its folder out of x_inActive, or use the CLI command \"proj activate NAME\"", has.FullName())
+		if has.Archived() {
+			return none, "", fmt.Errorf("%s has this session already and is archived; move its folder out of x_Archived, or use the CLI command \"proj unarchive NAME\"", has.FullName())
 		}
 		return none, "", fmt.Errorf("%s has this session already", has.FullName())
 	}
@@ -60,8 +60,8 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 			p.FullName(), briefly(err), quoted(argument(root, p)), n.Session), err
 	}
 	said := p.FullName() + ": linked. Type /proj in the session to save a checkpoint."
-	if twin, err := project.Titled(root, n.Title, dir); err == nil && twin != "" {
-		said = "note: " + twin + " has the same title\n" + said
+	if note, err := sameTitle(root, n.Title, dir); err == nil && note != "" {
+		said = note + "\n" + said
 	}
 	return p, said, nil
 }

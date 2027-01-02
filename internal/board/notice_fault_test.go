@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,5 +285,33 @@ func TestBoardsAgreeOnTheIDOfANotice(t *testing.T) {
 	one, again, two := asks("one?"), asks("one?"), asks("two?")
 	if one != again || one == two {
 		t.Error("without a time, the IDs do not go by the question")
+	}
+}
+
+// Once a notice is given at a later try, the footer no longer says that there was none. What it
+// says of another session's stays.
+func TestANoticeThatIsGivenAfterAllTakesItsErrorDown(t *testing.T) {
+	const other = "no alert for P-002 b: exit status 3"
+	at := time.Now().Add(-time.Hour)
+	for _, covered := range []bool{false, true} {
+		b := newNoticeBoard(t, Options{})
+		b.m.report("opened P-002 b", nil)
+		b.look(only("working", at.Add(-time.Minute)))
+		b.fails = errors.New("notify: exit status 3")
+		if b.look(only("blocked", at)); !strings.HasPrefix(b.m.message, "no alert for P-001 a") {
+			t.Fatalf("the footer says %q", b.m.message)
+		}
+		want := "opened P-002 b"
+		if covered {
+			b.m.cover(errors.New(other))
+			want = other
+		}
+		b.fails = nil
+		for _, again := range b.m.retries {
+			again.due = time.Time{}
+		}
+		if b.look(only("blocked", at)); b.given != 2 || b.m.message != want {
+			t.Errorf("after try %d the footer says %q, want %q", b.given, b.m.message, want)
+		}
 	}
 }

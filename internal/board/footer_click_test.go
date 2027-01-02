@@ -37,7 +37,7 @@ func TestAClickOnAQuestionLeavesItUp(t *testing.T) {
 	list, _ := closeBoard(t)
 	list = update(onTab(t, list, "B1"), tea.WindowSizeMsg{Width: 170, Height: 30})
 	filed, _ := filedBoard(t, Options{}, "personal/P-001 a", "work/P-007 c")
-	for hint, m := range map[string]model{closeKey + " close the tab": list, inactiveKey + " inactive": filed, moveToKey + " move to": filed} {
+	for hint, m := range map[string]model{closeKey + " close the tab": list, archiveKey + " archive": filed, moveToKey + " move to": filed} {
 		t.Run(hint, func(t *testing.T) {
 			x, y := textAt(t, m, hint)
 			m := clickedAt(m, x, y)
@@ -112,11 +112,11 @@ func TestAQuestionGoesWithItsKeys(t *testing.T) {
 	})
 	t.Run("the card has gone", func(t *testing.T) {
 		m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
-		m = press(m, inactiveKey)
+		m = press(m, archiveKey)
 		if err := os.RemoveAll(filepath.Join(root, "personal", m.card().Name)); err != nil {
 			t.Fatal(err)
 		}
-		check(t, reload(m), "personal/P-002 b is not there any more, so nothing was moved", "make it inactive")
+		check(t, reload(m), "personal/P-002 b is not there any more, so nothing was moved", "archive it")
 	})
 	t.Run("the project to start fresh has gone", func(t *testing.T) {
 		m, root := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
@@ -128,9 +128,9 @@ func TestAQuestionGoesWithItsKeys(t *testing.T) {
 	})
 	t.Run("another card is selected", func(t *testing.T) {
 		m, _ := filedBoard(t, Options{}, "personal/P-001 a", "personal/P-002 b", "work/P-007 c")
-		m = press(m, inactiveKey)
+		m = press(m, archiveKey)
 		m.selectCard(m.index() + 1)
-		check(t, m, "another card is selected now, so nothing was moved", "make it inactive")
+		check(t, m, "another card is selected now, so nothing was moved", "archive it")
 	})
 }
 

@@ -175,7 +175,7 @@ func TestBrieflyGivesUpSoon(t *testing.T) {
 	}
 	first.Close()
 	named.Close()
-	for _, take := range []func() (*os.File, error){func() (*os.File, error) { return OnBriefly(dir) }, func() (*os.File, error) { return NamedBriefly("x") }} {
+	for _, take := range []func() (*Held, error){func() (*Held, error) { return OnBriefly(dir) }, func() (*Held, error) { return NamedBriefly("x") }} {
 		free, err := take()
 		if err != nil {
 			t.Fatalf("a lock that is free: %v", err)

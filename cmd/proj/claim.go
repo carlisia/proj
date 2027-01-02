@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"math"
-	"os"
 	"path/filepath"
 
 	"github.com/carlisia/rex-proj/internal/lock"
@@ -35,7 +34,7 @@ func claimNames(p project.Project, session string) []string {
 // claims are those that a run has made, all or none.
 type claims struct {
 	names []string
-	turns []*os.File
+	turns []*lock.Held
 }
 
 // claim makes the claims of these names. Each stands for as long as the run that made it waits for

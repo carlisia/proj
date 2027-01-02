@@ -242,7 +242,7 @@ func TestAllNamesTheCategoryOfAProject(t *testing.T) {
 	if asked := overKeys(t, press(m, moveToKey)); !strings.HasPrefix(asked, "move career/P-004 kiln to personal?") {
 		t.Errorf("m asks %q", asked)
 	}
-	if asked := overKeys(t, press(m, inactiveKey)); !strings.HasPrefix(asked, "make career/P-004 kiln inactive?") {
+	if asked := overKeys(t, press(m, archiveKey)); !strings.HasPrefix(asked, "archive career/P-004 kiln?") {
 		t.Errorf("x asks %q", asked)
 	}
 	if after := press(m, moveRightKey); after.message != "career/P-004 kiln -> active" {
@@ -279,7 +279,7 @@ func TestMoveToACategoryAmongAll(t *testing.T) {
 	if m.message != "career/P-005 press is now personal/P-005 press" || m.card().FullName() != "personal/P-005 press" || m.count(everything) != len(three) {
 		t.Errorf("%q, with %s selected of %d", m.message, m.card().FullName(), m.count(everything))
 	}
-	if m = press(m, inactiveKey, openKey); m.card() == nil || m.count(everything) != len(three)-1 {
+	if m = press(m, archiveKey, openKey); m.card() == nil || m.count(everything) != len(three)-1 {
 		t.Errorf("%q, with %+v selected of %d", m.message, m.card(), m.count(everything))
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
 	"github.com/carlisia/rex-proj/internal/sessions"
@@ -56,6 +57,40 @@ func TestTheFooterSaysThatALookDoesNotAnswer(t *testing.T) {
 			}
 			if said := footerSays(update(m, look.answers)); said != nil {
 				t.Errorf("%s: after the answer the footer says %q", what, said)
+			}
+		}
+	})
+}
+
+// The first look can be the one that never answers. The terminal gets what the footer says of it, and
+// how long it has been, with nothing else to draw the board for.
+func TestALookThatNeverAnswersShows(t *testing.T) {
+	atOneMoment(t, func(t *testing.T) {
+		up, _ := listBoard(t)
+		first := func() model {
+			return update(newModel(up.opts), tea.WindowSizeMsg{Width: 130, Height: 30})
+		}
+		for what, tt := range map[string]struct {
+			board func() model
+			want  string
+		}{
+			"the first at the projects": {func() model { return update(first(), listLook()) }, "projects"},
+			"the first at the sessions": {func() model { return update(first(), projectsMsg{projects: up.all}) }, "sessions"},
+			"both first ones":           {first, "projects"},
+			"both later ones":           {func() model { return update(update(up, loadProjectsMsg{}), loadSessionsMsg{}) }, "projects"},
+		} {
+			m := tt.board()
+			for waited := slowLook / 3; waited <= 2*slowLook; waited += slowLook / 3 {
+				_ = m.View()
+				time.Sleep(slowLook / 3)
+				m = update(m, slowMsg{})
+				if again := m.drawn.text == ""; again != (waited >= slowLook) {
+					t.Errorf("%s: a wait of %s has the board drawn again: %v", what, waited, again)
+				}
+				shows := strings.Contains(ansi.Strip(m.View().Content), tt.want+" not read for "+age(waited))
+				if shows != (waited >= slowLook) {
+					t.Errorf("%s, after %s: %v, want %v", what, waited, shows, !shows)
+				}
 			}
 		}
 	})

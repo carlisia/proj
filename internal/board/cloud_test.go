@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/carlisia/rex-proj/internal/project"
+	"github.com/carlisia/rex-proj/internal/text"
 )
 
 // cloudBoard is a board over projects that a test can take to iCloud and bring back.
@@ -271,5 +272,17 @@ func TestAMoveOfAProjectInICloud(t *testing.T) {
 			t.Errorf("%s, active has %d cards and unsorted %d: %q", when, len(m.cards[active]), len(m.cards[unsorted]), m.message)
 		}
 		m = reload(m)
+	}
+}
+
+// The error of a category that is a link has where the link leads, which is text as it is in the folder.
+func TestAClosedCategoryIsSaidInPlainText(t *testing.T) {
+	m, root := filedBoard(t, Options{}, "home/P-001 a")
+	if err := os.Symlink("/gone/\x1b[31m\u202ework", filepath.Join(root, "work")); err != nil {
+		t.Fatal(err)
+	}
+	m = reload(m)
+	if !strings.HasPrefix(m.cloud, "work cannot be read: ") || m.cloud != text.Shown(m.cloud) {
+		t.Errorf("the footer says %q", m.cloud)
 	}
 }

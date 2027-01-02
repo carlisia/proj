@@ -313,7 +313,7 @@ func TestLowTerminalKeepsTheFilters(t *testing.T) {
 	if got := strings.TrimRight(lines[0], " "); got != " SESSIONS 3   \u2502  PROJECTS 3   ! 1  * 2  + 0  o 0" {
 		t.Errorf("the first line reads %q", got)
 	}
-	if !strings.HasPrefix(lines[1], "  BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || !strings.HasSuffix(strings.TrimSpace(lines[17]), "   only ! needs you 1 (tab)") {
+	if !strings.HasPrefix(lines[1], "  UNSORTED 0     BACKLOG") || !strings.Contains(lines[1], "ACTIVE") || !strings.HasSuffix(strings.TrimSpace(lines[17]), "   only ! needs you 1 (tab)") {
 		t.Errorf("under the filters come the headings, and the footer names the filter:\n%s", strings.Join(lines, "\n"))
 	}
 	tap := func(m model, text string) model {
@@ -414,7 +414,7 @@ func TestTheCategoriesStandApartFromTheFilters(t *testing.T) {
 			m = onProjects(update(m, tea.WindowSizeMsg{Width: width, Height: height}))
 			lines := strings.Split(ansi.Strip(m.render()), "\n")
 			at := categoryRow
-			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.HasSuffix(viewsText(m), "  o 2") || !strings.HasPrefix(lines[6], "  BACKLOG ") || m.headerHeight() != 6 {
+			if closer(lines[at]) != "All 2  personal 1  work 1" || at != 4 || !strings.HasPrefix(lines[at], "  All") || !strings.HasSuffix(viewsText(m), "  o 2") || !strings.HasPrefix(lines[6], "  UNSORTED 0     BACKLOG ") || m.headerHeight() != 6 {
 				t.Errorf("%dx%d has the categories on line %d:\n%s", width, height, at, strings.Join(lines[:m.headerHeight()], "\n"))
 			}
 			if on := onChip(m, idle); on.filter != idle {

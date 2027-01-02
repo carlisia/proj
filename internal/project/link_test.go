@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A README.md that is a link is a note that lives elsewhere, and is written where the link leads
@@ -72,6 +73,45 @@ func TestALinkIsWrittenThroughOnlyToANote(t *testing.T) {
 			if info, err := os.Lstat(readme); err != nil || info.Mode()&fs.ModeSymlink == 0 {
 				t.Errorf("%s, %s: README.md is no link any more: %v", name, way, err)
 			}
+		}
+	}
+}
+
+// A program can put a file in the place of the link while a note is written. What the link led to
+// stays as it is then too.
+func TestALinkThatGoesAwayIsNotWrittenThrough(t *testing.T) {
+	const text = "{\"permissions\": {\"deny\": [\"Bash\"]}}\n"
+	dir, settings := filepath.Join(t.TempDir(), "P-003 a"), filepath.Join(t.TempDir(), "settings.json")
+	readme, next := filepath.Join(dir, readmeName), filepath.Join(dir, "next")
+	write(t, settings, text)
+	write(t, readme, "# Mine\n")
+	wait := awaitLate
+	awaitLate = func() {}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() {
+		close(stop)
+		<-stopped
+		awaitLate = wait
+	})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = os.Symlink(settings, next)
+			_ = os.Rename(next, readme)
+			_ = os.WriteFile(next, []byte("# Mine\n"), 0o644)
+			_ = os.Rename(next, readme)
+		}
+	}()
+	p := Project{Name: "P-003 a", Dir: dir}
+	for start := time.Now(); time.Since(start) < 2*time.Second; {
+		_ = p.SetRank(9) // an error is right when the link stands
+		if now := read(t, settings); now != text {
+			t.Fatalf("after %v the file has %q", time.Since(start), now)
 		}
 	}
 }

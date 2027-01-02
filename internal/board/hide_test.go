@@ -76,7 +76,7 @@ func TestEscDoesNothingWithoutHide(t *testing.T) {
 // Where esc ends something, it hides nothing.
 func TestEscEndsOneThing(t *testing.T) {
 	boards, _, _ := hideBoards(t)
-	boards["question"] = press(boards["projects"], inactiveKey)
+	boards["question"] = press(boards["projects"], archiveKey)
 	if boards["question"].aimed.key == "" {
 		t.Fatal("nothing is asked")
 	}

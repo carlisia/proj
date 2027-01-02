@@ -23,9 +23,11 @@ const (
 	done
 )
 
-// columns holds the status that goes with each column.
+// columns holds the name of each column, which is the status that goes with it. No status goes with
+// the first one.
 var columns = []string{
-	backlog: project.Backlog, active: project.Active, waiting: project.Waiting, done: project.Done,
+	unsorted: "unsorted",
+	backlog:  project.Backlog, active: project.Active, waiting: project.Waiting, done: project.Done,
 }
 
 const (
@@ -195,6 +197,12 @@ func (m model) firstFull() int {
 	return backlog
 }
 
+// Columns returns the names of the columns, from left to right.
+func Columns() []string { return slices.Clone(columns) }
+
+// Column returns the name of the column that a project with this status is in.
+func Column(status string) string { return columns[columnOf(status)] }
+
 func columnOf(status string) int {
 	return max(unsorted, slices.Index(columns, strings.ToLower(status)))
 }
@@ -279,15 +287,15 @@ func (m *model) projectsKey(key string) bool {
 		m.nextCategory(1)
 	case backCategoryKey:
 		m.nextCategory(-1)
-	case moveToKey, inactiveKey:
+	case moveToKey, archiveKey:
 		if len(m.categories) == 0 {
 			return false
 		}
 		switch key {
 		case moveToKey:
 			m.aim("")
-		case inactiveKey:
-			m.aimInactive()
+		case archiveKey:
+			m.aimArchive()
 		}
 	default:
 		return false
@@ -378,7 +386,7 @@ func (m *model) move(by int) {
 		m.left[m.column] = near
 	}
 	m.replace(p, moved)
-	m.report(m.name(moved)+" -> "+cmp.Or(columns[to], "unsorted"), nil)
+	m.report(m.name(moved)+" -> "+columns[to], nil)
 }
 
 // reorder moves the selected card past its neighbor above (-1) or below (1), by giving it a
@@ -440,14 +448,8 @@ type lane struct{ column, x, width int }
 
 // lanes lays out the columns from left to right. Empty ones fold to their heading, and the
 // others share the rest, with twice as much for those that have an open session. A narrow
-// terminal shows as many as fit, with the selected one. Unsorted is among them while it has a
-// card.
+// terminal shows as many as fit, with the selected one.
 func (m model) lanes() []lane {
-	none := len(m.cards[unsorted]) == 0
-	first := unsorted
-	if none {
-		first = backlog
-	}
 	share := func(c int) int {
 		if len(m.cards[c]) == 0 {
 			return 0
@@ -475,10 +477,7 @@ func (m model) lanes() []lane {
 	}
 	// The view stays where it is while the selected column is in it, so that nothing moves under
 	// the pointer between two clicks.
-	from := max(first, min(m.from, m.column))
-	if none && from == backlog {
-		from = first
-	}
+	from := min(m.from, m.column)
 	var to, used int
 	for ; ; from++ {
 		to, used = from+1, least(from)
@@ -490,7 +489,7 @@ func (m model) lanes() []lane {
 			break
 		}
 	}
-	for to == len(columns) && from > first && used+least(from-1) <= room(to) {
+	for to == len(columns) && from > 0 && used+least(from-1) <= room(to) {
 		from--
 		used += least(from)
 	}
@@ -513,7 +512,7 @@ func (m model) lanes() []lane {
 }
 
 func (m model) heading(c int) string {
-	title := strings.ToUpper(cmp.Or(columns[c], "unsorted"))
+	title := strings.ToUpper(columns[c])
 	style := normal
 	if len(m.cards[c]) == 0 {
 		style = m.muted()

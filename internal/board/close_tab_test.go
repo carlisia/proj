@@ -725,6 +725,75 @@ func TestTheOfferOfACheckpointMovesNoKey(t *testing.T) {
 	}
 }
 
+// saveKey right after closeKey saves a checkpoint too: it waits until the board knows whether to offer
+// that. The tab does not close without the checkpoint meanwhile, and another key takes it back.
+func TestSaveKeyBeforeTheOffer(t *testing.T) {
+	ask := func(t *testing.T, tab string, change func(*model, *rexTabs)) (model, *rexTabs, tea.Cmd) {
+		m, r := closeBoard(t)
+		if change != nil {
+			change(&m, r)
+		}
+		m, looks := onTab(t, m, tab).press(closeKey)
+		return m, r, looks
+	}
+	t.Run("saves", func(t *testing.T) {
+		m, r, looks := ask(t, "A1", nil)
+		m = press(m, saveKey, saveKey, openKey)
+		if len(r.closed)+len(r.saved) != 0 || m.aimed.tab == nil {
+			t.Fatalf("before the offer it saved %q and closed %q, with the question %+v", r.saved, r.closed, m.aimed)
+		}
+		after, cmd := m.Update(looks())
+		m = after.(model)
+		if said := overKeys(t, m); !strings.Contains(said, "saving a checkpoint of P-002 Bread") {
+			t.Fatalf("with the offer the board says %q", said)
+		}
+		if drained(m, cmd); !slices.Equal(r.saved, []string{"a1"}) || !slices.Equal(r.closed, []string{"a1"}) {
+			t.Errorf("it saved %q and closed %q", r.saved, r.closed)
+		}
+	})
+	t.Run("taken back", func(t *testing.T) {
+		m, r, looks := ask(t, "A1", nil)
+		if m = update(press(m, saveKey, escKey), looks()); len(r.saved)+len(r.closed)+len(m.closings) != 0 || m.aimed.key != "" {
+			t.Errorf("after esc it saved %q and closed %q, with the question %+v", r.saved, r.closed, m.aimed)
+		}
+		if m = pressed(t, m, closeKey); len(r.saved) != 0 || m.aimed.tab == nil {
+			t.Errorf("the next question saved %q by itself", r.saved)
+		}
+	})
+	// Where there is no offer, the question says why, and openKey answers it.
+	for name, tt := range map[string]struct {
+		tab    string
+		change func(*model, *rexTabs)
+	}{
+		"up to date":              {"A1", func(_ *model, r *rexTabs) { r.fresh = true }},
+		"cannot be sent /proj":    {"A1", func(_ *model, r *rexTabs) { r.unread = errors.New("it has no number") }},
+		"no way to save":          {"A1", func(m *model, _ *rexTabs) { m.opts.Unsaved = nil }},
+		"a session of no project": {"C1", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, r, looks := ask(t, tt.tab, tt.change)
+			if m = update(press(m, saveKey), looks()); len(r.saved)+len(r.closed) != 0 || m.aimed.tab == nil {
+				t.Fatalf("it saved %q and closed %q, with the question %+v", r.saved, r.closed, m.aimed)
+			}
+			if pressed(t, m, openKey); len(r.saved) != 0 || len(r.closed) != 1 {
+				t.Errorf("enter saved %q and closed %q", r.saved, r.closed)
+			}
+		})
+	}
+}
+
+// A name that is cut shares its mark with the words after it.
+func TestTheSavingLineCutsTheNameOnce(t *testing.T) {
+	m, _ := closeBoard(t)
+	m.all[slices.IndexFunc(m.all, func(p project.Project) bool { return strings.HasPrefix(p.Name, "P-002") })].Name = "P-002 Bread for the whole winter"
+	m.place(m.all)
+	m, _ = pressed(t, onTab(t, update(m, tea.WindowSizeMsg{Width: 80, Height: 24}), "A1"), closeKey).press(saveKey)
+	const want = "| saving a checkpoint of P-002 Bread fo... then its tab closes; d on it keeps it"
+	if said := overKeys(t, m); !strings.HasSuffix(said, want) {
+		t.Errorf("the board says %q, want %q", said, want)
+	}
+}
+
 // Rex refuses to close the tab of a session that is stopped, so the board says so and asks nothing. For
 // a session without a process ID it cannot know, and asks.
 func TestNoQuestionForASessionThatIsStopped(t *testing.T) {
@@ -761,5 +830,33 @@ func TestCloseAfterAnotherSessionTookTheProject(t *testing.T) {
 	}
 	if next, cmd := m.press(openKey); cmd != nil || len(r.closed) > 0 || chosenTab(next) != "A1" {
 		t.Errorf("closed %v with %s selected, and the board says %q", r.closed, chosenTab(next), next.message)
+	}
+}
+
+// A save outlasts a search, which can begin after it. What the save ended with is not on screen during
+// the search, and shows after it. The board fits its terminal all the while.
+func TestASaveThatEndsDuringASearchIsToldAfterIt(t *testing.T) {
+	for _, tt := range []struct {
+		why string
+		how func(model) model
+	}{
+		{"it asks you something", func(m model) model { return typed(m, "bre") }},
+		{"it asks you something", func(m model) model { return update(m, tea.PasteMsg{Content: "bre"}) }},
+		{strings.TrimSpace(strings.Repeat("no answer from the terminal ", 20)), func(m model) model { return typed(m, "bre") }},
+	} {
+		m, r := closeBoard(t)
+		r.save = func(context.Context) error { return errors.New(tt.why) }
+		m, cmd := pressed(t, onTab(t, m, "A1"), closeKey).press(saveKey)
+		m = tt.how(update(typed(m, findKey), cmd()))
+		if said := overKeys(t, m); !strings.HasPrefix(said, "search: bre_") {
+			t.Errorf("during the search the footer says %q", said)
+		}
+		m = update(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		if said := strings.Join(footerSays(m), " "); !strings.HasPrefix(said, "the tab of P-002 Bread stays open: "+tt.why[:10]) {
+			t.Errorf("after the search the footer says %q", said)
+		}
+		if m = press(m, downKey); m.message != "" {
+			t.Errorf("a key after that leaves %q", m.message)
+		}
 	}
 }

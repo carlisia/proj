@@ -187,15 +187,15 @@ func (s session) takesNothing() string {
 }
 
 // unsaved puts what is not saved in the question that it was looked up for. The question goes where the
-// tab cannot close.
-func (m *model) unsaved(msg unsavedMsg) {
+// tab cannot close, and where the user has asked for a checkpoint first already, which begins then.
+func (m model) unsaved(msg unsavedMsg) (model, tea.Cmd) {
 	if m.aimed.tab != msg.asked {
-		return
+		return m, nil
 	}
 	if msg.isAway {
 		m.aimed = aim{}
 		m.report("", fmt.Errorf("the %s of %s was not closed: %w", msg.asked.was.place(), msg.asked.name, rex.ErrAway))
-		return
+		return m, nil
 	}
 	now := *msg.asked
 	now.unsent, now.isRead = msg.unsent, msg.isRead
@@ -212,7 +212,14 @@ func (m *model) unsaved(msg unsavedMsg) {
 	default:
 		now.checkpoint, now.offers = "It said more since its checkpoint: "+saveKey+" saves one first.", true
 	}
-	m.aimed.tab = &now
+	aimed := m.aimed
+	aimed.tab, aimed.saves = &now, false
+	if m.aimed.saves && now.offers {
+		m.aimed = aim{}
+		return m.closeAsked(aimed, true)
+	}
+	m.aimed = aimed
+	return m, nil
 }
 
 // question is what the board asks about a tab: its name first, and then what closing it takes away,
@@ -540,7 +547,7 @@ func (m model) savingLine() string {
 	}
 	const least = 12 // columns that the name keeps
 	start = spinner[m.frame%len(spinner)] + " " + start
-	name = ansi.Truncate(name, max(least, m.width-len(start)-len(end)), cutMark)
+	name = ansi.Truncate(name, max(least, m.width-len(start)-len(end)), "") // end begins with the mark
 	return ansi.Truncate(start+name+end, m.width, cutMark)
 }
 

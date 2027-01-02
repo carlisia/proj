@@ -226,15 +226,17 @@ func writeFields(path string, change func(lines []string, body string) []field) 
 }
 
 // writeFieldsUnder is writeFields with the way to take the lock on the note's folder.
-func writeFieldsUnder(take func(dir string) (*os.File, error), path string, change func(lines []string, body string) []field) error {
+func writeFieldsUnder(take func(dir string) (*lock.Held, error), path string, change func(lines []string, body string) []field) error {
 	// Before the lock, which nothing else should have to wait for as long as a download takes.
 	note := path
 	if err := onDisk(note); err != nil {
 		return err
 	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		// A note that is a link is a note elsewhere, so it is written only where it leads to one.
-		if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 && !strings.EqualFold(filepath.Ext(resolved), ".md") {
+		// A note that is a link is a note elsewhere, so it is written only where it leads to one. The
+		// path itself ends in .md, so any other ending is that of a link's target, whatever a
+		// program has put at the path since.
+		if !strings.EqualFold(filepath.Ext(resolved), ".md") {
 			return fmt.Errorf("%s is a link to %s, and a link is written through only to a file whose name ends in .md; nothing was written", path, resolved)
 		}
 		path = resolved

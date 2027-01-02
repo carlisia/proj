@@ -149,6 +149,7 @@ func boardCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&once, "once", false, "close the board after opening a session or a project")
 	cmd.Flags().StringVar(&notify, "notify", os.Getenv("PROJ_NOTIFY"),
 		"shell command to run when a session starts to need you (default $PROJ_NOTIFY)")
+	cmd.Flags().Lookup("notify").DefValue = "" // the help shows no value of the environment
 	cmd.Flags().BoolVarP(&float, "float", "f", false, "show the board over the current Rex tab, or hide it when it is there")
 	cmd.Flags().BoolVar(&floating, "floating", false, "this board is in the pane that --float opened")
 	_ = cmd.Flags().MarkHidden("floating")

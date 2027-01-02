@@ -135,10 +135,10 @@ func TestSaid(t *testing.T) {
 
 func TestEmptyColumnsFold(t *testing.T) {
 	m, _ := newBoard(t, map[string]string{"P-001 a": "active", "P-002 b": "backlog"}, Options{})
-	m = update(m, tea.WindowSizeMsg{Width: 90, Height: 20})
+	m = update(m, tea.WindowSizeMsg{Width: 110, Height: 20})
 	lanes := m.lanes()
-	if len(lanes) != len(columns)-1 { // Unsorted has no card
-		t.Fatalf("%d columns fit in 90: %+v", len(lanes), lanes)
+	if len(lanes) != len(columns) {
+		t.Fatalf("%d columns fit in 110: %+v", len(lanes), lanes)
 	}
 	for _, l := range lanes {
 		if empty := len(m.cards[l.column]) == 0; empty != (l.width < minColumnWidth) {

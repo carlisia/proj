@@ -35,6 +35,7 @@ type attempt struct {
 	tries  int       // how often the command has failed
 	due    time.Time // when to run it again
 	flying bool      // whether it runs now
+	said   string    // what the footer said when it last failed
 }
 
 // need names what a session needs the user for, by its session and its state, so that one
@@ -140,6 +141,7 @@ func (m *model) notified(msg notifiedMsg) (again bool, in time.Duration) {
 	}
 	if msg.err == nil {
 		delete(m.retries, msg.key)
+		m.outcome(&try.said, nil)
 		return false, 0
 	}
 	if errors.Is(msg.err, ErrNotGiven) {

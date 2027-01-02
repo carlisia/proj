@@ -60,7 +60,7 @@ func TestWriteKeepsWhatIsWrittenAfterTheReplacement(t *testing.T) {
 	}
 }
 
-// A category or an inactive folder can be a link to another disk, where no rename leads.
+// A category or an archived folder can be a link to another disk, where no rename leads.
 func TestAMoveToAnotherDiskSaysWhatToDo(t *testing.T) {
 	root := filed(t, "personal/P-004 b", "work/P-001 g")
 	p, err := Load(filepath.Join(root, "personal", "P-004 b"))
@@ -72,13 +72,13 @@ func TestAMoveToAnotherDiskSaysWhatToDo(t *testing.T) {
 	}
 	t.Cleanup(func() { rename = os.Rename })
 	_, moved := p.MoveTo("work")
-	_, put := p.Deactivate()
+	_, put := p.Archive()
 	for _, tt := range []struct {
 		err  error
 		want string
 	}{
 		{moved, `personal/P-004 b is on another disk than work; move its folder there by hand, as "P-002 b"`},
-		{put, `personal/P-004 b is on another disk than x_inActive; move its folder there by hand, as "P-004 b"`},
+		{put, `personal/P-004 b is on another disk than x_Archived; move its folder there by hand, as "P-004 b"`},
 	} {
 		if tt.err == nil || tt.err.Error() != tt.want {
 			t.Errorf("got %v, want %s", tt.err, tt.want)

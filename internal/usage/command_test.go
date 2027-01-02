@@ -205,7 +205,7 @@ func TestAnAnswerThatRefuses(t *testing.T) {
 		`"result":[]`:                                 "answer not understood",
 		`"other":1`:                                   "answer not understood",
 	} {
-		run("echo '{\"id\":1," + said + "}'\n")
+		run("read -r line; echo '{\"id\":1," + said + "}'\n")
 		if err := c.Refresh(t.Context()); err == nil || c.Read(time.Hour).Unknown != want {
 			t.Errorf("%s gives %+v, %v, want %q", said, c.Read(time.Hour), err, want)
 		}

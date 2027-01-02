@@ -291,7 +291,7 @@ func (s Store) path(id string) string {
 
 // turn waits for this caller's turn to change the store, as long as take does: lock.On, or
 // lock.OnBriefly for a caller that a person waits for. Closing the result ends it.
-func (s Store) turn(take func(path string) (*os.File, error)) (*os.File, error) {
+func (s Store) turn(take func(path string) (*lock.Held, error)) (*lock.Held, error) {
 	// A title or a note can quote what a session works on, so the folder is the user's alone.
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err

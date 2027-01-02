@@ -2,8 +2,8 @@
 // frontmatter holds the project's status and the Claude Code session that works on it.
 //
 // They lie in the workspace, or in the categories there. A category is any folder right in the
-// workspace that is not a project, not the inactive folder and does not start with a dot or an
-// underscore. Each category has numbers and an inactive folder of its own, and so has the
+// workspace that is not a project, not the archived folder and does not start with a dot or an
+// underscore. Each category has numbers and an archived folder of its own, and so has the
 // workspace for the projects in none.
 // The functions that work in it are given its path as root.
 package project
@@ -36,7 +36,10 @@ const (
 	maxRank = 1e15
 
 	readmeName  = "README.md"
-	inactiveDir = "x_inActive"
+	archivedDir = "x_Archived"
+
+	// oldArchivedDir is the folder of the archived projects as v0.2.0 documents it, see OldArchive.
+	oldArchivedDir = "x_inActive"
 
 	keyStatus     = "status"
 	keyRank       = "rank"
@@ -147,18 +150,32 @@ func absent(workspace string) error {
 }
 
 // Titled returns the full name of a project with this title, whatever its case, or "" if none
-// has it. The folder but does not count. A disk that takes two spellings of an accent for one
-// name, as that of a Mac does, makes them one title.
+// has it. The folder but does not count, and one of the same category as that goes first.
 func Titled(root, wanted, but string) (string, error) {
 	all, err := folders(root)
+	twin := ""
 	for _, f := range all {
-		has := title(f.name())
-		as := strings.TrimSuffix(f.dir, has) + strings.TrimSpace(wanted)
-		if !Same(f.dir, but) && (strings.EqualFold(strings.TrimSpace(has), strings.TrimSpace(wanted)) || Same(as, f.dir)) {
-			return Project{Name: f.name(), Category: f.category}.FullName(), nil
+		if Same(f.dir, but) || !titled(f.dir, wanted) {
+			continue
 		}
+		name := Project{Name: f.name(), Category: f.category}.FullName()
+		if filepath.Join(root, f.category) == (Project{Dir: but}).sequence() {
+			return name, nil
+		}
+		twin = cmp.Or(twin, name)
+	}
+	if twin != "" {
+		return twin, nil
 	}
 	return "", err
+}
+
+// titled reports whether a project folder has this title, whatever its case. A disk that takes two
+// spellings of an accent for one name, as that of a Mac does, makes them one title.
+func titled(dir, wanted string) bool {
+	// Of a folder, title leaves out a dash at the start, as in "P-029 --help".
+	has, wanted := title(filepath.Base(dir)), strings.TrimLeft(strings.TrimSpace(wanted), " -")
+	return strings.EqualFold(strings.TrimSpace(has), wanted) || Same(strings.TrimSuffix(dir, has)+wanted, dir)
 }
 
 // Categories returns the names of the categories in root, in the order of a dictionary. When
@@ -176,12 +193,12 @@ func Categories(root string) ([]string, error) {
 type Tally struct {
 	Category string // as in Project
 
-	Projects int // without the inactive ones
-	Inactive int
+	Projects int // without the archived ones
+	Archived int
 }
 
 // Tallies counts the projects of each category in root, in the order of Categories. The ones in
-// none are there too when all of them are inactive, which Categories leaves out. The error names
+// none are there too when all of them are archived, which Categories leaves out. The error names
 // what cannot be read, whose count is too low, and the tallies are returned all the same.
 func Tallies(root string) ([]Tally, error) {
 	names, err := Categories(root)
@@ -199,8 +216,8 @@ func Tallies(root string) ([]Tally, error) {
 		for _, f := range all {
 			switch {
 			case f.category != name:
-			case f.inactive:
-				tally.Inactive++
+			case f.archived:
+				tally.Archived++
 			default:
 				tally.Projects++
 			}
@@ -233,7 +250,13 @@ func categories(root string) (names []string, loose bool, err error) {
 
 // isCategory reports whether a folder with this name, right in the workspace, is a category.
 func isCategory(name string) bool {
-	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && !strings.EqualFold(name, inactiveDir) && !numberPattern.MatchString(strings.ToUpper(name))
+	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && !isArchive(name) && !numberPattern.MatchString(strings.ToUpper(name))
+}
+
+// isArchive reports whether this is the name of an archived folder, or the one that it had in v0.2.0,
+// in whatever letter case.
+func isArchive(name string) bool {
+	return strings.EqualFold(name, archivedDir) || strings.EqualFold(name, oldArchivedDir)
 }
 
 // NewCategory makes a category in root, and returns its name. One that is there already does
@@ -258,37 +281,62 @@ func CheckTitle(title string) error {
 	return nil
 }
 
-// Create makes the next numbered folder in root, or a category, and returns its path. A lock
-// covers both picking the number and making the folder, so concurrent calls get different ones.
+// Create makes the next numbered folder in root, or a category, and returns its path. A title that
+// another project there has gets a number at its end: "nvim" becomes "nvim 2", or the first after it
+// that is free. A lock covers picking both numbers and making the folder, so concurrent calls get
+// different ones.
 func Create(root, title string) (string, error) {
+	dir, _, err := create(root, title, false)
+	return dir, err
+}
+
+// Reuse is Create, unless a project there has the title. It then returns the folder of that one, and
+// true: of several the one with the lowest number, and an archived one only when all of them are.
+func Reuse(root, title string) (dir string, found bool, err error) {
+	return create(root, title, true)
+}
+
+func create(root, title string, reuse bool) (dir string, found bool, err error) {
 	title = strings.TrimSpace(title)
 	if err := CheckTitle(title); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if err := away(root); err != nil {
-		return "", err
+		return "", false, err
 	}
 	held, err := lock.On(root)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer held.Close()
 
-	name, err := nextName(root, title)
+	highest, there, err := numbered(root)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	dir := filepath.Join(root, name)
-	return dir, os.Mkdir(dir, 0o755)
+	free := title
+	has := func(dir string) bool { return titled(dir, free) }
+	if twins := slices.DeleteFunc(slices.Clone(there), func(dir string) bool { return !has(dir) }); reuse && len(twins) > 0 {
+		return slices.MinFunc(twins, func(a, b string) int {
+			if was := (Project{Dir: a}).Archived(); was != (Project{Dir: b}).Archived() {
+				return map[bool]int{false: -1, true: 1}[was]
+			}
+			return cmp.Compare(number(filepath.Base(a)), number(filepath.Base(b)))
+		}), true, nil
+	}
+	for n := 2; slices.ContainsFunc(there, has); n++ {
+		free = fmt.Sprintf("%s %d", title, n)
+	}
+	name, err := nextName(highest, free)
+	if err != nil {
+		return "", false, err
+	}
+	dir = filepath.Join(root, name)
+	return dir, false, os.Mkdir(dir, 0o755)
 }
 
-// nextName returns the name of a project folder with this title and the next free number in
-// root. The caller holds the lock on root.
-func nextName(root, title string) (string, error) {
-	highest, err := highestNumber(root)
-	if err != nil {
-		return "", err
-	}
+// nextName returns the name of a project folder with this title and the number after the highest.
+func nextName(highest int, title string) (string, error) {
 	if highest == math.MaxInt {
 		return "", fmt.Errorf("no number is left after P-%d; give that folder a lower one", highest)
 	}
@@ -296,7 +344,7 @@ func nextName(root, title string) (string, error) {
 }
 
 // MoveTo files the project under another category, and returns it as it is there: with the next
-// free number of that category, and inactive if it was. A project in no category yet is left
+// free number of that category, and archived if it was. A project in no category yet is left
 // for the user to move into one, which keeps its number.
 func (p Project) MoveTo(category string) (Project, error) {
 	if err := p.CanMoveTo(category); err != nil {
@@ -309,12 +357,16 @@ func (p Project) MoveTo(category string) (Project, error) {
 		return p, err
 	}
 	defer held.Close()
-	name, err := nextName(to, title(p.Name))
+	highest, _, err := numbered(to)
 	if err != nil {
 		return p, err
 	}
-	if p.Inactive() {
-		to = filepath.Join(to, inactiveDir)
+	name, err := nextName(highest, title(p.Name))
+	if err != nil {
+		return p, err
+	}
+	if p.Archived() {
+		to = filepath.Join(to, archivedDir)
 	}
 	return p.moved(filepath.Join(to, name), category)
 }
@@ -343,13 +395,13 @@ func (p Project) CanMoveTo(category string) error {
 	if err != nil || filepath.IsAbs(target) {
 		return nil
 	}
-	if p.Inactive() {
-		// The move makes a missing inactive folder, and only a ".." leads out of a new one.
-		inactive := filepath.Join(to, inactiveDir)
-		if up, out := strings.CutPrefix(strings.TrimPrefix(target, "./"), "../"); out && !isFolder(inactive) {
+	if p.Archived() {
+		// The move makes a missing archived folder, and only a ".." leads out of a new one.
+		archived := filepath.Join(to, archivedDir)
+		if up, out := strings.CutPrefix(strings.TrimPrefix(target, "./"), "../"); out && !isFolder(archived) {
 			target = up
 		} else {
-			to = inactive
+			to = archived
 		}
 	}
 	// Joined as text, so that the ".." of the target go up from where the new parent really is.
@@ -359,49 +411,72 @@ func (p Project) CanMoveTo(category string) error {
 	return nil
 }
 
-// Deactivate moves the project into the inactive folder of its category, and returns it as it is
+// Archive moves the project into the archived folder of its category, and returns it as it is
 // there, with the number that it has.
-func (p Project) Deactivate() (Project, error) {
-	if err := p.CanDeactivate(); err != nil {
+func (p Project) Archive() (Project, error) {
+	if err := p.CanArchive(); err != nil {
 		return p, err
 	}
-	return p.moved(filepath.Join(p.sequence(), inactiveDir, p.Name), p.Category)
+	return p.moved(filepath.Join(p.sequence(), archivedDir, p.Name), p.Category)
 }
 
-// CanDeactivate returns the error with which Deactivate refuses the project as it lies on the
+// CanArchive returns the error with which Archive refuses the project as it lies on the
 // disk, as CanMoveTo does for MoveTo.
-func (p Project) CanDeactivate() error {
+func (p Project) CanArchive() error {
 	switch {
 	case !p.Numbered():
 		return fmt.Errorf("%s is not a numbered project", p.FullName())
-	case p.Inactive():
-		return fmt.Errorf("%s is inactive already", p.FullName())
+	case p.Archived():
+		return fmt.Errorf("%s is archived already", p.FullName())
 	}
-	if err := away(filepath.Join(p.sequence(), inactiveDir)); err != nil {
+	if err := away(filepath.Join(p.sequence(), archivedDir)); err != nil {
 		return err
 	}
 	return p.isNoLink()
 }
 
-// Activate moves an inactive project back beside the other projects of its category, and returns
+// Unarchive moves an archived project back beside the other projects of its category, and returns
 // it as it is there, with the number that it has.
-func (p Project) Activate() (Project, error) {
-	if err := p.CanActivate(); err != nil {
+func (p Project) Unarchive() (Project, error) {
+	if err := p.CanUnarchive(); err != nil {
 		return p, err
 	}
 	return p.moved(filepath.Join(p.sequence(), p.Name), p.Category)
 }
 
-// CanActivate returns the error with which Activate refuses the project as it lies on the disk,
+// CanUnarchive returns the error with which Unarchive refuses the project as it lies on the disk,
 // as CanMoveTo does for MoveTo.
-func (p Project) CanActivate() error {
+func (p Project) CanUnarchive() error {
 	switch {
 	case !p.Numbered():
 		return fmt.Errorf("%s is not a numbered project", p.FullName())
-	case !p.Inactive():
-		return fmt.Errorf("%s is not inactive", p.FullName())
+	case !p.Archived():
+		return fmt.Errorf("%s is not archived", p.FullName())
 	}
-	return p.isNoLink()
+	if err := p.isNoLink(); err != nil {
+		return err
+	}
+	parent := p.sequence()
+	if _, err := os.Lstat(filepath.Join(parent, p.Name)); err == nil {
+		return fmt.Errorf("another %s is in %s already; rename one of the two folders, or put them together, by hand", p.FullName(), parent)
+	}
+	return p.keepsNote(parent)
+}
+
+// keepsNote returns an error for a project whose README.md is a link that finds its note now, and
+// that would find another or none with the project in this parent folder.
+func (p Project) keepsNote(parent string) error {
+	readme := filepath.Join(p.Dir, readmeName)
+	target, err := os.Readlink(readme)
+	// Joined as text, so that the ".." of the target go up from where the parent really is.
+	up, out := strings.CutPrefix(filepath.Clean(target), "../")
+	if err != nil || !out || Same(readme, parent+"/"+up) {
+		return nil
+	}
+	if _, err := os.Stat(readme); err != nil {
+		return nil // it finds none as it is
+	}
+	return fmt.Errorf("the README.md of %s is a link that would not lead to its note from there; give the link a full path first", p.FullName())
 }
 
 // isNoLink returns an error for a project that is a link: one with a relative path would lead
@@ -444,7 +519,7 @@ var rename = os.Rename
 // sequence returns the folder whose numbers the project's is one of: that of its category, or
 // the workspace.
 func (p Project) sequence() string {
-	if p.Inactive() {
+	if p.Archived() {
 		return filepath.Dir(filepath.Dir(p.Dir))
 	}
 	return filepath.Dir(p.Dir)
@@ -458,31 +533,33 @@ func (p Project) root() string {
 	return filepath.Dir(p.sequence())
 }
 
-// highestNumber returns the highest number of a folder in root or its inactive folder. A link
-// counts wherever it leads, since a project on a disk that is away keeps its number.
+// numbered returns the project folders in root and its archived folder, also under the name that
+// this had in v0.2.0, and the highest number of them. A link counts wherever it leads, since a
+// project on a disk that is away keeps its number.
 //
-// The two folders are read one after the other, so a project that leaves the inactive one in
-// between is in neither reading. Its arrival changes root, and both are then read again. A
+// The folders are read one after the other, so a project that leaves the archived one in
+// between is in no reading. Its arrival changes root, and all are then read again. A
 // number that any reading saw counts, so that a root which keeps changing ends the tries with
 // the highest of them all.
-func highestNumber(root string) (int, error) {
-	highest := 0
+func numbered(root string) (highest int, there []string, err error) {
 	for range maxTries {
 		before := changed(root)
-		for _, parent := range []string{root, filepath.Join(root, inactiveDir)} {
+		there = nil
+		for _, parent := range []string{root, filepath.Join(root, archivedDir), filepath.Join(root, oldArchivedDir)} {
 			entries, err := readDir(parent)
 			if errors.Is(err, fs.ErrNotExist) && parent != root {
 				if _, err := os.Lstat(parent); err == nil {
-					return 0, fmt.Errorf("%s is a link to a folder that is not there, so its numbers are not known", parent)
+					return 0, nil, fmt.Errorf("%s is a link to a folder that is not there, so its numbers are not known", parent)
 				}
 				continue
 			}
 			if err != nil {
-				return 0, err
+				return 0, nil, err
 			}
 			for _, e := range entries {
-				if e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+				if numberPattern.MatchString(e.Name()) && (e.IsDir() || e.Type()&fs.ModeSymlink != 0) {
 					highest = max(highest, number(e.Name()))
+					there = append(there, filepath.Join(parent, e.Name()))
 				}
 			}
 			afterReading(parent)
@@ -491,22 +568,22 @@ func highestNumber(root string) (int, error) {
 			break
 		}
 	}
-	return highest, nil
+	return highest, there, nil
 }
 
-// afterReading runs when highestNumber has read a folder, for a test to move a project then.
+// afterReading runs when numbered has read a folder, for a test to move a project then.
 var afterReading = func(dir string) {}
 
-// Current returns the projects in root and in its categories, without the inactive ones. The
+// Current returns the projects in root and in its categories, without the archived ones. The
 // error names what cannot be read, and the projects that can be are returned all the same.
 // One whose README.md is off the disk or has a git conflict is among them, with Away.
 func Current(root string) ([]Project, error) { return current(root, folder.load) }
 
 // current is Current with the function that loads the project of a folder.
 func current(root string, load func(folder) (Project, error)) ([]Project, error) {
-	// The inactive projects can be on a disk that is seldom connected, and none of them is missed.
+	// The archived projects can be on a disk that is seldom connected, and none of them is missed.
 	places := slices.DeleteFunc(homes(root), func(home folder) bool {
-		return home.inactive && (away(home.dir) != nil || Cloud.Missing(home.dir))
+		return home.archived && (away(home.dir) != nil || Cloud.Missing(home.dir))
 	})
 	all, err := foldersIn(root, places)
 	if err != nil && all == nil {
@@ -515,7 +592,7 @@ func current(root string, load func(folder) (Project, error)) ([]Project, error)
 	var found []Project
 	unreadable := []error{err}
 	for _, f := range all {
-		if f.inactive {
+		if f.archived {
 			continue
 		}
 		if p, err := load(f); err == nil {
@@ -546,10 +623,14 @@ func Find(root string, terms []string) ([]Project, error) {
 }
 
 // Search is Find for a caller that has to know what it could not look through: the error names what
-// cannot be read, a category as an Unread, and the projects that match are returned all the same.
-func Search(root string, terms []string) ([]Project, error) {
-	all, err := folders(root)
-	all = slices.DeleteFunc(all, func(f folder) bool { return !matches(f.category, f.name(), terms) })
+// cannot be read where a match can lie, a category as an Unread, and the projects that match are
+// returned all the same. With categories it looks in those alone.
+func Search(root string, terms []string, categories ...string) ([]Project, error) {
+	in := func(category string) bool { return len(categories) == 0 || slices.Contains(categories, category) }
+	all, err := foldersIn(root, slices.DeleteFunc(homes(root), func(home folder) bool {
+		return home.dir != root && (!in(home.category) || !admits(home.category, terms))
+	}))
+	all = slices.DeleteFunc(all, func(f folder) bool { return !in(f.category) || !matches(f.category, f.name(), terms) })
 	// Those that iCloud has are asked for side by side, so that one limit is enough for them all.
 	for _, f := range all {
 		if readme := filepath.Join(f.dir, readmeName); Cloud.Missing(readme) {
@@ -646,8 +727,11 @@ func (p Project) Where(dir string) string {
 // Matches reports whether a project matches every term, as in Find.
 func (p Project) Matches(terms []string) bool { return matches(p.Category, p.Name, terms) }
 
-// Inactive reports whether a project is in the folder for inactive ones.
-func (p Project) Inactive() bool { return filepath.Base(filepath.Dir(p.Dir)) == inactiveDir }
+// Archived reports whether a project is in the folder for archived ones, in whatever letter case
+// that is spelled: a path has the spelling of whoever typed it or made the folder.
+func (p Project) Archived() bool {
+	return isArchive(filepath.Base(filepath.Dir(p.Dir)))
+}
 
 // Load reads the project in dir. A folder without a README.md is a valid project, and one that is
 // a link to nothing, or has such a README.md, is an error: what it holds is not known.
@@ -984,7 +1068,7 @@ func away(path string) error {
 // folder is a folder in the workspace, with what its place there shows.
 type folder struct {
 	dir, category string
-	inactive      bool // whether it is an inactive folder, or in one
+	archived      bool // whether it is an archived folder, or in one
 }
 
 func (f folder) name() string { return filepath.Base(f.dir) }
@@ -1010,20 +1094,20 @@ func (f folder) unread(err error) Project {
 	return p
 }
 
-// homes lists the folders that projects lie in: root and each category, each with its inactive
+// homes lists the folders that projects lie in: root and each category, each with its archived
 // folder, which need not be there. A root that cannot be read has only its own two.
 func homes(root string) []folder {
 	names, _, _ := categories(root)
 	var all []folder
 	for _, category := range append([]string{""}, names...) {
 		dir := filepath.Join(root, category)
-		all = append(all, folder{dir, category, false}, folder{filepath.Join(dir, inactiveDir), category, true})
+		all = append(all, folder{dir, category, false}, folder{filepath.Join(dir, archivedDir), category, true})
 	}
 	return all
 }
 
 // Unread is the error for a category that cannot be read, so what lies in it is not known. An
-// inactive folder is none: it can be on a disk that is seldom connected.
+// archived folder is none: it can be on a disk that is seldom connected.
 type Unread struct {
 	Category string
 	error
@@ -1031,7 +1115,23 @@ type Unread struct {
 
 func (u Unread) Unwrap() error { return u.error }
 
-// folders lists the numbered project folders in root and its inactive folder, and in those of
+// OldArchive is the error for archived folders that still have the name of v0.2.0. What lies in one
+// is not read until the user renames it.
+type OldArchive struct{ error }
+
+// oldArchive is the OldArchive for these folders, each with its category, such as "work/x_inActive".
+func oldArchive(root string, old []string) OldArchive {
+	do := "rename it to " + archivedDir
+	if isFolder(filepath.Join(root, filepath.Dir(old[0]), archivedDir)) {
+		do = "move its projects into " + archivedDir
+	}
+	if len(old) > 1 {
+		do += fmt.Sprintf(" (%d more like it)", len(old)-1)
+	}
+	return OldArchive{fmt.Errorf("rex-proj does not read %s: %s", old[0], do)}
+}
+
+// folders lists the numbered project folders in root and its archived folder, and in those of
 // each category. The error names one but root that cannot be read, and the folders of the others
 // are returned all the same.
 func folders(root string) ([]folder, error) { return foldersIn(root, homes(root)) }
@@ -1040,6 +1140,7 @@ func folders(root string) ([]folder, error) { return foldersIn(root, homes(root)
 func foldersIn(root string, places []folder) ([]folder, error) {
 	var all []folder
 	var unreadable []error
+	var old []string
 	closed := "" // the folder of the last category that could not be read
 	for _, home := range places {
 		entries, err := readDir(home.dir)
@@ -1049,18 +1150,23 @@ func foldersIn(root string, places []folder) ([]folder, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			err = away(home.dir)
 		}
-		if err != nil && !home.inactive {
+		if err != nil && !home.archived {
 			err, closed = Unread{home.category, err}, home.dir
 		}
-		// The inactive folder of a category that cannot be read has nothing to add to that.
+		// The archived folder of a category that cannot be read has nothing to add to that.
 		if err != nil && filepath.Dir(home.dir) != closed {
 			unreadable = append(unreadable, err)
 		}
 		for _, e := range entries {
 			if isDir(home.dir, e) && numberPattern.MatchString(e.Name()) {
-				all = append(all, folder{filepath.Join(home.dir, e.Name()), home.category, home.inactive})
+				all = append(all, folder{filepath.Join(home.dir, e.Name()), home.category, home.archived})
+			} else if !home.archived && strings.EqualFold(e.Name(), oldArchivedDir) && isDir(home.dir, e) {
+				old = append(old, filepath.Join(home.category, e.Name()))
 			}
 		}
+	}
+	if old != nil {
+		unreadable = append(unreadable, oldArchive(root, old))
 	}
 	return all, errors.Join(unreadable...)
 }
@@ -1097,16 +1203,24 @@ func title(name string) string {
 	return strings.TrimLeft(strings.TrimPrefix(name, numberPattern.FindString(name)), " -")
 }
 
+// admits reports whether a project in this category can match the terms, as far as they name one.
+func admits(category string, terms []string) bool {
+	return !slices.ContainsFunc(terms, func(term string) bool {
+		in, _, filed := strings.Cut(term, "/")
+		return filed && in != "" && !strings.EqualFold(norm.NFC.String(in), norm.NFC.String(category))
+	})
+}
+
 // matches compares names with each accented letter as one character, as a keyboard types it. A disk
 // can list a name with the accent as a character of its own.
 func matches(category, name string, terms []string) bool {
-	category, name = norm.NFC.String(category), norm.NFC.String(name)
+	if !admits(category, terms) {
+		return false
+	}
+	name = norm.NFC.String(name)
 	for _, term := range terms {
 		term = norm.NFC.String(term)
 		if in, rest, filed := strings.Cut(term, "/"); filed && in != "" {
-			if !strings.EqualFold(in, category) {
-				return false
-			}
 			if term = rest; term == "" {
 				continue
 			}

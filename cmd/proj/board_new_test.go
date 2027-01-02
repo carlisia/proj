@@ -51,6 +51,12 @@ func TestCreateFromASession(t *testing.T) {
 	if err != nil || p.FullName() != "home/P-001 X" || !strings.HasPrefix(said, "note: P-001 x has the same title\n") {
 		t.Errorf("made %s, said %q, %v", p.FullName(), said, err)
 	}
+	const fourth = "55555555-5555-5555-5555-555555555555"
+	w.session(fourth)
+	p, said, err = createFrom(root, board.New{Title: "x", Category: "home", Session: fourth})
+	if err != nil || p.FullName() != "home/P-002 x 2" || !strings.HasPrefix(said, "note: home/P-001 X has the same title, so this one is \"x 2\"\n") {
+		t.Errorf("made %s, said %q, %v", p.FullName(), said, err)
+	}
 }
 
 // What is refused makes no folder.
@@ -153,14 +159,14 @@ func TestCreateFromTwoBoards(t *testing.T) {
 	}
 }
 
-// The board leaves out an inactive project, so the refusal says how to have it back.
-func TestCreateFromNamesAnInactiveProject(t *testing.T) {
+// The board leaves out an archived project, so the refusal says how to have it back.
+func TestCreateFromNamesAnArchivedProject(t *testing.T) {
 	w := newWorld(t)
 	root := filepath.Dir(w.p.Dir)
-	if _, err := w.p.Deactivate(); err != nil {
+	if _, err := w.p.Archive(); err != nil {
 		t.Fatal(err)
 	}
-	const want = `P-001 x has this session already and is inactive; move its folder out of x_inActive, or use the CLI command "proj activate NAME"`
+	const want = `P-001 x has this session already and is archived; move its folder out of x_Archived, or use the CLI command "proj unarchive NAME"`
 	if _, said, err := createFrom(root, board.New{Title: "y", Session: old}); said != "" || err == nil || err.Error() != want {
 		t.Errorf("%q, %v", said, err)
 	}

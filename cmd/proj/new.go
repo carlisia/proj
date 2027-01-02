@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,14 +14,16 @@ import (
 )
 
 func newCmd() *cobra.Command {
-	var start bool
+	var start, reuse bool
 	var category string
 	cmd := &cobra.Command{
 		Use:   "new TITLE",
 		Short: "Create the next numbered project folder and print its path",
 		Long: "Create the next numbered project folder and print its path.\n\n" +
 			"With categories, which are folders beside or in place of the projects, it asks\n" +
-			"for the one that the project goes into, unless --category names it.",
+			"for the one that the project goes into, unless --category names it. A title that\n" +
+			"another project there has gets a number at its end, as in \"nvim 2\". With --reuse\n" +
+			"it makes none then, and prints the path of that project.",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return errors.New("give the project a title, such as: proj new Website newsletter")
@@ -39,21 +43,33 @@ func newCmd() *cobra.Command {
 				if in, known := categoryOf(root, title); known && project.CheckTitle(rest) == nil {
 					return fmt.Errorf("a title has no '/'; for a project in %s: proj new --category %s %s", in, quoted(in), quoted(rest))
 				}
-				return err
+				// Named, for a loop that makes a project for each line of a list.
+				return fmt.Errorf("%q: %w", title, err)
 			}
 			in, err := newIn(cmd.InOrStdin(), cmd.ErrOrStderr(), root, category)
 			if err != nil {
 				return err
 			}
-			dir, err := project.Create(in, title)
+			dir, found := "", false
+			if reuse {
+				dir, found, err = project.Reuse(in, title)
+			} else {
+				dir, err = project.Create(in, title)
+			}
 			if err != nil {
 				return err
 			}
-			// Looked for once the folder is there, so that of two runs at once, one sees the other.
-			if twin, err := project.Titled(root, title, dir); err != nil {
+			if found {
+				p := project.Project{Name: filepath.Base(dir), Dir: dir, Category: strings.Trim(strings.TrimPrefix(in, root), "/")}
+				there := "is there already"
+				if p.Archived() {
+					there += " and is archived"
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s %s, so no project was made\n", p.FullName(), there)
+			} else if note, err := sameTitle(root, title, dir); err != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "note: could not look for the same title: %v\n", err)
-			} else if twin != "" {
-				fmt.Fprintf(cmd.ErrOrStderr(), "note: %s has the same title\n", twin)
+			} else if note != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), note)
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), dir)
 			if !start {
@@ -64,6 +80,9 @@ func newCmd() *cobra.Command {
 				return err
 			}
 			if err := open(cmd.OutOrStdout(), sessions.OpenSessions, p, false); err != nil {
+				if found {
+					return err
+				}
 				// The same command again would make a second project.
 				return fmt.Errorf("the project is made, and did not open: %w; to open it: proj open %s", err, quoted(argument(root, p)))
 			}
@@ -74,6 +93,21 @@ func newCmd() *cobra.Command {
 	_ = cmd.RegisterFlagCompletionFunc("category", func(cmd *cobra.Command, _ []string, typed string) ([]string, cobra.ShellCompDirective) {
 		return completeMove(cmd, []string{""}, typed)
 	})
+	cmd.Flags().BoolVar(&reuse, "reuse", false, "take the project there that has this title, if there is one")
 	cmd.Flags().BoolVar(&start, "open", false, "open it too, like \"proj open\"")
 	return cmd
+}
+
+// sameTitle returns a note on another project with the title that was asked for, when there is one, and
+// on the title that the new project in dir got for that.
+func sameTitle(root, title, dir string) (string, error) {
+	// Looked for once the folder is there, so that of two runs at once, one sees the other.
+	twin, err := project.Titled(root, title, dir)
+	if _, got, _ := strings.Cut(filepath.Base(dir), " "); got != strings.TrimSpace(title) {
+		return fmt.Sprintf("note: %s has the same title, so this one is %q", cmp.Or(twin, "another project"), got), nil
+	}
+	if twin == "" {
+		return "", err
+	}
+	return "note: " + twin + " has the same title", nil
 }

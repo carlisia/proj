@@ -23,13 +23,13 @@ func filed(t *testing.T, folders ...string) string {
 	return root
 }
 
-// fullNames returns the full names of projects, sorted, with a mark on the inactive ones.
+// fullNames returns the full names of projects, sorted, with a mark on the archived ones.
 func fullNames(projects []Project) string {
 	var names []string
 	for _, p := range projects {
 		name := p.FullName()
-		if p.Inactive() {
-			name += " (inactive)"
+		if p.Archived() {
+			name += " (archived)"
 		}
 		names = append(names, name)
 	}
@@ -38,7 +38,7 @@ func fullNames(projects []Project) string {
 }
 
 func TestCategoriesAreTheOtherFolders(t *testing.T) {
-	root := filed(t, "work", "Personal", "side gigs", "2026", ".hidden", "_meta", "x_inActive", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
+	root := filed(t, "work", "Personal", "side gigs", "2026", ".hidden", "_meta", "x_Archived", "P-001 a", "P-19-b", "p-3 c", "P-99999999999999999999 d")
 	write(t, filepath.Join(root, "PROJECTS.base"), "")
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "linked")); err != nil {
 		t.Fatal(err)
@@ -48,10 +48,10 @@ func TestCategoriesAreTheOtherFolders(t *testing.T) {
 		t.Errorf("Categories = %q, %v; want %q", got, err, want)
 	}
 	// With no project beside them, there is no place for those in none.
-	if got, err := Categories(filed(t, "work", "personal", "x_inActive/P-001 a")); err != nil || !slices.Equal(got, []string{"personal", "work"}) {
+	if got, err := Categories(filed(t, "work", "personal", "x_Archived/P-001 a")); err != nil || !slices.Equal(got, []string{"personal", "work"}) {
 		t.Errorf("without projects beside them: %q, %v", got, err)
 	}
-	for _, flat := range [][]string{{"P-001 a", "x_inActive/P-002 b"}, {"x_inActive"}, {".trash"}, {"_meta/P-001 a"}} {
+	for _, flat := range [][]string{{"P-001 a", "x_Archived/P-002 b"}, {"x_Archived"}, {".trash"}, {"_meta/P-001 a"}} {
 		if got, err := Categories(filed(t, flat...)); err != nil || len(got) != 0 {
 			t.Errorf("%q has the categories %q, %v", flat, got, err)
 		}
@@ -72,8 +72,8 @@ func TestNoCategoryIsAll(t *testing.T) {
 
 // half is a workspace that is half moved: some projects are filed, and some are not yet.
 func half(t *testing.T) string {
-	return filed(t, "P-001 a", "P-021 b", "P-021 c", "x_inActive/P-004 d",
-		"personal/P-002 e", "personal/x_inActive/P-003 f", "personal/notes/P-009 no project", "work/P-001 g", "empty")
+	return filed(t, "P-001 a", "P-021 b", "P-021 c", "x_Archived/P-004 d",
+		"personal/P-002 e", "personal/x_Archived/P-003 f", "personal/notes/P-009 no project", "work/P-001 g", "empty")
 }
 
 func TestAHalfMovedWorkspaceLosesNoProject(t *testing.T) {
@@ -83,13 +83,13 @@ func TestAHalfMovedWorkspaceLosesNoProject(t *testing.T) {
 		t.Errorf("Current = %s, %v", got, err)
 	}
 	for query, want := range map[string]string{
-		"":           "P-001 a, P-004 d (inactive), P-021 b, P-021 c, personal/P-002 e, personal/P-003 f (inactive), work/P-001 g",
+		"":           "P-001 a, P-004 d (archived), P-021 b, P-021 c, personal/P-002 e, personal/P-003 f (archived), work/P-001 g",
 		"1":          "P-001 a, work/P-001 g",
 		"work/1":     "work/P-001 g",
 		"Work/p-001": "work/P-001 g",
 		"work/":      "work/P-001 g",
 		"work/2":     "",
-		"personal/f": "personal/P-003 f (inactive)",
+		"personal/f": "personal/P-003 f (archived)",
 		"empty/":     "",
 		"none/1":     "",
 	} {
@@ -99,7 +99,7 @@ func TestAHalfMovedWorkspaceLosesNoProject(t *testing.T) {
 		}
 	}
 	// Loading a project by its folder alone gives its category too.
-	for dir, want := range map[string]string{"P-001 a": "", "personal/P-002 e": "personal", "personal/x_inActive/P-003 f": "personal", "x_inActive/P-004 d": "", "personal/notes/P-009 no project": "", "empty": ""} {
+	for dir, want := range map[string]string{"P-001 a": "", "personal/P-002 e": "personal", "personal/x_Archived/P-003 f": "personal", "x_Archived/P-004 d": "", "personal/notes/P-009 no project": "", "empty": ""} {
 		if p, err := Load(filepath.Join(root, dir)); err != nil || p.Category != want {
 			t.Errorf("Load(%q) is in %q, %v; want %q", dir, p.Category, err, want)
 		}
@@ -159,7 +159,7 @@ func TestNewCategory(t *testing.T) {
 		}
 	}
 	write(t, filepath.Join(root, "a file"), "")
-	for _, name := range []string{"", " ", "a/b", "..", ".hidden", "_meta", "P-7", "p-7 x", "X_inactive", "a\nb", "a file"} {
+	for _, name := range []string{"", " ", "a/b", "..", ".hidden", "_meta", "P-7", "p-7 x", "X_archived", "a\nb", "a file"} {
 		if got, err := NewCategory(root, name); err == nil {
 			t.Errorf("NewCategory(%q) = %q", name, got)
 		}
@@ -169,7 +169,7 @@ func TestNewCategory(t *testing.T) {
 // A project takes the next free number of the category that it moves to, and keeps its title,
 // all that is in it and whether it is active.
 func TestMoveTo(t *testing.T) {
-	root := filed(t, "personal/P-032-Garden shed", "personal/x_inActive/P-031 old", "work/P-004 x", "work/x_inActive/P-006 y", "empty")
+	root := filed(t, "personal/P-032-Garden shed", "personal/x_Archived/P-031 old", "work/P-004 x", "work/x_Archived/P-006 y", "empty")
 	note := "---\nstatus: active\nclaude_session: " + idA + "\nclaude_cwd: " + filepath.Join(root, "personal", "P-032-Garden shed") + "\ncheckpoint: sub\n---\n# X\n"
 	write(t, filepath.Join(root, "personal", "P-032-Garden shed", "README.md"), note)
 	p, err := Load(filepath.Join(root, "personal", "P-032-Garden shed"))
@@ -191,44 +191,44 @@ func TestMoveTo(t *testing.T) {
 		t.Errorf("it is found again as %+v, %v", found, ok)
 	}
 
-	old, err := Load(filepath.Join(root, "personal", "x_inActive", "P-031 old"))
+	old, err := Load(filepath.Join(root, "personal", "x_Archived", "P-031 old"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if now, err := old.MoveTo("empty"); err != nil || now.Dir != filepath.Join(root, "empty", "x_inActive", "P-001 old") {
-		t.Errorf("an inactive one: %+v, %v", now, err)
+	if now, err := old.MoveTo("empty"); err != nil || now.Dir != filepath.Join(root, "empty", "x_Archived", "P-001 old") {
+		t.Errorf("an archived one: %+v, %v", now, err)
 	}
 }
 
-func TestDeactivate(t *testing.T) {
-	root := filed(t, "P-001 a", "personal/P-004 b", "personal/notes", "work/P-001 g", "work/x_inActive/P-001 g")
-	for dir, want := range map[string]string{"P-001 a": "x_inActive/P-001 a", "personal/P-004 b": "personal/x_inActive/P-004 b"} {
+func TestArchive(t *testing.T) {
+	root := filed(t, "P-001 a", "personal/P-004 b", "personal/notes", "work/P-001 g", "work/x_Archived/P-001 g")
+	for dir, want := range map[string]string{"P-001 a": "x_Archived/P-001 a", "personal/P-004 b": "personal/x_Archived/P-004 b"} {
 		p, err := Load(filepath.Join(root, dir))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := p.CanDeactivate(); err != nil {
-			t.Errorf("%s: CanDeactivate = %v", dir, err)
+		if err := p.CanArchive(); err != nil {
+			t.Errorf("%s: CanArchive = %v", dir, err)
 		}
-		now, err := p.Deactivate()
-		if err != nil || now.Dir != filepath.Join(root, want) || !now.Inactive() || now.Category != p.Category || isFolder(p.Dir) {
+		now, err := p.Archive()
+		if err != nil || now.Dir != filepath.Join(root, want) || !now.Archived() || now.Category != p.Category || isFolder(p.Dir) {
 			t.Errorf("%s: %+v, %v", dir, now, err)
 		}
-		if again, err := now.Deactivate(); err == nil {
+		if again, err := now.Archive(); err == nil {
 			t.Errorf("%s, again: %+v", dir, again)
 		}
-		back, err := now.Activate()
-		if err != nil || back.Dir != p.Dir || back.Inactive() || back.Category != p.Category || isFolder(now.Dir) {
+		back, err := now.Unarchive()
+		if err != nil || back.Dir != p.Dir || back.Archived() || back.Category != p.Category || isFolder(now.Dir) {
 			t.Errorf("%s, back: %+v, %v", dir, back, err)
 		}
-		if again, err := back.Activate(); err == nil {
+		if again, err := back.Unarchive(); err == nil {
 			t.Errorf("%s, back again: %+v", dir, again)
 		}
 	}
 	// It never goes over another folder, and is about projects alone.
-	if p, err := Load(filepath.Join(root, "work", "x_inActive", "P-001 g")); err != nil {
+	if p, err := Load(filepath.Join(root, "work", "x_Archived", "P-001 g")); err != nil {
 		t.Fatal(err)
-	} else if now, err := p.Activate(); err == nil || !isFolder(p.Dir) {
+	} else if now, err := p.Unarchive(); err == nil || !isFolder(p.Dir) {
 		t.Errorf("back over another: %+v, %v", now, err)
 	}
 	for _, dir := range []string{"work/P-001 g", "personal/notes"} {
@@ -236,7 +236,7 @@ func TestDeactivate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if now, err := p.Deactivate(); err == nil || !isFolder(p.Dir) {
+		if now, err := p.Archive(); err == nil || !isFolder(p.Dir) {
 			t.Errorf("%s: %+v, %v", dir, now, err)
 		}
 	}
@@ -245,8 +245,68 @@ func TestDeactivate(t *testing.T) {
 	}
 }
 
+// A project whose folder name is taken beside x_Archived stays where it is, and the error says so
+// before anything else is said of the move.
+func TestUnarchiveRefusesANameThatIsTaken(t *testing.T) {
+	root := filed(t, "work/x_Archived/P-001 g", "work/P-001 G", "work/x_Archived/P-002 h")
+	write(t, filepath.Join(root, "work", "P-002 h"), "a file")
+	for _, name := range []string{"P-001 g", "P-002 h"} {
+		p, err := Load(filepath.Join(root, "work", "x_Archived", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.CanUnarchive(); err == nil || !strings.Contains(err.Error(), "another work/"+name+" is in "+filepath.Join(root, "work")+" already") || !isFolder(p.Dir) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A README.md that is a link with a relative path finds another note, or none, from another parent.
+func TestUnarchiveKeepsTheNoteOfALink(t *testing.T) {
+	for name, test := range map[string]struct {
+		target string
+		moves  bool
+	}{
+		"to another note from there": {"../notes/old.md", false},
+		"to none from there":         {"../mine/old.md", false},
+		"in the project":             {"sub/old.md", true},
+		"to none as it is":           {"../shared/old.md", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := filed(t, "work/x_Archived/P-002 old")
+			for _, note := range []string{"work/x_Archived/notes/old.md", "work/x_Archived/mine/old.md", "work/x_Archived/P-002 old/sub/old.md", "work/shared/old.md"} {
+				write(t, filepath.Join(root, note), "---\nstatus: waiting\n---\n")
+			}
+			write(t, filepath.Join(root, "work", "notes", "old.md"), "---\nstatus: done\n---\n")
+			dir := filepath.Join(root, "work", "x_Archived", "P-002 old")
+			if err := os.Symlink(test.target, filepath.Join(dir, readmeName)); err != nil {
+				t.Fatal(err)
+			}
+			now, err := Project{Name: "P-002 old", Dir: dir, Category: "work"}.Unarchive()
+			switch {
+			case test.moves && (err != nil || now.Status != Waiting || now.Archived()):
+				t.Errorf("%+v, %v", now, err)
+			case !test.moves && (err == nil || !strings.Contains(err.Error(), "the README.md of work/P-002 old is a link") || !isFolder(dir)):
+				t.Errorf("%+v, %v", now, err)
+			}
+		})
+	}
+}
+
+// The path of an archived project has the letter case that its folder was made or typed in.
+func TestAnArchivedFolderInAnotherLetterCase(t *testing.T) {
+	root := filed(t, "work/x_archived/P-002 old")
+	p, err := Load(filepath.Join(root, "work", "x_archived", "P-002 old"))
+	if err != nil || !p.Archived() || p.FullName() != "work/P-002 old" {
+		t.Errorf("%+v, %v", p, err)
+	}
+	if now, err := p.Unarchive(); err != nil || now.Dir != filepath.Join(root, "work", "P-002 old") {
+		t.Errorf("Unarchive = %+v, %v", now, err)
+	}
+}
+
 // A link with a relative path leads elsewhere from another folder, so the user moves it.
-func TestDeactivateRefusesALink(t *testing.T) {
+func TestArchiveRefusesALink(t *testing.T) {
 	root := filed(t, "work")
 	shed := filepath.Join(root, "..", "code", "shed")
 	write(t, filepath.Join(shed, "a.md"), "")
@@ -258,9 +318,9 @@ func TestDeactivateRefusesALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	can := p.CanDeactivate()
-	if now, err := p.Deactivate(); err == nil || !strings.Contains(err.Error(), "move it by hand") || can == nil || can.Error() != err.Error() {
-		t.Errorf("Deactivate = %+v, %v, and CanDeactivate = %v", now, err, can)
+	can := p.CanArchive()
+	if now, err := p.Archive(); err == nil || !strings.Contains(err.Error(), "move it by hand") || can == nil || can.Error() != err.Error() {
+		t.Errorf("Archive = %+v, %v, and CanArchive = %v", now, err, can)
 	}
 	if !Same(link, shed) {
 		t.Error("the link does not lead to its folder any more")
@@ -277,15 +337,15 @@ func TestMoveToKeepsALinkWorking(t *testing.T) {
 		moves              bool
 	}{
 		{"up and out", "personal/P-001 a", "../../code/shed", "work", true},
-		{"an inactive one", "personal/x_inActive/P-001 a", "../../../code/shed", "work", true},
-		{"an inactive one, to the first there", "personal/x_inActive/P-001 a", "./../../../code/shed", "work", true},
-		{"an inactive one in its category", "personal/x_inActive/P-001 a", "../shed", "work", false},
+		{"an archived one", "personal/x_Archived/P-001 a", "../../../code/shed", "work", true},
+		{"an archived one, to the first there", "personal/x_Archived/P-001 a", "./../../../code/shed", "work", true},
+		{"an archived one in its category", "personal/x_Archived/P-001 a", "../shed", "work", false},
 		{"an absolute path", "personal/P-001 a", "/", "work", true},
 		{"in its category", "personal/P-001 a", "shed", "work", false},
 		{"a namesake there", "personal/P-001 a", "both", "work", false},
 		{"into a linked category", "personal/P-001 a", "../../code/shed", "linked", false},
 	} {
-		root := filed(t, "personal/x_inActive", "personal/shed", "personal/both", "work/both", "../code/shed", "../disk/deep/er")
+		root := filed(t, "personal/x_Archived", "personal/shed", "personal/both", "work/both", "../code/shed", "../disk/deep/er")
 		if err := os.Symlink("../disk/deep/er", filepath.Join(root, "linked")); err != nil {
 			t.Fatal(err)
 		}
@@ -327,9 +387,9 @@ func TestAMoveOfAnUnreadableProject(t *testing.T) {
 	if err != nil || now.FullName() != "work/P-005 shed" || now.Dir != filepath.Join(root, "work", "P-005 shed") || now.Rank != 5 {
 		t.Fatalf("MoveTo = %+v, %v", now, err)
 	}
-	away, err := now.Deactivate()
-	if err != nil || away.FullName() != "work/P-005 shed" || !away.Inactive() || !isFolder(away.Dir) {
-		t.Errorf("Deactivate = %+v, %v", away, err)
+	away, err := now.Archive()
+	if err != nil || away.FullName() != "work/P-005 shed" || !away.Archived() || !isFolder(away.Dir) {
+		t.Errorf("Archive = %+v, %v", away, err)
 	}
 }
 
@@ -402,8 +462,8 @@ func TestRenamedFollowsADraggedProject(t *testing.T) {
 
 // A path inside a project of a category leads to that project.
 func TestRecordInACategory(t *testing.T) {
-	root := filed(t, "personal/P-002 e", "work/x_inActive/P-001 g")
-	for _, dir := range []string{"personal/P-002 e", "work/x_inActive/P-001 g"} {
+	root := filed(t, "personal/P-002 e", "work/x_Archived/P-001 g")
+	for _, dir := range []string{"personal/P-002 e", "work/x_Archived/P-001 g"} {
 		dir = filepath.Join(root, dir)
 		write(t, filepath.Join(dir, "sub", "README.md"), "# X\n")
 		readme, err := Record(root, filepath.Join(dir, "sub"), idA, "/w", never)
@@ -427,9 +487,9 @@ func TestTallies(t *testing.T) {
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("Tallies = %v, %v; want %v", got, err, want)
 	}
-	got, err = Tallies(filed(t, "x_inActive/P-001 a", "work"))
+	got, err = Tallies(filed(t, "x_Archived/P-001 a", "work"))
 	if err != nil || !slices.Equal(got, []Tally{{"", 0, 1}, {"work", 0, 0}}) {
-		t.Errorf("with inactive ones alone in none: %v, %v", got, err)
+		t.Errorf("with archived ones alone in none: %v, %v", got, err)
 	}
 	if got, err := Tallies(filed(t, "P-001 a")); err != nil || got != nil {
 		t.Errorf("of a flat workspace: %v, %v", got, err)

@@ -763,7 +763,7 @@ func noPane(err error) error {
 // to, there is no turn to wait for and the result is nil, which can be closed: the key is worth
 // more than the turn. Two presses at once can then make two panes, and the next one closes the
 // second.
-func floatTurn(label string) (*os.File, error) {
+func floatTurn(label string) (*lock.Held, error) {
 	turn, err := lock.Named("float " + label)
 	if _, refused := errors.AsType[syscall.Errno](err); refused {
 		return nil, nil

@@ -38,8 +38,10 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 	}{
 		{"", []string{"REXPROJ            Directory that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", short(skill.dir), short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
 		{"open", []string{"is gone,\nthe session before it is resumed", "A numbered project that has neither starts\nfresh"}},
-		{"list", []string{"--active ", "--inactive ", "--paths ", "needs its category too"}},
-		{"move", []string{"One in no category is not moved"}},
+		{"list", []string{"--no-archived ", "--archived ", "--status ", "--paths ", "-0, --null ", "--category work,research"}},
+		{"move", []string{"One in no category is not moved", "--all "}},
+		{"record", []string{"$CLAUDE_CODE_SESSION_ID)"}},
+		{"board", []string{"$PROJ_NOTIFY)"}},
 		{"skill", []string{`"proj update" updates an installed skill too`}},
 		{"skill setup", []string{"Use --force to replace it: its text\nis kept beside the new one."}},
 		{"skill uninstall", []string{"It goes with any changes that you made to it."}},
@@ -83,14 +85,17 @@ func TestHelpFitsATerminal(t *testing.T) {
 				t.Errorf("proj %s --help has words after a command: %s", strings.Join(command, " "), line)
 			}
 		}
-		_, under, _ := strings.Cut(string(out), "\nAvailable Commands:\n")
-		under, _, _ = strings.Cut(under, "\n\n")
-		for line := range strings.Lines(under) {
-			walk(append(slices.Clone(command), strings.Fields(line)[0])...)
+		// The groups of proj itself have a heading each.
+		for _, heading := range []string{"Available Commands:", "Projects:", "The board:", "For agents and scripts:", "rex-proj itself:"} {
+			_, under, _ := strings.Cut(string(out), "\n"+heading+"\n")
+			under, _, _ = strings.Cut(under, "\n\n")
+			for line := range strings.Lines(under) {
+				walk(append(slices.Clone(command), strings.Fields(line)[0])...)
+			}
 		}
 	}
 	walk()
-	if seen < 25 {
+	if seen < 27 {
 		t.Errorf("only %d commands were found", seen)
 	}
 	// The same flags are in the error for one that a command does not have.
@@ -98,6 +103,19 @@ func TestHelpFitsATerminal(t *testing.T) {
 	for line := range strings.Lines(string(out)) {
 		if len(strings.TrimRight(line, "\n")) > helpWidth {
 			t.Errorf("the error for an unknown flag has the line %s", line)
+		}
+	}
+}
+
+// The help can end up in a log or a chat, so it names the variables and prints nothing that is in them.
+func TestHelpPrintsNoValueOfTheEnvironment(t *testing.T) {
+	newWorld(t)
+	t.Setenv("PROJ_NOTIFY", "curl secret-token")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", old)
+	for command, name := range map[string]string{"board": "$PROJ_NOTIFY", "record": "$CLAUDE_CODE_SESSION_ID"} {
+		out, err := projCmd(t, command, "--help").CombinedOutput()
+		if err != nil || strings.Contains(string(out), "secret-token") || strings.Contains(string(out), old) || !strings.Contains(string(out), name) {
+			t.Errorf("proj %s --help: %v\n%s", command, err, out)
 		}
 	}
 }

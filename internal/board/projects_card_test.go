@@ -496,23 +496,27 @@ func TestTextKeepsOffTheEdges(t *testing.T) {
 	}
 }
 
-// Unsorted has no column while it has no card, on a board without any card too. A key moves a
-// card there and back, and the column comes and goes with it.
-func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
+// Unsorted is the first column without a card too, and the keys that select pass it by. A key moves a
+// card there and back.
+func TestAnEmptyUnsortedIsAColumn(t *testing.T) {
 	m, root := newBoard(t, map[string]string{"P-001 a": "backlog", "P-002 b": "backlog", "P-003 c": "active"}, Options{})
-	has := func(m model) bool { return strings.Contains(ansi.Strip(m.render()), "UNSORTED") }
-	for _, width := range []int{30, 80, 100, 130, 200} {
-		if m = update(m, tea.WindowSizeMsg{Width: width, Height: 30}); has(m) {
-			t.Errorf("%d columns: there is an empty Unsorted", width)
+	heads := func(m model) string { return strings.Split(ansi.Strip(m.render()), "\n")[m.headerHeight()] }
+	m = pick(t, m, "a")
+	for _, width := range []int{60, 80, 100, 130, 200} {
+		m = update(m, tea.WindowSizeMsg{Width: width, Height: 30})
+		if at := heads(m); !strings.HasPrefix(at, "  UNSORTED 0     BACKLOG 2 ") || m.column != backlog {
+			t.Errorf("%d columns: column %d is selected under %q", width, m.column, at)
+		}
+		if left := press(m, leftKey); left.column != backlog || left.selected() == nil {
+			t.Errorf("%d columns: %s goes to column %d", width, leftKey, left.column)
 		}
 	}
-	m = pick(t, update(m, tea.WindowSizeMsg{Width: 130, Height: 30}), "a")
-	m = press(m, moveLeftKey)
-	if p, err := project.Load(filepath.Join(root, "P-001 a")); err != nil || p.Status != "" || !has(m) || m.column != unsorted || m.selected().Name != "P-001 a" {
+	m = press(update(m, tea.WindowSizeMsg{Width: 130, Height: 30}), moveLeftKey)
+	if p, err := project.Load(filepath.Join(root, "P-001 a")); err != nil || p.Status != "" || !strings.HasPrefix(heads(m), "  UNSORTED 1 ") || m.column != unsorted || m.selected().Name != "P-001 a" {
 		t.Fatalf("after %s: status %q, %v, column %d:\n%s", moveLeftKey, p.Status, err, m.column, ansi.Strip(m.render()))
 	}
 	m = press(m, moveRightKey)
-	if p, err := project.Load(filepath.Join(root, "P-001 a")); err != nil || p.Status != project.Backlog || has(m) || m.selected().Name != "P-001 a" {
+	if p, err := project.Load(filepath.Join(root, "P-001 a")); err != nil || p.Status != project.Backlog || !strings.HasPrefix(heads(m), "  UNSORTED 0 ") || m.selected().Name != "P-001 a" {
 		t.Errorf("after %s: status %q, %v:\n%s", moveRightKey, p.Status, err, ansi.Strip(m.render()))
 	}
 
@@ -521,7 +525,7 @@ func TestAnEmptyUnsortedHasNoColumn(t *testing.T) {
 		if key != "" {
 			empty = press(empty, key)
 		}
-		if screen := ansi.Strip(empty.render()); has(empty) || !strings.Contains(screen, "BACKLOG 0") || !strings.Contains(screen, "DONE 0") {
+		if screen := ansi.Strip(empty.render()); !strings.Contains(screen, "UNSORTED 0") || !strings.Contains(screen, "BACKLOG 0") || !strings.Contains(screen, "DONE 0") {
 			t.Fatalf("after %q on a board without cards:\n%s", key, screen)
 		}
 	}

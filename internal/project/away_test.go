@@ -41,6 +41,9 @@ func TestACategoryThatIsAway(t *testing.T) {
 	if found, err := Find(root, []string{"home/3"}); !saysAway(err, link) {
 		t.Errorf("Find = %s, %v", fullNames(found), err)
 	}
+	if found, err := Find(root, []string{"work/9"}); err != nil || len(found) > 0 {
+		t.Errorf("Find in another category = %s, %v", fullNames(found), err)
+	}
 	if _, err := Create(link, "t"); !saysAway(err, link) {
 		t.Errorf("Create: %v", err)
 	}
@@ -111,11 +114,11 @@ func TestANoteThatIsAway(t *testing.T) {
 	}
 }
 
-// Inactive projects on a disk that is away are missed where they count, and not on the board, which
+// Archived projects on a disk that is away are missed where they count, and not on the board, which
 // shows none.
-func TestInactiveProjectsThatAreAway(t *testing.T) {
+func TestArchivedProjectsThatAreAway(t *testing.T) {
 	root := filed(t, "work/P-001 a")
-	link := filepath.Join(root, "work", "x_inActive")
+	link := filepath.Join(root, "work", "x_Archived")
 	linkAway(t, link)
 	found, err := Current(root)
 	if err != nil || len(found) != 1 {
@@ -124,8 +127,8 @@ func TestInactiveProjectsThatAreAway(t *testing.T) {
 	if _, err := Tallies(root); !saysAway(err, link) {
 		t.Errorf("Tallies: %v", err)
 	}
-	if err := found[0].CanDeactivate(); !saysAway(err, link) {
-		t.Errorf("CanDeactivate: %v", err)
+	if err := found[0].CanArchive(); !saysAway(err, link) {
+		t.Errorf("CanArchive: %v", err)
 	}
 }
 

@@ -421,6 +421,10 @@ type (
 func newModel(opts Options) model {
 	m := model{opts: opts, providers: providersOf(opts.Providers), refreshes: &refreshes{ctx: context.Background()}, calls: &calls{}, marks: &marks{}, shown: lastProvider(opts.ProviderFile), seen: newSeen(opts), drawn: &drawn{}, reading: make(chan struct{}, readers), cards: make([][]project.Project, len(columns)), column: active, first: make([]int, len(columns)), left: make([]string, len(columns)), last: readView(opts.ViewFile)}
 	m.picked = m.last.card
+	// Init starts the first look at each, and has no way to note when.
+	if m.loading = time.Now(); opts.Sessions != nil {
+		m.looking = m.loading
+	}
 	if opts.From != nil {
 		m.cameFrom = opts.From()
 	}
@@ -642,10 +646,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A turn of the spinner moves no column and changes nothing that the board reports.
 		cmd = tea.Batch(cmd, next.notify())
 		return next, cmd
-	case loadProjectsMsg, loadSessionsMsg, slowMsg:
-		// These start a look or wait for one, and leave what the board shows as it is.
+	case loadProjectsMsg, loadSessionsMsg:
+		// These start a look, and leave what the board shows as it is.
 	default:
-		if next.drawn != nil {
+		// A wait changes the board only once the footer says how long it has been.
+		if _, waits := msg.(slowMsg); next.drawn != nil && (!waits || next.unanswered() != "") {
 			next.drawn.changed()
 		}
 	}
@@ -733,6 +738,9 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 	case notifiedMsg:
 		if again, in := m.notified(msg); msg.err != nil && !errors.Is(msg.err, ErrNotGiven) {
 			m.cover(unalerted(msg, again, in))
+			if msg.of != nil {
+				msg.of.said = m.message
+			}
 		}
 	case unmarkedMsg:
 		m.cover(msg.err)
@@ -776,7 +784,7 @@ func (m model) handle(msg tea.Msg) (model, tea.Cmd) {
 		m.calls.shown(msg.of)
 		return m, cmd
 	case unsavedMsg:
-		m.unsaved(msg)
+		return m.unsaved(msg)
 	case closedMsg:
 		m.closed(msg)
 		m.calls.shown(msg.of)

@@ -104,7 +104,7 @@ func unwaiting(t *testing.T) {
 }
 
 // Of a workspace that is all in iCloud, the README.md of each project is downloaded and nothing else:
-// no other file of a project, none beside the projects, and none of an inactive one.
+// no other file of a project, none beside the projects, and none of an archived one.
 func TestOnlyTheNotesThatAreReadAreDownloaded(t *testing.T) {
 	root := t.TempDir()
 	var every []string
@@ -113,7 +113,7 @@ func TestOnlyTheNotesThatAreReadAreDownloaded(t *testing.T) {
 		"P-001 a/README.md", "P-001 a/plan.md", "P-001 a/data/README.md", "P-001 a/data/film.mov",
 		"work/P-002 b/README.md", "work/P-002 b/README.txt", "work/P-003 c/README.md", "work/P-003 c/.git/config",
 		"work/P-004 d/paper.pdf", // which has no README.md
-		"work/x_inActive/P-005 e/README.md", "x_inActive/P-006 f/README.md",
+		"work/x_Archived/P-005 e/README.md", "x_Archived/P-006 f/README.md",
 	} {
 		write(t, filepath.Join(root, name), "---\nstatus: waiting\ncheckpoint: data\n---\n# X\n")
 		every = append(every, filepath.Join(root, name))
@@ -535,7 +535,7 @@ func TestAFolderInICloud(t *testing.T) {
 		}
 		return os.ReadDir(dir)
 	}
-	d.take(filepath.Join(work, "x_inActive"))
+	d.take(filepath.Join(work, "x_Archived"))
 	want := work + " is still in iCloud, or on another cloud drive; open that folder in Finder, which brings back the list of what is in it"
 	found, err := Current(root)
 	if fullNames(found) != "home/P-001 b" || err == nil || err.Error() != want {
