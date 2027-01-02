@@ -60,3 +60,6 @@ body:has(#nl-badge-frame):has(.missing) { padding-bottom: 0; }
 body:has(.missing) article { min-height: 0; }
 .missing { padding-bottom: 4rem; }
 @media (min-width: 48rem) { body:has(.missing) aside > .hextra-scrollbar { height: calc(100vh - var(--hextra-navbar-height) - var(--menu-height) - 2.5rem); } }
+
+/* What a command prints wraps, so that the end of a line shows without scrolling. */
+main pre code.language-text { white-space: pre-wrap; overflow-wrap: anywhere; }

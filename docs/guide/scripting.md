@@ -1,30 +1,89 @@
 ---
 title: Scripting
 weight: 4
-description: Use proj in your own scripts.
+description: Get a morning report, find what you already tried, and use proj in your own scripts.
 ---
 
-These all work in zsh, bash and fish.
+`proj list --paths` prints the folder of each project, and your notes in there are plain text. So a script can ask all your projects the same question.
 
-## Get the folders of your projects
+These all work in zsh, bash and fish. The results are from made-up projects.
 
-`proj list --paths` prints one folder on each line, and nothing else:
+## Get a morning report
 
-```sh
-proj list --paths
-proj list --paths --active
-proj list --paths --category work
+What's next, in everything you're working on?
+
+```text
+# Postgres as a queue
+1. Find out if the queue shares the orders database
+2. Add the answer to queue-comparison.md
+
+# Passkey recovery
+1. Ask for a second passkey at the third sign-in
 ```
 
-The names have spaces in them. To pass the folders on to another command, like `du -sh`:
-
 ```sh
-proj list --paths | tr '\n' '\0' | xargs -0 du -sh
+proj list --active --paths | tr '\n' '\0' \
+  | xargs -0 -I% find % -maxdepth 2 -name README.md \
+    -exec awk '/^# / {title = $0}
+      /^## / {on = /Do Next/; if (on) print "\n" title; next}
+      on && NF' {} +
 ```
 
-## Ask all your projects one question
+## Find out if you already tried something
 
-Every checkpoint has the same files with the same headings. So a script can find the same thing in all your projects:
+You're about to try Redis, and you have a feeling you've been here before. You have, twice:
+
+```text
+/Users/you/projects/research/P-001 Postgres as a queue/01-decisions-and-dead-ends.md:- Redis with BRPOP: a worker that crashes loses its job.
+/Users/you/projects/work/x_inActive/P-002 Rate limits/01-decisions-and-dead-ends.md:- Redis for the counters: one more server to run, for one number.
+```
+
+```sh
+proj list --paths | tr '\n' '\0' \
+  | xargs -0 grep -ri --include='01-*.md' redis
+```
+
+This searches your inactive projects too.
+
+## List what nobody checked
+
+In a checkpoint, the agent marks what it didn't test as `UNTESTED`, and what it only assumed as `ASSUMED`.
+
+```sh
+proj list --active --paths | tr '\n' '\0' \
+  | xargs -0 grep -rE --include='02-*.md' 'UNTESTED|ASSUMED'
+```
+
+## Keep deadlines
+
+You can add [properties of your own](files.md#the-properties-of-a-project) to a project. Ex: put `due: 2027-01-15` at the top of its `README.md`, between the two lines of `---`. To list your deadlines, the first one first:
+
+```sh
+proj list --active --paths | tr '\n' '\0' \
+  | xargs -0 -I% find % -maxdepth 2 -name README.md \
+    -exec awk '/^due:/ {print $2, FILENAME}' {} + | sort
+```
+
+## List what you finished this month
+
+```sh
+proj list --paths | tr '\n' '\0' \
+  | xargs -0 grep -rl --include=README.md \
+    "^finished:.*$(date +%Y-%m)"
+```
+
+## Find the projects you forgot
+
+To list each `README.md` that hasn't changed in 30 days:
+
+```sh
+proj list --active --paths | tr '\n' '\0' \
+  | xargs -0 -I% find % -maxdepth 2 -name README.md -mtime +30
+```
+
+## Ask your own question
+
+Every checkpoint has the same files with the same headings. This is where the answers are:
 
 | Your question                          | File                            | Look for                   |
 | -------------------------------------- | ------------------------------- | -------------------------- |
@@ -35,9 +94,14 @@ Every checkpoint has the same files with the same headings. So a script can find
 | Which questions are still open?        | `03-next-steps.md`              | `## Open Questions`        |
 | What did I finish this month?          | `README.md`                     | `finished:`, at the top    |
 
-You can add [properties of your own](files.md#the-properties-of-a-project) too. Ex: `due: 2027-01-15`.
-
 The files are in the project's folder, or in a subfolder named `checkpoint` if the folder has files of yours. A small checkpoint is only a `README.md`.
+
+## Back up your active projects
+
+```sh
+proj list --active --paths \
+  | tr '\n' '\0' | tar -czf ~/active-projects.tgz --null -T -
+```
 
 ## Go to a project's folder
 
