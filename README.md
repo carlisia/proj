@@ -5,6 +5,7 @@
 [![Checks](https://github.com/carlisia/rex-proj/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/carlisia/rex-proj/actions/workflows/check.yml)
 [![Vulnerability scan](https://github.com/carlisia/rex-proj/actions/workflows/vulnerabilities.yml/badge.svg?branch=main)](https://github.com/carlisia/rex-proj/actions/workflows/vulnerabilities.yml)
 [![CodeQL](https://github.com/carlisia/rex-proj/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/carlisia/rex-proj/actions/workflows/codeql.yml)
+[![Netlify Status](https://api.netlify.com/api/v1/badges/55a9b17b-13ea-4109-adbf-49a7177d85cc/deploy-status)](https://rex-proj.grokkingtech.io)
 [![Latest release](https://img.shields.io/github/v/release/carlisia/rex-proj)](https://github.com/carlisia/rex-proj/releases/latest)
 [![License](https://img.shields.io/github/license/carlisia/rex-proj)](https://github.com/carlisia/rex-proj/blob/main/LICENSE)
 
