@@ -2,5 +2,5 @@
 # board of the code. All but site/play, the source of that board, is published.
 # The board is there unpacked as well: the page takes that one where Netlify packs it with brotli.
 [build]
-  command = "mkdir -p dist/site && tar -C site --exclude=./play -cf - . | tar -C dist/site -xf - && gunzip -k dist/site/board/board.wasm.gz"
+  command = "mkdir -p dist/site && tar -C site --exclude=./play -cf - . | tar -C dist/site -xf - && gunzip -kf dist/site/board/board.wasm.gz"
   publish = "dist/site"
