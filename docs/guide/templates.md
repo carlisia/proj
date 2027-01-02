@@ -22,7 +22,7 @@ cp -R ~/templates/trip/. "$(proj new Trip to Lisbon)/"
 
 ## A checkpoint
 
-When you type `/proj` in a session, the agent fills in these files. It leaves out a part that has nothing to say.
+When you type `/rex-proj-checkpoint` in a session, the agent fills in these files. It leaves out a part that has nothing to say.
 
 If the folder has files of yours, like that packing list, the checkpoint goes in a subfolder named `checkpoint`. Your files stay as they are.
 

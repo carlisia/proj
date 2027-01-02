@@ -16,10 +16,10 @@ The command you type is `proj`.
 - **Something missing?** See the [limitations](limitations.md).
 - **Wondering what it does with your files?** See [what rex-proj reads and writes](files.md).
 
-To turn the session you're in into a project, [add the `/proj` skill](install.md#add-the-proj-skill) and type this in that session:
+To turn the session you're in into a project, [add the `/rex-proj-checkpoint` skill](install.md#add-the-checkpoint-skill) and type this in that session:
 
 ```text
-/proj
+/rex-proj-checkpoint
 ```
 
 ## Projects and sessions

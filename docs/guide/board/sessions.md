@@ -28,7 +28,7 @@ On a session without a project, press `P`. The board asks for a title, filled in
 
 `ctrl+u` clears the title, so you can type your own. `enter` makes the project and links the session to it. `esc` leaves everything as it was.
 
-This doesn't save a checkpoint. To save one, type `/proj` in the session.
+This doesn't save a checkpoint. To save one, type `/rex-proj-checkpoint` in the session.
 
 To link the session to a project you already have, run `proj record NUMBER` in the session.
 

@@ -98,9 +98,9 @@ echo 'export REXPROJ="$HOME/projects"' \
   mkdir -p "$REXPROJ" && echo "$REXPROJ"
 ```
 
-## Add the /proj skill
+## Add the checkpoint skill
 
-This gives Claude Code the [`/proj` command](skill.md), which saves where your work stands:
+This gives Claude Code the command [`/rex-proj-checkpoint`](skill.md), which saves where your work stands:
 
 ```sh
 proj skill setup
@@ -114,7 +114,7 @@ proj new Website newsletter --open
 
 This makes the folder `P-001 Website newsletter` in your workspace and starts a session for it. To see it on the board, run `proj board`.
 
-If the work is already open in a session, type `/proj` there instead, and it becomes a project.
+If the work is already open in a session, type `/rex-proj-checkpoint` there instead, and it becomes a project.
 
 Next, you may want to:
 
@@ -160,7 +160,7 @@ Run `proj completion --help` to see the shells that are supported, and `proj com
 proj update
 ```
 
-This installs the latest release, and if you have the `/proj` skill, it updates that too.
+This installs the latest release, and if you have the `/rex-proj-checkpoint` skill, it updates that too.
 
 - **From v0.2.0 or older:** there is no `proj update` yet. [Get the program](#get-the-program) again, and use `proj update` from then on.
 - **Built from a clone:** pull, and build again.
@@ -169,10 +169,10 @@ This installs the latest release, and if you have the `/proj` skill, it updates 
 ## Uninstall
 
 1. Quit every board, a hidden one too, and let any `proj update` finish.
-2. If you have the `/proj` skill in a second config directory, uninstall it there first: `CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall`.
+2. If you have the `/rex-proj-checkpoint` skill in a second config directory, uninstall it there first: `CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall`.
 3. Run `proj uninstall`. It lists what it deletes and what it leaves, and asks you first.
 
-**Your projects and your sessions stay as they are.** It deletes the `/proj` skill if rex-proj installed it, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.
+**Your projects and your sessions stay as they are.** It deletes the `/rex-proj-checkpoint` skill if rex-proj installed it, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.
 
 Then delete what you added yourself: the lines with `REXPROJ` and `PROJ_NOTIFY` in your shell's startup file, the completion, and what starts the board in Rex's `init.lua`.
 

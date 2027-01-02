@@ -1,17 +1,17 @@
 ---
-title: The /proj skill
+title: The checkpoint skill
 weight: 9
 description: Save a checkpoint, so that a fresh session can go on.
 ---
 
-`proj record` links a session to a project. The optional [`/proj` skill](https://github.com/carlisia/rex-proj/blob/main/skills/proj/SKILL.md) also has the session write a **checkpoint** first, so that `proj open --fresh` can continue the work in a fresh session. It goes in the project's folder, as four files:
+`proj record` links a session to a project. The optional [`/rex-proj-checkpoint` skill](https://github.com/carlisia/rex-proj/blob/main/skills/rex-proj-checkpoint/SKILL.md) also has the session write a **checkpoint** first, so that `proj open --fresh` can continue the work in a fresh session. It goes in the project's folder, as four files:
 
-| File                              | What it has                                                                                                |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `README.md`                       | Why the work started, its status, what to do next, your instructions, and the sessions that worked on it   |
-| `01-decisions-and-dead-ends.md`   | What was settled and why, and what was tried and ruled out                                                 |
-| `02-working-state.md`             | How things stand, each item marked as verified, untested or assumed                                        |
-| `03-next-steps.md`                | The steps that remain, the open questions, and a prompt for a fresh session                                |
+| File                            | What it has                                                                                              |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `README.md`                     | Why the work started, its status, what to do next, your instructions, and the sessions that worked on it |
+| `01-decisions-and-dead-ends.md` | What was settled and why, and what was tried and ruled out                                               |
+| `02-working-state.md`           | How things stand, each item marked as verified, untested or assumed                                      |
+| `03-next-steps.md`              | The steps that remain, the open questions, and a prompt for a fresh session                              |
 
 An `artifacts/` folder has the scripts and drafts that exist in the chat alone, if there are any. In a folder that holds other files and no checkpoint, it goes into a subfolder named `checkpoint`.
 
@@ -27,21 +27,21 @@ proj skill setup
 
 Then type it in the session you want to keep:
 
-| Input                      | What the session does                                                        |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `/proj`                    | Uses the project that covers this work, or creates one                       |
-| `/proj 26`                 | Uses project 26; title words and paths work too                              |
-| `/proj work/26`            | Uses project 26 of the category `work`                                       |
-| `/proj work/`              | Uses the project in `work` that covers this work, or creates one there       |
-| `/proj side projects/nvim` | Uses the project in `side projects` with `nvim` in its title, without quotes |
-| `/proj 26 the parser bug`  | The same as `/proj 26`, with the checkpoint focused on the parser bug        |
-| `/proj 26 minimal`         | The same, with `README.md` alone                                             |
+| Input                                     | What the session does                                                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| `/rex-proj-checkpoint`                    | Uses the project that covers this work, or creates one                               |
+| `/rex-proj-checkpoint 26`                 | Uses project 26; title words and paths work too                                      |
+| `/rex-proj-checkpoint work/26`            | Uses project 26 of the category `work`                                               |
+| `/rex-proj-checkpoint work/`              | Uses the project in `work` that covers this work, or creates one there               |
+| `/rex-proj-checkpoint side projects/nvim` | Uses the project in `side projects` with `nvim` in its title, without quotes         |
+| `/rex-proj-checkpoint 26 the parser bug`  | The same as `/rex-proj-checkpoint 26`, with the checkpoint focused on the parser bug |
+| `/rex-proj-checkpoint 26 minimal`         | The same, with `README.md` alone                                                     |
 
 If it isn't clear which project you mean, the session asks before it writes anything. A category that does not exist makes no folder: the session names the ones there are and asks. Running it again updates the checkpoint and keeps the sections you added to it. Work that has nothing to do with the checkpoint that a project has gets a project of its own, unless you say that it belongs in that one. A `README.md` with your own notes stays as it is, apart from the frontmatter that `proj record` writes: the checkpoint goes to a subfolder named `checkpoint`, and the next one updates it there. A subfolder named for a time, as earlier versions made it, keeps working. A checkpoint is known by its section Sessions, which lists session IDs: each line has the date, what got done that day and the whole ID. In Rex, the session's tab takes the name of the project's folder. It only runs when you type it, or answer `s` when the board asks about closing its tab. When the folder that `REXPROJ` names is not there, it stops and says so.
 
 ## Keep it up to date
 
-The skill is built into the program, and a new version can bring a new skill. `proj update` installs that too, and keeps the text that you had in a file beside it if it may have changes of yours. After an update by other means, such as `go install`, run `proj skill setup` again, which keeps such a text in the same way. `proj skill status` says whether yours is `current`. If you installed the skill with `curl` before, rex-proj does not know the file as its own: replace it once with `proj skill setup --force`. It keeps the text that was there in a file beside the new one. A symbolic link in its place is never replaced: remove it by hand first. `proj skill uninstall` takes the skill away with any changes that you made to it.
+The skill is built into the program, and a new version can bring a new skill. `proj update` installs that too, and keeps the text that you had in a file beside it if it may have changes of yours. After an update by other means, such as `go install`, run `proj skill setup` again, which keeps such a text in the same way. `proj skill status` says whether yours is `current`. A symbolic link in its place is never replaced: remove it by hand first. `proj skill uninstall` takes the skill away with any changes that you made to it.
 
 ## Read it first
 

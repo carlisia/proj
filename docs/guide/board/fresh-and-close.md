@@ -13,9 +13,9 @@ Claude Code deletes a conversation after 30 days, unless you [keep them longer](
 
 ## Start fresh
 
-Type `/proj` in the session first, to save a checkpoint. Then press `R` to start a new conversation for the same project. The new session reads the project's checkpoint first, and continues from there.
+Type `/rex-proj-checkpoint` in the session first, to save a checkpoint. Then press `R` to start a new conversation for the same project. The new session reads the project's checkpoint first, and continues from there.
 
-**If the project has no checkpoint,** the board asks you first, because the new session would start with nothing from the old session. Press `esc`, type `/proj` in the old session to save a checkpoint, and then press `R` again.
+**If the project has no checkpoint,** the board asks you first, because the new session would start with nothing from the old session. Press `esc`, type `/rex-proj-checkpoint` in the old session to save a checkpoint, and then press `R` again.
 
 **To go back to the old session,** use the command that the board shows at the bottom after the new session starts. The new tab shows that command too. It looks like this:
 
@@ -44,11 +44,11 @@ If the tab has other panes, only the session's pane closes.
 
 ### Save a checkpoint first
 
-With `s`, the board types `/proj` and the project's number in the session. Once the checkpoint is saved and the turn is over, it closes the tab. To call it off, press `d` on the session again.
+With `s`, the board types `/rex-proj-checkpoint` and the project's number in the session. Once the checkpoint is saved and the turn is over, it closes the tab. To call it off, press `d` on the session again.
 
 But if the session asks you something, fails or saves nothing, or if you type in it, the tab stays open and the board tells you why.
 
-If Rex stops responding while the board types, a part of `/proj` can be left in the session's prompt. The board tells you to check.
+If Rex stops responding while the board types, a part of `/rex-proj-checkpoint` can be left in the session's prompt. The board tells you to check.
 
 <details>
 <summary>When s isn't offered</summary>

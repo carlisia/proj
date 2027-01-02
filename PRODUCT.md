@@ -16,11 +16,11 @@ The primary user is a project-first terminal user: someone who keeps their work 
 
 rex-proj solves two tensions at once. **Keep your head:** stop anytime, because the decisions are kept. **Keep your speed:** move between many parallel sessions, because the ones that need you come first. Without it a person gets one by giving up the other.
 
-It lets a person stop work anytime and go on with it later, also months later and after its session is gone. It keeps what was decided, why, and what was ruled out, which a saved conversation buries under its wrong turns. It is a whole system: a folder for each project, the `/proj` skill that writes the checkpoint into it, the `proj` command, and the board that shows the projects and their open sessions. It succeeds when a project can be found, and its work continued from what was settled, without searching through tabs or old conversations.
+It lets a person stop work anytime and go on with it later, also months later and after its session is gone. It keeps what was decided, why, and what was ruled out, which a saved conversation buries under its wrong turns. It is a whole system: a folder for each project, the `/rex-proj-checkpoint` skill that writes the checkpoint into it, the `proj` command, and the board that shows the projects and their open sessions. It succeeds when a project can be found, and its work continued from what was settled, without searching through tabs or old conversations.
 
 ## Positioning
 
-A project is a plain numbered folder that remembers its Claude Code session. In a project's `README.md`, `proj` changes only the YAML frontmatter, so the folders stay the user's own and can lie among the files of a notes app. The `/proj` skill has Claude write a checkpoint into the folder, from which a new session continues the work.
+A project is a plain numbered folder that remembers its Claude Code session. In a project's `README.md`, `proj` changes only the YAML frontmatter, so the folders stay the user's own and can lie among the files of a notes app. The `/rex-proj-checkpoint` skill has Claude write a checkpoint into the folder, from which a new session continues the work.
 
 ## Operating Context
 
@@ -39,7 +39,7 @@ A project is a plain numbered folder that remembers its Claude Code session. In 
 
 ## Brand Commitments
 
-- rex-proj is the whole system, the repository and the site. `proj` is the command, and `/proj` is the skill. On the board and the site, text that tells someone to run `proj` calls it a CLI command, so that nobody takes it for the skill.
+- rex-proj is the whole system, the repository and the site. `proj` is the command, and `/rex-proj-checkpoint` is the skill. On the board and the site, text that tells someone to run `proj` calls it a CLI command, so that nobody takes it for the skill.
 - The site stays recognizably part of grokkingtech.io, with its wordmark and shared identity.
 
 ## Evidence on Hand
@@ -58,7 +58,7 @@ Drawn from the confirmed facts above:
 4. The project folders belong to the user, and rex-proj is a light layer over them. Text says what to do with a project folder or a file in it, such as move it, and never how. Where a `proj` command does the same, it is offered as another way.
 5. **No decision is lost.** What was decided, why, and what was ruled out stays findable, also after a checkpoint is rewritten.
 6. **Less to look at, not more.** rex-proj exists to cut clutter and mental overwhelm. A feature that adds files, rows or words has to earn them.
-7. **A project folder has one checkpoint, the current one.** `/proj` rewrites it in place and leaves no dated copies, so a search in the folder finds no older one.
+7. **A project folder has one checkpoint, the current one.** `/rex-proj-checkpoint` rewrites it in place and leaves no dated copies, so a search in the folder finds no older one.
 8. **A fresh session starts from the checkpoint, and not from the old conversation.** It has what was true when it was saved. rex-proj does not check whether that still holds.
 
 When two of these pull apart, the lower number wins.

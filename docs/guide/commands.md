@@ -4,7 +4,7 @@ weight: 4
 description: What each command is for, and how to say which project you mean.
 ---
 
-You run `proj` in a shell. `/proj`, with the slash, is the [skill](skill.md), which you type in a session.
+You run `proj` in a shell. `/rex-proj-checkpoint`, with the slash, is the [skill](skill.md), which you type in a session.
 
 This page has what each command is for. For its options and examples, add `--help`, as in `proj list --help`. To use them in a script, see [Scripting](scripting.md).
 
@@ -46,7 +46,7 @@ To move, archive or unarchive every project that matches, add `--all`. Ex: `proj
 
 | Command          | What it does                                                                  |
 | ---------------- | ----------------------------------------------------------------------------- |
-| `proj skill`     | Installs, checks, shows or uninstalls the [`/proj` skill](skill.md).          |
+| `proj skill`     | Installs, checks, shows or uninstalls the [`/rex-proj-checkpoint` skill](skill.md).          |
 | `proj update`    | Installs the latest release. See [Update](install.md#update).                 |
 | `proj uninstall` | Uninstalls rex-proj, once you say yes. See [Uninstall](install.md#uninstall). |
 

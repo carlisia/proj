@@ -15,7 +15,7 @@ rex-proj is a board for the [Rex](https://www.superlogical.com/rex) terminal. It
 
 <img src="site/images/board.gif" alt="The board in a Rex window, with its projects in columns. One project asks a question. The enter key opens its session, which shows that question. Back on the board, the right arrow key selects a project in the next column, p switches to the list of sessions, and n goes through the sessions that need you.">
 
-You stop for the day in the middle of something. The next morning, the decisions are somewhere in a very long chat. With rex-proj, you type `/proj` before you stop, and the session saves three things in your project's folder: what you decided, where things stand and what to do next. When you're back, you resume that session, or start a fresh session that reads those files first.
+You stop for the day in the middle of something. The next morning, the decisions are somewhere in a very long chat. With rex-proj, you type `/rex-proj-checkpoint` before you stop, and the session saves three things in your project's folder: what you decided, where things stand and what to do next. When you're back, you resume that session, or start a fresh session that reads those files first.
 
 **[Try the board in your browser](https://rex-proj.grokkingtech.io/)**, or **[read the docs](https://rex-proj.grokkingtech.io/docs/)**.
 
