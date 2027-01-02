@@ -386,7 +386,7 @@ func TestCount(t *testing.T) {
 	}
 }
 
-// What the user has in a prompt is told from what Claude Code suggests there, and /proj is sent only
+// What the user has in a prompt is told from what Claude Code suggests there, and /rex-proj-checkpoint is sent only
 // where the user has nothing in it.
 func TestTypeOnAServer(t *testing.T) {
 	rextest.StartServer(t)
@@ -402,8 +402,8 @@ func TestTypeOnAServer(t *testing.T) {
 	}
 	t.Setenv("REX_BLOCK", here)
 	for _, tt := range []struct{ odd, says, heard, prompt string }{
-		{odd: "nothing", heard: "/proj work/26"},
-		{odd: "suggests", heard: "/proj work/26"},
+		{odd: "nothing", heard: "/rex-proj-checkpoint work/26"},
+		{odd: "suggests", heard: "/rex-proj-checkpoint work/26"},
 		{odd: "half-written", says: "its prompt has text in it", prompt: "runthe"},
 		{odd: "chooses", says: "its prompt cannot be read"},
 	} {
@@ -422,7 +422,7 @@ func TestTypeOnAServer(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-			err = Type(p, "/proj work/26")
+			err = Type(p, "/rex-proj-checkpoint work/26")
 			if tt.says == "" && err != nil || tt.says != "" && (err == nil || !strings.Contains(err.Error(), tt.says)) {
 				t.Errorf("typing says %v, want %q", err, tt.says)
 			}

@@ -59,7 +59,7 @@ func createFrom(root string, n board.New) (project.Project, string, error) {
 		return p, fmt.Sprintf("%s is made, without its session: %v\nto link it, run this CLI command: proj record %s --session %s",
 			p.FullName(), briefly(err), quoted(argument(root, p)), n.Session), err
 	}
-	said := p.FullName() + ": linked. Type /proj in the session to save a checkpoint."
+	said := p.FullName() + ": linked. Type /rex-proj-checkpoint in the session to save a checkpoint."
 	if note, err := sameTitle(root, n.Title, dir); err == nil && note != "" {
 		said = note + "\n" + said
 	}

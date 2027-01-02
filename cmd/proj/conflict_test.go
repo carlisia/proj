@@ -77,7 +77,7 @@ func noteAt(t *testing.T, path string) string {
 	return string(data)
 }
 
-// A session is not sent /proj to save a checkpoint of a project whose README.md has such a conflict:
+// A session is not sent /rex-proj-checkpoint to save a checkpoint of a project whose README.md has such a conflict:
 // its "proj record" could not write the note, and the tab would close on a checkpoint that is not set.
 func TestNoCheckpointIsAskedForInAConflict(t *testing.T) {
 	s := newTalks(t)

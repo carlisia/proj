@@ -25,10 +25,10 @@ func uninstallCmd() *cobra.Command {
 	var dryRun, yes bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Uninstall rex-proj, its /proj skill and the files it keeps",
-		Long: "Uninstall rex-proj, its /proj skill and the files it keeps.\n\n" +
+		Short: "Uninstall rex-proj, its checkpoint skill and the files it keeps",
+		Long: "Uninstall rex-proj, its checkpoint skill and the files it keeps.\n\n" +
 			"It lists what goes and what stays, and asks before it starts. What goes is the\n" +
-			"/proj skill if rex-proj installed it, what rex-proj keeps in your cache\n" +
+			"checkpoint skill if rex-proj installed it, what rex-proj keeps in your cache\n" +
 			"folder, and last the program itself. Your projects, their notes and your\n" +
 			"Claude Code sessions stay as they are.\n\n" +
 			"Close every board first, a hidden one too: an open board writes its files again.\n" +
@@ -147,7 +147,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		"    $(brew --prefix)/share/zsh/site-functions/_proj\n"+
 		"    $(brew --prefix)/etc/bash_completion.d/proj\n"+
 		"  in Rex's init.lua: what starts the board\n"+
-		"  the /proj skill in another config directory of Claude Code: its folder skills/proj\n", filepath.Dir(program.file))
+		"  the /rex-proj-checkpoint skill in another config directory of Claude Code: its folder skills/rex-proj-checkpoint\n", filepath.Dir(program.file))
 	return nil
 }
 
@@ -158,9 +158,9 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 	case inProjects(skill.dir):
 		stays = append(stays, skill.dir+", since it is among your projects")
 	case skill.state == skillCurrent:
-		goes = append(goes, skill.dir+", the /proj skill")
+		goes = append(goes, skill.dir+", the /rex-proj-checkpoint skill")
 	case skill.state == skillOutdated:
-		goes = append(goes, skill.dir+", the /proj skill, with any changes that you made to it")
+		goes = append(goes, skill.dir+", the /rex-proj-checkpoint skill, with any changes that you made to it")
 	case skill.state == skillForeign:
 		stays = append(stays, "a skill that rex-proj did not install: "+skill.what)
 	case skill.state == skillUnreadable:
@@ -198,7 +198,7 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 		stays = append(stays, other+", another command of that name")
 	}
 	stays = append(stays, "your projects and their notes, and your Claude Code sessions",
-		"the /proj skill in any other config directory of Claude Code; to uninstall one now:\n    CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall")
+		"the /rex-proj-checkpoint skill in any other config directory of Claude Code; to uninstall one now:\n    CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall")
 	if len(goes) > 0 {
 		fmt.Fprintf(out, "This goes:\n  %s\n\n", strings.Join(goes, "\n  "))
 	}

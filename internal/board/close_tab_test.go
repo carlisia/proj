@@ -432,7 +432,7 @@ func TestCloseOffersACheckpoint(t *testing.T) {
 		"up to date": {func(_ *model, r *rexTabs) { r.fresh = true }, " Its checkpoint is up to date.", false},
 		"a half-written prompt": {
 			func(_ *model, r *rexTabs) { r.typed, r.unread = "and", errors.New("its prompt has text in it") },
-			" The unsent text in its prompt is lost. To save a checkpoint first, send or clear that text and run /proj there yourself.", false,
+			" The unsent text in its prompt is lost. To save a checkpoint first, send or clear that text and run /rex-proj-checkpoint there yourself.", false,
 		},
 		"up to date, with a half-written prompt": {
 			func(_ *model, r *rexTabs) { r.typed, r.fresh = "and", true },
@@ -443,28 +443,28 @@ func TestCloseOffersACheckpoint(t *testing.T) {
 				r.typed = "and"
 				r.change("a1", func(s *sessions.OpenSession) { s.State = "working" })
 			},
-			" The unsent text in its prompt is lost. It is at work. To save a checkpoint first, run /proj there yourself: it is at work.", false,
+			" The unsent text in its prompt is lost. It is at work. To save a checkpoint first, run /rex-proj-checkpoint there yourself: it is at work.", false,
 		},
 		"a prompt that cannot be read": {
 			func(_ *model, r *rexTabs) {
 				r.blind = errors.New("away")
 				r.unread = errors.New("its prompt cannot be read")
 			},
-			" To save a checkpoint first, run /proj there yourself: its prompt cannot be read.", false,
+			" To save a checkpoint first, run /rex-proj-checkpoint there yourself: its prompt cannot be read.", false,
 		},
 		"at work": {
 			func(_ *model, r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.State = "working" }) },
-			" It is at work. To save a checkpoint first, run /proj there yourself: it is at work.", false,
+			" It is at work. To save a checkpoint first, run /rex-proj-checkpoint there yourself: it is at work.", false,
 		},
 		"asks": {
 			func(_ *model, r *rexTabs) {
 				r.change("a1", func(s *sessions.OpenSession) { s.State, s.Kind = "blocked", "permission" })
 			},
-			" It asks you something. To save a checkpoint first, run /proj there yourself: it waits for your answer.", false,
+			" It asks you something. To save a checkpoint first, run /rex-proj-checkpoint there yourself: it waits for your answer.", false,
 		},
 		"no report": {
 			func(_ *model, r *rexTabs) { r.change("a1", func(s *sessions.OpenSession) { s.State = "" }) },
-			" To save a checkpoint first, run /proj there yourself: the board does not know what it does.", false,
+			" To save a checkpoint first, run /rex-proj-checkpoint there yourself: the board does not know what it does.", false,
 		},
 	} {
 		m, r := closeBoard(t)
@@ -765,10 +765,10 @@ func TestSaveKeyBeforeTheOffer(t *testing.T) {
 		tab    string
 		change func(*model, *rexTabs)
 	}{
-		"up to date":              {"A1", func(_ *model, r *rexTabs) { r.fresh = true }},
-		"cannot be sent /proj":    {"A1", func(_ *model, r *rexTabs) { r.unread = errors.New("it has no number") }},
-		"no way to save":          {"A1", func(m *model, _ *rexTabs) { m.opts.Unsaved = nil }},
-		"a session of no project": {"C1", nil},
+		"up to date":                          {"A1", func(_ *model, r *rexTabs) { r.fresh = true }},
+		"cannot be sent /rex-proj-checkpoint": {"A1", func(_ *model, r *rexTabs) { r.unread = errors.New("it has no number") }},
+		"no way to save":                      {"A1", func(m *model, _ *rexTabs) { m.opts.Unsaved = nil }},
+		"a session of no project":             {"C1", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, r, looks := ask(t, tt.tab, tt.change)

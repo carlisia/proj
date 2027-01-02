@@ -36,7 +36,7 @@ done
 // Where Rex stops answering once the message is on its way, the error says that some of it may be in
 // the prompt. It does not where nothing was typed.
 func TestTypeSaysWhatMayBeLeft(t *testing.T) {
-	const left = `; look whether some of "/proj 26" is left in its prompt`
+	const left = `; look whether some of "/rex-proj-checkpoint 26" is left in its prompt`
 	const hangs = `: >"$HUNG"; exec sleep 30`
 	inFront := fmt.Sprintf(`echo '{"found":{"foreground":{"pid":%d}}}'`, os.Getpid())
 	for name, tt := range map[string]struct {
@@ -54,7 +54,7 @@ func TestTypeSaysWhatMayBeLeft(t *testing.T) {
 			// The limit is for the whole talk, the start of the command too. One that ran out before the
 			// call that hangs says nothing of that call, so there is another try with twice the limit.
 			for callLimit = time.Second; ; callLimit *= 2 {
-				err := Type(Pane{ID: "p", PID: os.Getpid()}, "/proj 26", readPrompt)
+				err := Type(Pane{ID: "p", PID: os.Getpid()}, "/rex-proj-checkpoint 26", readPrompt)
 				if _, early := os.Stat(hung); early != nil && callLimit < was {
 					continue
 				}

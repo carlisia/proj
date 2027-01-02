@@ -121,17 +121,17 @@ func TestInline(t *testing.T) {
 // A line of one-line text has no marks left.
 func TestPlainHasNoMarks(t *testing.T) {
 	for line, want := range map[string]string{
-		"## **Done.** See [the log](x)":         "Done. See the log",
-		"- *(an aside)* and `code`":             "(an aside) and code",
-		"1. _first_, then snake_case":           "first, then snake_case",
-		"apply 0*.patch from `data/`":           "apply 0*.patch from data/",
-		"**Next:** *wait* for the **build**.":   "Next: wait for the build.",
-		"> - [x] **Done**":                      "Done",
-		"2) **~/notes** and **/proj**":          "~/notes and /proj",
-		"see ![the chart](c.png), ~~not b~~":    "see the chart, not b",
-		"look in **/node_modules/** and src/**": "look in **/node_modules/** and src/**",
-		"a &lt;b&gt;<br>c, ~~/d~~":              "a <b> c, /d",
-		"list **/*.go and **/*.md":              "list **/*.go and **/*.md",
+		"## **Done.** See [the log](x)":               "Done. See the log",
+		"- *(an aside)* and `code`":                   "(an aside) and code",
+		"1. _first_, then snake_case":                 "first, then snake_case",
+		"apply 0*.patch from `data/`":                 "apply 0*.patch from data/",
+		"**Next:** *wait* for the **build**.":         "Next: wait for the build.",
+		"> - [x] **Done**":                            "Done",
+		"2) **~/notes** and **/rex-proj-checkpoint**": "~/notes and /rex-proj-checkpoint",
+		"see ![the chart](c.png), ~~not b~~":          "see the chart, not b",
+		"look in **/node_modules/** and src/**":       "look in **/node_modules/** and src/**",
+		"a &lt;b&gt;<br>c, ~~/d~~":                    "a <b> c, /d",
+		"list **/*.go and **/*.md":                    "list **/*.go and **/*.md",
 	} {
 		if got := Plain(line); got != want {
 			t.Errorf("%q: got %q, want %q", line, got, want)

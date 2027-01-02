@@ -263,18 +263,18 @@ func TestTypeOnAServer(t *testing.T) {
 	t.Setenv("REX_BLOCK", now.Windows[0].Layers[0].Blocks[0].ID)
 	for _, tt := range []struct {
 		odd, shell    string // the shell is what the stand-in is started from
-		message       string // "/proj work/26" when it is empty
+		message       string // "/rex-proj-checkpoint work/26" when it is empty
 		says          string // the error
 		heard, prompt string
 	}{
-		{odd: "nothing", heard: "/proj work/26"},
-		{odd: "nothing", shell: `"$@" || exec sh`, heard: "/proj work/26"},
-		{odd: "nothing", message: "/proj work\rmore/26", says: "a character that is a key"},
+		{odd: "nothing", heard: "/rex-proj-checkpoint work/26"},
+		{odd: "nothing", shell: `"$@" || exec sh`, heard: "/rex-proj-checkpoint work/26"},
+		{odd: "nothing", message: "/rex-proj-checkpoint work\rmore/26", says: "a character that is a key"},
 		{odd: "half-written", says: "its prompt has text in it", prompt: "runthe"},
 		{odd: "chooses", says: "its prompt cannot be read"},
 		{odd: "deaf", says: "does not show what was typed"},
 		{odd: "is typed in", says: "something else was typed", prompt: "me:"},
-		{odd: "is typed in after", says: "look whether some of", prompt: "/projwork/26andme"},
+		{odd: "is typed in after", says: "look whether some of", prompt: "/rex-proj-checkpointwork/26andme"},
 	} {
 		t.Run(tt.odd+tt.shell+tt.message, func(t *testing.T) {
 			sent := filepath.Join(t.TempDir(), "sent")
@@ -290,7 +290,7 @@ func TestTypeOnAServer(t *testing.T) {
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-			message := cmp.Or(tt.message, "/proj work/26")
+			message := cmp.Or(tt.message, "/rex-proj-checkpoint work/26")
 			err = Type(p, message, readPrompt)
 			if tt.says == "" && err != nil || tt.says != "" && (err == nil || !strings.Contains(err.Error(), tt.says)) {
 				t.Errorf("typing says %v, want %q", err, tt.says)
@@ -305,7 +305,7 @@ func TestTypeOnAServer(t *testing.T) {
 			if err := CloseTab(p); err != nil {
 				t.Error(err)
 			}
-			if err := Type(p, "/proj 26", readPrompt); !errors.Is(err, ErrClosed) {
+			if err := Type(p, "/rex-proj-checkpoint 26", readPrompt); !errors.Is(err, ErrClosed) {
 				t.Errorf("typing in a pane that is gone: %v", err)
 			}
 		})
@@ -315,7 +315,7 @@ func TestTypeOnAServer(t *testing.T) {
 	sent := filepath.Join(t.TempDir(), "sent")
 	p := lookFor(t, newTab(t, "one", rextest.StandIn(t, "nothing", sent)...), func(p Pane) bool { return p.PID > 0 })
 	p.PID = os.Getpid()
-	if err := Type(p, "/proj 26", readPrompt); !errors.Is(err, ErrAway) {
+	if err := Type(p, "/rex-proj-checkpoint 26", readPrompt); !errors.Is(err, ErrAway) {
 		t.Errorf("typing where another program has the keys: %v", err)
 	}
 	if got, _ := os.ReadFile(sent); len(got) != 0 {
@@ -350,7 +350,7 @@ func TestTabFromAPaneThatIsGone(t *testing.T) {
 	if err != nil {
 		t.Errorf("reading its prompt: %v", err)
 	}
-	if err := Type(p, "/proj 26", readPrompt); err != nil {
+	if err := Type(p, "/rex-proj-checkpoint 26", readPrompt); err != nil {
 		t.Errorf("typing: %v", err)
 	}
 
@@ -358,7 +358,7 @@ func TestTabFromAPaneThatIsGone(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	_, reads := typedIn(p)
-	for what, err := range map[string]error{"reading its prompt": reads, "typing": Type(p, "/proj 27", readPrompt), "focusing": Focus(p), "closing": CloseTab(p)} {
+	for what, err := range map[string]error{"reading its prompt": reads, "typing": Type(p, "/rex-proj-checkpoint 27", readPrompt), "focusing": Focus(p), "closing": CloseTab(p)} {
 		if !errors.Is(err, ErrMoved) {
 			t.Errorf("%s once it moved: %v, want %v", what, err, ErrMoved)
 		}
@@ -366,7 +366,7 @@ func TestTabFromAPaneThatIsGone(t *testing.T) {
 	if err := CloseTab(lookFor(t, p.ID, func(p Pane) bool { return p.RexSession == two.Session })); err != nil {
 		t.Errorf("closing: %v", err)
 	}
-	if got, _ := os.ReadFile(sent); strings.TrimSpace(string(got)) != "/proj 26" {
+	if got, _ := os.ReadFile(sent); strings.TrimSpace(string(got)) != "/rex-proj-checkpoint 26" {
 		t.Errorf("it was sent %q", got)
 	}
 }

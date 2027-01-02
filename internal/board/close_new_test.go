@@ -135,7 +135,7 @@ func TestTheCloseQuestionComesBackAsItIsNow(t *testing.T) {
 		"at work": {
 			func(r *rexTabs) { r.change("c1", func(s *sessions.OpenSession) { s.State = "working" }) },
 			"close the tab C1 of seed list? It is at work. It has no project to save a checkpoint in: P makes one first.",
-			"close the tab C1 of P-050 Kiln? It is at work. To save a checkpoint first, run /proj there yourself: it is at work.",
+			"close the tab C1 of P-050 Kiln? It is at work. To save a checkpoint first, run /rex-proj-checkpoint there yourself: it is at work.",
 		},
 		"the board": {
 			func(r *rexTabs) { r.change("c1", func(s *sessions.OpenSession) { s.WithBoard = true }) },
@@ -145,7 +145,7 @@ func TestTheCloseQuestionComesBackAsItIsNow(t *testing.T) {
 		"unsent text": {
 			func(r *rexTabs) { r.typed, r.unread = "and", errors.New("its prompt has text in it") },
 			"close the tab C1 of seed list? The unsent text in its prompt is lost. It has no project to save a checkpoint in: P makes one first.",
-			"close the tab C1 of P-050 Kiln? The unsent text in its prompt is lost. To save a checkpoint first, send or clear that text and run /proj there yourself.",
+			"close the tab C1 of P-050 Kiln? The unsent text in its prompt is lost. To save a checkpoint first, send or clear that text and run /rex-proj-checkpoint there yourself.",
 		},
 		"another program": {
 			func(r *rexTabs) {
@@ -153,7 +153,7 @@ func TestTheCloseQuestionComesBackAsItIsNow(t *testing.T) {
 				r.blind = r.unread
 			},
 			asksSeeds,
-			"close the tab C1 of P-050 Kiln? To save a checkpoint first, run /proj there yourself: another program takes the keys in its tab.",
+			"close the tab C1 of P-050 Kiln? To save a checkpoint first, run /rex-proj-checkpoint there yourself: another program takes the keys in its tab.",
 		},
 	} {
 		m, r, made := closeNewBoard(t, nil)

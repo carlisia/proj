@@ -143,5 +143,5 @@ Files:
   ~/Library/Caches/proj/            What the board remembers, the workers, a
                                     copy of each checkpoint's entries and
                                     the usage limits
-  ~/.claude/skills/proj/            The /proj skill, once "proj skill setup"
-                                    has installed it`
+  ~/.claude/skills/rex-proj-checkpoint/  The checkpoint skill, once
+                                    "proj skill setup" has installed it`

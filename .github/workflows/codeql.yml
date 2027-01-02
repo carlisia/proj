@@ -3,7 +3,7 @@ name: codeql
 on:
   push:
     branches: [main]
-    # No test or build depends on what these say. skills/proj/SKILL.md is part of the program.
+    # No test or build depends on what these say. skills/rex-proj-checkpoint/SKILL.md is part of the program.
     paths-ignore: ['*.md', 'docs/**']
   pull_request:
     paths-ignore: ['*.md', 'docs/**']

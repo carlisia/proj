@@ -27,7 +27,7 @@ type After struct {
 	Sent int // how many messages the user sent
 
 	// Recorded is whether the session was put on record in a project, and Readme the
-	// README.md of the last such project. /proj does that once a checkpoint is written.
+	// README.md of the last such project. /rex-proj-checkpoint does that once a checkpoint is written.
 	Recorded bool
 	Readme   string
 

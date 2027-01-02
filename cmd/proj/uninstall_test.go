@@ -47,7 +47,7 @@ func uninstallWorld(t *testing.T) *installed {
 	}
 	w := &installed{
 		t: t, home: home, workspace: filepath.Join(home, "work"), program: filepath.Join(home, "bin", "proj"),
-		skillDir: filepath.Join(config, "skills", "proj"), cache: filepath.Join(userCache, "proj"),
+		skillDir: filepath.Join(config, "skills", "rex-proj-checkpoint"), cache: filepath.Join(userCache, "proj"),
 		session: filepath.Join(config, "projects", "-w", old+".jsonl"),
 	}
 	t.Setenv("REXPROJ", w.workspace)
@@ -154,7 +154,7 @@ func TestUninstallRemovesWhatProjPutThereAndNothingElse(t *testing.T) {
 		}
 	}
 	for _, says := range []string{
-		w.skillDir + ", the /proj skill\n", w.cache + ", where rex-proj keeps", w.program + ", the program, v0.3.0\n", "your projects",
+		w.skillDir + ", the /rex-proj-checkpoint skill\n", w.cache + ", where rex-proj keeps", w.program + ", the program, v0.3.0\n", "your projects",
 		"removed: " + w.program, "startup file", "\n    set -eU REXPROJ PROJ_NOTIFY\n", filepath.Dir(w.program) + " in PATH", "fish_user_paths", "completion", "init.lua", "another config directory",
 	} {
 		if !strings.Contains(out, says) {

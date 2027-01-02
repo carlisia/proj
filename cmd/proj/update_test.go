@@ -178,7 +178,7 @@ func TestUpdatePutsTheLatestReleaseInPlace(t *testing.T) {
 	}
 	out, err = updated()
 	if err != nil || !strings.HasPrefix(out, "updating to v0.3.0, which has to be downloaded first\nupdated: "+file+" from v0.2.0 to v0.3.0\n") ||
-		!strings.Contains(out, "the /proj skill is not installed; to install it: proj skill setup") {
+		!strings.Contains(out, "the /rex-proj-checkpoint skill is not installed; to install it: proj skill setup") {
 		t.Errorf("update: %q, %v", out, err)
 	}
 	if textOf(t, file) != projOf(t, "v0.3.0") {
@@ -362,17 +362,17 @@ func TestUpdateLeavesTheProgramOfAPackageManager(t *testing.T) {
 // The program and the skill go together: the skill that is installed is the one of the program
 // that is there at the end.
 func TestUpdateRefreshesTheSkill(t *testing.T) {
-	const older = "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n"
+	const older = "---\nname: rex-proj-checkpoint\n---\n" + skillMark + " in other words. -->\nold guide\n"
 	for _, installed := range []string{"v0.2.0", "v0.3.0", "(devel)"} {
 		for name, test := range map[string]struct {
 			before, state, says string
 			keeps               bool
 		}{
-			"current":  {skillCopy(), "current", "the /proj skill is up to date", false},
-			"outdated": {older, "current", "updated the /proj skill", true},
-			"edited":   {skillCopy() + "mine\n", "current", "updated the /proj skill", true},
+			"current":  {skillCopy(), "current", "the /rex-proj-checkpoint skill is up to date", false},
+			"outdated": {older, "current", "updated the /rex-proj-checkpoint skill", true},
+			"edited":   {skillCopy() + "mine\n", "current", "updated the /rex-proj-checkpoint skill", true},
 			// As go install or an update that failed at the skill leaves it.
-			"of another version": {copyOfAnother(), "current", "updated the /proj skill", false},
+			"of another version": {copyOfAnother(), "current", "updated the /rex-proj-checkpoint skill", false},
 			"foreign":            {ownSkill, "foreign", "left alone, since rex-proj did not install it", false},
 		} {
 			t.Run(installed+" "+name, func(t *testing.T) {
@@ -380,7 +380,7 @@ func TestUpdateRefreshesTheSkill(t *testing.T) {
 				dir, file := skillPlace(t)
 				put(t, file, test.before)
 				was := tree(t, dir)
-				if out, err := updated("--dry-run"); err != nil || tree(t, dir) != was || !strings.Contains(out, "/proj skill") {
+				if out, err := updated("--dry-run"); err != nil || tree(t, dir) != was || !strings.Contains(out, "/rex-proj-checkpoint skill") {
 					t.Errorf("--dry-run: %q, %v", out, err)
 				}
 				out, err := updated()
@@ -406,9 +406,9 @@ func TestUpdateReplacesItsOwnSkillWithoutACopy(t *testing.T) {
 	_, file := skillPlace(t)
 	put(t, file, skillCopy())
 	next := "#!/bin/sh\ncase \"$1 $2\" in\n--version*) echo proj version v0.3.0;;\n'skill status') echo 'outdated     x';;\n" +
-		"'skill setup') echo next >\"$CLAUDE_CONFIG_DIR/skills/proj/SKILL.md\";;\nesac\n"
+		"'skill setup') echo next >\"$CLAUDE_CONFIG_DIR/skills/rex-proj-checkpoint/SKILL.md\";;\nesac\n"
 	hub.release(t, "v0.3.0", next)
-	if out, err := updated(); err != nil || !strings.Contains(out, "updated the /proj skill") {
+	if out, err := updated(); err != nil || !strings.Contains(out, "updated the /rex-proj-checkpoint skill") {
 		t.Errorf("%q, %v", out, err)
 	}
 	if textOf(t, file) != "next\n" {
@@ -423,7 +423,7 @@ func TestUpdateSaysWhenTheSkillIsLeftBehind(t *testing.T) {
 	put(t, skillFile, skillCopy())
 	hub.release(t, "v0.3.0", "#!/bin/sh\n[ \"$1\" = --version ] && echo proj version v0.3.0 && exit\necho 'Error: no room' >&2\nexit 1\n")
 	out, err := updated()
-	if err == nil || !strings.Contains(out, "updated: "+file) || err.Error() != "the /proj skill was not updated: no room; to update it: proj skill setup" {
+	if err == nil || !strings.Contains(out, "updated: "+file) || err.Error() != "the /rex-proj-checkpoint skill was not updated: no room; to update it: proj skill setup" {
 		t.Errorf("%q, %v", out, err)
 	}
 	if textOf(t, skillFile) != skillCopy() {

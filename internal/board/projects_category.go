@@ -342,7 +342,7 @@ func (m model) fitted(wrapped [][]span) []string {
 	}
 	lines := make([]string, len(wrapped))
 	for i, line := range wrapped {
-		lines[i] = row(max(1, m.width), nil, line, nil)
+		lines[i] = strings.ReplaceAll(row(max(1, m.width), nil, line, nil), hyphen, "-")
 	}
 	return lines
 }

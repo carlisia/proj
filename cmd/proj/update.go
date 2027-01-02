@@ -52,8 +52,8 @@ func updateCmd() *cobra.Command {
 
 		SuggestFor: []string{"upgrade"},
 
-		Short: "Update rex-proj to the latest release, and the /proj skill with it",
-		Long: "Update rex-proj to the latest release, and the /proj skill with it.\n\n" +
+		Short: "Update rex-proj and its checkpoint skill to the latest release",
+		Long: "Update rex-proj to the latest release, and the checkpoint skill with it.\n\n" +
 			"The release comes from GitHub, which rex-proj contacts for this command alone.\n" +
 			"It takes the place of the program only once it has matched its checksum and has\n" +
 			"started, so a run that fails or is stopped leaves the program as it was. A board\n" +
@@ -355,20 +355,20 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 	}
 	switch s.state {
 	case skillMissing:
-		fmt.Fprintln(out, "the /proj skill is not installed; to install it: proj skill setup")
+		fmt.Fprintln(out, "the /rex-proj-checkpoint skill is not installed; to install it: proj skill setup")
 		return nil
 	case skillForeign:
-		fmt.Fprintln(out, "the /proj skill is left alone, since rex-proj did not install it:", s.what)
+		fmt.Fprintln(out, "the /rex-proj-checkpoint skill is left alone, since rex-proj did not install it:", s.what)
 		return nil
 	}
 	failed := func(err error) error {
-		return fmt.Errorf("the /proj skill was not updated: %w; to update it: proj skill setup", err)
+		return fmt.Errorf("the /rex-proj-checkpoint skill was not updated: %w; to update it: proj skill setup", err)
 	}
 	if s.state == skillUnreadable {
 		return failed(errors.New(s.what))
 	}
 	if file == "" {
-		fmt.Fprintln(out, "would update the /proj skill if the new rex-proj has another:", s.dir)
+		fmt.Fprintln(out, "would update the /rex-proj-checkpoint skill if the new rex-proj has another:", s.dir)
 		return nil
 	}
 	state, err := runProj(ctx, file, "skill", "status")
@@ -376,11 +376,11 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 		return failed(err)
 	}
 	if strings.HasPrefix(state, skillCurrent) {
-		fmt.Fprintln(out, "the /proj skill is up to date:", s.dir)
+		fmt.Fprintln(out, "the /rex-proj-checkpoint skill is up to date:", s.dir)
 		return nil
 	}
 	if dryRun {
-		fmt.Fprintln(out, "would update the /proj skill:", s.dir)
+		fmt.Fprintln(out, "would update the /rex-proj-checkpoint skill:", s.dir)
 		return nil
 	}
 	// Here too, and not by the setup below alone: what that prints is not shown.
@@ -390,7 +390,7 @@ func updateSkill(ctx context.Context, out io.Writer, file string, dryRun bool) e
 	if _, err := runProj(ctx, file, "skill", "setup"); err != nil {
 		return failed(err)
 	}
-	fmt.Fprintln(out, "updated the /proj skill:", s.dir)
+	fmt.Fprintln(out, "updated the /rex-proj-checkpoint skill:", s.dir)
 	return nil
 }
 
@@ -406,7 +406,7 @@ func (s installedSkill) keepChanges(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "the /proj skill may have changes of yours; as it was, it is kept in", kept)
+	fmt.Fprintln(out, "the /rex-proj-checkpoint skill may have changes of yours; as it was, it is kept in", kept)
 	return nil
 }
 

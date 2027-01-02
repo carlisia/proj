@@ -166,8 +166,11 @@ func (m model) unsavedOf(asked *closing) tea.Cmd {
 	}
 }
 
+// saveCommand is the command that saves a checkpoint, in a question, which keeps it on one line.
+const saveCommand = "/rex" + hyphen + "proj" + hyphen + "checkpoint"
+
 func byHand(why string) string {
-	return "To save a checkpoint first, run /proj there yourself: " + why + "."
+	return "To save a checkpoint first, run " + saveCommand + " there yourself: " + why + "."
 }
 
 // takesNothing says why nothing may be typed in a session, or is empty for one whose turn is over.
@@ -202,7 +205,7 @@ func (m model) unsaved(msg unsavedMsg) (model, tea.Cmd) {
 	switch {
 	case !msg.checked:
 	case msg.err != nil && msg.unsent != "":
-		now.checkpoint = "To save a checkpoint first, send or clear that text and run /proj there yourself."
+		now.checkpoint = "To save a checkpoint first, send or clear that text and run " + saveCommand + " there yourself."
 	case msg.err != nil:
 		now.checkpoint = byHand(text.OneLine(msg.err.Error()))
 	case !msg.unsaved:

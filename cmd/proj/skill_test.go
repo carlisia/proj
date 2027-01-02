@@ -30,7 +30,7 @@ func skillPlace(t *testing.T) (dir, file string) {
 	t.Helper()
 	config := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", config)
-	dir = filepath.Join(config, "skills", "proj")
+	dir = filepath.Join(config, "skills", "rex-proj-checkpoint")
 	return dir, filepath.Join(dir, "SKILL.md")
 }
 
@@ -81,12 +81,12 @@ func wantState(t *testing.T, state string) {
 }
 
 func TestSkillShowPrintsTheFileOfTheRepository(t *testing.T) {
-	want, err := os.ReadFile("../../skills/proj/SKILL.md")
+	want, err := os.ReadFile("../../skills/rex-proj-checkpoint/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := skill("show"); err != nil || got != string(want) {
-		t.Errorf("show differs from skills/proj/SKILL.md: %v\n%s", err, got)
+		t.Errorf("show differs from skills/rex-proj-checkpoint/SKILL.md: %v\n%s", err, got)
 	}
 }
 
@@ -101,7 +101,7 @@ func TestSkillCopyIsTheSkillWithItsMark(t *testing.T) {
 	if !found || !ended || front+guide != want {
 		t.Errorf("without its mark, the copy is not the skill:\n%s", skillCopy())
 	}
-	if !strings.HasPrefix(front, "---\nname: proj\n") || !strings.HasSuffix(front, "\n---\n") || strings.Count(front, "---\n") != 2 {
+	if !strings.HasPrefix(front, "---\nname: rex-proj-checkpoint\n") || !strings.HasSuffix(front, "\n---\n") || strings.Count(front, "---\n") != 2 {
 		t.Errorf("the mark is not right under the frontmatter:\n%s", front)
 	}
 }
@@ -151,7 +151,7 @@ func TestSkillSetupAndUninstall(t *testing.T) {
 func TestSkillSetupUpdatesAnOutdatedCopy(t *testing.T) {
 	_, file := skillPlace(t)
 	for name, text := range map[string]string{
-		"of another rex-proj": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nold guide\n",
+		"of another rex-proj": "---\nname: rex-proj-checkpoint\n---\n" + skillMark + " in other words. -->\nold guide\n",
 		"edited since":        skillCopy() + "mine\n",
 	} {
 		put(t, file, text)
@@ -205,7 +205,7 @@ func TestSkillLeavesAForeignFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"---\nname: proj\n---\nmine\n", unmarked} {
+	for _, text := range []string{"---\nname: rex-proj-checkpoint\n---\nmine\n", unmarked} {
 		put(t, file, text)
 		wantState(t, "foreign")
 		was := tree(t, dir)
@@ -257,7 +257,7 @@ func TestSkillUninstallKeepsAFolderWithOtherFiles(t *testing.T) {
 // Nothing goes through a link, whatever it leads to: not even to a copy that rex-proj installed.
 func TestSkillNeverGoesThroughALink(t *testing.T) {
 	for name, text := range map[string]string{
-		"a foreign skill":  "---\nname: proj\n---\nmine\n",
+		"a foreign skill":  "---\nname: rex-proj-checkpoint\n---\nmine\n",
 		"a current copy":   skillCopy(),
 		"an outdated copy": skillCopy() + "mine\n",
 		"nothing":          "",
@@ -310,7 +310,7 @@ func TestSkillNeverGoesThroughALink(t *testing.T) {
 // --force replaces a plain file, and nothing else that is in the way.
 func TestSkillSetupReplacesNoFolder(t *testing.T) {
 	for _, test := range []struct{ in, why string }{
-		{"", "proj is not a folder"},                  // a file where the folder goes
+		{"", "rex-proj-checkpoint is not a folder"},   // a file where the folder goes
 		{"SKILL.md/inside", "SKILL.md is not a file"}, // a folder where the file goes
 	} {
 		dir, _ := skillPlace(t)
@@ -357,7 +357,7 @@ func copyOfAnother() string {
 	return skillCopy()
 }
 
-const ownSkill = "---\nname: proj\n---\nmine\n"
+const ownSkill = "---\nname: rex-proj-checkpoint\n---\nmine\n"
 
 // A SKILL.md that the user puts in the place of the skill while setup or uninstall runs is theirs,
 // at whichever step it arrives.
@@ -371,7 +371,7 @@ func TestSkillKeepsAFileThatArrivesMeanwhile(t *testing.T) {
 		{"setup", "", []string{"setup"}, 1},
 		{"update, before the old one goes", outdated, []string{"setup"}, 1},
 		{"update, before the new one comes", outdated, []string{"setup"}, 2},
-		{"setup --force", "---\nname: proj\n---\nfirst\n", []string{"setup", "--force"}, 1},
+		{"setup --force", "---\nname: rex-proj-checkpoint\n---\nfirst\n", []string{"setup", "--force"}, 1},
 		{"uninstall", skillCopy(), []string{"uninstall"}, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -531,9 +531,9 @@ func TestUntouchedKnowsAChangedSkill(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"a line more":        other + "mine\n",
-		"in the frontmatter": strings.Replace(other, "name: proj", "name: proj2", 1),
+		"in the frontmatter": strings.Replace(other, "name: rex-proj-checkpoint", "name: rex-proj-checkpoint2", 1),
 		"in the mark":        strings.Replace(other, "replaces", "keeps", 1),
-		"without a checksum": "---\nname: proj\n---\n" + skillMark + " in other words. -->\nguide\n",
+		"without a checksum": "---\nname: rex-proj-checkpoint\n---\n" + skillMark + " in other words. -->\nguide\n",
 		"without its mark":   was,
 		"empty":              "",
 	} {

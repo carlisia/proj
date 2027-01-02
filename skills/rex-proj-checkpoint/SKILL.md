@@ -1,5 +1,5 @@
 ---
-name: proj
+name: rex-proj-checkpoint
 description: "Checkpoint this session into a rex-proj project, so a fresh session can continue the work. Name it by number, title words or path; a category can go before, as in work/26, or alone, as in work/. The word minimal asks for a small checkpoint."
 disable-model-invocation: true
 argument-hint: "[CATEGORY/][NUMBER|WORDS|PATH] [focus]"

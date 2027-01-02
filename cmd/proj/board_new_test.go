@@ -38,7 +38,7 @@ func TestCreateFromASession(t *testing.T) {
 	if now := w.load(p.Dir); now.Name != "P-002 Tax: 2026 \u7a6f?" || now.Session != other || now.Cwd != w.cwd || now.Status != project.Active || now.Checkpoint != "" || p.Session != other {
 		t.Errorf("made %+v", now)
 	}
-	if want := "P-002 Tax: 2026 \u7a6f?: linked. Type /proj in the session to save a checkpoint."; said != want {
+	if want := "P-002 Tax: 2026 \u7a6f?: linked. Type /rex-proj-checkpoint in the session to save a checkpoint."; said != want {
 		t.Errorf("said %q, want %q", said, want)
 	}
 	// In a category, and with a title that is taken.

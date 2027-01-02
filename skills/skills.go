@@ -3,7 +3,7 @@ package skills
 
 import _ "embed"
 
-// Proj is the /proj skill for Claude Code, frontmatter and all.
+// Proj is the /rex-proj-checkpoint skill for Claude Code, frontmatter and all.
 //
-//go:embed proj/SKILL.md
+//go:embed rex-proj-checkpoint/SKILL.md
 var Proj string

@@ -35,7 +35,7 @@ func unsent(on sessions.OpenSession) (string, error) {
 	return prompt.Typed, err
 }
 
-// saver has a session save a checkpoint of its project, as the user does with /proj. Nothing is
+// saver has a session save a checkpoint of its project, as the user does with /rex-proj-checkpoint. Nothing is
 // typed where it could land in anything but an empty prompt, and no time limit counts as saved.
 type saver struct {
 	root string
@@ -54,7 +54,7 @@ func newSaver(root string, find func() (map[string]sessions.OpenSession, error))
 }
 
 // unsaved reports whether a session said more since it last saved a checkpoint of a project. The
-// error is why the session cannot be sent /proj now.
+// error is why the session cannot be sent /rex-proj-checkpoint now.
 func (s saver) unsaved(on sessions.OpenSession, p project.Project) (bool, error) {
 	if at, readme, err := claude.LastRecord(on.Claude); err == nil && readme != "" && p.Checkpoint != "" && project.Same(filepath.Dir(readme), p.Dir) {
 		since, err := claude.WhatCameAfter(on.Claude, at)
@@ -66,7 +66,7 @@ func (s saver) unsaved(on sessions.OpenSession, p project.Project) (bool, error)
 	return true, s.takes(context.Background(), on, p)
 }
 
-// takes returns why a session cannot be sent /proj, or nil.
+// takes returns why a session cannot be sent /rex-proj-checkpoint, or nil.
 func (s saver) takes(ctx context.Context, on sessions.OpenSession, p project.Project) error {
 	if !p.Numbered() {
 		return errors.New("its project has no number")
@@ -84,12 +84,12 @@ func isOver(on sessions.OpenSession) bool {
 	return (on.State == "idle" || on.State == "done") && on.Count("working")+on.Count("blocked") == 0
 }
 
-// save sends a session /proj, and returns nil once the checkpoint of the project is saved and the
+// save sends a session /rex-proj-checkpoint, and returns nil once the checkpoint of the project is saved and the
 // turn is over. Else the error says what came between: the session asks something or fails, the
 // user writes in it, or its turn ends without a checkpoint.
 //
 // It returns as soon as the context ends, also while Rex does not answer, and the session can be sent
-// another /proj then. It waits for Rex only while it types, which nothing else may do meanwhile.
+// another /rex-proj-checkpoint then. It waits for Rex only while it types, which nothing else may do meanwhile.
 // Once it is sent, Rex may leave lostAfter looks in a row without an answer before the save ends.
 func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Project) error {
 	held, err := lock.Try("checkpoint " + was.Pane)
@@ -122,7 +122,7 @@ func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Pro
 	// sleeps. sent measures the time that the session has had since.
 	sent := time.Now()
 	began := sent.Truncate(time.Millisecond)
-	if err := s.send(on, "/proj "+argument(s.root, p)); err != nil {
+	if err := s.send(on, "/rex-proj-checkpoint "+argument(s.root, p)); err != nil {
 		return err
 	}
 	over := time.Time{} // since when the turn is over by Rex, and not by the transcript
@@ -159,7 +159,7 @@ func (s saver) save(ctx context.Context, was sessions.OpenSession, p project.Pro
 		case since.Sent > 1:
 			return errors.New("it was sent something else meanwhile")
 		case since.Sent == 0 && time.Since(sent) > s.begins:
-			return errors.New("it did not take up /proj")
+			return errors.New("it did not take up /rex-proj-checkpoint")
 		case since.Sent == 0 || !isOver(on):
 			over = time.Time{}
 			continue

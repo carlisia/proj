@@ -29,8 +29,8 @@ func TestPromptOn(t *testing.T) {
 		"one with the cursor on it":   {boxed("42%", mark+"\x1b[7mr\x1b[0m\x1b[2mun the tests\x1b[0m"), true, ""},
 		"half-written":                {boxed("42%", mark+"run the \x1b[7m \x1b[0m"), true, "runthe"},
 		"one letter under the cursor": {boxed("42%", mark+"\x1b[7mr\x1b[0m"), true, "r"},
-		"in a color with a 2 in it":   {boxed("42%", mark+"\x1b[38;2;2;2;2m/proj\x1b[38;5;2m 26\x1b[39m"), true, "/proj26"},
-		"with a hint behind it":       {boxed("42%", mark+"/proj \x1b[2m[PROJECT]\x1b[22m"), true, "/proj"},
+		"in a color with a 2 in it":   {boxed("42%", mark+"\x1b[38;2;2;2;2m/rex-proj-checkpoint\x1b[38;5;2m 26\x1b[39m"), true, "/rex-proj-checkpoint26"},
+		"with a hint behind it":       {boxed("42%", mark+"/rex-proj-checkpoint \x1b[2m[PROJECT]\x1b[22m"), true, "/rex-proj-checkpoint"},
 		"of two rows":                 {boxed("42%", mark+"one", "  two"), true, "onetwo"},
 		"an earlier prompt above":     {boxed("42%", mark+"old") + boxed("42%", mark), true, ""},
 		"with a name in its line": {

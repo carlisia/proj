@@ -43,7 +43,7 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		{"record", []string{"$CLAUDE_CODE_SESSION_ID)"}},
 		{"board", []string{"$PROJ_NOTIFY)"}},
 		{"skill", []string{`"proj update" updates an installed skill too`}},
-		{"skill setup", []string{"Use --force to replace it: its text\nis kept beside the new one."}},
+		{"skill setup", []string{"Use --force to replace it: its text is kept\nbeside the new one."}},
 		{"skill uninstall", []string{"It goes with any changes that you made to it."}},
 	} {
 		out, err := projCmd(t, append(strings.Fields(test.command), "--help")...).CombinedOutput()

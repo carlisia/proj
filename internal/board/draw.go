@@ -313,6 +313,9 @@ func wrapOn(text string, width, most int) []string {
 	return lines
 }
 
+// hyphen is one that no line ends at. It is never drawn: whoever breaks the lines puts "-" back.
+const hyphen = "\u2011"
+
 // wrapWhole is wrap for text with an ID in it, such as that of a session: it does not break a
 // word at a hyphen, unless the word is wider than a line.
 func wrapWhole(text string, width, most int) []string {
@@ -325,7 +328,6 @@ func wrapWhole(text string, width, most int) []string {
 
 // wrapWholeOn is wrapWhole with the marks of goesOn, for text that can be copied.
 func wrapWholeOn(text string, width, most int) []string {
-	const hyphen = "\u2011" // one that no line ends at
 	lines := wrapOn(strings.ReplaceAll(text, "-", hyphen), width, most)
 	for i := range lines {
 		lines[i] = strings.ReplaceAll(lines[i], hyphen, "-")

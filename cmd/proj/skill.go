@@ -20,9 +20,10 @@ import (
 func skillCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skill",
-		Short: "Set up Claude Code to use the /proj skill",
-		Long: "Set up Claude Code to use the /proj skill, which writes the checkpoint of a\n" +
-			"project: notes about where the work stands, for a fresh session to read.\n\n" +
+		Short: "Set up Claude Code to use /rex-proj-checkpoint",
+		Long: "Set up Claude Code to use /rex-proj-checkpoint. This skill writes the\n" +
+			"checkpoint of a project: notes about where the work stands, for a fresh\n" +
+			"session to read.\n\n" +
 			"The skill is built into rex-proj, so the two always fit each other.\n" +
 			"\"proj update\" updates an installed skill too. After an update of rex-proj by\n" +
 			"other means, run \"proj skill setup\" again.\n\n" +
@@ -35,9 +36,10 @@ func skillCmd() *cobra.Command {
 func skillShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
-		Short: "Print the /proj skill",
-		Long:  "Print the /proj skill that this rex-proj has built in, without installing it.",
-		Args:  takes(cobra.NoArgs),
+		Short: "Print the /rex-proj-checkpoint skill",
+		Long: "Print the /rex-proj-checkpoint skill that this rex-proj has built in, without\n" +
+			"installing it.",
+		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -50,8 +52,9 @@ func skillShowCmd() *cobra.Command {
 func skillStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Report whether the /proj skill is installed",
-		Long: "Report whether the /proj skill is installed in Claude Code. Nothing is changed.\n\n" +
+		Short: "Report whether the /rex-proj-checkpoint skill is installed",
+		Long: "Report whether the /rex-proj-checkpoint skill is installed in Claude Code.\n" +
+			"Nothing is changed.\n\n" +
 			"The skill is reported as one of:\n\n" +
 			"  current      installed and up to date\n" +
 			"  outdated     installed by another rex-proj, or edited since\n" +
@@ -77,17 +80,18 @@ func skillSetupCmd() *cobra.Command {
 	var dryRun, force bool
 	cmd := &cobra.Command{
 		Use:   "setup",
-		Short: "Install the /proj skill into Claude Code",
-		Long: "Install the /proj skill into Claude Code, for all your sessions.\n\n" +
-			"The skill goes into skills/proj in the directory that CLAUDE_CONFIG_DIR names,\n" +
-			"or in ~/.claude when the variable is not set. If you use more than one config\n" +
-			"directory, run setup once for each, with the variable set to that directory.\n" +
-			"Running setup again is safe, and updates a skill that another rex-proj\n" +
-			"installed. If you may have changed that one, its text is kept beside it.\n\n" +
-			"If a skill named proj is already installed and rex-proj did not install it, it\n" +
-			"is left alone and reported as a conflict. Use --force to replace it: its text\n" +
-			"is kept beside the new one. A link is never replaced or written through:\n" +
-			"remove it by hand first.",
+		Short: "Install the /rex-proj-checkpoint skill into Claude Code",
+		Long: "Install the /rex-proj-checkpoint skill into Claude Code, for all your sessions.\n\n" +
+			"The skill goes into skills/rex-proj-checkpoint in the directory that\n" +
+			"CLAUDE_CONFIG_DIR names, or in ~/.claude when the variable is not set. If you\n" +
+			"use more than one config directory, run setup once for each, with the variable\n" +
+			"set to that directory. Running setup again is safe, and updates a skill that\n" +
+			"another rex-proj installed. If you may have changed that one, its text is kept\n" +
+			"beside it.\n\n" +
+			"If a skill of that name is there and rex-proj did not install it, it is left\n" +
+			"alone and reported as a conflict. Use --force to replace it: its text is kept\n" +
+			"beside the new one. A link is never replaced or written through: remove it by\n" +
+			"hand first.",
 		Args: takes(cobra.NoArgs),
 
 		ValidArgsFunction: cobra.NoFileCompletions,
@@ -139,7 +143,7 @@ func skillSetupCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing anything")
-	cmd.Flags().BoolVar(&force, "force", false, "replace a skill named proj that rex-proj did not install")
+	cmd.Flags().BoolVar(&force, "force", false, "replace a skill of that name that rex-proj did not install")
 	return cmd
 }
 
@@ -147,8 +151,8 @@ func skillUninstallCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Uninstall the /proj skill from Claude Code",
-		Long: "Uninstall the /proj skill from Claude Code.\n\n" +
+		Short: "Uninstall the /rex-proj-checkpoint skill from Claude Code",
+		Long: "Uninstall the /rex-proj-checkpoint skill from Claude Code.\n\n" +
 			"Only a skill that rex-proj installed goes, and its folder when nothing else is\n" +
 			"in it. It goes with any changes that you made to it. A file or a link that\n" +
 			"rex-proj did not install is left as it was.",
@@ -238,7 +242,7 @@ func untouched(text string) bool {
 	return at >= 0 && top[at+1:] == skillSum(top[:at], guide)
 }
 
-// installedSkill is what Claude Code has in the place of the /proj skill.
+// installedSkill is what Claude Code has in the place of the /rex-proj-checkpoint skill.
 type installedSkill struct {
 	dir   string // the folder of the skill, there or not
 	state string
@@ -255,7 +259,7 @@ func findSkill() (installedSkill, error) {
 	if err != nil {
 		return installedSkill{}, err
 	}
-	s := installedSkill{dir: filepath.Join(config, "skills", "proj")}
+	s := installedSkill{dir: filepath.Join(config, "skills", "rex-proj-checkpoint")}
 	s.what = s.dir
 	for _, path := range []string{s.dir, s.file()} {
 		info, err := os.Lstat(path)

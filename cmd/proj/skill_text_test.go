@@ -229,7 +229,7 @@ func TestSkillReadsTheListAsItIs(t *testing.T) {
 	}
 }
 
-// The board types what argument returns after "/proj ", and nothing after that.
+// The board types what argument returns after "/rex-proj-checkpoint ", and nothing after that.
 func TestSkillFindsWhatTheBoardTypes(t *testing.T) {
 	_, root := shelves(t, "research")
 	all, err := project.Find(root, nil)

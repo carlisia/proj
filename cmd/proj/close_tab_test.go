@@ -19,7 +19,7 @@ import (
 	"github.com/carlisia/rex-proj/internal/worker"
 )
 
-// talks is a session of Claude Code that is sent /proj, with the transcript of the recorded session.
+// talks is a session of Claude Code that is sent /rex-proj-checkpoint, with the transcript of the recorded session.
 type talks struct {
 	t      *testing.T
 	w      *world
@@ -116,7 +116,7 @@ func newTalks(t *testing.T) *talks {
 	return &talks{t: t, w: w, on: sessions.OpenSession{Pane: "p1", Claude: old, State: "idle"}, later: map[int]func(*talks){}}
 }
 
-// takesUp is a session that begins to work on /proj, and does more at the third look.
+// takesUp is a session that begins to work on /rex-proj-checkpoint, and does more at the third look.
 func takesUp(then func(*talks)) func(*talks) {
 	return func(s *talks) {
 		s.hears(s.sent[0])
@@ -173,7 +173,7 @@ func TestSave(t *testing.T) {
 			s.on.State = "idle"
 		}), want: "its turn was interrupted"},
 		"ends without a word":     {answer: takesUp(func(s *talks) { s.on.State = "idle" }), want: "its turn ended before the checkpoint was saved"},
-		"never takes it up":       {answer: func(*talks) {}, want: "it did not take up /proj"},
+		"never takes it up":       {answer: func(*talks) {}, want: "it did not take up /rex-proj-checkpoint"},
 		"is sent another":         {answer: takesUp(func(s *talks) { s.hears("and this"); saves(s) }), want: "it was sent something else meanwhile"},
 		"is typed in":             {answer: takesUp(func(s *talks) { s.typed = "and"; saves(s) }), want: "its prompt has text in it now"},
 		"goes on":                 {answer: takesUp(func(s *talks) { saves(s); s.ends() }), want: "it went on after the checkpoint"},
@@ -202,7 +202,7 @@ func TestSave(t *testing.T) {
 			if tt.done && !s.done {
 				t.Error("the save did not wait for the worker")
 			}
-			if want := []string{"/proj P-001"}; tt.unsent != (len(s.sent) == 0) || !tt.unsent && s.sent[0] != want[0] {
+			if want := []string{"/rex-proj-checkpoint P-001"}; tt.unsent != (len(s.sent) == 0) || !tt.unsent && s.sent[0] != want[0] {
 				t.Errorf("it was sent %q", s.sent)
 			}
 		})
@@ -293,7 +293,7 @@ func TestUnsaved(t *testing.T) {
 		}
 	}
 	is("without a checkpoint", true, "")
-	s.hears("/proj 1")
+	s.hears("/rex-proj-checkpoint 1")
 	s.writes()
 	is("before the turn is over", true, "")
 	s.ends()
@@ -305,7 +305,7 @@ func TestUnsaved(t *testing.T) {
 	s.typed = ""
 	is("said more", true, "")
 
-	s.hears("/proj 1")
+	s.hears("/rex-proj-checkpoint 1")
 	s.records(filepath.Join(s.w.p.Dir, "README.md"))
 	s.ends()
 	is("saved again", false, "")
@@ -388,7 +388,7 @@ func TestSaveEndsWhenRexStopsAnswering(t *testing.T) {
 }
 
 // While Rex does not answer, a save that is called off ends at once and leaves nothing behind it: the
-// session can be sent /proj again, and what Rex says later sends it nothing.
+// session can be sent /rex-proj-checkpoint again, and what Rex says later sends it nothing.
 func TestSaveIsCalledOffWhileRexHangs(t *testing.T) {
 	for name, tt := range map[string]struct {
 		hangs func(s *saver, hang func())

@@ -19,9 +19,10 @@ func checkpointCmd() *cobra.Command {
 		Short: "Keep what a checkpoint has before a session rewrites it",
 		Long: "Keep what a checkpoint has before a session rewrites it.\n\n" +
 			"A checkpoint is the notes that a session leaves in a project for the next\n" +
-			"one, as the /proj skill writes them. A session that rewrites them can take out\n" +
-			"a decision that they had. \"proj checkpoint begin\" keeps the entries as they\n" +
-			"are before the rewrite, and \"proj record\" names those that are gone after it.",
+			"one, as the checkpoint skill writes them. A session that rewrites them can\n" +
+			"take out a decision that they had. \"proj checkpoint begin\" keeps the entries\n" +
+			"as they are before the rewrite, and \"proj record\" names those that are gone\n" +
+			"after it.",
 	}
 	cmd.AddCommand(checkpointBeginCmd())
 	return cmd

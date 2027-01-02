@@ -36,7 +36,7 @@ func openCmd() *cobra.Command {
 		Long: "Resume a project's Claude Code session, or start a fresh one.\n\n" +
 			"To resume goes on with the same conversation, in its tab when it is open. A\n" +
 			"fresh session is another conversation for the same project, which reads the\n" +
-			"project's checkpoint first if there is one: the notes that the /proj skill\n" +
+			"project's checkpoint first if there is one: the notes that the checkpoint skill\n" +
 			"writes about where the work stands. When the transcript of the session is gone,\n" +
 			"the session before it is resumed. A numbered project that has neither starts\n" +
 			"fresh by itself.",

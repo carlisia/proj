@@ -1,6 +1,6 @@
 # rex-proj
 
-rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or uninstalled (_Avoid_: removed, for that). `proj` is only what somebody types, as in `proj open` and the skill `/proj`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
+rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. That is the name of the product: what keeps files, or is installed, updated or uninstalled (_Avoid_: removed, for that). `proj` is only what somebody types, as in `proj open` and the skill `/rex-proj-checkpoint`, and what the computer has by that name: the executable, its process, folders and other identifiers. These are the words for what it shows, one for each thing, on its screen, in its documents and in its code.
 
 ## Language
 
@@ -52,7 +52,7 @@ To go on with a session: the same conversation, as it was left.
 _Avoid_: reopen, restart, continue
 
 **Checkpoint**:
-The notes about where a project's work stands, which `/proj` writes for a fresh session to read. Any text in the project's `README.md` counts as one.
+The notes about where a project's work stands, which `/rex-proj-checkpoint` writes for a fresh session to read. Any text in the project's `README.md` counts as one.
 It is up to date until something more is said in the session that saved it.
 _Avoid_: summary, handoff, recap (Claude Code's own, of one session)
 
