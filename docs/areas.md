@@ -25,7 +25,7 @@ rex-proj is a board for the Rex terminal that shows a person's projects and thei
 | Worker store | `internal/worker/` | in its folder | `go test -race ./internal/worker/` |
 | Locks | `internal/lock/` | in its folder | `go test -race ./internal/lock/` |
 | Commands | `cmd/proj/`, `skills/` | in its folder | `go test -race ./cmd/proj/` |
-| Website | `site/`, `.impeccable/`, `DESIGN.md`, `PRODUCT.md` | none: the program of the page builds for the browser alone, so the tests of the repository have no package there | `sh site/play/build.sh` |
+| Website | `site/`, `DESIGN.md`, `PRODUCT.md` | none: the program of the page builds for the browser alone, so the tests of the repository have no package there | `sh site/play/build.sh` |
 | Shared | `internal/board/` less the files of the four areas above (`:!internal/board/list*`, `:!internal/board/detail*`, `:!internal/board/said*`, `:!internal/board/projects*`, `:!internal/board/card*`, `:!internal/board/order_test.go`, `:!internal/board/header*`, `:!internal/board/filter*`), `internal/usage/`, `internal/process/`, `internal/integrations/imports_test.go`, `go.mod`, `go.sum`, `GLOSSARY.md`, `CLAUDE.md`, `LICENSE`, `docs/`, `scripts/`, `.github/`, `.gitignore`, `.golangci.yml`, `.goreleaser.yaml` | `internal/board/*_test.go`, less the same | `go vet ./... && go test -race ./...` |
 | Documents | `README.md`, `CHANGELOG.md`, `docs/guide/` | | |
 

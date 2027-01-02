@@ -1,3 +1,5 @@
 /dist/
 /THIRD_PARTY_NOTICES.txt
 /site/docs/
+/.impeccable/
+/.github/hooks/impeccable.json
