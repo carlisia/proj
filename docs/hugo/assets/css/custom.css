@@ -1,0 +1,22 @@
+/* The fonts and the colors are those of the page: see site/tokens.css. */
+@font-face { font-family: Inter; src: url(/fonts/inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url(/fonts/ibm-plex-mono-400.woff2) format("woff2"); font-display: swap; }
+:root { --primary-hue: 256deg; --primary-saturation: 66%; --primary-lightness: 50%; --box: #f1f9fc; --box-edge: #3ca5b4; }
+.dark { --primary-hue: 320deg; --primary-saturation: 54%; --primary-lightness: 63%; --box: #193c47; --box-edge: #4cb3d4; }
+body { font-family: Inter, system-ui, sans-serif; }
+code, pre, kbd { font-family: "IBM Plex Mono", ui-monospace, monospace !important; }
+html.dark, .dark body { background: #1a1a1d; }
+
+/* A box that opens. */
+main details { margin: 1.5rem 0; padding: 1rem 1.25rem; border: 1px solid var(--box-edge); border-radius: .5rem; background: var(--box); }
+main details > summary { display: flex; gap: .7rem; align-items: center; cursor: pointer; list-style: none; }
+main details > summary::before { content: "" !important; flex: none; width: .45rem; height: .8rem; margin: 0; padding: 0; background: var(--box-edge); clip-path: polygon(0 0, 100% 50%, 0 100%); transition: transform .2s; }
+main details[open] > summary { padding-bottom: 1rem; border-bottom: 1px solid var(--box-edge); }
+main details[open] > summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { main details > summary::before { transition: none; } }
+
+/* The theme paints the feet of its side columns in a black of its own. */
+.dark :is(aside, nav) .hx\:sticky.hx\:bottom-0 { background: #1a1a1d; box-shadow: none; }
+
+/* Keys that wrap onto a second line in a table stay apart. */
+main td code { display: inline-block; margin-block: 1px; }

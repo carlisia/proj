@@ -1,0 +1,15 @@
+<script>
+// The theme opens every full address in a new tab: those of this site stay in this one.
+// Another version opens at the page you are on, when it has that page.
+document.addEventListener('click', async (e) => {
+  const link = e.target.closest('a[href]');
+  const versions = {{ site.Params.versions }};
+  const home = {{ site.Home.RelPermalink }};
+  if (link?.origin === location.origin) link.removeAttribute('target');
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey || link.origin !== location.origin || link.pathname === home || !versions.includes(link.pathname)) return;
+  e.preventDefault();
+  const page = link.href + location.pathname.slice(home.length);
+  const found = await fetch(page, { method: 'HEAD' }).then((r) => r.ok, () => false);
+  location = found ? page : link.href;
+});
+</script>

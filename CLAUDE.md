@@ -6,4 +6,4 @@ Before designing a feature, or changing what rex-proj writes to disk, read the P
 
 Read [docs/rex.md](docs/rex.md) before changing or debugging anything that calls `rex`, and before running `proj` or `rex` to test something.
 
-A change edits neither [CHANGELOG.md](CHANGELOG.md) nor [README.md](README.md): it leaves a note beside its patch, and the two are written from the notes afterwards, as [docs/releasing.md](docs/releasing.md) says.
+A change edits neither [CHANGELOG.md](CHANGELOG.md), [README.md](README.md) nor the docs in [docs/guide](docs/guide): it leaves a note beside its patch, and they are written from the notes afterwards, as [docs/releasing.md](docs/releasing.md) says.

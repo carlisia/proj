@@ -27,7 +27,7 @@ rex-proj is a board for the Rex terminal that shows a person's projects and thei
 | Commands | `cmd/proj/`, `skills/` | in its folder | `go test -race ./cmd/proj/` |
 | Website | `site/`, `.impeccable/`, `DESIGN.md`, `PRODUCT.md` | none: the program of the page builds for the browser alone, so the tests of the repository have no package there | `sh site/play/build.sh` |
 | Shared | `internal/board/` less the files of the four areas above (`:!internal/board/list*`, `:!internal/board/detail*`, `:!internal/board/said*`, `:!internal/board/projects*`, `:!internal/board/card*`, `:!internal/board/order_test.go`, `:!internal/board/header*`, `:!internal/board/filter*`), `internal/usage/`, `internal/process/`, `internal/integrations/imports_test.go`, `go.mod`, `go.sum`, `GLOSSARY.md`, `CLAUDE.md`, `LICENSE`, `docs/`, `scripts/`, `.github/`, `.gitignore`, `.golangci.yml`, `.goreleaser.yaml` | `internal/board/*_test.go`, less the same | `go vet ./... && go test -race ./...` |
-| Documents | `README.md`, `CHANGELOG.md` | | |
+| Documents | `README.md`, `CHANGELOG.md`, `docs/guide/` | | |
 
 ## Seams
 
@@ -48,10 +48,10 @@ rex-proj is a board for the Rex terminal that shows a person's projects and thei
 | Keys | `internal/board/keys.go`: the names of the keys, `keyNames`, `explained`, `leadKeys`, which start the help line of both views, `projectsKeys` and `listKeys`, which go on with it in each, `findKeys` and `newKeys`, which stand in its place while the user types, `closeKeys` and the like, which do so while the board asks something, `press` and `areaKey`; `listKey` in `list.go`, `projectsKey` in `projects.go`, and `detailButtons` in `detail.go` | A key has one name, a constant on a line of its own, an entry of its own in the help line of each view that names it, or one in `leadKeys` for both, and a line in `explained`, from which `help.go` draws the listing of the keys; `TestEveryKeyHasItsLine` holds the names to those lines. `press` gives a key its name and hands it through `areaKey` to the area whose view is up, `listKey` or `projectsKey`, and does itself what a key means in both views. A new key changes the seam with its line in `keys.go`; what it does is then a case in the function of the area that owns it. |
 | Worlds of the tests | `internal/board/helpers_test.go` | The tests of every area of the board build on `newBoard`, `update` and `press`, and those of the list and of the shared files on the sessions of `listLook` and `listBoard`: to change what these make changes the seam, and the tests of other areas with it. The detail's tests have the world of `detail_world_test.go`, which `detailLook` in it makes, and which `frame_detail_test.go`, `leads_test.go` and `said_test.go` also draw with. |
 | Dependencies | `go.mod`, `go.sum` | The repository is one module, so a dependency that is added or raised is added or raised for every area, and changes the seam. `go.sum` is written by the `go` command and by nothing else. `golang.org/x/text` is a direct dependency, for the order of the categories and for comparing names. |
-| Documents | `README.md`, `CHANGELOG.md` | A change edits neither. It leaves a note beside its patch, and the two are written from the notes once the changes are put together, as [releasing.md](releasing.md) says. |
+| Documents | `README.md`, `CHANGELOG.md`, `docs/guide/` | A change edits none of them. It leaves a note beside its patch, and they are written from the notes once the changes are put together, as [releasing.md](releasing.md) says. |
 
 ## Rules
 
 1. **A lane edits only the files of its area.** When it finds that it must edit another file, it stops and says which one, and why.
 2. **A change where areas meet is named up front and lands first.** That is a change to a Shared file, or one that a seam's contract calls a change of the seam. It is named before the lanes start, and every lane starts from a base that has it.
-3. **No lane edits the Documents, `README.md` and `CHANGELOG.md`.** A lane leaves a note, as [releasing.md](releasing.md) says.
+3. **No lane edits the Documents: `README.md`, `CHANGELOG.md` and `docs/guide/`.** A lane leaves a note, as [releasing.md](releasing.md) says.

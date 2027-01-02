@@ -1,11 +1,15 @@
 name: site
 
-# Publishes the page with the board of this commit: Netlify builds the branch "site" each time it moves.
+# Publishes the page with the board of this commit, and the docs of every release and of main: Netlify builds the branch "site" each time it moves.
 on:
   push:
     branches: [main]
     # What the page is made of, the code of its board included.
-    paths: [site/**, internal/**, go.mod, go.sum, scripts/notices.sh, netlify.toml, .github/workflows/site.yml]
+    paths: [site/**, internal/**, go.mod, go.sum, scripts/notices.sh, netlify.toml, .github/workflows/site.yml, docs/guide/**, docs/hugo/**]
+  # A release has docs of its own from the moment it is out.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,26 +20,28 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Brings the branch "site" too, which the last step compares with.
+          # Brings the branch "site" too, which the last step compares with, and the tags for the docs.
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: sh site/play/build.sh
-      # The branch is main and, when the board on main is older than the code, one commit with the
-      # new one. That commit is made anew each time, so the branch is replaced and not added to.
+      - run: sh docs/hugo/build.sh
+      # The branch is main and one commit with the docs and, when the board on main is older than
+      # the code, the new board. That commit is made anew each time, so the branch is replaced and not added to.
       - run: |
           git add site
+          git add --force site/docs
           if git diff --cached --quiet origin/site -- site netlify.toml; then
             echo "The page is up to date."
             exit 0
           fi
-          git diff --cached --quiet || git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build the board of the page'
+          git diff --cached --quiet || git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build the board and the docs of the page'
           git push --force origin HEAD:refs/heads/site

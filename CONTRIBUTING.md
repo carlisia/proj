@@ -31,7 +31,7 @@ I close a pull request when nobody has answered the review for a couple weeks. T
 ## Before you open it
 
 - Add a test for what you changed, and run `go test ./...`. Some tests only run on a Mac. If you don't have one, say what you couldn't run. But that means you don't use rex-proj so, why.
-- Leave `README.md` and `CHANGELOG.md` as they are, and write what they should say in the description.
+- Leave `README.md`, `CHANGELOG.md` and `docs/guide` as they are, and write what they should say in the description.
 - The checks start once I've looked at your change and approve their runs, so they may take a while to show up.
 
 The [README](README.md#contributing) says where to find your way around the code.

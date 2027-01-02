@@ -2,10 +2,10 @@
 
 ## While you work
 
-A change edits neither [CHANGELOG.md](../CHANGELOG.md) nor [README.md](../README.md). It leaves a note instead: a file of its own beside its patch, outside the repository, so that changes made at the same time never meet in those two documents. For a change that someone who uses rex-proj would notice, the note has:
+A change edits neither [CHANGELOG.md](../CHANGELOG.md), [README.md](../README.md) nor the pages in [guide](guide). It leaves a note instead: a file of its own beside its patch, outside the repository, so that changes made at the same time never meet in those documents. For a change that someone who uses rex-proj would notice, the note has:
 
 - **The changelog entry:** what they can do now, or what no longer goes wrong, and whether that is added, changed or fixed. A change that goes on with a feature names that feature's entry, and the two share it.
-- **The README's facts:** what the README must now say, and the section it belongs to.
+- **The docs' facts:** what the docs must now say, and the page and section it belongs to.
 
 For a refactor, tests, lint or CI, the note says that there is nothing to report.
 
@@ -13,7 +13,7 @@ The two documents are written from the notes once the changes are put together, 
 
 ## Cutting a release
 
-1. Check that every note since the last release has reached `CHANGELOG.md` and `README.md`, and write in any that has not.
+1. Check that every note since the last release has reached `CHANGELOG.md` and `docs/guide`, and write in any that has not.
 2. In `CHANGELOG.md`, rename `## Unreleased` to the version and date, such as `## v0.2.0 - 2027-01-15`, and add an empty `## Unreleased` above it.
 3. Read the notes as they will appear: `scripts/release-notes.sh v0.2.0`.
 4. Run `go list -m -u all`, and look at the eight pins of the workflows: five actions by SHA, and golangci-lint, GoReleaser and govulncheck by version.
