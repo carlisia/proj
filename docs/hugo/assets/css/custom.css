@@ -51,3 +51,12 @@ main td code { display: inline-block; margin-block: 1px; }
 @keyframes terminal-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes terminal-appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes terminal-blink { from { opacity: 1; } to { opacity: 0.35; } }
+
+/* Netlify's badge, as on the main page: at the bottom of the page, below the text, and not fixed to the window over it. */
+body:has(#nl-badge-frame) { position: relative; min-height: 100vh; padding-bottom: 4rem; }
+#nl-badge-frame { position: absolute !important; }
+/* The 404 page is short: it fits the window, with the bar of the version and the badge. */
+body:has(#nl-badge-frame):has(.missing) { padding-bottom: 0; }
+body:has(.missing) article { min-height: 0; }
+.missing { padding-bottom: 4rem; }
+@media (min-width: 48rem) { body:has(.missing) aside > .hextra-scrollbar { height: calc(100vh - var(--hextra-navbar-height) - var(--menu-height) - 2.5rem); } }
