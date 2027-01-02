@@ -24,7 +24,9 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          next=$(gh api --paginate "repos/$REPO/milestones?state=open" --jq '.[].title' |
+          # Asked apart from the pipe, in which a failure would pass for "no open milestone".
+          titles=$(gh api --paginate "repos/$REPO/milestones?state=open" --jq '.[].title')
+          next=$(printf '%s\n' "$titles" |
             { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | head -n 1)
           if [ -z "$next" ]; then
             echo "No version has an open milestone, so there is nothing to compare with."
