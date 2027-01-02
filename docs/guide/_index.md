@@ -31,7 +31,7 @@ To turn the session you're in into a project, [add the `/proj` skill](install.md
 | **What you do**  | Create, search, move and order                               | Go to its tab, clear what it asks, link it to a project, get an alert        |
 | **Works in**     | Any terminal                                                 | Rex                                                                          |
 
-- **Your projects are plain folders.** rex-proj writes a project's status and its session at the top of the project's `README.md`. It moves a folder only if you move the project to another category, make it inactive, or make it active again.
+- **Your projects are plain folders.** rex-proj writes a project's status and its session at the top of the project's `README.md`. It moves a folder only if you move the project to another category, archive it, or unarchive it.
 - **A project has one session.** `proj open` resumes that session. If the project has no session yet, it starts one.
 - **A session doesn't need a project.** You can link it to a project later.
 - **Outside Rex** you still have your projects and the board, but without the open sessions, the alerts and the usage limits.

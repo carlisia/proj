@@ -1,6 +1,6 @@
 <script>
 // The theme opens every full address in a new tab: those of this site stay in this one.
-// Another version opens at the page you are on, when it has that page.
+// Another version opens at the page and the heading you are on, when it has that page.
 document.addEventListener('click', async (e) => {
   const link = e.target.closest('a[href]');
   const versions = {{ site.Params.versions }};
@@ -8,8 +8,43 @@ document.addEventListener('click', async (e) => {
   if (link?.origin === location.origin) link.removeAttribute('target');
   if (!link || e.metaKey || e.ctrlKey || e.shiftKey || link.origin !== location.origin || link.pathname === home || !versions.includes(link.pathname)) return;
   e.preventDefault();
-  const page = link.href + location.pathname.slice(home.length);
+  const page = link.href + location.pathname.slice(home.length) + location.hash;
   const found = await fetch(page, { method: 'HEAD' }).then((r) => r.ok, () => false);
   location = found ? page : link.href;
+});
+
+// A search result that quotes a closed box opens it: search reads what is in the boxes too.
+const squash = (text) => text.replace(/\s/g, '').toLowerCase();
+const openQuoted = ({ quote, words }) => {
+  for (const box of document.querySelectorAll('main details:not([open])')) {
+    const text = squash(box.textContent), name = box.querySelector('summary');
+    // The index joins lines that have no break between them, so a quote can start before the box.
+    if (!text.includes(quote) && !(quote.includes(squash(name.textContent)) && text.includes(words))) continue;
+    box.open = true;
+    let place = box;
+    for (let next; (next = [...place.children].find((it) => squash(it.textContent).includes(words)));) place = next;
+    (place === box ? name : place).scrollIntoView({ block: 'center', behavior: 'instant' });
+    return;
+  }
+};
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('.hextra-search-results a');
+  const quote = squash(link?.querySelector('.hextra-search-excerpt')?.textContent ?? '');
+  if (!quote || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const sought = { quote, words: squash(document.querySelector('.hextra-search-input').value) };
+  if (link.hash && link.pathname === location.pathname) setTimeout(openQuoted, 0, sought);
+  else try { sessionStorage.setItem('sought', JSON.stringify(sought)); } catch {}
+});
+addEventListener('load', () => {
+  try {
+    const sought = JSON.parse(sessionStorage.getItem('sought'));
+    sessionStorage.removeItem('sought');
+    if (sought) openQuoted(sought);
+  } catch {}
+});
+
+// Back can show a page as it was left: the main page, which keeps the same choice, may have another theme since.
+addEventListener('pageshow', (e) => {
+  if (e.persisted) document.querySelector(`[role=menuitemradio][data-item="${localStorage.getItem('color-theme')}"]`)?.click();
 });
 </script>

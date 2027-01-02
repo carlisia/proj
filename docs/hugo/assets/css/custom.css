@@ -18,6 +18,11 @@ main details[open] > summary::before { transform: rotate(90deg); }
 /* The theme paints the feet of its side columns in a black of its own. */
 .dark :is(aside, nav) .hx\:sticky.hx\:bottom-0 { background: #1a1a1d; box-shadow: none; }
 
+/* The theme shows the copy button of a command to the mouse alone: the keyboard sees it too. */
+.hextra-code-copy-btn-container:has(:focus-visible) { opacity: 1; }
+/* A folded part of the menu has no height, and its links take no focus. */
+.hextra-sidebar-container li:not(.open) > .hextra-sidebar-children { visibility: hidden; }
+
 /* Keys that wrap onto a second line in a table stay apart. */
 main td code { display: inline-block; margin-block: 1px; }
 

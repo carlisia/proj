@@ -6,7 +6,7 @@ description: How your projects lie on disk, and what to do on a cloud drive or a
 
 Each project is a folder in your workspace, named `P-<number> <title>`. You can keep anything in it.
 
-Inactive projects are in a folder named `x_inActive`. They aren't on the board, but `proj open` still finds them.
+Archived projects are in a folder named `x_Archived`. They aren't on the board, but `proj open` still finds them.
 
 **Share a workspace only with people you work with.** A fresh session reads the project's checkpoint and continues from it, whoever wrote it. It starts in the folder that `claude_cwd` names in the project's `README.md`.
 
@@ -18,7 +18,7 @@ To keep kinds of projects apart, put them in **categories**. A category is a fol
 workspace/
   personal/
     P-001 Garden shed/
-    x_inActive/
+    x_Archived/
   work/
     P-001 Website newsletter/
 ```
@@ -27,14 +27,16 @@ To make a category, make a folder in your workspace, or run `proj new` in a term
 
 To have a folder in your workspace that isn't a category, start its name with a dot or an underscore. Ex: a notes vault can keep its attachments in `_meta`.
 
-## Make a project active again
+## Archive a project, and bring it back
+
+To archive a project, press `x` on the board, or run `proj archive work/26`. To bring one back:
 
 ```sh
-proj list --inactive
-proj activate work/26
+proj list --archived
+proj unarchive work/26
 ```
 
-The first command lists your inactive projects. The second command moves that project's folder out of `x_inActive`, and you can do that yourself too. The project has the same status, session and checkpoint as before.
+The first command lists your archived projects. The second command moves that project's folder out of `x_Archived`, and you can do that yourself too. The project has the same status, session and checkpoint as before.
 
 ## Move or rename a project's folder
 

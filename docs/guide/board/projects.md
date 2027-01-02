@@ -38,22 +38,22 @@ The filter goes with the card you selected. Say you're on `needs you` and you an
 
 ## Move and order your projects
 
-Use `H` and `L` to move a project to another column, which changes its status. Use `m` to move it to another [category](../workspace.md#categories), and `x` to make it inactive, which takes it off the board.
+Use `H` and `L` to move a project to another column, which changes its status. Use `m` to move it to another [category](../workspace.md#categories), and `x` to archive it, which takes it off the board.
 
 **`m` and `x` move the project's folder on your disk,** so they ask you first.
 
 - **Close its session first.** A session that is still open keeps using the old folder, and can write files there. The board tells you if the session is open.
 - **Links in your notes can break.** A link that spells out the old folder doesn't find the new one.
 - **`m` gives the project a new number:** the next free one in that category.
-- **`x` keeps its number.** The folder goes to `x_inActive/` in the same category. To bring it back, run `proj activate PROJECT`.
+- **`x` keeps its number.** The folder goes to `x_Archived/` in the same category. To bring it back, run `proj unarchive PROJECT`.
 
-In `Unsorted` and `Backlog`, you choose the order with `J` and `K`. `Active` and `Waiting` have the latest activity at the top. `Done` has the 20 projects you finished last. To find an older one, press `/`.
+`Unsorted` is for projects without a status, like the ones you just made. In `Unsorted` and `Backlog`, you choose the order with `J` and `K`. `Active` and `Waiting` have the latest activity at the top. `Done` has the 20 projects you finished last. To find an older one, press `/`.
 
 <details>
 <summary>Projects that can't be moved</summary>
 
 - **A project in no category** isn't moved by `m`. Move its folder into a category yourself, and it keeps its number.
-- **A project that is a link to a folder somewhere else** can't be made inactive. `m` offers only the categories where the link would still work. If there are none, move it yourself.
+- **A project that is a link to a folder somewhere else** can't be archived. `m` offers only the categories where the link would still work. If there are none, move it yourself.
 
 </details>
 
@@ -94,4 +94,4 @@ With two or more categories, they have a line of their own at the top. Press `f`
 
 `All` shows every project, with each column grouped by category. Two projects can have the same number there, so the board names them with their category, as in `career/P-004`.
 
-The board opens in the category it showed last, and [the commands use that category too](../commands.md#how-to-say-which-project-you-mean).
+The board opens in the category it showed last.

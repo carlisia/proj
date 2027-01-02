@@ -26,7 +26,7 @@ On the board, press `?` to see these, and what you can click. When the board ask
 | `J` `K`, `shift+down` `shift+up`    | Moves the project up or down in `Unsorted` or `Backlog`               | Projects |
 | `J` `K`, `shift+down` `shift+up`    | Scrolls the last message                                              | Sessions |
 | `m`                                 | Moves the project to another category, once you say yes               | Projects |
-| `x`                                 | Makes the project inactive, once you say yes                          | Projects |
+| `x`                                 | Archives the project, once you say yes                                | Projects |
 | `y`                                 | Copies the whole last message                                         | Sessions |
 | `r`                                 | Shows or hides the idle workers                                       | Sessions |
 | `u`                                 | Shows the [usage limits](../usage-limits.md) of the next provider     | Both     |

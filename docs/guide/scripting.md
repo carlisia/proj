@@ -4,13 +4,13 @@ weight: 4
 description: Get a morning report, find what you already tried, and use proj in your own scripts.
 ---
 
-`proj list --paths` prints the folder of each project, and your notes in there are plain text. So a script can ask all your projects the same question.
+`proj list --paths` prints the folder of each project, and your notes in there are plain text. So a script can ask all your projects the same question. With `-0`, each folder ends the way `xargs -0` expects, so spaces in a title are no problem.
 
 These all work in zsh, bash and fish. The results are from made-up projects.
 
 ## Get a morning report
 
-What's next, in everything you're working on in your categories `work` and `research`?
+What's next, in everything you're working on? This is the answer for the categories `work` and `research`:
 
 ```text
 # Passkey recovery
@@ -25,20 +25,16 @@ What's next, in everything you're working on in your categories `work` and `rese
 ```
 
 ```sh
-printf '%s\n' work research \
-  | xargs -n1 proj list --active --paths --category \
-  | tr '\n' '\0' \
+proj list --status active --no-archived \
+    --category work,research --paths -0 \
   | xargs -0 -I% find % -maxdepth 2 -name README.md \
-    -exec awk '/^# / {title = $0}
+    -exec awk 'FNR == 1 {on = 0}
+      /^# / {title = $0}
       /^## / {on = /Do Next/; if (on) print "\n" title; next}
       on && NF' {} +
 ```
 
-For all your categories, put this in place of the first two lines:
-
-```sh
-proj list --active --paths \
-```
+For all your categories, leave out `--category work,research`. To see what you're waiting for too, write `--status active,waiting`.
 
 ## Find out if you already tried something
 
@@ -46,22 +42,22 @@ You're about to try Redis, and you have a feeling you've been here before. You h
 
 ```text
 /Users/you/projects/research/P-001 Postgres as a queue/01-decisions-and-dead-ends.md:- Redis with BRPOP: a worker that crashes loses its job.
-/Users/you/projects/work/x_inActive/P-002 Rate limits/01-decisions-and-dead-ends.md:- Redis for the counters: one more server to run, for one number.
+/Users/you/projects/work/x_Archived/P-002 Rate limits/01-decisions-and-dead-ends.md:- Redis for the counters: one more server to run, for one number.
 ```
 
 ```sh
-proj list --paths | tr '\n' '\0' \
+proj list --paths -0 \
   | xargs -0 grep -ri --include='01-*.md' redis
 ```
 
-This searches your inactive projects too.
+This searches your archived projects too.
 
 ## List what nobody checked
 
 In a checkpoint, the agent marks what it didn't test as `UNTESTED`, and what it only assumed as `ASSUMED`.
 
 ```sh
-proj list --active --paths | tr '\n' '\0' \
+proj list --no-archived --paths -0 \
   | xargs -0 grep -rE --include='02-*.md' 'UNTESTED|ASSUMED'
 ```
 
@@ -70,7 +66,7 @@ proj list --active --paths | tr '\n' '\0' \
 You can add [properties of your own](files.md#the-properties-of-a-project) to a project. Ex: put `due: 2027-01-15` at the top of its `README.md`, between the two lines of `---`. To list your deadlines, the first one first:
 
 ```sh
-proj list --active --paths | tr '\n' '\0' \
+proj list --no-archived --paths -0 \
   | xargs -0 -I% find % -maxdepth 2 -name README.md \
     -exec awk '/^due:/ {print $2, FILENAME}' {} + | sort
 ```
@@ -78,7 +74,7 @@ proj list --active --paths | tr '\n' '\0' \
 ## List what you finished this month
 
 ```sh
-proj list --paths | tr '\n' '\0' \
+proj list --paths -0 \
   | xargs -0 grep -rl --include=README.md \
     "^finished:.*$(date +%Y-%m)"
 ```
@@ -88,7 +84,7 @@ proj list --paths | tr '\n' '\0' \
 To list each `README.md` that hasn't changed in 30 days:
 
 ```sh
-proj list --active --paths | tr '\n' '\0' \
+proj list --no-archived --paths -0 \
   | xargs -0 -I% find % -maxdepth 2 -name README.md -mtime +30
 ```
 
@@ -107,12 +103,14 @@ Every checkpoint has the same files with the same headings. This is where the an
 
 The files are in the project's folder, or in a subfolder named `checkpoint` if the folder has files of yours. A small checkpoint is only a `README.md`.
 
-## Back up your active projects
+## Back up your projects
 
 ```sh
-proj list --active --paths \
-  | tr '\n' '\0' | tar -czf ~/active-projects.tgz --null -T -
+proj list --no-archived --paths -0 \
+  | tar -czf ~/projects.tgz --null -T -
 ```
+
+To back up the archived ones too, leave out `--no-archived`.
 
 ## Go to a project's folder
 
@@ -120,7 +118,7 @@ proj list --active --paths \
 cd "$(proj list --paths work/26)"
 ```
 
-If you have categories, always name the category too, as in `work/26`. Without it, `proj` finds only projects in the category that the board showed last.
+If you have categories, always name the category too, as in `work/26`. Another category can have a project 26 as well.
 
 This works only if one project matches. For the ways to name a project, see [How to say which project you mean](commands.md#how-to-say-which-project-you-mean).
 
@@ -132,14 +130,19 @@ You start every project with the same plan. `proj new` prints the folder it made
 cp ~/templates/plan.md "$(proj new Trip to Lisbon)/"
 ```
 
+For the template of a checkpoint, see [Templates](templates.md).
+
 ## Make a project for each open issue
 
 You have ten open issues on GitHub, and you want a project for each one. In the repository, run:
 
 ```sh
 gh issue list --json title --jq '.[].title' \
-  | tr '\n' '\0' | xargs -0 -n1 proj new --category work --
+  | tr '\n' '\0' \
+  | xargs -0 -n1 proj new --reuse --category work --
 ```
+
+You can run this every morning, and it makes projects only for the new issues. With `--reuse`, `proj new` makes nothing if the category already has a project with that title, archived ones included. It prints that project's folder instead.
 
 `proj new` always makes projects in your [workspace](workspace.md), never in the folder you're in. Nothing is added to the repository.
 

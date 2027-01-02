@@ -13,18 +13,25 @@ This page has what each command is for. For its options and examples, add `--hel
 | Command                      | What it does                                                         |
 | ---------------------------- | -------------------------------------------------------------------- |
 | `proj new TITLE`             | Makes a project. `--open` starts its first session too.              |
+| `proj new --reuse TITLE`     | The same, unless the category has a project with that title.         |
 | `proj open [PROJECT]`        | Goes to the project's session, or resumes or starts it.              |
 | `proj open PROJECT --fresh`  | Starts a fresh session, which reads the checkpoint first.            |
 | `proj list`                  | Lists all your projects with their status.                           |
 | `proj list 21 nvim`          | Lists only the projects that match. See [below](#how-to-say-which-project-you-mean). |
-| `proj list --category work`  | Lists only the projects in one category.                             |
-| `proj list --active`         | Leaves out the inactive projects.                                    |
-| `proj list --inactive`       | Lists only the inactive projects.                                    |
+| `proj list --category work`  | Lists only the projects in one category, or in several: `work,research`. |
+| `proj list --status active`  | Lists only the projects in one column of the board, or in several.   |
+| `proj list --no-archived`    | Leaves out the archived projects.                                    |
+| `proj list --archived`       | Lists only the archived projects.                                    |
 | `proj move PROJECT CATEGORY` | Moves a project to another category.                                 |
-| `proj activate PROJECT`      | Makes an inactive project active again. It keeps its number.         |
+| `proj archive PROJECT`       | Archives a project, which takes it off the board.                    |
+| `proj unarchive PROJECT`     | Brings an archived project back. It keeps its number.                |
 | `proj categories`            | Lists your categories, with how many projects each has.              |
 
-You can combine the filters of `proj list`. Ex: `proj list --category work --active`. To get only the folders, for a script, add `--paths`.
+You can combine the filters of `proj list`. Ex: `proj list --category work --status active,waiting`. To get only the folders, for a script, add `--paths`.
+
+If the category already has a project named `nvim`, `proj new nvim` names the new one `nvim 2`, and tells you.
+
+To move, archive or unarchive every project that matches, add `--all`. Ex: `proj archive --all kiln`. If one can't be moved, `proj` names it and goes on with the others.
 
 ## Board, sessions and workers
 
@@ -54,17 +61,17 @@ Where a command takes `PROJECT`, you can write any of these:
 | `work/26`                | Number 26 in the category `work`                   |
 | `"work/P-026 Gaps skill"` | That project and no other, by its whole name      |
 | A path                   | The project folder at that path, or around it      |
-| Nothing, in `proj open`  | You pick from a list of your active projects       |
+| Nothing, in `proj open`  | You pick from a list of the projects that aren't archived |
 
-If several match, you pick one.
+If several match, you pick one. The ones in the category that the board showed last are at the top.
 
-With categories, a number or title words mean the category that the board showed last, and the projects in no category. If the board showed `All`, they mean every category.
+A script can't pick. There, the command stops and lists the projects that match, and you add the category, as in `work/26`.
 
 <details>
 <summary>More on how names match</summary>
 
-- **When another category matches too,** the command uses the project it found in this category, and prints the names of the other projects. Ex: `note: work/P-026 parser matches too`.
-- **When only another category has a match,** the error names it. If you mistype a category, the error lists your categories.
+- **If you mistype a category,** the error lists your categories.
+- **`proj archive` looks first at the projects that aren't archived,** and `proj unarchive` at the archived ones. If every match is already where you want it, nothing changes, and `proj` says so. Ex: `work/P-021 nvim is archived already`.
 - **`work/26` is a path** when something is there by that path.
 - **Accents** match however your disk spells them.
 
