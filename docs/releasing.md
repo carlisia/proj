@@ -17,7 +17,7 @@ The two documents are written from the notes once the changes are put together, 
 2. In `CHANGELOG.md`, rename `## Unreleased` to the version and date, such as `## v0.2.0 - 2027-01-15`, and add an empty `## Unreleased` above it.
 3. Read the notes as they will appear: `scripts/release-notes.sh v0.2.0`.
 4. Run `go list -m -u all`, and look at the eight pins of the workflows: five actions by SHA, and golangci-lint, GoReleaser and govulncheck by version.
-5. Commit, push `main`, and wait for its checks to pass.
+5. Commit, push `main`, and wait for its checks to pass. A push of documents alone starts none: look at those of the last commit that started them.
 6. On a machine with `rex`, run `go test ./...` on that commit. The checks run where there is no `rex` and skip every test of a real Rex server, so this is the only run of those tests before the release.
 7. Tag it:
 
@@ -40,11 +40,11 @@ Never make the release on GitHub by hand, with "Draft a new release" or `gh rele
 - **Pre-releases:** a tag such as `v0.2.0-rc.1` makes one, with the text under `## Unreleased` as its notes.
 - **Never move a published tag:** the Go module proxy keeps the first commit it saw for a version. Fix a bad release with a new one.
 - **Licenses:** each archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt`, which `scripts/notices.sh` writes from the modules in the build. A module without a license file stops the release.
-- **The checks:** they fail when `go mod tidy` would change `go.mod` or `go.sum`: run `go mod tidy` and commit what it writes. They also build the board of the page, and fail when the code no longer fits it.
+- **The checks:** they run on each push to `main` and each pull request, unless it changes only documents: a `.md` file at the top of the repository, or anything in `docs/`. They fail when `go mod tidy` would change `go.mod` or `go.sum`: run `go mod tidy` and commit what it writes. They also build the board of the page, and fail when the code no longer fits it.
 - **The page:** the `site` workflow builds its board from the code on each push to `main` that changes either, and publishes it. The copy in `site/board/` is for a look at the page on your own machine: `site/play/build.sh` renews it. The pictures of the board are taken by hand, with `site/play/shots.mjs`.
 - **Pull requests for another version:** the `version` workflow fails a pull request that closes an issue planned for another version than the next one. To take it anyway, move the issue to the next version's milestone and run the job again.
 - **GoReleaser:** the `check` and `release` workflows name the same exact version, so a release is built by what the checks ran. Raise it in both at once, after `goreleaser check` and a build of the archives with that version.
 - **Dependencies with a known hole:** the `vulnerabilities` workflow looks for one with `govulncheck` every Monday, whenever you start it by hand, and before every release, which it holds back; it fails when rex-proj calls code that has one. It changes nothing: raise the dependency, or the Go version in `go.mod`, by hand.
-- **Mistakes in our own code:** the `codeql` workflow looks for security mistakes on every push to `main`, in every pull request and every Monday. What it finds is under Security > Code scanning on GitHub, for maintainers alone. The workflow fails until each one is fixed or dismissed there, and holds no release back. It reads the Go code on macOS, since a scan on Linux passes without the files that build only there. Leave GitHub's own default setup of CodeQL off: the two cannot run together.
+- **Mistakes in our own code:** the `codeql` workflow looks for security mistakes on each push to `main` and each pull request that changes more than documents, and every Monday. What it finds is under Security > Code scanning on GitHub, for maintainers alone. The workflow fails until each one is fixed or dismissed there, and holds no release back. It reads the Go code on macOS, since a scan on Linux passes without the files that build only there. Leave GitHub's own default setup of CodeQL off: the two cannot run together.
 
 To build the archives in `dist/` without publishing: `goreleaser release --snapshot --clean`.
