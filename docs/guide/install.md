@@ -133,7 +133,7 @@ You come back to a project after two months, press `enter`, and get a new sessio
 }
 ```
 
-Transcripts take up disk space, and they hold everything said in a session, including any secrets. Keep them only as long as you need.
+Transcripts take up disk space, so keep them only as long as you need.
 
 <details>
 <summary>When you have this setting in more than one file</summary>

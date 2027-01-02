@@ -62,7 +62,6 @@ With categories, a number or title words mean the category that the board showed
 - **When only another category has a match,** the error names it. If you mistype a category, the error lists your categories.
 - **`work/26` is a path** when something is there by that path.
 - **Accents** match however your disk spells them.
-- **An empty name** is refused.
 
 </details>
 
@@ -122,7 +121,7 @@ proj list --paths | tr '\n' '\0' | xargs -0 du -sh
 <details>
 <summary>What the list says, and when it ends in an error</summary>
 
-- **`STATUS` is `-`** for a project without a status, or whose `README.md` can't be read or has a git conflict. A note under the list names those. It's `inactive` for an inactive project.
+- **`STATUS` is `-`** for a project without a status, or with a git conflict in its `README.md`. A note under the list names each conflict. For an inactive project, it also says `inactive`. Ex: `waiting, inactive`.
 - **With `PROJECT`,** it lists what `proj open` would find, and under `IN ANOTHER CATEGORY` what matches elsewhere. With `--paths`, that part is a note on standard error.
 - **Without `PROJECT`,** it lists every category, whatever the board showed last.
 - **When nothing matches,** it ends in an error. Having no projects yet is not an error.

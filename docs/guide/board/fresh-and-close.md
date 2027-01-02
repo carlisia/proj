@@ -80,6 +80,4 @@ If you hide the board while it waits for the checkpoint, it still closes the tab
 
 `P` asks for a title and a category. After you make the project, the board asks about the tab again, and the tab stays open until you answer. If you press `esc` at the title, you're back at that same question.
 
-If the project was made but the link to it failed, the board shows the command that makes the link, and doesn't ask about the tab again.
-
 </details>

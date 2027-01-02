@@ -16,7 +16,7 @@ Get [Rex for iPhone and iPad](https://apps.apple.com/app/id6813649254), which is
 
 **Without a Tailscale account:** choose `I Don't Have Tailscale` when Rex's first-run guide offers to pair your phone. If you already went through that guide, there's an experimental setting for it: turn on `Use Superlogical Networking` in Settings, under Developer, with Developer Mode on. This needs Rex 1.0.2 or later on your Mac.
 
-**Pair only your own devices.** Whoever connects can do anything that your terminal can.
+**Pair only your own devices,** since a paired device can use your terminal.
 
 Rex can be reached over SSH and other networks too. See [Remote Access](https://www.superlogical.com/rex/docs/linux/remote-access) in its docs.
 

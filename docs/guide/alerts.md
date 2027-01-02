@@ -12,7 +12,7 @@ With alerts, your phone tells you right away. rex-proj runs a command that you c
 
 This uses [ntfy](https://ntfy.sh), a free app that shows a notification for each message sent to a topic.
 
-1. Install the ntfy app on your phone, and subscribe to a topic. **Pick a name that nobody can guess:** anyone who has that name can read your alerts, and your alerts have the text of your sessions' questions.
+1. Install the ntfy app on your phone, and subscribe to a topic. **Pick a long, random name,** so that only you get your alerts.
 2. Run the command for your shell, with the name of your topic in place of `<your-topic>`.
 
    In zsh:

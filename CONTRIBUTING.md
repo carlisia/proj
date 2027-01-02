@@ -9,12 +9,6 @@ Thanks for wanting to help! I maintain rex-proj alone, so these rules are here t
 - **No issue for it yet?** [Open one](https://github.com/carlisia/rex-proj/issues/new/choose) before you write code, so you don't spend your time on something I can't accept. A typo doesn't need one.
 - **One open pull request at a time.** This helps me keep the bots at bay.
 
-### Found a security problem?
-
-I am very diligent testing any operation that has file access or could spill out access to things outside the boundary for rex-proj.
-
-But if you find any security issue, please use the [private form](https://github.com/carlisia/rex-proj/security/advisories/new) to let me know.
-
 ## AI is welcome, with a person behind it
 
 I use AI to build rex-proj too. But I also run manual tests as implementations progress, and I am a heavy user of this tool myself.
@@ -26,12 +20,16 @@ For contributors, I need to know there's someone on the other end, and I expect 
 - **Read and trim what it wrote,** the description included.
 - **Answer the review yourself.**
 
-I close a pull request when nobody has answered the review for a couple weeks. Tell me when you're back, and I'll gladly open it again.
+I close a pull request when nobody has answered the review for a couple of weeks. Tell me when you're back, and I'll gladly open it again.
 
 ## Before you open it
 
-- Add a test for what you changed, and run `go test ./...`. Some tests only run on a Mac. If you don't have one, say what you couldn't run. But that means you don't use rex-proj so, why.
-- Leave `README.md`, `CHANGELOG.md` and `docs/guide` as they are, and write what they should say in the description.
-- The checks start once I've looked at your change and approve their runs, so they may take a while to show up.
+- Add a test for what you changed, and run `go test -race ./...` and [`golangci-lint run`](https://golangci-lint.run). The checks run both. Some tests only run on a Mac. If you don't have one, say what you couldn't run.
+- Unless you're fixing a typo, leave `README.md`, `CHANGELOG.md` and `docs/guide` as they are, and write what they should say in the description.
+- The `version` check runs right away. The other checks start once I've looked at your change and approved their runs, so they may take a while to show up.
 
 The [README](README.md#contributing) says where to find your way around the code.
+
+## Found a security problem?
+
+Please use the [private form](https://github.com/carlisia/rex-proj/security/advisories/new), and not a public issue, so I can fix it first.

@@ -1,15 +1,30 @@
 ---
 title: Files and data
 weight: 10
-description: What rex-proj reads and writes, what it runs, and what goes over the network.
+description: What rex-proj reads and writes, what it never does, what it runs, and what goes over the network.
 ---
 
 The short version:
 
 - **Your projects are plain files** in your workspace, and they stay when you uninstall rex-proj.
-- **Nothing you do is tracked.** There is no telemetry.
 - **The only request that rex-proj makes itself is `proj update`,** when you run it. The commands that it runs for you make requests of their own: those of your [providers](usage-limits.md#what-checking-your-limits-changes-on-your-computer), and your [alert](alerts.md) command.
+
+## Safety
+
+What rex-proj never does:
+
+- **It never tracks what you do.** There is no telemetry.
 - **It never makes a commit.** When a session has a commit ready, you go to that session and decide.
+- **It never reads the tokens of your providers.** It runs each provider's own command, which uses the [sign-in that you already have](usage-limits.md#what-checking-your-limits-changes-on-your-computer).
+- **If a project's `README.md` is a link, it never writes through that link, unless the link leads to a `.md` file.** Ex: the `README.md` can be a link to a note in another folder, even outside your workspace, and `proj` updates that note. But if the link leads to any other file, `proj` writes nothing and tells you why.
+
+What's up to you:
+
+- **If you share your workspace,** share it only with [people you work with](workspace.md).
+- **If you open the board on your phone,** pair only [your own devices](board/phone.md).
+- **If you get alerts on your phone,** pick [a long, random name](alerts.md) for your topic.
+
+To report a security problem, see [Security](https://github.com/carlisia/rex-proj/blob/main/SECURITY.md).
 
 ## What it writes
 
@@ -22,8 +37,6 @@ The short version:
 **In Rex:** `proj` opens, closes and shows tabs when you ask it to. `c` marks a tab as read or unread, `/proj` names the session's tab after the project, and a board sends Rex the number of sessions that need you.
 
 `proj update` replaces the program and the skill. If the skill may have changes of yours, it keeps that text in a file beside it.
-
-If a project's `README.md` is a link, `proj` writes through it only when it leads to another `.md` file, which can be outside your workspace. For any other link, it writes nothing and tells you where the link leads.
 
 ## What it reads
 
@@ -48,10 +61,6 @@ While a board is open in Rex, even a hidden board, rex-proj runs these:
 | Your alert command       | When a session starts to need you                   | You [set it up](alerts.md)                 |
 
 It runs nothing else on its own. It opens, closes or moves something only if you press a key or run a command.
-
-## If you share your workspace
-
-Treat it like a shared repository. A fresh session reads a project's checkpoint first and follows it, and starts in the folder that `claude_cwd` names in the project's `README.md`.
 
 ## The checkpoint is written by your agent
 
@@ -80,8 +89,6 @@ You can change them yourself, and add properties of your own. rex-proj changes o
 
 - **A comment after a value stays:** `status: active # since May` becomes `status: done # since May`.
 - **Quotes** of either kind are fine, and so is a date you typed yourself in `finished`.
-- **A property that is there twice:** rex-proj reads the first one, and writes both.
-- **A `README.md` that starts with `---` and has no closing `---`** counts as text. rex-proj adds its own block above it.
 - **If another program saves the file at the same moment as rex-proj,** rex-proj puts that program's text back in the file. If it can't, it saves that text next to the file, as `README.kept-<time>.md`, and tells you the name.
 
 </details>
@@ -92,8 +99,6 @@ You can change them yourself, and add properties of your own. rex-proj changes o
 Claude Code deletes old transcripts, after 30 days unless you [keep them longer](install.md#keep-sessions-for-longer). Without its transcript, a session can't be resumed. So `proj open` starts a fresh session, which reads the checkpoint first, and tells you that it did.
 
 The ID of the old session is in `claude_previous` until you start another fresh session. If you share the workspace with another computer that still has the transcript, `proj open` on that computer resumes the old session.
-
-If the transcript is behind a link to a disk that isn't connected, `proj open` stops and names the link.
 
 If there is no `claude_session`, rex-proj uses the last dated line under `## Sessions` in the `README.md`.
 

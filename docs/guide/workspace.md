@@ -8,7 +8,7 @@ Each project is a folder in your workspace, named `P-<number> <title>`. You can 
 
 Inactive projects are in a folder named `x_inActive`. They aren't on the board, but `proj open` still finds them.
 
-**Share a workspace only with people you trust.** A fresh session reads the project's checkpoint and follows what it says. Whatever somebody else writes in that checkpoint is an instruction to your session.
+**Share a workspace only with people you work with.** A fresh session reads the project's checkpoint and continues from it, whoever wrote it. It starts in the folder that `claude_cwd` names in the project's `README.md`.
 
 ## Categories
 
@@ -74,18 +74,9 @@ You can sync a workspace between two Macs. A few things to know:
 
 **If a pull leaves a git conflict** in the properties at the top of a `README.md`, rex-proj writes nothing to that project until you resolve it. The project's card says `git conflict`. If its session is open, `enter` still goes there. But if the conflict is in your own text, further down in the file, everything works as usual.
 
-## When a project can't be read
+## When a disk isn't connected
 
-If rex-proj can't read a project, you can still use all the other projects.
-
-<details>
-<summary>A README.md, a category or a disk that can't be read</summary>
-
-**If a `README.md` can't be read,** `proj open` and `proj record` don't work for that project. `proj list` shows `-` as its status. The board keeps showing what it read last, and has the error at the bottom.
-
-**If a category can't be read,** the board keeps showing what it read last, and names that category at the bottom.
-
-**If a disk isn't connected:** a project or a category can be a link to a folder on another disk. While that disk isn't connected:
+A project or a category can be a link to a folder on another disk. While that disk isn't connected:
 
 - The board names the link and where it leads.
 - `proj list` and `proj categories` leave out what is on that disk, and say so.
@@ -93,5 +84,3 @@ If rex-proj can't read a project, you can still use all the other projects.
 - A command with a number or title words also stops, if the project you mean could be on that disk. If a project on your own disk matches too, the error says what to type for that project.
 
 If your whole workspace is on that disk, every command asks you to connect it.
-
-</details>

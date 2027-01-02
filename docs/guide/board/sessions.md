@@ -50,13 +50,7 @@ This doesn't save a checkpoint. To save one, type `/proj` in the session.
 
 To link the session to a project you already have, run `proj record NUMBER` in the session.
 
-<details>
-<summary>When it doesn't work</summary>
-
-- **The project couldn't be made:** the question stays, with the reason.
-- **The project was made but the link failed:** the bottom of the board has the command that makes the link.
-
-</details>
+If you just started the session, send it a message first. Claude Code saves a session at its first message, and there's nothing to link before that.
 
 ## A session open in two tabs
 

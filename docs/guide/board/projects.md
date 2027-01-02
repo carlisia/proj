@@ -170,7 +170,6 @@ With two or more categories, they have a line of their own at the top, each with
 - **Projects in no category** are under `in no category`, right after `All`, until you file the last one.
 - **With one category,** its name is in the first line of the board, as in `in personal`.
 - **The board opens** in the category it showed last. That name is in the file `proj/category` in your cache folder (`~/Library/Caches` on macOS), and the commands use it too.
-- **A category named `All`** shows as `All/`.
 
 </details>
 

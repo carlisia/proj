@@ -95,7 +95,6 @@ To say what a worker does or waits for, add `--note 'waits for the database'`. I
 <summary>What a worker's ID can be</summary>
 
 - **Use `/` between its parts,** with the name of the program that starts it first. Ex: `my-launcher/api-tests`.
-- **An ID can have up to 200 bytes.** It can't have control characters, a space at the start or the end, or two spaces in a row.
 - **With `proj worker run`, you don't need to choose an ID.** It makes one, unless you add `--id`, and passes it to the command in `PROJ_WORKER_ID`.
 - **If you run `proj worker run` with an ID that another worker is using,** the new worker replaces the old worker on the board, and a message says so. If the new command doesn't start, the old worker is back on the board.
 - **You can't use `proj worker set --ttl` on a worker that has `--pid`.** Run `proj worker start` with `--ttl` instead. That counts as a new worker, so its time starts from zero.
@@ -122,9 +121,7 @@ Without any of these, `proj worker start` fails. `proj worker run` still runs yo
 <details>
 <summary>How the board keeps track of them</summary>
 
-Each worker has a file in `proj/workers` in your cache folder (`~/Library/Caches` on macOS), which only you can read. The board reads those files every few seconds, so a worker that you killed is off the board a few seconds later.
-
-If the board can't read one of those files, it says so at the bottom. `proj worker list` then lists the other workers, prints the reason, and exits with 1.
+Each worker has a file in `proj/workers` in your cache folder (`~/Library/Caches` on macOS). The board reads those files every few seconds, so a worker that you killed is off the board a few seconds later.
 
 These reports go to the board and not to Rex, so what Rex itself shows for the session's tab stays the same.
 
