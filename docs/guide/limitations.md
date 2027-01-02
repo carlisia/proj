@@ -31,8 +31,7 @@ Terminals other than Rex aren't supported, and what works there can break withou
 You don't get:
 
 - the open sessions, or their state on the cards;
-- alerts, usage limits and the floating board;
-- a check for a session that is already open. If you open a project twice, you get the same conversation in two terminals.
+- alerts, usage limits and the floating board.
 
 What counts is the terminal that the board runs in. With Rex open beside it, a board in another terminal still shows no sessions.
 
