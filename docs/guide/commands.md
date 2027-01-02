@@ -60,7 +60,7 @@ Where a command takes `PROJECT`, you can write any of these:
 | `21 nvim`                | Words from its title                               |
 | `work/26`                | Number 26 in the category `work`                   |
 | `"work/P-026 Gaps skill"` | That project and no other, by its whole name      |
-| A path                   | The project folder at that path, or around it      |
+| A path                   | The project folder at that path, or around it. It has to be [in your workspace](workspace.md#the-project-folder-and-the-session-directory) |
 | Nothing, in `proj open`  | You pick from a list of the projects that aren't archived |
 
 If several match, you pick one. The ones in the category that the board showed last are at the top.
@@ -72,7 +72,7 @@ A script can't pick. There, the command stops and lists the projects that match,
 
 - **If you mistype a category,** the error lists your categories.
 - **`proj archive` looks first at the projects that aren't archived,** and `proj unarchive` at the archived ones. If every match is already where you want it, nothing changes, and `proj` says so. Ex: `work/P-021 nvim is archived already`.
-- **`work/26` is a path** when something is there by that path.
+- **`work/26` is a path** only if that path is there, in your workspace.
 - **Accents** match however your disk spells them.
 
 </details>

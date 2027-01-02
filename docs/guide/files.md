@@ -64,7 +64,7 @@ It runs nothing else on its own. It opens, closes or moves something only if you
 
 ## The checkpoint is written by your agent
 
-When you type `/rex-proj-checkpoint`, the agent in your session writes the checkpoint. It follows the steps in [`SKILL.md`](https://github.com/carlisia/rex-proj/blob/main/skills/rex-proj-checkpoint/SKILL.md), with the permissions you gave it, and writes outside your workspace only when you give it a path there.
+When you type `/rex-proj-checkpoint`, the agent in your session writes the checkpoint. It follows the steps in [`SKILL.md`](https://github.com/carlisia/rex-proj/blob/main/skills/rex-proj-checkpoint/SKILL.md), with the permissions you gave it, and it writes only in your workspace.
 
 `proj` then compares the notes before and after, and names any decision, dead end or instruction of yours that is missing. But it compares only the words. **If a sentence has the same words with a different meaning, you get no warning.**
 
@@ -78,7 +78,7 @@ They are in a block at the top of the project's `README.md`, between two lines o
 | `rank`            | Its place in `Unsorted` and `Backlog`, highest first. Without one, its number counts.      |
 | `finished`        | When you moved it to `Done`. It's emptied when you move the project out of `Done`.                            |
 | `claude_session`  | The session that `proj open` resumes. Without it, that's the last dated line under `## Sessions` in the `README.md`. |
-| `claude_cwd`      | The folder that the session runs in                                                        |
+| `claude_cwd`      | The [session directory](workspace.md#the-project-folder-and-the-session-directory): where the session opens |
 | `claude_previous` | The session before that, for when [the last session can't be resumed](install.md#keep-sessions-for-longer) |
 | `checkpoint`      | The folder whose `README.md` a fresh session reads first. Without it, that's the project's own, if it has text. |
 

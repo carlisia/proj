@@ -143,8 +143,8 @@ When the transcript of a project's session is gone, `proj open` resumes the proj
 Claude Code uses the first of these that has the key:
 
 1. the settings of your organization;
-2. `.claude/settings.local.json` in the main folder of the repository that the session runs in;
-3. `.claude/settings.local.json` in the folder the session runs in;
+2. `.claude/settings.local.json` in the main folder of the repository that the session directory is in;
+3. `.claude/settings.local.json` in the session directory;
 4. `.claude/settings.json` in that folder;
 5. `~/.claude/settings.json`.
 
@@ -169,7 +169,7 @@ This installs the latest release, and if you have the `/rex-proj-checkpoint` ski
 ## Uninstall
 
 1. Quit every board, a hidden one too, and let any `proj update` finish.
-2. If you have the `/rex-proj-checkpoint` skill in a second config directory, uninstall it there first: `CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall`.
+2. If you have the `/rex-proj-checkpoint` skill in a second config folder, uninstall it there first: `CLAUDE_CONFIG_DIR=FOLDER proj skill uninstall`.
 3. Run `proj uninstall`. It lists what it deletes and what it leaves, and asks you first.
 
 **Your projects and your sessions stay as they are.** It deletes the `/rex-proj-checkpoint` skill if rex-proj installed it, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.

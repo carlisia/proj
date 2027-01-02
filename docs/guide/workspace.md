@@ -1,14 +1,30 @@
 ---
 title: Workspace and categories
 weight: 3
-description: How your projects lie on disk, and what to do on a cloud drive or a second Mac.
+description: Where your projects and their sessions are, and what to do on a cloud drive or a second Mac.
 ---
 
 Each project is a folder in your workspace, named `P-<number> <title>`. You can keep anything in it.
 
 Archived projects are in a folder named `x_Archived`. They aren't on the board, but `proj open` still finds them.
 
-**Share a workspace only with people you work with.** A fresh session reads the project's checkpoint and continues from it, whoever wrote it. It starts in the folder that `claude_cwd` names in the project's `README.md`.
+**Share a workspace only with people you work with.** A fresh session reads the project's checkpoint and continues from it, whoever wrote it. It starts in the session directory that the project's `README.md` names.
+
+## The project folder and the session directory
+
+You're working on your website, in a session that you started in the website's repo. You save it to a project. Your notes don't go in the repo: they go in the project's folder, in your workspace. So the project has two places:
+
+|                       | What it is                          | Where it is                              |
+| --------------------- | ----------------------------------- | ---------------------------------------- |
+| **Project folder**    | The project's notes and files       | Always in your workspace                 |
+| **Session directory** | Where the project's session opens   | Anywhere on your computer, often a repo  |
+
+Ex: the project folder is `~/projects/P-001 Website newsletter`, and the session directory is `~/code/website`. When you open the project, its session opens in `~/code/website`.
+
+- **The session directory can be anywhere,** because it's wherever you started the session. If you start the project's first session with `proj open`, it's the project folder.
+- **One repo can be the session directory of many projects.**
+- **If you archive or move a project,** only its project folder moves. Your repo stays where it is.
+- **If you give a command the path of a project outside your workspace,** the command changes nothing and tells you so.
 
 ## Categories
 
@@ -40,11 +56,11 @@ The first command lists your archived projects. The second command moves that pr
 
 ## Move or rename a project's folder
 
-Inside your workspace, go ahead. The project's session still opens, even if it runs in the folder that you moved.
+Inside your workspace, go ahead. The project's session still opens, even if the folder that you moved is its session directory.
 
-**If you move the whole workspace,** set `REXPROJ` to the new folder. After that, a session that ran in its project's own folder can't be resumed, because its old folder isn't there anymore. To start a new session in the new folder, run `proj open PROJECT --fresh`.
+**If you move the whole workspace,** set `REXPROJ` to the new folder. After that, you can't resume a session if its session directory was the project folder, because the old folder isn't there anymore. To start a new session in the new folder, run `proj open PROJECT --fresh`.
 
-If a session ran in a folder outside your workspace, and you deleted that folder, `proj open` tells you and starts nothing. Ex: a git worktree that you deleted after a merge.
+If you deleted a session directory outside your workspace, `proj open` tells you and starts nothing. Ex: a git worktree that you deleted after a merge.
 
 ## A workspace in iCloud or another cloud drive
 

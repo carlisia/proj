@@ -32,6 +32,6 @@ To turn the session you're in into a project, [add the `/rex-proj-checkpoint` sk
 | **Works in**     | Any terminal                                                 | Rex                                                                          |
 
 - **Your projects are plain folders.** rex-proj writes a project's status and its session at the top of the project's `README.md`. It moves a folder only if you move the project to another category, archive it, or unarchive it.
-- **A project has one session.** `proj open` resumes that session. If the project has no session yet, it starts one.
+- **A project has one session.** `proj open` resumes that session, in the [directory where you started it](workspace.md#the-project-folder-and-the-session-directory). If the project has no session yet, it starts one.
 - **A session doesn't need a project.** You can link it to a project later.
 - **Outside Rex** you still have your projects and the board, but without the open sessions, the alerts and the usage limits.
