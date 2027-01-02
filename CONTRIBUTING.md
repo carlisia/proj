@@ -28,7 +28,19 @@ I close a pull request when nobody has answered the review for a couple of weeks
 - Unless you're fixing a typo, leave `README.md`, `CHANGELOG.md` and `docs/guide` as they are, and write what they should say in the description.
 - The `version` check runs right away. The other checks start once I've looked at your change and approved their runs, so they may take a while to show up.
 
-The [README](README.md#contributing) says where to find your way around the code.
+## Find your way around the code
+
+- **[GLOSSARY.md](GLOSSARY.md)** has the one word for each thing, in the code, on the screen and in the documents.
+- **[docs/areas.md](docs/areas.md)** maps the code: which files belong to which area, and where two areas meet.
+- **[docs/rex.md](docs/rex.md)** says how `proj` and `rex` behave together, for a change to anything that calls `rex` and for running either in a test.
+- **[docs/releasing.md](docs/releasing.md)** says what a change leaves for the changelog and the docs, and how a release is cut.
+- **[docs/guide](docs/guide)** has the pages of the docs, and `docs/hugo/build.sh` builds them.
+
+The website is in `site/`, as plain HTML, CSS and JavaScript, and **[DESIGN.md](DESIGN.md)** has its design. To see it on your computer, with [Node.js](https://nodejs.org) installed:
+
+```sh
+npx serve site
+```
 
 ## Found a security problem?
 
