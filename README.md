@@ -11,7 +11,7 @@
 
 </div>
 
-rex-proj is a board for the [Rex](https://www.superlogical.com/rex) terminal. It shows your **projects** and every open **session** side by side, so you can see at a glance which sessions need you. Press `enter` on a session to go straight to its tab.
+rex-proj is a board for the [Rex](https://www.superlogical.com/rex) terminal. It shows your **projects** and every open **session** in one place, so you can see at a glance which sessions need you. Press `enter` on a session to go straight to its tab.
 
 You stop for the day in the middle of something. The next morning, the decisions are somewhere in a very long chat. With rex-proj, you type `/proj` before you stop, and the session writes what you decided, where things stand and what's next to your project's folder. The next morning, you resume that session, or start a fresh session that reads those files first.
 

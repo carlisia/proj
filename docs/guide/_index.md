@@ -4,7 +4,7 @@ weight: 1
 description: What rex-proj is, and where to start.
 ---
 
-rex-proj is a board for the Rex terminal. It shows your **projects** and every open **session** side by side, so you can see at a glance which sessions need you. Press `enter` on a session to go straight to its tab.
+rex-proj is a board for the Rex terminal. It shows your **projects** and every open **session** in one place, so you can see at a glance which sessions need you. Press `enter` on a session to go straight to its tab.
 
 The command you type is `proj`.
 

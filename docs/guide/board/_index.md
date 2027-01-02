@@ -13,7 +13,7 @@ The board has two views, and `p` goes from one to the other:
 - **[Sessions](sessions.md):** every session that is open in Rex, whether it has a project or not. Select one to see its [details](detail.md).
 - **[Projects](projects.md):** your projects, in the columns `Unsorted`, `Backlog`, `Active`, `Waiting` and `Done`. Outside Rex, this is the whole board.
 
-Press `?` at any time to see what every key does. They're also on the [Keys page](keys.md).
+Press `?` to see what every key does, unless you're typing a search or a title. They're also on the [Keys page](keys.md).
 
 ## Read the top line
 

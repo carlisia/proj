@@ -22,7 +22,7 @@ For contributors, I need to know there's someone on the other end, and I expect 
 
 I close a pull request when nobody has answered the review for a couple of weeks. Tell me when you're back, and I'll gladly open it again.
 
-## Before you open it
+## Before you open a PR
 
 - Add a test for what you changed, and run `go test -race ./...` and [`golangci-lint run`](https://golangci-lint.run). The checks run both. Some tests only run on a Mac. If you don't have one, say what you couldn't run.
 - Unless you're fixing a typo, leave `README.md`, `CHANGELOG.md` and `docs/guide` as they are, and write what they should say in the description.

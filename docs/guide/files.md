@@ -96,7 +96,7 @@ You can change them yourself, and add properties of your own. rex-proj changes o
 <details>
 <summary>When a session's transcript is gone</summary>
 
-Claude Code deletes old transcripts, after 30 days unless you [keep them longer](install.md#keep-sessions-for-longer). Without its transcript, a session can't be resumed. So `proj open` starts a fresh session, which reads the checkpoint first, and tells you that it did.
+Claude Code deletes old transcripts, after 30 days unless you [keep them longer](install.md#keep-sessions-for-longer). Without its transcript, a session can't be resumed. So `proj open` resumes the session before that one, if its transcript is still there. If it's gone too, `proj open` starts a fresh session, which reads the checkpoint first. Either way, it tells you what it did.
 
 The ID of the old session is in `claude_previous` until you start another fresh session. If you share the workspace with another computer that still has the transcript, `proj open` on that computer resumes the old session.
 

@@ -9,7 +9,7 @@ description: Start a new conversation, or close a tab, without losing your work.
 - **Resume with `enter`** when you want the whole conversation back.
 - **Start fresh with `R`** when the conversation got too long, or went off in a direction you don't want. The new session starts from what you decided, without the rest of the old conversation.
 
-Claude Code deletes a conversation after 30 days, unless you [keep them longer](../install.md#keep-sessions-for-longer). After that, `enter` starts a fresh session too.
+Claude Code deletes a conversation after 30 days, unless you [keep them longer](../install.md#keep-sessions-for-longer). After that, `enter` starts a fresh session too, unless the project's [previous session](../files.md#the-properties-of-a-project) can still be resumed.
 
 ## Start fresh
 

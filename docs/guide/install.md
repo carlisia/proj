@@ -73,7 +73,7 @@ echo 'export PATH="$HOME/go/bin:$PATH"' \
 
 Your **workspace** is the folder that holds your projects. These commands make `~/projects` and print where it is. To use a folder you already have, change `projects` to where that is in your home folder.
 
-Keep it for projects alone, apart from any git repos: any other folder in it becomes a [category](workspace.md#categories).
+Keep it for projects alone, apart from any git repos: any other folder in it becomes a [category](workspace.md#categories), unless its name starts with a dot or an underscore.
 
 In zsh:
 
@@ -143,11 +143,12 @@ When `proj open` starts a new session because the old session has no transcript 
 Claude Code uses the first of these that has the key:
 
 1. the settings of your organization;
-2. `.claude/settings.local.json` in the folder the session runs in;
-3. `.claude/settings.json` in that folder;
-4. `~/.claude/settings.json`.
+2. `.claude/settings.local.json` in the main folder of the repository that the session runs in;
+3. `.claude/settings.local.json` in the folder the session runs in;
+4. `.claude/settings.json` in that folder;
+5. `~/.claude/settings.json`.
 
-When the setting is in one of the first three, `proj open` names that file instead of the number of days.
+For the settings of your organization, `proj open` names the file but not your number of days.
 
 </details>
 
@@ -175,7 +176,7 @@ This installs the latest release, and if you have the `/proj` skill, it updates 
 
 **Your projects and your sessions stay as they are.** It deletes the `/proj` skill if rex-proj installed it, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.
 
-To see the list without uninstalling anything, run `proj uninstall --dry-run`.
+To see the list without uninstalling anything, run `proj uninstall --dry-run`. To uninstall without being asked, run `proj uninstall --yes`.
 
 Then delete what you added yourself: the lines with `REXPROJ` and `PROJ_NOTIFY` in your shell's startup file, the completion, and what starts the board in Rex's `init.lua`.
 

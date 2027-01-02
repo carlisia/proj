@@ -60,6 +60,6 @@ rex.set("resume.trust.proj", { command = { "proj", "board" }, detect = true })
 
 - **After `q`, in another tab or after Rex restarts,** it still opens where you left it, but the filter and the search on your projects are cleared.
 - **After you start a fresh session in place of an old session,** the board hides instead of closing. Open the board again from the same tab, and the command to go back to the old session is at the bottom.
-- **While a tab closes, or waits for its checkpoint,** the board hides too. When you open it again, it tells you whether the tab closed.
+- **If you open something while a tab closes, or waits for its checkpoint,** the board hides instead of closing. When you open it again, it tells you whether the tab closed.
 
 </details>

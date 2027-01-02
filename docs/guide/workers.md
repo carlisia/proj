@@ -8,7 +8,7 @@ You ask a session to run your tests in a separate tmux window, so that you can w
 
 This happens because the board gets a session's workers from Claude Code, and Claude Code has no record of a script that runs in tmux.
 
-The same goes for any worker that Claude Code didn't start itself, like a script in another terminal or a job on another computer. To show that worker on the board, report it with `proj worker`. The session it works for then says `* working` until the worker ends, unless the session needs you.
+The same goes for any worker that Claude Code didn't start itself, like a script in another terminal or a job on another computer. To show that worker on the board, report it with `proj worker`. The session it works for then says `* working` while that worker is working, unless the session needs you.
 
 For a subagent or a background shell that Claude Code starts, you don't need any of this. The board already shows those workers.
 
@@ -96,7 +96,7 @@ To say what a worker does or waits for, add `--note 'waits for the database'`. I
 
 - **Use `/` between its parts,** with the name of the program that starts it first. Ex: `my-launcher/api-tests`.
 - **With `proj worker run`, you don't need to choose an ID.** It makes one, unless you add `--id`, and passes it to the command in `PROJ_WORKER_ID`.
-- **If you run `proj worker run` with an ID that another worker is using,** the new worker replaces the old worker on the board, and a message says so. If the new command doesn't start, the old worker is back on the board.
+- **If you run `proj worker run` with an ID that another worker is using,** the new worker replaces the old worker on the board. You get a message about it only if the old worker was reported with `--pid` or `proj worker run`. If the new command doesn't start, the old worker is back on the board.
 - **You can't use `proj worker set --ttl` on a worker that has `--pid`.** Run `proj worker start` with `--ttl` instead. That counts as a new worker, so its time starts from zero.
 
 </details>

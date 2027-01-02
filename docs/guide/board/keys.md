@@ -48,6 +48,17 @@ On the board, `?` shows these too.
 
 `H`, `L`, `J` and `K` save at once, in the project's `README.md`.
 
+## While the board asks you something
+
+| Key                | What it does                                                               |
+| ------------------ | -------------------------------------------------------------------------- |
+| `enter`            | Says yes                                                                   |
+| `esc`              | Leaves everything as it is                                                 |
+| `s`                | Before closing a tab, [saves a checkpoint](fresh-and-close.md#save-a-checkpoint-first) first |
+| `P`                | Before closing a tab, makes a project first                                |
+| `tab`              | For a new project, goes to the next category                               |
+| `ctrl+u`           | For a new project, clears the title                                        |
+
 ## While you search
 
 | Key           | What it does                                          |
