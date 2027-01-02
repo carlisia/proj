@@ -10,23 +10,34 @@ These all work in zsh, bash and fish. The results are from made-up projects.
 
 ## Get a morning report
 
-What's next, in everything you're working on?
+What's next, in everything you're working on in your categories `work` and `research`?
 
 ```text
+# Passkey recovery
+1. Ask for a second passkey at the third sign-in
+
+# API versioning policy
+1. Pick a date to retire v1
+
 # Postgres as a queue
 1. Find out if the queue shares the orders database
 2. Add the answer to queue-comparison.md
-
-# Passkey recovery
-1. Ask for a second passkey at the third sign-in
 ```
 
 ```sh
-proj list --active --paths | tr '\n' '\0' \
+printf '%s\n' work research \
+  | xargs -n1 proj list --active --paths --category \
+  | tr '\n' '\0' \
   | xargs -0 -I% find % -maxdepth 2 -name README.md \
     -exec awk '/^# / {title = $0}
       /^## / {on = /Do Next/; if (on) print "\n" title; next}
       on && NF' {} +
+```
+
+For all your categories, put this in place of the first two lines:
+
+```sh
+proj list --active --paths \
 ```
 
 ## Find out if you already tried something
