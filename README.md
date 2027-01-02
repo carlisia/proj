@@ -13,12 +13,7 @@
 
 rex-proj is a board for the [Rex](https://www.superlogical.com/rex) terminal. It shows your **projects** and every open Claude Code **session** in one place, so you can see at a glance which sessions need you. Press `enter` on a session to go straight to its tab.
 
-<a href="https://rex-proj.grokkingtech.io/">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="site/images/projects-medium-light.png">
-    <img src="site/images/projects-medium.png" alt="The projects on the board, in the columns Backlog, Active, Waiting and Done. The selected card, Postgres as a queue, asks a question, and its button says: enter Answer. The other three cards show the goal of their session and its next step.">
-  </picture>
-</a>
+<img src="site/images/board.gif" alt="The board in a Rex window, with its projects in columns. One project asks a question. The enter key opens its session, which shows that question. Back on the board, the right arrow key selects a project in the next column, p switches to the list of sessions, and n goes through the sessions that need you.">
 
 You stop for the day in the middle of something. The next morning, the decisions are somewhere in a very long chat. With rex-proj, you type `/proj` before you stop, and the session saves three things in your project's folder: what you decided, where things stand and what to do next. When you're back, you resume that session, or start a fresh session that reads those files first.
 
