@@ -82,10 +82,10 @@ func skillSetupCmd() *cobra.Command {
 		Use:   "setup",
 		Short: "Install the /rex-proj-checkpoint skill into Claude Code",
 		Long: "Install the /rex-proj-checkpoint skill into Claude Code, for all your sessions.\n\n" +
-			"The skill goes into skills/rex-proj-checkpoint in the directory that\n" +
+			"The skill goes into skills/rex-proj-checkpoint in the folder that\n" +
 			"CLAUDE_CONFIG_DIR names, or in ~/.claude when the variable is not set. If you\n" +
-			"use more than one config directory, run setup once for each, with the variable\n" +
-			"set to that directory. Running setup again is safe, and updates a skill that\n" +
+			"use more than one config folder, run setup once for each, with the variable\n" +
+			"set to that folder. Running setup again is safe, and updates a skill that\n" +
 			"another rex-proj installed. If you may have changed that one, its text is kept\n" +
 			"beside it.\n\n" +
 			"If a skill of that name is there and rex-proj did not install it, it is left\n" +

@@ -411,21 +411,16 @@ func TestFreshNamesNoWayBackWithoutOne(t *testing.T) {
 func TestTheWayBackNamesTheProject(t *testing.T) {
 	w := newWorld(t) // with P-001 x in no category
 	root := w.filed("work", "personal/P-032 shed", "work/P-032 api", "work/P-033 one", "work/P-033 two", "work/P-001 y")
-	outside := filepath.Join(t.TempDir(), "P-009 elsewhere")
 	readme := "---\nclaude_session: " + old + "\nclaude_cwd: " + w.cwd + "\n---\n# X\n"
 	for folder, want := range map[string]string{
 		filepath.Join(root, "personal", "P-032 shed"): "personal/P-032",
 		filepath.Join(root, "work", "P-032 api"):      "work/P-032",
 		filepath.Join(root, "work", "P-033 one"):      "work/P-033 one",
 		w.p.Dir:                                       "P-001 x",
-		outside:                                       outside,
 	} {
 		w.write(filepath.Join(folder, "README.md"), readme)
 		w.write(filepath.Join(folder, "c-1", "README.md"), "# C\n")
 		for _, from := range []string{folder, filepath.Join(folder, "c-1")} {
-			if folder == outside && from != folder {
-				continue // a folder in one that is no project of the workspace is not of a project
-			}
 			w.write(filepath.Join(folder, "README.md"), readme)
 			var out strings.Builder
 			if err := open(&out, sessions.OpenSessions, w.load(from), true); err != nil {

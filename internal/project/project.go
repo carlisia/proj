@@ -115,7 +115,7 @@ type Project struct {
 func Root() (string, error) {
 	workspace := os.Getenv("REXPROJ")
 	if workspace == "" {
-		return "", errors.New(`REXPROJ is not set; it must name the directory that holds all your projects, as in: export REXPROJ="$HOME/path/to/workspace"`)
+		return "", errors.New(`REXPROJ is not set; it must name the folder that holds all your projects, as in: export REXPROJ="$HOME/path/to/workspace"`)
 	}
 	root, err := filepath.Abs(workspace)
 	if err != nil {
@@ -126,7 +126,7 @@ func Root() (string, error) {
 	} else if err != nil {
 		return "", err
 	} else if !info.IsDir() {
-		return "", fmt.Errorf("REXPROJ names %s, which is not a directory", workspace)
+		return "", fmt.Errorf("REXPROJ names %s, which is not a folder", workspace)
 	}
 	return root, nil
 }
@@ -806,7 +806,7 @@ func Record(root, dir, session, cwd string, resumable func(session string) bool)
 	if info, err := os.Stat(dir); err != nil {
 		return "", err
 	} else if !info.IsDir() {
-		return "", fmt.Errorf("%s is not a directory", dir)
+		return "", fmt.Errorf("%s is not a folder", dir)
 	}
 
 	home, checkpoint, err := owner(root, dir)
@@ -1010,7 +1010,7 @@ func spelled(parent, path string) string {
 func Containing(p Project) (Project, error) {
 	root, err := Root()
 	if err != nil {
-		return p, nil // a path needs no workspace
+		return p, err
 	}
 	home, _, err := owner(root, p.Dir)
 	if err != nil {
@@ -1020,6 +1020,25 @@ func Containing(p Project) (Project, error) {
 		return Load(home)
 	}
 	return p, nil
+}
+
+// Inside returns an error for a path that is not in the workspace. What a link in the workspace leads
+// to is in it, also by its own path: a category or a project can be a link to another disk.
+func Inside(root, path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	linked, _ := folders(root) // one that cannot be read has no path that leads into it
+	places := append(homes(root), linked...)
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if slices.ContainsFunc(places, func(f folder) bool { return Same(dir, f.dir) }) {
+			return nil
+		}
+		if dir == filepath.Dir(dir) {
+			return fmt.Errorf("%s is not in your workspace, %s, and proj works only on projects in there", path, root)
+		}
+	}
 }
 
 // Same reports whether two paths lead to one directory, whatever links or letter case they

@@ -35,7 +35,7 @@ Read this before you install it. Here "you" are the person who runs the skill; i
 
 **What it reads:** this conversation, the folders of your projects, the files that the work is about, their Git history, and Claude Code's transcripts, which are in `projects` under `~/.claude` or the folder that `CLAUDE_CONFIG_DIR` names. `proj record` looks up there where this session was started, and the one that it replaces on the project. It searches and opens those of other sessions only when you paste a status from one.
 
-**Where it writes:** in the folder of the project, under the folder that `REXPROJ` names, which has to be there. Nowhere else, unless you give a path as PROJECT: then it writes there. It writes text files, with Claude Code's own file tools. `proj record` writes the project's `README.md`, which is outside the folder that `REXPROJ` names when that file is a link to a note elsewhere. It writes through such a link only to a file whose name ends in `.md`, and refuses any other. `proj checkpoint begin` and `proj record` keep one copy of the checkpoint's files for each project, in `Library/Caches/proj` under your home folder.
+**Where it writes:** in the folder of the project, under the folder that `REXPROJ` names, which has to be there, and nowhere else. It writes text files, with Claude Code's own file tools. `proj record` writes the project's `README.md`, which is outside the folder that `REXPROJ` names when that file is a link to a note elsewhere. It writes through such a link only to a file whose name ends in `.md`, and refuses any other. `proj checkpoint begin` and `proj record` keep one copy of the checkpoint's files for each project, in `Library/Caches/proj` under your home folder.
 
 **What it never does:** it makes no network request, installs nothing, deletes no file, runs no script that it writes, and never writes the value of a credential. It does rewrite an earlier checkpoint of the same work. It takes no entry out of `01-decisions-and-dead-ends.md` and none of your standing instructions out of the checkpoint: one that no longer holds moves, as step 4 says. It changes nothing that `log.md` has already. The two Rex commands talk to the Rex server that your terminal belongs to, and can start a local Rex server when none runs. What Claude reads becomes part of the conversation, as in any session.
 
@@ -74,7 +74,7 @@ Done when `proj list` exits 0. It lists all my projects. When there are none yet
 Each category has numbers of its own, so `personal/P-026` and `work/P-026` are two projects.
 
 - **PROJECT is a number or title words:** `proj list "<number or word>"` finds it, in a category as `proj list "side projects/26"`. While several match, add the next word as an argument of its own; a whole name, such as `work/P-026 Gaps skill`, is one argument. It looks in every category. When one project is left, take it when its title and notes fit this work. When several are left, also in different categories, ask me. When no project has the number, stop and tell me.
-- **PROJECT is a path:** that folder. When it is missing, make it with `mkdir -p "<path>"`.
+- **PROJECT is a path:** that folder, when it is in the folder that `REXPROJ` names. When it is missing there, make it with `mkdir -p "<path>"`. When it is anywhere else, such as in a Git repository, write nothing there: a project lies in my workspace, and remembers by itself the directory that this session was started in. Say so, and ask me whether to make a project for this work.
 - **PROJECT is a category alone:** the project in it that covers this work, from `proj list "<category>/"`, or else a new one there. The category is settled: look in no other, and do not ask.
 - **No PROJECT, but one covers this work:** that project, from the list of step 1.
 - **None does:** run `proj new "<short title>"` and use the folder it prints. The command claims the number under a lock, because several sessions can checkpoint at once. Where `proj categories` lists any, run `proj new --category "<name>" "<short title>"`, and ask me which one unless I said it or the work leaves no doubt: without `--category` the command stops, since a session has no terminal to answer in. Make a category only when I ask for one, with `mkdir "<folder that REXPROJ names>/<name>"`.
@@ -98,7 +98,7 @@ Before you change a file there, run `proj checkpoint begin "<folder that holds t
 - **It names entries that the last `proj record` named and that are still not back:** put each one back in step 4, as it says. It names them this once.
 - **It says that `README.md` gave no entry:** no standing instruction there is a list item under `## Standing Instructions`, so none is watched. Write them as step 4 says, and lose none.
 - **`proj` answers that it does not know the command:** it is an older one. Go on without the copy, and say in your reply that nothing was compared.
-- **It fails in any other way:** stop, and tell me what it printed. Rewrite nothing.
+- **It fails in any other way,** also when it says that the folder is not in my workspace: stop, and tell me what it printed. Rewrite nothing.
 
 Name this session's terminal tab after the project's folder:
 

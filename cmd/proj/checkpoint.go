@@ -47,6 +47,9 @@ func checkpointBeginCmd() *cobra.Command {
 			return nil, cobra.ShellCompDirectiveFilterDirs
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := inside(args[0]); err != nil {
+				return err
+			}
 			session := os.Getenv("CLAUDE_CODE_SESSION_ID")
 			brief, err := project.Begin(folder(args[0]), session)
 			if err != nil {

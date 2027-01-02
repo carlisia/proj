@@ -415,7 +415,7 @@ func wayBack(root string, p project.Project) string {
 }
 
 // argument returns what names a project to a command: its number, with its category, where no
-// other project has that, or else its full name. A folder outside the workspace goes by its path, and
+// other project has that, or else its full name. A folder that is no project of the workspace goes by its path, and
 // so does a project without a title whose number can mean another one.
 func argument(root string, p project.Project) string {
 	number, _, _ := strings.Cut(p.Name, " ")
@@ -443,11 +443,11 @@ const startup = 15 * time.Second
 func launch(out io.Writer, p project.Project, cwd, note, session string, command []string, before func() error) error {
 	if info, err := os.Stat(cwd); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return lostError{p, errors.New("its session ran in a folder that is gone"), " (" + cwd + ")"}
+			return lostError{p, errors.New("its session directory is gone"), " (" + cwd + ")"}
 		}
-		return lostError{p, errors.New("the session's directory is not usable"), ": " + err.Error()}
+		return lostError{p, errors.New("the session directory is not usable"), ": " + err.Error()}
 	} else if !info.IsDir() {
-		return fmt.Errorf("the session's directory is not a directory: %s", cwd)
+		return fmt.Errorf("the session directory is no directory: %s", cwd)
 	}
 	if rex.Available() {
 		claims, err := claim(claimNames(p, session))

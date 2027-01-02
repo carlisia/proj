@@ -21,20 +21,20 @@ import (
 )
 
 // isPath reports whether an argument is a path. One such as "work/26", which names a project by
-// its category, is none, unless something is there by that path.
+// its category, is none, unless something in the workspace is there by that path.
 func isPath(arg string) bool {
 	if arg == "." || arg == ".." || !strings.ContainsRune(arg, filepath.Separator) {
 		return arg == "." || arg == ".."
-	}
-	if _, err := os.Lstat(arg); err == nil {
-		return true
 	}
 	root, err := project.Root()
 	if err != nil {
 		return true
 	}
-	_, named := categoryOf(root, arg)
-	return !named
+	if _, named := categoryOf(root, arg); !named {
+		return true
+	}
+	_, err = os.Lstat(arg)
+	return err == nil && project.Inside(root, arg) == nil
 }
 
 // completeProject offers the names of projects, without the archived ones, or after the first
@@ -97,11 +97,14 @@ func completeAmong(wanted func(project.Project) bool, args []string, typed strin
 	return offers, cobra.ShellCompDirectiveNoFileComp | cobra.ShellCompDirectiveKeepOrder
 }
 
-// there returns an error for a path that leads nowhere. One such as "wrok/26" can be meant for a
-// category, so the error then names the ones there are.
+// there returns an error for a path that leads nowhere, or out of the workspace. One such as "wrok/26"
+// can be meant for a category, so the error then names the ones there are.
 func there(path string) error {
 	_, err := os.Stat(path)
-	if _, link := os.Lstat(path); err != nil && link == nil {
+	if err == nil {
+		return inside(path)
+	}
+	if _, link := os.Lstat(path); link == nil {
 		// A link is there whatever it leads to, and Load says where one leads that cannot
 		// be followed.
 		if _, away := project.Load(path); away != nil {
@@ -121,6 +124,15 @@ func there(path string) error {
 		return fmt.Errorf("there is no file or folder %q, and %w", path, noCategory(root))
 	}
 	return fmt.Errorf("there is no file or folder %q, and no category %q; there is %s", path, first, strings.Join(named(categories), ", "))
+}
+
+// inside returns an error for a path that is not in the workspace.
+func inside(path string) error {
+	root, err := project.Root()
+	if err != nil {
+		return err
+	}
+	return project.Inside(root, path)
 }
 
 // named returns the categories that have a name: all but the empty one, of the projects in none.

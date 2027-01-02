@@ -43,7 +43,7 @@ func TestRootIsTheFolderThatREXPROJNames(t *testing.T) {
 		filepath.Join(above, "typo"):    "is not there: " + filepath.Join(above, "typo") + "; make it, or name another",
 		filepath.Join(above, "lost"):    "a link to a folder that is not there: " + filepath.Join(above, "away"),
 		filepath.Join(above, "lost/"):   "a link to a folder that is not there",
-		file:                            "not a directory",
+		file:                            "not a folder",
 		filepath.Join(file, "projects"): "not a directory",
 	} {
 		t.Setenv("REXPROJ", named)

@@ -36,7 +36,7 @@ func TestHelpSaysWhatTheCodeDoes(t *testing.T) {
 		command string
 		says    []string
 	}{
-		{"", []string{"REXPROJ            Directory that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", short(skill.dir), short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
+		{"", []string{"REXPROJ            Folder that holds your projects (required for the\n", "CLAUDE_CONFIG_DIR", short(skill.dir), short(kept.dir), "\n  list ", "\n  update ", "\n  uninstall "}},
 		{"open", []string{"is gone,\nthe session before it is resumed", "A numbered project that has neither starts\nfresh"}},
 		{"list", []string{"--no-archived ", "--archived ", "--status ", "--paths ", "-0, --null ", "--category work,research"}},
 		{"move", []string{"One in no category is not moved", "--all "}},

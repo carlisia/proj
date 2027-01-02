@@ -80,6 +80,14 @@ _Avoid_: vault, root (the code has that for its path)
 A numbered folder of work whose notes carry its status.
 _Avoid_: card
 
+**Project folder**:
+The folder of one project, with its notes and its files. It is always in the workspace.
+_Avoid_: project directory
+
+**Session directory**:
+The directory where the session of a project opens, which is the one it was started in. It can be anywhere, and is often a git repo. It is the one thing that is called a directory: everything else is a folder.
+_Avoid_: session folder, working directory, repo (it need not be one)
+
 **Category**:
 A folder, named by the user, that projects are filed under. It has project numbers of its own, so a project's full name has both, as in `personal/P-026`. A project that lies beside the categories is in no category. A folder whose name starts with a dot or an underscore is no category, and what lies in it is not looked for.
 _Avoid_: group (the list has those), tag, area

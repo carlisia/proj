@@ -124,10 +124,10 @@ Optional:
   - Git, to clear "commit ready" on the board once you commit
 
 Environment:
-  REXPROJ            Directory that holds your projects (required for the
+  REXPROJ            Folder that holds your projects (required for the
                      board and for every command on projects)
   PROJ_NOTIFY        Command the board runs when a session needs you
-  CLAUDE_CONFIG_DIR  Claude Code's own directory, if it is not ~/.claude
+  CLAUDE_CONFIG_DIR  Claude Code's own folder, if it is not ~/.claude
 
 Files:
   $REXPROJ/                         Folders named "P-<number> <title>"

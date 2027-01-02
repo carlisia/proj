@@ -435,10 +435,15 @@ func TestListWithoutAMatchSaysHowToGoOn(t *testing.T) {
 			t.Errorf("%q: %v, %q, %q; want an error with %q", arg, err, out, notes, want)
 		}
 	}
-	// As for "proj open", what is there by a path is a path, also with the name of a category.
+	// As for "proj open", what is there by a path is a path, also with the name of a category, but for
+	// one outside of the workspace.
 	if err := os.Mkdir("research", 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if out, notes, err := projList(t, "research/"); err != nil || !strings.Contains(out, "research/P-") {
+		t.Errorf("the name of a category, which is a folder outside of the workspace too: %v, %q, %q", err, out, notes)
+	}
+	t.Chdir(os.Getenv("REXPROJ"))
 	if out, notes, err := projList(t, "research/"); err == nil || out != "" || !strings.Contains(notes, `"research/" is a folder here`) {
 		t.Errorf("a folder with the name of a category: %v, %q, %q", err, out, notes)
 	}

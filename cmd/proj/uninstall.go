@@ -147,7 +147,7 @@ func uninstall(in io.Reader, out io.Writer, dryRun, yes bool) error {
 		"    $(brew --prefix)/share/zsh/site-functions/_proj\n"+
 		"    $(brew --prefix)/etc/bash_completion.d/proj\n"+
 		"  in Rex's init.lua: what starts the board\n"+
-		"  the /rex-proj-checkpoint skill in another config directory of Claude Code: its folder skills/rex-proj-checkpoint\n", filepath.Dir(program.file))
+		"  the /rex-proj-checkpoint skill in another config folder of Claude Code: its folder skills/rex-proj-checkpoint\n", filepath.Dir(program.file))
 	return nil
 }
 
@@ -198,7 +198,7 @@ func listParts(out io.Writer, program program, skill installedSkill, kept keptFi
 		stays = append(stays, other+", another command of that name")
 	}
 	stays = append(stays, "your projects and their notes, and your Claude Code sessions",
-		"the /rex-proj-checkpoint skill in any other config directory of Claude Code; to uninstall one now:\n    CLAUDE_CONFIG_DIR=DIRECTORY proj skill uninstall")
+		"the /rex-proj-checkpoint skill in any other config folder of Claude Code; to uninstall one now:\n    CLAUDE_CONFIG_DIR=FOLDER proj skill uninstall")
 	if len(goes) > 0 {
 		fmt.Fprintf(out, "This goes:\n  %s\n\n", strings.Join(goes, "\n  "))
 	}

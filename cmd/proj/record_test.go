@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestRecordNumberKeepsTheCheckpoint(t *testing.T) {
@@ -62,8 +64,11 @@ func TestRecordSaysWhatChanged(t *testing.T) {
 		t.Errorf("shared: out = %q, %v", out, err)
 	}
 	repo := t.TempDir()
-	if out, err = w.record(other, repo); err != nil || !strings.Contains(out, "\nthis is not a project in "+root) {
+	if out, err = w.record(other, repo); err == nil || !strings.Contains(err.Error(), "is not in your workspace, "+root) {
 		t.Errorf("elsewhere: out = %q, %v", out, err)
+	}
+	if left, err := os.ReadDir(repo); err != nil || len(left) > 0 {
+		t.Errorf("elsewhere: %v, %v, want nothing written", left, err)
 	}
 }
 
@@ -250,5 +255,44 @@ func TestRecordEndsTheWayToTheStartingTab(t *testing.T) {
 		if tabs := w.tabs(); len(tabs) != 2 || !strings.HasSuffix(tabs[1], other) {
 			t.Errorf("by its %s: tabs = %q", name, tabs)
 		}
+	}
+}
+
+// Every command on a project leaves one that is not in the workspace as it is, and says why.
+func TestNoCommandTakesAProjectFromElsewhere(t *testing.T) {
+	for name, args := range map[string][]string{
+		"list":             {"--paths"},
+		"open":             {"--fresh"},
+		"archive":          nil,
+		"unarchive":        nil,
+		"move":             {"work"},
+		"record":           {"--session", old},
+		"record none":      {"--session", "none"},
+		"checkpoint begin": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.filed("work", "work/P-002 y")
+			away := t.TempDir()
+			dir := filepath.Join(away, "P-003 elsewhere")
+			if name == "unarchive" {
+				dir = filepath.Join(away, "x_Archived", "P-003 elsewhere")
+			}
+			const text = "---\nstatus: waiting\n---\n# X\n"
+			w.write(filepath.Join(dir, "README.md"), text)
+			cmd := map[string]func() *cobra.Command{
+				"list": listCmd, "open": openCmd, "archive": archiveCmd, "unarchive": unarchiveCmd, "move": moveCmd,
+				"record": recordCmd, "record none": recordCmd, "checkpoint begin": checkpointBeginCmd,
+			}[name]()
+			cmd.SetArgs(append([]string{dir}, args...))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "is not in your workspace") {
+				t.Errorf("err = %v, want one that says it is not in the workspace", err)
+			}
+			if got, err := os.ReadFile(filepath.Join(dir, "README.md")); err != nil || string(got) != text {
+				t.Errorf("README.md = %q, %v, want it as it was", got, err)
+			}
+		})
 	}
 }

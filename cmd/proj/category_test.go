@@ -181,15 +181,17 @@ func TestOpenAloneListsTheWholeWorkspace(t *testing.T) {
 	}
 }
 
-// A path that is there is a path, though a category has the name of its first folder.
+// A path that is there is a path, though a category has the name of its first folder. One outside of
+// the workspace, such as in a git repo, can be no project, so there it means the category.
 func TestAPathThatIsThereIsNoCategory(t *testing.T) {
 	w := newWorld(t)
-	w.filed("work", "work/P-003 api")
-	here := t.TempDir()
-	t.Chdir(here)
-	w.write(filepath.Join(here, "work", "3", "README.md"), "# X\n")
-	if p, err := choose(strings.NewReader(""), io.Discard, []string{"work/3"}); err != nil || p.Name != "3" {
-		t.Errorf("it is %q, %v", p.Name, err)
+	root := w.filed("work", "work/P-003 api")
+	for here, want := range map[string]string{root: "3", t.TempDir(): "P-003 api"} {
+		t.Chdir(here)
+		w.write(filepath.Join(here, "work", "3", "README.md"), "# X\n")
+		if p, err := choose(strings.NewReader(""), io.Discard, []string{"work/3"}); err != nil || p.Name != want {
+			t.Errorf("in %s it is %q, %v; want %q", here, p.Name, err, want)
+		}
 	}
 }
 

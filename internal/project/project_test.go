@@ -427,3 +427,46 @@ func TestCurrentLeavesOutArchived(t *testing.T) {
 
 // never says that no session can be resumed.
 func never(string) bool { return false }
+
+// A command on a project takes a path into the workspace alone. What a link there leads to is in it,
+// also by its own path, and the workspace can be typed through a link.
+func TestInside(t *testing.T) {
+	root, away := t.TempDir(), t.TempDir()
+	for _, dir := range []string{
+		filepath.Join(root, "work", "P-001 a", "checkpoint"), filepath.Join(root, archivedDir, "P-002 b"),
+		filepath.Join(away, "disk", "P-003 c"), filepath.Join(away, "P-004 d", "sub"), filepath.Join(away, "P-005 e"),
+		filepath.Join(away, "repo", "notes"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for from, to := range map[string]string{
+		filepath.Join(root, "linked"):          filepath.Join(away, "disk"),
+		filepath.Join(root, "work", "P-004 d"): filepath.Join(away, "P-004 d"),
+		filepath.Join(away, "workspace"):       root,
+	} {
+		if err := os.Symlink(to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, in := range map[string]bool{
+		root:                                   true,
+		filepath.Join(root, "work", "P-001 a"): true,
+		filepath.Join(root, "work", "P-001 a", "checkpoint"): true,
+		filepath.Join(root, "work", "P-001 a", "not-there"):  true,
+		filepath.Join(root, archivedDir, "P-002 b"):          true,
+		filepath.Join(root, "linked", "P-003 c"):             true,
+		filepath.Join(away, "disk", "P-003 c"):               true,
+		filepath.Join(away, "P-004 d", "sub"):                true,
+		filepath.Join(away, "workspace", "work", "P-001 a"):  true,
+		filepath.Join(away, "P-005 e"):                       false,
+		filepath.Join(away, "repo", "notes"):                 false,
+		filepath.Join(root, "..", "P-006 f"):                 false,
+		away:                                                 false,
+	} {
+		if err := Inside(root, path); (err == nil) != in {
+			t.Errorf("Inside(%s) = %v, want in the workspace: %t", path, err, in)
+		}
+	}
+}

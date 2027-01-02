@@ -155,7 +155,7 @@ func TestUninstallRemovesWhatProjPutThereAndNothingElse(t *testing.T) {
 	}
 	for _, says := range []string{
 		w.skillDir + ", the /rex-proj-checkpoint skill\n", w.cache + ", where rex-proj keeps", w.program + ", the program, v0.3.0\n", "your projects",
-		"removed: " + w.program, "startup file", "\n    set -eU REXPROJ PROJ_NOTIFY\n", filepath.Dir(w.program) + " in PATH", "fish_user_paths", "completion", "init.lua", "another config directory",
+		"removed: " + w.program, "startup file", "\n    set -eU REXPROJ PROJ_NOTIFY\n", filepath.Dir(w.program) + " in PATH", "fish_user_paths", "completion", "init.lua", "another config folder",
 	} {
 		if !strings.Contains(out, says) {
 			t.Errorf("it does not say %q:\n%s", says, out)
