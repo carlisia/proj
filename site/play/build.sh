@@ -15,7 +15,7 @@ dir=${TMPDIR:-/tmp}
 tmp=$(mktemp -d "${dir%/}/tmp.XXXXXXXX")
 trap 'command -v trash >/dev/null && trash "$tmp" || echo "left behind: $tmp" >&2' EXIT
 sed 's/syscall\.Flock(/flock(/; s/syscall\.LOCK_/lock/g' internal/lock/lock.go >"$tmp/lock.go"
-printf 'package lock\n\nconst lockEX, lockNB = 1, 2\n\nfunc flock(int, int) error { return nil }\n' >"$tmp/flock.go"
+printf 'package lock\n\nconst lockEX, lockNB, lockUN = 1, 2, 4\n\nfunc flock(int, int) error { return nil }\n' >"$tmp/flock.go"
 for file in amp/amp codex/codex claude/limits; do
 	sed -E 's/SysProcAttr\{Set[a-z]+: true\}/SysProcAttr{}/' "internal/integrations/agents/$file.go" >"$tmp/$(basename "$file").go"
 done
