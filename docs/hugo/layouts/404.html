@@ -1,0 +1,25 @@
+{{/* The page for an address that is missing, on the docs and on the main page: Netlify gets it as 404.html of the whole site. */}}
+{{ define "main" }}
+  <div class="hx:mx-auto hx:flex hextra-max-page-width">
+    {{ partial "sidebar.html" (dict "context" .) }}
+    <article class="hx:w-full hx:break-words hx:flex hx:min-h-[calc(100vh-var(--hextra-navbar-height))] hx:min-w-0 hx:justify-center hx:pb-8">
+      <main id="content" class="missing hx:w-full hx:min-w-0 hextra-max-content-width hx:px-6 hx:pt-4 hx:md:px-12">
+        <h1>404</h1>
+        <div class="terminal">
+          <div class="terminal-command">git checkout <span class="missing-page">this-page</span></div>
+          <div>error: pathspec '<span class="missing-page">this-page</span>' did not match any file(s) known to git</div>
+        </div>
+        <p>This page doesn't exist. Somebody didn't commit it. And by somebody, I mean me.</p>
+        <a href="/">Return to Homepage</a>
+      </main>
+    </article>
+  </div>
+  <script>
+  // The address that the visitor tried takes the place of "this-page".
+  {
+    let path = location.pathname.replace(/^\/+|\/+$/g, '');
+    try { path = decodeURIComponent(path); } catch {}
+    if (path && !/(^|\/)404(\.html)?$/.test(path)) document.querySelectorAll('.missing-page').forEach((name) => { name.textContent = path; });
+  }
+  </script>
+{{ end }}

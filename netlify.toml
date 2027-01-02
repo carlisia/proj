@@ -1,6 +1,7 @@
 # Netlify builds the branch "site", which .github/workflows/site.yml moves and where it puts the
 # board of the code. All but site/play, the source of that board, is published.
+# A missing address shows the 404 page of the docs, which Netlify takes from the top folder.
 # The board is there unpacked as well: the page takes that one where Netlify packs it with brotli.
 [build]
-  command = "mkdir -p dist/site && tar -C site --exclude=./play -cf - . | tar -C dist/site -xf - && gunzip -kf dist/site/board/board.wasm.gz"
+  command = "mkdir -p dist/site && tar -C site --exclude=./play -cf - . | tar -C dist/site -xf - && gunzip -kf dist/site/board/board.wasm.gz && cp dist/site/docs/404.html dist/site/404.html"
   publish = "dist/site"
