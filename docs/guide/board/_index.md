@@ -21,18 +21,35 @@ Press `?` to see what every key does, unless you're typing a search or a title. 
 SESSIONS 25   ! 5   * 8   + 5   o 7   |   PROJECTS 31   ! 3   * 4   + 2   o 3
 ```
 
-Ex: you have 25 open sessions, and 5 of them need you. After each view's name comes how many it has, and how many are in each state:
-
-| Mark | Meaning   |
-| ---- | --------- |
-| `!`  | Needs you |
-| `*`  | Working   |
-| `+`  | Unread    |
-| `o`  | Idle      |
+Ex: you have 25 open sessions, and 5 of them need you. After each view's name comes how many it has, and how many are in each [state](#what-a-session-is-doing).
 
 Click a name to go to that view. Click a count to go to those sessions or projects.
 
 At the right are your [usage limits](../usage-limits.md). With [categories](../workspace.md#categories), they have a line of their own under this one.
+
+## What a session is doing
+
+Both views use the same marks and colors:
+
+| State            | Color  | What it means                                                     |
+| ---------------- | ------ | ----------------------------------------------------------------- |
+| `! asks`         | Yellow | The session waits for your answer, your approval or a sign-in.    |
+| `$ commit ready` | Yellow | Its last message has a `git commit` that isn't made yet.          |
+| `x failed`       | Red    | The agent reported an error.                                      |
+| `* working`      | Blue   | The session is in a turn, or its workers are.                     |
+| `+ unread`       | Green  | Its turn ended, and you haven't seen the answer yet.              |
+| `o idle`         | Gray   | You've seen its last answer, or you haven't sent it anything yet. |
+| `? no report`    | Gray   | Rex has no state for it yet.                                      |
+
+The first three need you, and the top line counts them together under `!`.
+
+<details>
+<summary>How the board finds a question or a commit</summary>
+
+- **A question:** one of the last lines of the message ends in a question mark, or has English words that ask for an answer, such as `Tell me which one you want.` In any other language, only the question mark counts.
+- **A commit:** the message has a code block with `git commit` in it. If the message also asks you something, the board says `commit ready` first, and `asks` once the commit is made or cleared.
+
+</details>
 
 ## Read the bottom lines
 

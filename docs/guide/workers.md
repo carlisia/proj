@@ -78,28 +78,7 @@ When a worker is `blocked`, its session isn't under `NEEDS YOU`. You answer that
 
 To say what a worker does or waits for, add `--note 'waits for the database'`. If you report a new state without `--note`, the previous note is deleted.
 
-## All the commands
-
-| Command               | What it does                                                          |
-| --------------------- | --------------------------------------------------------------------- |
-| `proj worker run`     | Runs a command as a worker                                            |
-| `proj worker start ID` | Reports a worker. If the ID is in use, this replaces that worker.    |
-| `proj worker set ID`  | Changes the worker's state, note, title or time limit                 |
-| `proj worker done ID` | Reports that the worker ended                                         |
-| `proj worker parent`  | Prints the session that it runs in, for `--parent`                    |
-| `proj worker list`    | Lists the workers of every session that haven't ended                 |
-
-`set` and `done` need only the ID, so they work from any shell.
-
-<details>
-<summary>What a worker's ID can be</summary>
-
-- **Use `/` between its parts,** with the name of the program that starts it first. Ex: `my-launcher/api-tests`.
-- **With `proj worker run`, you don't need to choose an ID.** It makes one, unless you add `--id`, and passes it to the command in `PROJ_WORKER_ID`.
-- **If you run `proj worker run` with an ID that another worker is using,** the new worker replaces the old worker on the board. You get a message about it only if the old worker was reported with `--pid` or `proj worker run`. If the new command doesn't start, the old worker is back on the board.
-- **You can't use `proj worker set --ttl` on a worker that has `--pid`.** Run `proj worker start` with `--ttl` instead. That counts as a new worker, so its time starts from zero.
-
-</details>
+For every command and its options, run `proj worker --help`.
 
 <details>
 <summary>Which session a worker belongs to</summary>
@@ -115,14 +94,5 @@ Without any of these, `proj worker start` fails. `proj worker run` still runs yo
 **If you type `/clear` in a session, or close the session and resume it,** its workers are still on the board. There's one exception: you type `/clear` and close the session while no board is open, and no worker reports anything in between. Then those workers are only in `proj worker list`. To put a worker back on the board, report it again.
 
 **While a session is closed,** its workers aren't on the board. When you resume the session, they are again.
-
-</details>
-
-<details>
-<summary>How the board keeps track of them</summary>
-
-Each worker has a file in `proj/workers` in your cache folder (`~/Library/Caches` on macOS). The board reads those files every few seconds, so a worker that you killed is off the board a few seconds later.
-
-These reports go to the board and not to Rex, so what Rex itself shows for the session's tab stays the same.
 
 </details>

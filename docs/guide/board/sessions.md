@@ -4,15 +4,7 @@ weight: 2
 description: Every open session, with the sessions that need you at the top.
 ---
 
-The list has every session that is open in Rex, in these groups:
-
-| Group       | Mark        | What is in it                                                       |
-| ----------- | ----------- | ------------------------------------------------------------------- |
-| `NEEDS YOU` | `!` `$` `x` | It asks for something, has a commit ready, or failed.               |
-| `WORKING`   | a spinner   | It's in a turn, or its workers are.                                 |
-| `UNREAD`    | `+`         | Its turn ended, and you haven't seen the answer yet.                |
-| `IDLE`      | `o`         | You've seen its last answer, cleared it, or haven't sent it anything yet. |
-| `UNKNOWN`   | `?`         | Rex has no state for it yet, or has a state that isn't on this list. |
+The list has every session that is open in Rex, grouped by [what it's doing](_index.md#what-a-session-is-doing). The sessions that need you are at the top.
 
 Press `n` to go to the next session that needs you, and `enter` to open that session.
 
@@ -29,16 +21,6 @@ From left to right:
 - **How long it has been like this.** For a session at work, that is the time since your last message.
 
 A session that needs you has a second line with what it asks, as in `! asks  Which color?`.
-
-<details>
-<summary>What a row leaves out</summary>
-
-- **On a narrow terminal,** the folder is cut first and then left out, and after that the tab is left out. Long names are cut too, but you always see the times.
-- **Shell commands** aren't counted as workers, unless the session has another worker too, or a shell command is the only thing that is still running.
-- **Workers aren't named here.** The [details](detail.md) name them.
-- **A cleared session** has `cleared` after its name. What it asked is in the details.
-
-</details>
 
 ## Make a project from a session
 

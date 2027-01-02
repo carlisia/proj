@@ -135,10 +135,10 @@ You come back to a project after two months, press `enter`, and get a new sessio
 
 Transcripts take up disk space, so keep them only as long as you need.
 
+When the transcript of a project's session is gone, `proj open` resumes the project's previous session, if that transcript is still there. If not, it starts a fresh session, which reads the checkpoint first. Either way, it tells you what it did.
+
 <details>
 <summary>When you have this setting in more than one file</summary>
-
-When `proj open` starts a new session because the old session has no transcript on this computer, it prints after how many days Claude Code deletes transcripts, and which file has that setting.
 
 Claude Code uses the first of these that has the key:
 
@@ -147,8 +147,6 @@ Claude Code uses the first of these that has the key:
 3. `.claude/settings.local.json` in the folder the session runs in;
 4. `.claude/settings.json` in that folder;
 5. `~/.claude/settings.json`.
-
-For the settings of your organization, `proj open` names the file but not your number of days.
 
 </details>
 
@@ -162,7 +160,7 @@ Run `proj completion --help` to see the shells that are supported, and `proj com
 proj update
 ```
 
-This installs the latest release, and if you have the `/proj` skill, it updates that too. Add `--dry-run` to see what would change first.
+This installs the latest release, and if you have the `/proj` skill, it updates that too.
 
 - **From v0.2.0 or older:** there is no `proj update` yet. [Get the program](#get-the-program) again, and use `proj update` from then on.
 - **Built from a clone:** pull, and build again.
@@ -175,8 +173,6 @@ This installs the latest release, and if you have the `/proj` skill, it updates 
 3. Run `proj uninstall`. It lists what it deletes and what it leaves, and asks you first.
 
 **Your projects and your sessions stay as they are.** It deletes the `/proj` skill if rex-proj installed it, the files of rex-proj in your cache folder, and the program itself, unless a package manager installed the program.
-
-To see the list without uninstalling anything, run `proj uninstall --dry-run`. To uninstall without being asked, run `proj uninstall --yes`.
 
 Then delete what you added yourself: the lines with `REXPROJ` and `PROJ_NOTIFY` in your shell's startup file, the completion, and what starts the board in Rex's `init.lua`.
 

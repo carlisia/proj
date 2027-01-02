@@ -6,7 +6,7 @@ description: What each command is for, and how to say which project you mean.
 
 You run `proj` in a shell. `/proj`, with the slash, is the [skill](skill.md), which you type in a session.
 
-This page has what each command is for. For its options and examples, add `--help`, as in `proj list --help`.
+This page has what each command is for. For its options and examples, add `--help`, as in `proj list --help`. To use them in a script, see [Scripting](scripting.md).
 
 ## Projects
 
@@ -15,10 +15,16 @@ This page has what each command is for. For its options and examples, add `--hel
 | `proj new TITLE`             | Makes a project. `--open` starts its first session too.              |
 | `proj open [PROJECT]`        | Goes to the project's session, or resumes or starts it.              |
 | `proj open PROJECT --fresh`  | Starts a fresh session, which reads the checkpoint first.            |
-| `proj list [PROJECT]`        | Lists your projects with their status.                               |
+| `proj list`                  | Lists all your projects with their status.                           |
+| `proj list 21 nvim`          | Lists only the projects that match. See [below](#how-to-say-which-project-you-mean). |
+| `proj list --category work`  | Lists only the projects in one category.                             |
+| `proj list --active`         | Leaves out the inactive projects.                                    |
+| `proj list --inactive`       | Lists only the inactive projects.                                    |
 | `proj move PROJECT CATEGORY` | Moves a project to another category.                                 |
 | `proj activate PROJECT`      | Makes an inactive project active again. It keeps its number.         |
 | `proj categories`            | Lists your categories, with how many projects each has.              |
+
+You can combine the filters of `proj list`. Ex: `proj list --category work --active`. To get only the folders, for a script, add `--paths`.
 
 ## Board, sessions and workers
 
@@ -63,14 +69,6 @@ With categories, a number or title words mean the category that the board showed
 - **Accents** match however your disk spells them.
 
 </details>
-
-## Make a project from a script
-
-If you have categories, `proj new` asks which one to use. A script can't answer that, so name the category:
-
-```sh
-proj new Newsletter --category work
-```
 
 ## When the session is already open
 

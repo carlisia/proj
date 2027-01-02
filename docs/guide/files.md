@@ -77,9 +77,9 @@ They are in a block at the top of the project's `README.md`, between two lines o
 | `status`          | `backlog`, `active`, `waiting` or `done`. `proj record` sets `active` if there is none.     |
 | `rank`            | Its place in `Unsorted` and `Backlog`, highest first. Without one, its number counts.      |
 | `finished`        | When you moved it to `Done`. It's emptied when you move the project out of `Done`.                            |
-| `claude_session`  | The session that `proj open` resumes                                                       |
+| `claude_session`  | The session that `proj open` resumes. Without it, that's the last dated line under `## Sessions` in the `README.md`. |
 | `claude_cwd`      | The folder that the session runs in                                                        |
-| `claude_previous` | The session before that. `proj open` resumes the previous session if the current session has no transcript on this computer. |
+| `claude_previous` | The session before that, for when [the last session can't be resumed](install.md#keep-sessions-for-longer) |
 | `checkpoint`      | The folder whose `README.md` a fresh session reads first. Without it, that's the project's own, if it has text. |
 
 You can change them yourself, and add properties of your own. rex-proj changes only the properties in this table.
@@ -90,16 +90,5 @@ You can change them yourself, and add properties of your own. rex-proj changes o
 - **A comment after a value stays:** `status: active # since May` becomes `status: done # since May`.
 - **Quotes** of either kind are fine, and so is a date you typed yourself in `finished`.
 - **If another program saves the file at the same moment as rex-proj,** rex-proj puts that program's text back in the file. If it can't, it saves that text next to the file, as `README.kept-<time>.md`, and tells you the name.
-
-</details>
-
-<details>
-<summary>When a session's transcript is gone</summary>
-
-Claude Code deletes old transcripts, after 30 days unless you [keep them longer](install.md#keep-sessions-for-longer). Without its transcript, a session can't be resumed. So `proj open` resumes the session before that one, if its transcript is still there. If it's gone too, `proj open` starts a fresh session, which reads the checkpoint first. Either way, it tells you what it did.
-
-The ID of the old session is in `claude_previous` until you start another fresh session. If you share the workspace with another computer that still has the transcript, `proj open` on that computer resumes the old session.
-
-If there is no `claude_session`, rex-proj uses the last dated line under `## Sessions` in the `README.md`.
 
 </details>

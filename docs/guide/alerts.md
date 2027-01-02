@@ -81,8 +81,4 @@ You get one alert each time a session starts to need you, unless:
 
 ## When an alert fails
 
-Ex: your internet is down. The bottom of the board says which session you got no alert for, why, and when the board tries again: `no alert for P-026 Gaps skill: no answer in 20s (next try in 10s)`.
-
-If your command fails or takes more than 20 seconds, the board runs it again, up to 8 times in all, for as long as that session needs you. It waits 10 seconds before the second try, and twice as long before each try after that. After the last try, the board says `(not tried again)`.
-
-If you have several boards open, the other boards try too, up to 8 times each.
+Ex: your internet is down. The bottom of the board says which session you got no alert for and why, and the board runs your command again, up to 8 times in all. A command that takes more than 20 seconds counts as failed too.

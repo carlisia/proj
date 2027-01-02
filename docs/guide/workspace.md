@@ -29,14 +29,12 @@ To have a folder in your workspace that isn't a category, start its name with a 
 
 ## Make a project active again
 
-Making a project inactive only moves its folder, and making it active again moves it back. You can move it yourself, or have `proj` do it:
-
 ```sh
 proj list --inactive
 proj activate work/26
 ```
 
-The first command lists your inactive projects. The second command makes that project active again, with the same status, session and checkpoint as before.
+The first command lists your inactive projects. The second command moves that project's folder out of `x_inActive`, and you can do that yourself too. The project has the same status, session and checkpoint as before.
 
 ## Move or rename a project's folder
 
