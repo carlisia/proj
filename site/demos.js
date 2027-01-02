@@ -1,5 +1,13 @@
 // The story of what a checkpoint hands to a new session, the slides, and the rest that the page
 // does. Without this script the HTML shows how the story ends.
+// A link to a part of the page that the docs have goes there.
+const inDocs = {
+  'keep-sessions': 'install/#keep-sessions-for-longer', 'phone-alerts': 'alerts/#get-alerts-on-your-phone', 'floating-board': 'board/floating/',
+  positions: 'board/tab-positions/', 'phone-board': 'board/phone/', upgrade: 'install/#update', 'older-done': 'board/projects/#find-a-project',
+  reactivate: 'workspace/#make-a-project-active-again',
+}[location.hash.slice(1)];
+if (inDocs) location.replace(`docs/${inDocs}`);
+
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // tells plays a story. It has parts, each from a first step to a last one, and picks holds the
 // button of each. The button next to the window pauses a part that plays, and else offers the
