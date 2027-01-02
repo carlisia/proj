@@ -15,7 +15,7 @@ import (
 // until someone has said which of the two it is.
 var notCommands = []string{
 	"$", "~", "/", ".", "..", "./", "../", "and/or", "26", "P-026", "work/", "work/26", "side projects/26",
-	"personal/P-026", "work/P-026", "work/P-026 Gaps skill", "PROJECT", "IN ANOTHER CATEGORY",
+	"personal/P-026", "work/P-026", "work/P-026 Gaps skill", "PROJECT",
 	"proj", "inspect", "rename", "--category", "recorded session", "checkpoint", "artifacts/",
 	"REXPROJ", `REXPROJ="<path>"`, "REX_BLOCK",
 	"README.md", "CLAUDE.md", "01-decisions-and-dead-ends.md", "02-working-state.md", "03-next-steps.md",

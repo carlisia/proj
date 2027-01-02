@@ -73,7 +73,7 @@ Done when `proj list` exits 0. It lists all my projects. When there are none yet
 
 Each category has numbers of its own, so `personal/P-026` and `work/P-026` are two projects.
 
-- **PROJECT is a number or title words:** `proj list "<number or word>"` finds it, in a category as `proj list "side projects/26"`. While several match, add the next word as an argument of its own; a whole name, such as `work/P-026 Gaps skill`, is one argument. Take the project under the heading `PROJECT` when its title and notes fit this work, whatever else matches under `IN ANOTHER CATEGORY`: that is any category but the one the board showed last. When all matches are there, ask me. When no project has the number, stop and tell me.
+- **PROJECT is a number or title words:** `proj list "<number or word>"` finds it, in a category as `proj list "side projects/26"`. While several match, add the next word as an argument of its own; a whole name, such as `work/P-026 Gaps skill`, is one argument. It looks in every category. When one project is left, take it when its title and notes fit this work. When several are left, also in different categories, ask me. When no project has the number, stop and tell me.
 - **PROJECT is a path:** that folder. When it is missing, make it with `mkdir -p "<path>"`.
 - **PROJECT is a category alone:** the project in it that covers this work, from `proj list "<category>/"`, or else a new one there. The category is settled: look in no other, and do not ask.
 - **No PROJECT, but one covers this work:** that project, from the list of step 1.
@@ -145,7 +145,7 @@ Open with the project's name and one line stating the focus you used.
 - **Do Next:** the top 2-3 steps, with a link to the full list.
 - **Standing Instructions:** every constraint and preference I gave for this work that is still active (style, tools, scope limits, things to avoid), quoted. Write each one as a list item under the heading `## Standing Instructions`: `proj record` watches them there, and a paragraph is none to it. Rules from my global or project `CLAUDE.md` load in every session, so leave them there.
 - **File Map:** one line per file written.
-- **Sessions:** one line per session that wrote this checkpoint, newest last: the date, the session ID in full, and whether the tab was renamed. Add your line below the earlier ones. An earlier line keeps its date and its session ID, and loses the transcript path and the command that it may still have: `proj open` reopens a session.
+- **Sessions:** one line for each session and day, newest last: the date, what got done that day in one sentence, and the session ID in full, as in "- 2027-01-01: Ruled out Redis, and got the first worker running. Session 1b4e28ba-2fa1-41d2-883f-0016d3cca427." Add your line below the earlier ones. An earlier line keeps its date, its sentence and its session ID, and loses the transcript path and the command that it may still have: `proj open` reopens a session.
 
 ### `01-decisions-and-dead-ends.md`
 

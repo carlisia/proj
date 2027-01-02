@@ -1,7 +1,7 @@
 ---
 title: Scripting
 weight: 4
-description: Get a morning report, find what you already tried, and use proj in your own scripts.
+description: Get a morning report, write your standup, find what you already tried, and use proj in your own scripts.
 ---
 
 `proj list --paths` prints the folder of each project, and your notes in there are plain text. So a script can ask all your projects the same question. With `-0`, each folder ends the way `xargs -0` expects, so spaces in a title are no problem.
@@ -35,6 +35,52 @@ proj list --status active --no-archived \
 ```
 
 For all your categories, leave out `--category work,research`. To see what you're waiting for too, write `--status active,waiting`.
+
+## Write your standup
+
+What you did since yesterday, what's next, and what's in the way:
+
+```text
+# P-001 Postgres as a queue
+Done:
+- 2026-12-31: Ruled out Redis, and got the first worker running.
+Next:
+1. Find out if the queue shares the orders database
+
+# P-003 Passkey recovery
+Done:
+- 2026-12-31: Wrote the texts for the second passkey.
+Next:
+1. Ask for a second passkey at the third sign-in
+In the way:
+- Legal has to approve the texts.
+
+# P-005 Broken links
+Done:
+- 2026-12-31: Fixed the last 12 links.
+```
+
+```sh
+proj list --paths -0 \
+  | xargs -0 -I% find % -maxdepth 2 \
+    '(' -name README.md -o -name '03-*.md' ')' \
+    -exec awk -v since="$(date -v-1d +%F)" '
+      FNR == 1 {part = ""}
+      match(FILENAME, "P-[0-9]+ [^/]*") {
+        title = substr(FILENAME, RSTART, RLENGTH)}
+      /^## / {part = $2; next}
+      !NF {next}
+      part == "Sessions" && $2 >= since {
+        sub(/ *Session [-0-9a-f]+\.?$/, ""); did = did "\n" $0}
+      part == "Do" {todo = todo "\n" $0}
+      part == "Open" {stuck = stuck "\n" $0}
+      END {if (!did) exit
+        print "\n# " title "\nDone:" did
+        if (todo) print "Next:" todo
+        if (stuck) print "In the way:" stuck}' {} +
+```
+
+It lists only projects with a [checkpoint](skill.md) from yesterday or today. On a Monday, write `-v-3d` in place of `-v-1d`, to start from Friday.
 
 ## Find out if you already tried something
 

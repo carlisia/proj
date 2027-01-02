@@ -60,7 +60,7 @@ What works, what's in progress, and what hasn't started.
 
 ## Sessions
 
-- 2027-01-01, session 1b4e28ba-2fa1-41d2-883f-0016d3cca427, tab renamed
+- 2027-01-01: What got done that day. Session 1b4e28ba-2fa1-41d2-883f-0016d3cca427.
 ```
 
 ### `01-decisions-and-dead-ends.md`
