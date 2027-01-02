@@ -6,7 +6,7 @@
 
 web
 
-Two design surfaces: the website in `site/`, and the board that `proj board` draws in a terminal. The board is a terminal program written in Go, so advice on browsers applies to the site alone.
+Three design surfaces: the page in `site/`, the docs under `/docs`, and the board that `proj board` draws in a terminal. The board is a terminal program written in Go, so advice on browsers applies to the page and the docs alone. [DESIGN.md](DESIGN.md) has the design of the page.
 
 ## Users
 
@@ -20,21 +20,22 @@ It lets a person stop work anytime and go on with it later, also months later an
 
 ## Positioning
 
-A project is a plain numbered folder that remembers its Claude Code session. rex-proj writes only YAML frontmatter to the folder's `README.md`, so the folders stay the user's own and can lie among the files of a notes app. The `/proj` skill has Claude write a checkpoint into the folder, from which a new session continues the work.
+A project is a plain numbered folder that remembers its Claude Code session. In a project's `README.md`, `proj` changes only the YAML frontmatter, so the folders stay the user's own and can lie among the files of a notes app. The `/proj` skill has Claude write a checkpoint into the folder, from which a new session continues the work.
 
 ## Operating Context
 
 - The board runs in a terminal tab, or as a floating overlay in Rex, beside the sessions it shows.
 - Inside Rex it has two views: the sessions and the projects. Any other terminal is unsupported.
-- The site is one page, `site/index.html`, with <https://rex-proj.grokkingtech.io/> as its canonical address. It is about the supported setup alone, and what lies outside it is told in the FAQ. It leads to the install command and the GitHub repository.
+- The site is one page, `site/index.html`, with <https://rex-proj.grokkingtech.io/> as its canonical address. It is about the supported setup alone, and the FAQ says what lies outside it. It leads to the install steps, the docs and the GitHub repository.
+- The docs are at <https://rex-proj.grokkingtech.io/docs/>. They are the Markdown of `docs/guide`, which `docs/hugo/build.sh` builds for main and for each release that has them. What not every reader needs is there, and the page links to it.
 
 ## Capabilities and Constraints
 
-- The supported setup is one Mac, the Rex terminal and Claude Code. Parts of it run elsewhere, without support. Support for other agents is planned, and the site may say so in the FAQ.
+- The supported setup is one Mac, the Rex terminal and Claude Code. Parts of it run elsewhere, without support. Support for other agents, several accounts and several machines is planned before v1, and the site says so in the FAQ.
 - `GLOSSARY.md` has the one word for each thing, and the words to avoid. It binds the site and the board alike.
 - The board is drawn in text cells with Bubble Tea and Lip Gloss, and has palettes for dark and for light terminals.
-- The board works by keyboard and by mouse, and adapts to the size of the terminal: the detail of a session shows beside the list from 118 columns.
-- The site is plain HTML and CSS. That is how it is built, and not a commitment.
+- The board works by keyboard and by mouse, and adapts to the size of the terminal: the details of a session show beside the list from 120 columns, and the usage limits from 92.
+- The page is plain HTML, CSS and JavaScript, with the board built for the browser as WebAssembly, and the docs are built with Hugo and its theme Hextra. That is how they are built, and not a commitment.
 
 ## Brand Commitments
 
@@ -43,8 +44,8 @@ A project is a plain numbered folder that remembers its Claude Code session. rex
 
 ## Evidence on Hand
 
-- Captures of the board: `site/images/sessions.png` and `site/images/projects.png`, each with a `-narrow` version and a `-light` one, and the board that the page runs, which `site/play/build.sh` builds from `internal/board`. Run it again when the board changes, and take the captures again from the page. For `card-closed`, Postgres as a queue has a session that has just ended, in `site/play/projects.go`, for the capture alone. For `limits`, the top right corner of the board, the week has 70% used in `site/play/world.go`, also for the capture alone. The first starts on its projects and the second on its sessions, and each has made-up work of its own. The board is shown only as the real program or real captures of it, never as a mockup or an invented interface.
-- `README.md` describes every command, key and state, and `CHANGELOG.md` every release.
+- Captures of the board: `site/images/sessions.png` and `site/images/projects.png`, each with a `-medium` and a `-narrow` version, and a `-light` one of all three, and the board that the page runs, which `site/play/build.sh` builds from `internal/board`. The `site` workflow builds that board anew from the code on main. The captures are not: `site/play/shots.mjs` takes all of them again when the board changes. For `card-closed` it gives Postgres as a queue a session that ended two days ago, and for `limits`, the top right corner of the board, a week with 70% used, in a copy of `site/play` for the capture alone. Of the two large boards the first starts on its projects and the second on its sessions, and each has made-up work of its own. The board is shown only as the real program or real captures of it, never as a mockup or an invented interface.
+- `docs/guide` describes every command, key and state, `README.md` has the install steps and links to it, and `CHANGELOG.md` describes every release.
 - There are no testimonials, user counts, benchmarks or press in the repository. Do not make any up.
 
 ## Product Principles
@@ -64,4 +65,4 @@ When two of these pull apart, the lower number wins.
 
 ## Accessibility & Inclusion
 
-On the board, each state of a session has a mark or a word as well as a color. The standard for the site is WCAG 2.2 AA.
+On the board, each state of a session has a mark or a word as well as a color. The standard for the page is WCAG 2.2 AA.

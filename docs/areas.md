@@ -1,6 +1,6 @@
 # Areas
 
-rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions side by side. An area is a part of it that one builder can change through files that no other area edits; the words for what the board shows are those of [GLOSSARY.md](../GLOSSARY.md).
+rex-proj is a board for the Rex terminal that shows a person's projects and their open Claude Code sessions in one place. An area is a part of it that one builder can change through files that no other area edits; the words for what the board shows are those of [GLOSSARY.md](../GLOSSARY.md).
 
 ## Areas
 
@@ -25,8 +25,8 @@ rex-proj is a board for the Rex terminal that shows a person's projects and thei
 | Worker store | `internal/worker/` | in its folder | `go test -race ./internal/worker/` |
 | Locks | `internal/lock/` | in its folder | `go test -race ./internal/lock/` |
 | Commands | `cmd/proj/`, `skills/` | in its folder | `go test -race ./cmd/proj/` |
-| Website | `site/`, `DESIGN.md`, `PRODUCT.md` | none: the program of the page builds for the browser alone, so the tests of the repository have no package there | `sh site/play/build.sh` |
-| Shared | `internal/board/` less the files of the four areas above (`:!internal/board/list*`, `:!internal/board/detail*`, `:!internal/board/said*`, `:!internal/board/projects*`, `:!internal/board/card*`, `:!internal/board/order_test.go`, `:!internal/board/header*`, `:!internal/board/filter*`), `internal/usage/`, `internal/process/`, `internal/integrations/imports_test.go`, `go.mod`, `go.sum`, `GLOSSARY.md`, `CLAUDE.md`, `LICENSE`, `docs/`, `scripts/`, `.github/`, `.gitignore`, `.golangci.yml`, `.goreleaser.yaml` | `internal/board/*_test.go`, less the same | `go vet ./... && go test -race ./...` |
+| Website | `site/`, `DESIGN.md`, `PRODUCT.md` | in `site/play/`, for what builds the board of the page. The board itself is built for the browser alone | `go test -race ./site/play/ && sh site/play/build.sh` |
+| Shared | `internal/board/` less the files of the four areas above (`:!internal/board/list*`, `:!internal/board/detail*`, `:!internal/board/said*`, `:!internal/board/projects*`, `:!internal/board/card*`, `:!internal/board/order_test.go`, `:!internal/board/header*`, `:!internal/board/filter*`), `internal/usage/`, `internal/process/`, `internal/integrations/imports_test.go`, `go.mod`, `go.sum`, `GLOSSARY.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE`, `docs/` (`:!docs/guide/`), `scripts/`, `.github/`, `.gitignore`, `.golangci.yml`, `.goreleaser.yaml`, `netlify.toml` | `internal/board/*_test.go`, less the same | `go vet ./... && go test -race ./...` |
 | Documents | `README.md`, `CHANGELOG.md`, `docs/guide/` | | |
 
 ## Seams

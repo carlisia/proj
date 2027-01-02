@@ -92,7 +92,7 @@ Later, `proj update` gets you the latest release. `proj uninstall` uninstalls re
 - **[docs/releasing.md](docs/releasing.md)** says what a change leaves for the changelog and the docs, and how a release is cut.
 - **[docs/guide](docs/guide)** has the pages of the docs, and `docs/hugo/build.sh` builds them.
 
-The website is in `site/`, as plain HTML and CSS. To see it on your computer, with [Node.js](https://nodejs.org) installed:
+The website is in `site/`, as plain HTML, CSS and JavaScript, and **[DESIGN.md](DESIGN.md)** has its design. To see it on your computer, with [Node.js](https://nodejs.org) installed:
 
 ```sh
 npx serve site
