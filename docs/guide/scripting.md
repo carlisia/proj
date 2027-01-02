@@ -1,12 +1,61 @@
 ---
 title: Scripting
 weight: 4
-description: Ideas for using proj in your own scripts.
+description: Use proj in your own scripts.
 ---
 
-Your projects are plain folders, and two commands print their paths: `proj new` prints the folder it made, and `proj list --paths` prints one folder on each line. That's enough to use them with any other program.
-
 These all work in zsh, bash and fish.
+
+## Get the folders of your projects
+
+`proj list --paths` prints one folder on each line, and nothing else:
+
+```sh
+proj list --paths
+proj list --paths --active
+proj list --paths --category work
+```
+
+The names have spaces in them. To pass the folders on to another command, like `du -sh`:
+
+```sh
+proj list --paths | tr '\n' '\0' | xargs -0 du -sh
+```
+
+## Ask all your projects one question
+
+Every checkpoint has the same files with the same headings. So a script can find the same thing in all your projects:
+
+| Your question                          | File                            | Look for                   |
+| -------------------------------------- | ------------------------------- | -------------------------- |
+| Did I already try this?                | `01-decisions-and-dead-ends.md` | `## Dead Ends`             |
+| What did I decide?                     | `01-decisions-and-dead-ends.md` | `## Settled Decisions`     |
+| What's next, in everything I work on?  | `README.md`                     | `## Do Next`               |
+| What did nobody check?                 | `02-working-state.md`           | `UNTESTED` and `ASSUMED`   |
+| Which questions are still open?        | `03-next-steps.md`              | `## Open Questions`        |
+| What did I finish this month?          | `README.md`                     | `finished:`, at the top    |
+
+You can add [properties of your own](files.md#the-properties-of-a-project) too. Ex: `due: 2027-01-15`.
+
+The files are in the project's folder, or in a subfolder named `checkpoint` if the folder has files of yours. A small checkpoint is only a `README.md`.
+
+## Go to a project's folder
+
+```sh
+cd "$(proj list --paths work/26)"
+```
+
+If you have categories, always name the category too, as in `work/26`. Without it, `proj` finds only projects in the category that the board showed last.
+
+This works only if one project matches. For the ways to name a project, see [How to say which project you mean](commands.md#how-to-say-which-project-you-mean).
+
+## Start from your own template
+
+You start every project with the same plan. `proj new` prints the folder it made, so you can copy the plan into it:
+
+```sh
+cp ~/templates/plan.md "$(proj new Trip to Lisbon)/"
+```
 
 ## Make a project for each open issue
 
@@ -19,50 +68,16 @@ gh issue list --json title --jq '.[].title' \
 
 `proj new` always makes projects in your [workspace](workspace.md), never in the folder you're in. Nothing is added to the repository.
 
-This uses [`gh`](https://cli.github.com), GitHub's command, which lists 30 issues unless you add `--limit`. An issue with a `/` in its title is skipped, with an error.
+An issue with a `/` in its title is skipped, with an error. [`gh`](https://cli.github.com) lists 30 issues unless you add `--limit`.
 
 If you have categories, `proj new` asks which one to use. A script can't answer that, so name the category with `--category`. If you have none, leave that out.
 
-## Start from your own template
-
-You start every project with the same plan. Keep that plan in a file, and copy it into each new project:
-
-```sh
-cp ~/templates/plan.md "$(proj new Trip to Lisbon)/"
-```
-
-## Go to a project's folder
-
-```sh
-cd "$(proj list --paths 26)"
-```
-
-This works only if one project matches. For the ways to name a project, see [How to say which project you mean](commands.md#how-to-say-which-project-you-mean).
-
-## Search the notes of your active projects
-
-You know you wrote something about Postgres, but not in which project:
-
-```sh
-proj list --active --paths \
-  | tr '\n' '\0' | xargs -0 grep -ril --include='*.md' postgres
-```
-
-The `tr` is there because the names of your projects have spaces in them.
-
-## Back up your active projects
-
-```sh
-proj list --active --paths \
-  | tr '\n' '\0' | tar -czf ~/active-projects.tgz --null -T -
-```
-
-## See which projects take the most space
-
-```sh
-proj list --paths | tr '\n' '\0' | xargs -0 du -sh | sort -h
-```
-
 ## Show a long job on the board
 
-A session starts a script that runs for an hour. To see on the board that the script is still running, put `proj worker run` in front of it. See [Workers](workers.md).
+A session starts a script that runs for an hour. To see on the board that the script is still running, put `proj worker run` in front of it:
+
+```sh
+proj worker run --title 'nightly build' -- ./build.sh
+```
+
+For more context, see [Workers](workers.md).
