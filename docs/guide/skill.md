@@ -4,7 +4,7 @@ weight: 9
 description: Save a checkpoint, so that a fresh session can go on.
 ---
 
-`proj record` links a session to a project. The optional [`/rex-proj-checkpoint` skill](https://github.com/carlisia/rex-proj/blob/main/skills/rex-proj-checkpoint/SKILL.md) also has the session write a **checkpoint** first, so that `proj open --fresh` can continue the work in a fresh session. It goes in the project's folder, as four files:
+`proj record` links a session to a project. The optional [`/rex-proj-checkpoint` skill](https://github.com/carlisia/rex-proj/blob/main/skills/rex-proj-checkpoint/SKILL.md) also has the session write a **checkpoint** first, so that `proj open --fresh` can continue the work in a fresh session. It goes in the project's folder, as five files:
 
 | File                            | What it has                                                                                              |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -12,8 +12,9 @@ description: Save a checkpoint, so that a fresh session can go on.
 | `01-decisions-and-dead-ends.md` | What was settled and why, and what was tried and ruled out                                               |
 | `02-working-state.md`           | How things stand, each item marked as verified, untested or assumed                                      |
 | `03-next-steps.md`              | The steps that remain, the open questions, and a prompt for a fresh session                              |
+| `log.md`                        | What got done, day by day                                                                                |
 
-An `artifacts/` folder has the scripts and drafts that exist in the chat alone, if there are any. In a folder that holds other files and no checkpoint, it goes into a subfolder named `checkpoint`.
+An `artifacts/` folder has the scripts and drafts that exist in the chat alone, if there are any. In a folder that holds other files and no checkpoint, it goes into a subfolder named `checkpoint`, and `log.md` stays in the project's folder.
 
 ## Install the skill
 
@@ -35,7 +36,7 @@ Then type it in the session you want to keep:
 | `/rex-proj-checkpoint work/`              | Uses the project in `work` that covers this work, or creates one there               |
 | `/rex-proj-checkpoint side projects/nvim` | Uses the project in `side projects` with `nvim` in its title, without quotes         |
 | `/rex-proj-checkpoint 26 the parser bug`  | The same as `/rex-proj-checkpoint 26`, with the checkpoint focused on the parser bug |
-| `/rex-proj-checkpoint 26 minimal`         | The same, with `README.md` alone                                                     |
+| `/rex-proj-checkpoint 26 minimal`         | The same, with `README.md` and `log.md` alone                                        |
 
 If it isn't clear which project you mean, the session asks before it writes anything. A category that does not exist makes no folder: the session names the ones there are and asks. Running it again updates the checkpoint and keeps the sections you added to it. Work that has nothing to do with the checkpoint that a project has gets a project of its own, unless you say that it belongs in that one. A `README.md` with your own notes stays as it is, apart from the frontmatter that `proj record` writes: the checkpoint goes to a subfolder named `checkpoint`, and the next one updates it there. A subfolder named for a time, as earlier versions made it, keeps working. A checkpoint is known by its section Sessions, which lists session IDs: each line has the date, what got done that day and the whole ID. In Rex, the session's tab takes the name of the project's folder. It only runs when you type it, or answer `s` when the board asks about closing its tab. When the folder that `REXPROJ` names is not there, it stops and says so.
 

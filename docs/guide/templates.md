@@ -60,7 +60,7 @@ What works, what's in progress, and what hasn't started.
 
 ## Sessions
 
-- 2027-01-01: What got done that day. Session 1b4e28ba-2fa1-41d2-883f-0016d3cca427.
+- 2027-01-01, 1b4e28ba-2fa1-41d2-883f-0016d3cca427
 ```
 
 ### `01-decisions-and-dead-ends.md`
@@ -115,6 +115,22 @@ What works, what's in progress, and what hasn't started.
 ## Fresh Session Prompt
 
 What to paste into a fresh session to go on with the work.
+```
+
+### `log.md`
+
+What got done, by year, month and day, with the newest first. It's always in the project's folder, and a checkpoint only adds to it.
+
+```markdown
+# Log
+
+## 2027
+
+### January
+
+#### 2027-01-01
+
+- **What got done, in one sentence.** Why, where it is, and what's still open.
 ```
 
 ## Make it your own
